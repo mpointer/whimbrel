@@ -71,7 +71,9 @@ final class SettingsSyncCoordinator: ObservableObject {
         periodicTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.syncNow()
-                try? await Task.sleep(nanoseconds: Self.syncIntervalSeconds * 1_000_000_000)
+                // Every 5 minutes while idle or on battery, like content sync (perf review item 41).
+                let seconds = PowerIdleGate.syncIsQuiet() ? SyncTiming.quietIntervalSeconds : Self.syncIntervalSeconds
+                try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             }
         }
     }

@@ -9,6 +9,7 @@ import { ModelStatusLine } from "../../settings/ModelStatusLine";
 import { SyncStoppedLine } from "../../settings/SyncStoppedLine";
 import { waitingLabel } from "../../automations/automationsModel";
 import { MARK_EVENT, RecordingContext } from "../../meetings/redesign/recordingContext";
+import { TODAY_ASK_FOCUS_EVENT } from "../../today/redesign/TodayAskBar";
 import { RecordingBar } from "../../meetings/redesign/RecordingBar";
 import { clockOffsetCs, degradedShown, pauseToggle } from "../../meetings/redesign/liveModel";
 import { meetingMarkerAdd } from "../../api";
@@ -32,7 +33,7 @@ import { useShortViewport } from "./shortViewport";
 import "../../system/restyle.css";
 import "./shell.css";
 
-const ICONS: Record<TabId, WIconName> = { today: "today", meetings: "meetings", library: "library", topics: "topics", conversations: "chat", automations: "automations", settings: "settings" };
+const ICONS: Record<TabId, WIconName> = { today: "today", meetings: "meetings", library: "library", topics: "topics", conversations: "chat", automations: "automations", integrations: "apps", settings: "settings" };
 
 export interface RedesignedShellProps {
   tabs: readonly Tab[];
@@ -96,7 +97,8 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
       if (!action) return;
       e.preventDefault();
       if (action.kind === "section") onChoose(action.id);
-      else setFocusTick((n) => n + 1);
+      // Ctrl+K: Today's pinned Ask bar takes it when it is on screen; anywhere else the header's field.
+      else if (window.dispatchEvent(new CustomEvent(TODAY_ASK_FOCUS_EVENT, { cancelable: true }))) setFocusTick((n) => n + 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -188,7 +190,8 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
         }
       />
       <div className="stage">
-        <SkinHeader />
+        {/* The header image is Home's: not a note opened from Home, and not the live screen. */}
+        <SkinHeader image={active === "today" && !liveShown && !screenTitle} />
         {short ? (
           // A short window (CSS height under 480, as the main window is at a large Windows text size): the recording state and the
           // Memory state are one compact pinned row; the title, search and filter rows scroll away with the content.
@@ -211,6 +214,7 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
           focusTick={focusTick}
           onFind={onFind}
           onAsk={onAsk}
+          homeAsk={active === "today" && !liveShown && !screenTitle}
         />
         <main id="panel" aria-label={tab.label} className="content w-content">
           {children}

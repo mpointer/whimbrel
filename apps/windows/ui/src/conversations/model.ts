@@ -12,26 +12,17 @@ import type { TabId } from "../tabs";
 
 // --- where a question goes ------------------------------------------------------------------------------------------
 
-export type AskTarget = { kind: "today" } | { kind: "conversation"; scope: ConversationScopeView } | { kind: "library" };
+export type AskTarget = { kind: "conversation"; scope: ConversationScopeView };
 
-/** Where a question from the shell's Ask control goes (Ctrl+Enter; Enter always searches). Today answers under the bar. The Conversations
- *  section asks about everything, in a new conversation. A topic page (`topicId`: the topic shown) asks about that topic, in a new conversation.
- *  Everywhere else the Find page's own Ask, as before. On the Library tab the Find page decides for itself, so the shell leaves it alone.
- *  `filtered`: a People, Apps or Dates chip is set and showing (on Today). The Mac's rule covers a question with no search filter set; a section's
- *  own answer takes no filter, so a filtered question goes to the Find page, which obeys the chips and keeps the Dates and App with the
- *  conversation (docs/ui-redesign/screens/ask.md). A visible filter is never dropped. */
+/** Where a question from the shell's Ask control goes (Ctrl+Enter, or its Ask button; Enter always searches). P1, one main Ask: always a new
+ *  conversation in Conversations, the one chat view. A topic page (`topicId`: the topic shown) asks about that topic; anywhere else about
+ *  everything. `filtered`: a People, Apps or Dates chip is set and showing (on Today or the Find page); the conversation is then about
+ *  everything and asked under them, and keeps the Dates and App as Find kept them. A visible filter is never dropped. */
 export function askTarget(tab: TabId, topicId: number | null, filtered = false): AskTarget {
-  if (filtered) return { kind: "library" };
-  switch (tab) {
-    case "today":
-      return { kind: "today" };
-    case "conversations":
-      return { kind: "conversation", scope: { kind: "everything" } };
-    case "topics":
-      return topicId === null ? { kind: "library" } : { kind: "conversation", scope: { kind: "topic", id: topicId } };
-    default:
-      return { kind: "library" };
-  }
+  // P1, one main Ask: every question opens in Conversations. Under visible chips it is about everything, asked under them.
+  if (filtered) return { kind: "conversation", scope: { kind: "everything" } };
+  if (tab === "topics" && topicId !== null) return { kind: "conversation", scope: { kind: "topic", id: topicId } };
+  return { kind: "conversation", scope: { kind: "everything" } };
 }
 
 // --- the composer's button ------------------------------------------------------------------------------------------

@@ -247,6 +247,23 @@ enum Scope<'a> {
     Cloud(&'a CloudPolicy, RunnerRole),
 }
 
+/// Whether anything was captured or any meeting began in `[start, end)`.
+fn had_activity(store: &memory::Store, start: i64, end: i64) -> bool {
+    store.capture_activity_by_device(start, end).is_ok_and(|a| !a.is_empty())
+        || store.meetings_starting_between(start, end).is_ok_and(|m| !m.is_empty())
+}
+
+/// Whether a missed-day catch-up of `routine` may run on this device: always when every routine is
+/// this device's; with the cloud runner, only a routine the runner does not own (a flagged one is made
+/// by the runner, which is always up, and the device's own stand-in is the same-day one).
+fn catch_up_runs_here(scope: Scope, routine: &memory::Routine) -> bool {
+    match scope {
+        Scope::Every => true,
+        Scope::Cloud(policy, RunnerRole::Device) => !policy.flags(&routine.template),
+        Scope::Cloud(_, RunnerRole::Runner) => false,
+    }
+}
+
 /// On the runner, a chain the exclusion guard refused leaves a "left for your computer" row. Other
 /// failures, and every failure on a device, skip the routine as before (due again next tick).
 fn note_refusal(store: &memory::Store, scope: Scope, routine_id: i64, now_unix_ms: i64, lang: &str, failures: &[llm::ProviderFailureKind]) {
@@ -320,6 +337,7 @@ fn run_due(
         let Ok(last_run) = store.most_recent_routine_run(routine.id) else {
             continue;
         };
+        let has_run_before = last_run.is_some();
         let failover = gate == RunGate::Failover;
         let mut last_run_counts = true;
         // On the runner, a ready-by time moves the start earlier than the schedule.
@@ -386,7 +404,20 @@ fn run_due(
             }
             None => routines::is_due(routine, now_local, last_run_local_date),
         };
-        if !due {
+        // Not due today: an EOD Recap whose time came and went yesterday while the Mac was asleep or the
+        // app was closed is made up now, once, for that day (`routines::eod_catch_up_day`).
+        let mut catch_up_day: Option<chrono::NaiveDate> = None;
+        if !due && gate == RunGate::Full && catch_up_runs_here(scope, routine) {
+            catch_up_day = routines::eod_catch_up_day(routine, now_local, has_run_before, |day| {
+                // Settled: already recapped (here or on another device), or nothing happened that day to
+                // recap (a machine that was off all day sends no "no activity" mail). A day whose bounds or
+                // runs cannot be read counts as settled: better a missed catch-up than a repeat.
+                routines::local_day_bounds_ms(day, &chrono::Local).is_none_or(|(start, end)| {
+                    store.routine_run_exists_between(routine.id, start, end).unwrap_or(true) || !had_activity(store, start, end)
+                })
+            });
+        }
+        if !due && catch_up_day.is_none() {
             continue;
         }
         if failover && !routines::failover_eligible(routine, now_unix_ms, now_local) {
@@ -484,8 +515,18 @@ fn run_due(
                 });
             }
             memory::RoutineTemplate::EodRecap => {
-                let today_end = now_unix_ms;
-                let today_start = local_midnight_ms(now_local, now_unix_ms);
+                // A catch-up covers its whole day and is dated at that day's scheduled time, so the day
+                // counts as done and today's own recap still runs at today's time.
+                let (today_start, today_end, ran_at) = match catch_up_day {
+                    Some(day) => {
+                        let Some((start, end)) = routines::local_day_bounds_ms(day, &chrono::Local) else {
+                            continue;
+                        };
+                        let at = routines::scheduled_start_on_day_ms(day, &routine.schedule_hhmm, &chrono::Local).unwrap_or(end - 1);
+                        (start, end, at.min(now_unix_ms))
+                    }
+                    None => (local_midnight_ms(now_local, now_unix_ms), now_unix_ms, now_unix_ms),
+                };
 
                 let cap_config = routing.spend_cap_config();
                 if llm::check_spend_cap(store, &cap_config, None, Some("routine"), now_unix_ms)
@@ -506,12 +547,13 @@ fn run_due(
                         &filter,
                         today_start,
                         today_end,
-                        now_unix_ms,
+                        ran_at,
                         gmail_connected,
                         recipient_email,
                         &llm::profile::compose_instructions(&routing.daily_digest_instructions, &routing.profile, &routing.output_language),
                         &routing.output_language,
                         llm::limited_use::link_may_receive_google_data(entry, routing.google_data_policy()),
+                        llm::recap_context::recap_budget_tokens(entry.provider),
                     )
                 });
                 let (outcome, entry) = match tried {
@@ -591,6 +633,7 @@ fn run_due(
                         recipient_email,
                         &llm::profile::compose_instructions(&routing.weekly_digest_instructions, &routing.profile, &routing.output_language),
                         llm::limited_use::link_may_receive_google_data(entry, routing.google_data_policy()),
+                        llm::recap_context::recap_budget_tokens(entry.provider),
                     )
                 });
                 let (outcome, entry) = match tried {
@@ -1271,6 +1314,164 @@ mod tests {
         assert!(before.is_empty());
         assert_eq!(after.len(), 1, "{after:?}");
         assert_eq!(template_of(&store, &after[0]), memory::RoutineTemplate::EodRecap);
+    }
+
+    // ---- a missed EOD recap is made up the next morning --------------------------------------
+
+    /// Only the EOD Recap enabled, a recording model, one capture on Aug 3 at 10:00 and, when
+    /// `last_recap_day` is set, an earlier recap on that day of August.
+    fn catch_up_store(last_recap_day: Option<u32>) -> (memory::Store, i64, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let store = memory::Store::open_in_memory().unwrap();
+        store.seed_builtin_routines().unwrap();
+        for r in store.list_routines().unwrap() {
+            store.set_routine_enabled(r.id, r.template == memory::RoutineTemplate::EodRecap).unwrap();
+        }
+        let eod = store.list_routines().unwrap().into_iter().find(|r| r.template == memory::RoutineTemplate::EodRecap).unwrap();
+        store
+            .insert_capture_item(&memory::NewCaptureItem {
+                device_id: "d".into(),
+                ts_unix_ms: local_millis_at(2026, 8, 3, 10, 0),
+                app_bundle_id: "com.apple.Xcode".into(),
+                window_title: "Router.swift".into(),
+                url: None,
+                text: "Monday morning work on the router".into(),
+                hash: 1,
+                source: "ax".into(),
+            })
+            .unwrap();
+        if let Some(d) = last_recap_day {
+            store
+                .insert_routine_run(&memory::NewRoutineRun {
+                    routine_id: eod.id,
+                    ran_at_unix_ms: local_millis_at(2026, 8, d, 17, 30),
+                    status: memory::RunStatus::Success,
+                    output_summary: "An earlier recap.".into(),
+                    output_json: "{}".into(),
+                })
+                .unwrap();
+        }
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorder = sent.clone();
+        TEST_CHAIN.with(|c| {
+            *c.borrow_mut() = Some(Box::new(move |_: &memory::Store| {
+                vec![llm::ChainLink { provider: llm::Provider::Ollama, model: "gemma-test".into(), client: Box::new(Recorder(recorder.clone())) }]
+            }))
+        });
+        (store, eod.id, sent)
+    }
+
+    fn done() {
+        TEST_CHAIN.with(|c| *c.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_recap_missed_while_the_mac_slept_is_made_up_next_morning_once_and_todays_still_runs() {
+        let (store, eod, sent) = catch_up_store(Some(2));
+        // Monday's 17:30 passed with the app closed. Tuesday 09:00: the app starts.
+        let made = run_tick(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full);
+        assert_eq!(made.len(), 1, "{made:?}");
+        assert_eq!(made[0].ran_at_unix_ms, local_millis_at(2026, 8, 3, 17, 30), "dated at Monday's own time");
+        {
+            let prompts = sent.lock().unwrap();
+            assert_eq!(prompts.len(), 1);
+            assert!(prompts[0].contains("Monday, August 3, 2026"), "{}", prompts[0]);
+            assert!(prompts[0].contains("Monday morning work on the router"));
+        }
+        // Not again, all morning.
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 1), RunGate::Full).is_empty());
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 12, 0), RunGate::Full).is_empty());
+        // Tuesday's own recap still runs at Tuesday's time.
+        let today = run_tick(&store, local_millis_at(2026, 8, 4, 17, 30), RunGate::Full);
+        assert_eq!(today.len(), 1);
+        assert_eq!(today[0].ran_at_unix_ms, local_millis_at(2026, 8, 4, 17, 30));
+        assert_eq!(store.recent_routine_runs(eod, 10).unwrap().len(), 3);
+        done();
+    }
+
+    #[test]
+    fn a_day_that_was_recapped_is_not_made_up() {
+        let (store, _, sent) = catch_up_store(Some(3));
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full).is_empty());
+        assert!(sent.lock().unwrap().is_empty(), "no model call");
+        done();
+    }
+
+    #[test]
+    fn a_day_another_device_recapped_is_not_made_up() {
+        let (store, _, sent) = catch_up_store(Some(2));
+        // The desktop ran Monday's recap at 17:30 and it synced here.
+        store
+            .apply_synced_routine_run(
+                "other-device",
+                &memory::AppliedRoutineRun {
+                    source_run_id: 41,
+                    template: "eod_recap".into(),
+                    ran_at_unix_ms: local_millis_at(2026, 8, 3, 17, 30),
+                    status: memory::RunStatus::Success,
+                    output_summary: "You shipped it.".into(),
+                    output_json: "{}".into(),
+                },
+            )
+            .unwrap();
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full).is_empty());
+        assert!(sent.lock().unwrap().is_empty());
+        done();
+    }
+
+    #[test]
+    fn only_the_most_recent_missed_day_is_made_up_never_an_older_one() {
+        // The last recap was Saturday Aug 1; Sunday and Monday were missed. Tuesday morning: Monday only.
+        let (store, eod, sent) = catch_up_store(Some(1));
+        store
+            .insert_capture_item(&memory::NewCaptureItem {
+                device_id: "d".into(),
+                ts_unix_ms: local_millis_at(2026, 8, 2, 11, 0),
+                app_bundle_id: "com.apple.Xcode".into(),
+                window_title: "Sunday.swift".into(),
+                url: None,
+                text: "Sunday afternoon tinkering".into(),
+                hash: 2,
+                source: "ax".into(),
+            })
+            .unwrap();
+        let made = run_tick(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full);
+        assert_eq!(made.len(), 1);
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 5), RunGate::Full).is_empty());
+        let prompts = sent.lock().unwrap();
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].contains("Monday, August 3, 2026") && !prompts[0].contains("Sunday afternoon tinkering"));
+        assert_eq!(store.recent_routine_runs(eod, 10).unwrap().len(), 2, "Saturday's and Monday's, never Sunday's");
+        drop(prompts);
+        done();
+    }
+
+    #[test]
+    fn a_missed_day_with_nothing_on_it_is_not_made_up() {
+        let (store, _, sent) = catch_up_store(Some(1));
+        // Tuesday's tick for Monday finds activity; Wednesday's tick for Tuesday finds none.
+        assert!(run_tick(&store, local_millis_at(2026, 8, 5, 9, 0), RunGate::Full).is_empty());
+        assert!(sent.lock().unwrap().is_empty());
+        done();
+    }
+
+    #[test]
+    fn a_new_recap_routine_has_no_missed_day_and_the_gate_and_cloud_rules_hold() {
+        // Never ran: nothing to make up.
+        let (store, _, _) = catch_up_store(None);
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full).is_empty());
+        done();
+        // A failover or off device makes nothing up.
+        let (store, _, _) = catch_up_store(Some(2));
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Failover).is_empty());
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Off).is_empty());
+        // A recap the cloud runner owns is the runner's to make up, not the device's.
+        assert!(run_cloud(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full, &policy(&["eod_recap"], true), RunnerRole::Device).is_empty());
+        assert!(run_cloud(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full, &policy(&["eod_recap"], true), RunnerRole::Runner).is_empty());
+        // The small hours wait for the morning.
+        assert!(run_tick(&store, local_millis_at(2026, 8, 4, 3, 0), RunGate::Full).is_empty());
+        // Control: unflagged, in the morning, it is made up.
+        assert_eq!(run_cloud(&store, local_millis_at(2026, 8, 4, 9, 0), RunGate::Full, &policy(&[], true), RunnerRole::Device).len(), 1);
+        done();
     }
 
     /// A routine pinned to a provider with a spent budget stops; one whose pinned provider

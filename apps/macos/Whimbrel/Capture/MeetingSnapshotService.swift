@@ -58,7 +58,7 @@ final class MeetingSnapshotService {
     func start() {
         stopped = false
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.tick() }
         }
     }
@@ -301,11 +301,25 @@ struct WindowFrameSource: SnapshotFrameSource {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let info = SCShareableContent.info(for: filter)
         let config = SCStreamConfiguration()
-        config.width = Int(info.contentRect.width * CGFloat(info.pointPixelScale))
-        config.height = Int(info.contentRect.height * CGFloat(info.pointPixelScale))
+        let size = Self.captureSize(points: info.contentRect.size, scale: CGFloat(info.pointPixelScale))
+        config.width = size.width
+        config.height = size.height
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true
         return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    /// Widest a saved slide is, in pixels. A meeting window on a 5K or 6K display is captured at this
+    /// width, aspect kept, not at full resolution: dense slides stay readable, and each frame costs less
+    /// to analyse, encode and store (perf review item 47).
+    static let maxCaptureWidth = 2560
+
+    /// The capture size in pixels for a window of `points` at `scale`, no wider than `maxCaptureWidth`.
+    static func captureSize(points: CGSize, scale: CGFloat) -> (width: Int, height: Int) {
+        let width = points.width * scale, height = points.height * scale
+        guard width > CGFloat(maxCaptureWidth), width > 0 else { return (Int(width), Int(height)) }
+        let ratio = CGFloat(maxCaptureWidth) / width
+        return (maxCaptureWidth, Int((height * ratio).rounded()))
     }
 
     /// Whether a browser window's active tab is a meeting (Meet, Teams or Zoom web).

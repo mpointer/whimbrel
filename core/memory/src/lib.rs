@@ -48,6 +48,7 @@ pub mod redact;
 pub mod speaker_match;
 pub mod speaker_names;
 pub mod summary_fallback;
+pub mod summary_text;
 pub mod recap_sent;
 pub mod token;
 pub mod topics;
@@ -186,7 +187,7 @@ fn json_to_sql_error(err: serde_json::Error) -> rusqlite::Error {
 }
 pub use sync_outbox::{
     acknowledge_outbox_operation, claim_due_outbox_batch, outbox_operation_state,
-    release_outbox_after_failure, ClaimedOutboxOperation, DeliveryFailureClass, NewOutboxOperation,
+    local_write_count, release_outbox_after_failure, LocalWriteCountPaused, ClaimedOutboxOperation, DeliveryFailureClass, NewOutboxOperation,
     OutboxBacklog, OutboxOperationKind, SyncRound,
 };
 
@@ -203,6 +204,24 @@ const EMBEDDING_MODEL_VERSION: &str = "paraphrase-multilingual-minilm-l12-v2-v1"
 /// nearest `k`), so other kinds (a backfill of items a local MCP client added) never crowd
 /// them out of the top-k.
 const ITEMS_VEC_MAX_K: i64 = 4096;
+
+/// The `k` for a nearest-neighbour read over `items_vec`: the number of items, clamped to
+/// 1..=[`ITEMS_VEC_MAX_K`]. Counts at most `ITEMS_VEC_MAX_K + 1` rows, so the answer is the same
+/// as clamping a full `COUNT(*)` (and `> ITEMS_VEC_MAX_K` still says "more than the cap") without
+/// scanning every row of a large `items` on each search (perf review item 18).
+pub(crate) fn items_vec_k(conn: &Connection) -> rusqlite::Result<i64> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM items LIMIT ?1)",
+        [ITEMS_VEC_MAX_K + 1],
+        |r| r.get(0),
+    )?;
+    Ok(n.max(1))
+}
+
+/// The most a WAL file keeps on disk after a checkpoint resets it, in bytes. Without a limit
+/// SQLite reuses the WAL but never shrinks it, so one long read during a large write leaves it
+/// at its largest for good (513 MB on a real database, perf review item 20).
+const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 
 /// Two consecutive same-app, same-device captures more than this far apart start a new
 /// episode (docs/superpowers/specs/2026-08-12-l2-episodes-design.md). Also the "safe
@@ -316,9 +335,21 @@ fn ensure_vec_extension_registered() {
     });
 }
 
-fn embedding_to_json(embedding: &[f32]) -> String {
-    let parts: Vec<String> = embedding.iter().map(|v| v.to_string()).collect();
-    format!("[{}]", parts.join(","))
+/// A vector as the little-endian f32 bytes `vec0` stores, so binding it skips the decimal
+/// text round trip (formatting 384 floats, then parsing them back inside SQLite).
+pub(crate) fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(embedding.len() * 4);
+    for v in embedding {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+/// Inverse of [`embedding_to_blob`]; a trailing partial float is ignored.
+pub(crate) fn blob_to_embedding(blob: &[u8]) -> Vec<f32> {
+    blob.chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
 }
 
 /// Neutralizes FTS5 query-syntax characters in free-form user text before it reaches
@@ -1681,6 +1712,8 @@ pub fn retry_when_busy<T>(
 pub(crate) const OPEN_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The wait every connection has after its open: rusqlite's own default, which the shells raise as they need.
+/// `PRAGMA optimize` runs at most this often (one day).
+pub const OPTIMIZE_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 pub(crate) const DEFAULT_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Store {
@@ -1827,6 +1860,12 @@ impl Store {
             remote_receipt,
             now_unix_ms,
         )
+    }
+
+    /// [`sync_outbox::drop_delivered_payloads`]: empties the kept payloads of delivered meeting and
+    /// transcript rows (perf review item 36). Returns how many.
+    pub fn drop_delivered_outbox_payloads(&self) -> rusqlite::Result<usize> {
+        sync_outbox::drop_delivered_payloads(&self.conn)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2000,10 +2039,53 @@ impl Store {
         }
     }
 
+    /// Fingerprint of this build's schema code, kept in `PRAGMA user_version` once `init_schema`
+    /// has finished (see build.rs).
+    const SCHEMA_STAMP: i64 = {
+        // `parse` is not const; fold the digits by hand.
+        let b = env!("MEMORY_SCHEMA_STAMP").as_bytes();
+        let mut n: i64 = 0;
+        let mut i = 0;
+        while i < b.len() {
+            n = n * 10 + (b[i] - b'0') as i64;
+            i += 1;
+        }
+        n
+    };
+
+    /// Opens-time setup. The schema DDL and the `ensure_*` migrations only run when the database's
+    /// `user_version` is not this build's stamp: a connection that is already current (the slow
+    /// lane, the MCP server, per-call opens) takes no write lock and writes nothing. The stamp is
+    /// written after the last migration succeeds, so a failed or interrupted run repeats next
+    /// open. Two connections that both see a stale stamp both migrate, which is safe because
+    /// every migration is idempotent (and the trigger rebuild is one `BEGIN IMMEDIATE`).
     fn init(conn: &Connection) -> rusqlite::Result<()> {
+        let stored: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if stored == Self::SCHEMA_STAMP {
+            // Per-connection settings that the schema batch normally sets.
+            conn.execute_batch(&format!(
+                "PRAGMA journal_mode=WAL; PRAGMA journal_size_limit={WAL_SIZE_LIMIT_BYTES}; PRAGMA checkpoint_fullfsync=ON;"
+            ))?;
+        } else {
+            Self::init_schema(conn)?;
+            conn.pragma_update(None, "user_version", Self::SCHEMA_STAMP)?;
+        }
+        // Restart semantics: these revive work a previous session left stranded or finished, so
+        // they run on every open. Each is a no-op UPDATE or upsert when there is nothing to do.
+        Self::ensure_reindex_cursor_not_stuck_at_items_done(conn)?;
+        Self::ensure_reindex_sweep_job_seeded(conn)?;
+        Self::ensure_episode_segment_job_seeded(conn)?;
+        Self::ensure_episode_summarize_jobs_recovered(conn)?;
+        Self::ensure_thread_state_sync_job_seeded(conn)?;
+        Self::ensure_secrets_redact_job_seeded(conn)
+    }
+
+    fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute_batch(&format!(
             "
             PRAGMA journal_mode=WAL;
+            -- A checkpoint that resets the WAL truncates it to this size (see WAL_SIZE_LIMIT_BYTES).
+            PRAGMA journal_size_limit={WAL_SIZE_LIMIT_BYTES};
             -- Checkpoints use F_FULLFSYNC on macOS (`checkpoint_durable`); ordinary
             -- commits keep plain fsync, so everyday writes are not slowed.
             PRAGMA checkpoint_fullfsync=ON;
@@ -2407,16 +2489,10 @@ impl Store {
         Self::ensure_items_app_fields_columns(conn)?;
         Self::ensure_items_app_fields_backfilled(conn)?;
         Self::ensure_items_sync_reconciled(conn)?;
-        Self::ensure_reindex_cursor_not_stuck_at_items_done(conn)?;
         Self::ensure_items_local_seq_column(conn)?;
         Self::ensure_items_local_seq_backfilled(conn)?;
-        Self::ensure_reindex_sweep_job_seeded(conn)?;
-        Self::ensure_episode_segment_job_seeded(conn)?;
         Self::ensure_episode_segment_cursor_migrated_per_device(conn)?;
-        Self::ensure_episode_summarize_jobs_recovered(conn)?;
         Self::ensure_episodes_hidden_column(conn)?;
-        Self::ensure_thread_state_sync_job_seeded(conn)?;
-        Self::ensure_secrets_redact_job_seeded(conn)?;
         Self::ensure_failed_episode_summaries_requeued(conn)?;
         Self::ensure_bulk_waiting_threads_reclassified(conn)?;
         // Last: its triggers name columns that the ALTERs above add.
@@ -3348,7 +3424,7 @@ impl Store {
         if let Some(embedding) = &embedding {
             self.conn.execute(
                 "INSERT INTO capture_item_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![id, embedding_to_json(embedding)],
+                params![id, embedding_to_blob(embedding)],
             )?;
         }
 
@@ -3504,7 +3580,7 @@ impl Store {
         if let Some(embedding) = &embedding {
             self.conn.execute(
                 "INSERT INTO transcript_segment_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![id, embedding_to_json(embedding)],
+                params![id, embedding_to_blob(embedding)],
             )?;
         }
 
@@ -3662,7 +3738,7 @@ impl Store {
                 .execute("DELETE FROM items_vec WHERE rowid = ?1", params![id])?;
             self.conn.execute(
                 "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![id, embedding_to_json(embedding.as_slice())],
+                params![id, embedding_to_blob(embedding.as_slice())],
             )?;
         }
         Ok(id)
@@ -4013,7 +4089,7 @@ impl Store {
         if let Some(embedding) = embedding {
             let _ = self.conn.execute(
                 "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![items_id, embedding_to_json(embedding)],
+                params![items_id, embedding_to_blob(embedding)],
             );
         }
         Some(items_id)
@@ -4174,7 +4250,7 @@ impl Store {
             if let Some(embedding) = embedding {
                 self.conn.execute(
                     "INSERT INTO capture_item_vec(rowid, embedding) VALUES (?1, ?2)",
-                    params![id, embedding_to_json(embedding)],
+                    params![id, embedding_to_blob(embedding)],
                 )?;
             }
 
@@ -4302,7 +4378,7 @@ impl Store {
             if let Some(embedding) = embedding {
                 tx.execute(
                     "INSERT INTO transcript_segment_vec(rowid, embedding) VALUES (?1, ?2)",
-                    params![id, embedding_to_json(embedding)],
+                    params![id, embedding_to_blob(embedding)],
                 )?;
             }
 
@@ -4927,10 +5003,7 @@ impl Store {
         let Ok(embedding) = self.embed_query(query_text) else {
             return Ok(Vec::new());
         };
-        let total_items: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))?;
-        let k = total_items.clamp(1, ITEMS_VEC_MAX_K);
+        let k = items_vec_k(&self.conn)?.min(ITEMS_VEC_MAX_K);
         let mut stmt = self.conn.prepare(
             "SELECT i.id, i.thread_id, m.title, (i.ts_unix_ms - m.start_unix_ms) / 10, json_extract(i.actors, '$[0]'), i.body_text \
              FROM items_vec v \
@@ -4941,7 +5014,7 @@ impl Store {
              LIMIT ?3",
         )?;
         let rows = stmt.query_map(
-            params![embedding_to_json(&embedding), k, limit as i64],
+            params![embedding_to_blob(&embedding), k, limit as i64],
             Self::row_to_transcript_segment,
         )?;
         self.drop_copy_hits(
@@ -5019,10 +5092,7 @@ impl Store {
         let Ok(embedding) = self.embed_query(query_text) else {
             return Ok(Vec::new());
         };
-        let total_items: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))?;
-        let k = total_items.clamp(1, ITEMS_VEC_MAX_K);
+        let k = items_vec_k(&self.conn)?.min(ITEMS_VEC_MAX_K);
         let mut stmt = self.conn.prepare(
             "SELECT i.id, i.thread_id, m.title, (i.ts_unix_ms - m.start_unix_ms) / 10, json_extract(i.actors, '$[0]'), i.body_text, i.ts_unix_ms \
              FROM items_vec v \
@@ -5033,7 +5103,7 @@ impl Store {
              LIMIT ?3",
         )?;
         let rows = stmt.query_map(
-            params![embedding_to_json(&embedding), k, limit as i64],
+            params![embedding_to_blob(&embedding), k, limit as i64],
             Self::row_to_transcript_segment_with_ts,
         )?;
         self.drop_copy_hits(
@@ -5095,10 +5165,7 @@ impl Store {
         let Ok(embedding) = self.embed_query(query_text) else {
             return Ok(Vec::new());
         };
-        let total_items: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))?;
-        let k = total_items.clamp(1, ITEMS_VEC_MAX_K);
+        let k = items_vec_k(&self.conn)?.min(ITEMS_VEC_MAX_K);
         let mut stmt = self.conn.prepare(
             "SELECT i.id, i.thread_id, m.title, i.body_text, s.file_path, i.ts_unix_ms \
              FROM items_vec v \
@@ -5110,7 +5177,7 @@ impl Store {
              LIMIT ?3",
         )?;
         let rows = stmt.query_map(
-            params![embedding_to_json(&embedding), k, limit as i64],
+            params![embedding_to_blob(&embedding), k, limit as i64],
             Self::row_to_snapshot_hit,
         )?;
         self.drop_copy_hits(
@@ -5156,10 +5223,7 @@ impl Store {
         let Ok(embedding) = self.embed_query(query_text) else {
             return Ok(Vec::new());
         };
-        let total_items: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))?;
-        let k = total_items.clamp(1, ITEMS_VEC_MAX_K);
+        let k = items_vec_k(&self.conn)?.min(ITEMS_VEC_MAX_K);
         let mut stmt = self.conn.prepare(
             "SELECT i.id, i.device_id, i.ts_unix_ms, i.app_bundle_id, i.title, i.url, i.body_text, i.hash, i.source, NULL \
              FROM items_vec v \
@@ -5169,7 +5233,7 @@ impl Store {
              LIMIT ?3",
         )?;
         let rows = stmt.query_map(
-            params![embedding_to_json(&embedding), k, limit as i64],
+            params![embedding_to_blob(&embedding), k, limit as i64],
             Self::row_to_item,
         )?;
         rows.collect()
@@ -5351,7 +5415,7 @@ impl Store {
                     self.conn
                         .execute(
                             &format!("INSERT INTO {vec_table}(rowid, embedding) VALUES (?1, ?2)"),
-                            params![id, embedding_to_json(&embedding)],
+                            params![id, embedding_to_blob(&embedding)],
                         )
                         .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
                 }
@@ -7609,7 +7673,7 @@ impl Store {
         if let Ok(embedding) = self.embed_passage(ocr_text) {
             self.conn.execute(
                 "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![items_id, embedding_to_json(&embedding)],
+                params![items_id, embedding_to_blob(&embedding)],
             )?;
         }
         Ok(())
@@ -8236,6 +8300,32 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Runs `PRAGMA optimize` (SQLite refreshes the planner statistics it judges stale) at most
+    /// once per [`OPTIMIZE_INTERVAL_MS`], tracked in `kv_meta`. Cheap enough to call from any
+    /// periodic path: when not due it is one indexed read. Returns whether it ran. A clock that
+    /// moved backwards counts as due, so a wrong date cannot park the pragma for years.
+    pub fn optimize_if_due(&self, now_unix_ms: i64) -> rusqlite::Result<bool> {
+        let last: Option<i64> = self
+            .conn
+            .query_row("SELECT value FROM kv_meta WHERE key = 'optimize_last_unix_ms'", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+            .and_then(|v| v.parse().ok());
+        if let Some(last) = last {
+            if (0..OPTIMIZE_INTERVAL_MS).contains(&(now_unix_ms - last)) {
+                return Ok(false);
+            }
+        }
+        self.conn.execute_batch("PRAGMA optimize;")?;
+        self.conn.execute(
+            "INSERT INTO kv_meta (key, value) VALUES ('optimize_last_unix_ms', ?1) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![now_unix_ms.to_string()],
+        )?;
+        Ok(true)
     }
 
     /// Rewrites the database without its free pages (`VACUUM`), checkpointing the WAL before and
@@ -10732,6 +10822,17 @@ impl Store {
         rows.collect()
     }
 
+    /// Whether `routine_id` has a run (not a failed one: the cloud runner's "left for your computer"
+    /// rows are failed) with `ran_at_unix_ms` in `[start_unix_ms, end_unix_ms)`, whichever device made it:
+    /// a run pulled from another device counts. The catch-up recap asks it of yesterday.
+    pub fn routine_run_exists_between(&self, routine_id: i64, start_unix_ms: i64, end_unix_ms: i64) -> rusqlite::Result<bool> {
+        self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM routine_run WHERE routine_id = ?1 AND ran_at_unix_ms >= ?2 AND ran_at_unix_ms < ?3 AND status != ?4)",
+            params![routine_id, start_unix_ms, end_unix_ms, RunStatus::Failed.as_str()],
+            |row| row.get(0),
+        )
+    }
+
     pub fn most_recent_routine_run(&self, routine_id: i64) -> rusqlite::Result<Option<RoutineRun>> {
         self.conn
             .query_row(
@@ -11132,6 +11233,7 @@ mod tests {
             let store = Store::open(&path, dir.path()).unwrap();
             store.conn.execute("UPDATE kv_meta SET value = 'minilm-l6-v2-v1' WHERE key = 'embedding_model_version'", []).unwrap();
             store.conn.execute("UPDATE kv_meta SET value = 'items:62508186' WHERE key = 'embedding_reindex_cursor'", []).unwrap();
+            store.conn.pragma_update(None, "user_version", 0).unwrap();
         }
         let store = Store::open(&path, dir.path()).unwrap();
         let get = |k: &str| -> String {
@@ -11858,6 +11960,7 @@ mod tests {
                     [],
                 )
                 .unwrap();
+            store.conn.pragma_update(None, "user_version", 0).unwrap();
         }
         let store = Store::open(&path, &models_dir_for_tests()).unwrap();
         let app_bundle_id: Option<String> = store
@@ -12494,7 +12597,7 @@ mod tests {
             .conn
             .execute(
                 "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![item_id, embedding_to_json(&vec![0.0f32; EMBEDDING_DIM])],
+                params![item_id, embedding_to_blob(&vec![0.0f32; EMBEDDING_DIM])],
             )
             .unwrap();
 
@@ -13147,6 +13250,41 @@ mod tests {
         assert_eq!(store.recent(10).unwrap().len(), 3);
     }
 
+    /// Perf review item 18: the vector search's k comes from a count that stops at the cap, and
+    /// gives the same answer as clamping a full count, on both sides of the cap.
+    #[test]
+    fn the_vector_k_is_the_clamped_item_count_without_counting_past_the_cap() {
+        let store = Store::open_in_memory().unwrap();
+        let add = |n: i64| {
+            store
+                .conn
+                .execute(
+                    "WITH RECURSIVE s(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM s WHERE x < ?1) \
+                     INSERT INTO items (device_id, kind, ts_unix_ms, body_text) SELECT 'd', 'note', x, 'b' FROM s",
+                    [n],
+                )
+                .unwrap();
+        };
+        let full = |s: &Store| s.conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(items_vec_k(&store.conn).unwrap(), 1, "an empty store still asks for k = 1");
+        add(10);
+        assert_eq!(items_vec_k(&store.conn).unwrap(), 10);
+        add(ITEMS_VEC_MAX_K);
+        let k = items_vec_k(&store.conn).unwrap();
+        assert!(full(&store) > ITEMS_VEC_MAX_K);
+        assert!(k > ITEMS_VEC_MAX_K, "still says more than the cap");
+        assert_eq!(k.min(ITEMS_VEC_MAX_K), full(&store).clamp(1, ITEMS_VEC_MAX_K));
+    }
+
+    /// Perf review item 20: every store connection caps the WAL left on disk after a checkpoint.
+    #[test]
+    fn a_store_caps_the_wal_kept_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("wal-limit.sqlite"), std::path::Path::new("")).unwrap();
+        let limit: i64 = store.conn.query_row("PRAGMA journal_size_limit", [], |r| r.get(0)).unwrap();
+        assert_eq!(limit, WAL_SIZE_LIMIT_BYTES);
+    }
+
     #[test]
     fn opening_a_store_twice_does_not_error_on_existing_capture_item_source_column() {
         let dir = tempfile::tempdir().unwrap();
@@ -13163,6 +13301,147 @@ mod tests {
         let items = store2.recent(10).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].source, Some("ax".to_string()));
+    }
+
+    fn raw_user_version(path: &std::path::Path) -> i64 {
+        let c = Connection::open(path).unwrap();
+        c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+    }
+
+    fn raw_trigger_exists(path: &std::path::Path, name: &str) -> bool {
+        let c = Connection::open(path).unwrap();
+        c.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = ?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+            > 0
+    }
+
+    #[test]
+    fn vectors_bind_as_blobs_and_old_json_rows_stay_readable() {
+        let store = Store::open_in_memory().unwrap();
+        let mut v = vec![0.0f32; EMBEDDING_DIM as usize];
+        v[0] = 1.0;
+        v[7] = -0.25;
+        assert_eq!(blob_to_embedding(&embedding_to_blob(&v)), v);
+        assert_eq!(embedding_to_blob(&v).len(), v.len() * 4);
+        // A row written the old way (JSON text) and one written as a blob are the same stored bytes.
+        let json = format!(
+            "[{}]",
+            v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")
+        );
+        store
+            .conn
+            .execute("INSERT INTO items_vec(rowid, embedding) VALUES (1, ?1)", params![json])
+            .unwrap();
+        store
+            .conn
+            .execute("INSERT INTO items_vec(rowid, embedding) VALUES (2, ?1)", params![embedding_to_blob(&v)])
+            .unwrap();
+        let stored: Vec<Vec<u8>> = store
+            .conn
+            .prepare("SELECT embedding FROM items_vec ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(stored[0], stored[1]);
+        assert_eq!(blob_to_embedding(&stored[0]), v);
+        // A blob query matches both rows at distance 0.
+        let hits: Vec<(i64, f64)> = store
+            .conn
+            .prepare("SELECT rowid, distance FROM items_vec WHERE embedding MATCH ?1 AND k = 2 ORDER BY distance")
+            .unwrap()
+            .query_map(params![embedding_to_blob(&v)], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|(_, d)| *d < 1e-6));
+    }
+
+    #[test]
+    fn optimize_runs_at_most_once_a_day() {
+        let store = Store::open_in_memory().unwrap();
+        let t0 = 1_000_000_000_000;
+        assert!(store.optimize_if_due(t0).unwrap(), "first call runs");
+        assert!(!store.optimize_if_due(t0 + 60_000).unwrap());
+        assert!(!store.optimize_if_due(t0 + OPTIMIZE_INTERVAL_MS - 1).unwrap());
+        assert!(store.optimize_if_due(t0 + OPTIMIZE_INTERVAL_MS).unwrap(), "a day later it runs again");
+        assert!(store.optimize_if_due(t0).unwrap(), "a clock that went backwards is treated as due");
+    }
+
+    #[test]
+    fn open_stamps_user_version_and_a_current_database_skips_the_migrations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stamp.sqlite");
+        assert_eq!(raw_user_version(&path), 0, "fresh file");
+        drop(Store::open(&path, std::path::Path::new("")).unwrap());
+        assert_eq!(raw_user_version(&path), Store::SCHEMA_STAMP);
+        assert!(raw_trigger_exists(&path, "items_vec_au"));
+
+        // Prove the second open does not run the schema code: remove a trigger that the
+        // schema batch always (re)creates, reopen, and it must stay removed.
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch("DROP TRIGGER items_vec_au").unwrap();
+        }
+        drop(Store::open(&path, std::path::Path::new("")).unwrap());
+        assert!(!raw_trigger_exists(&path, "items_vec_au"), "current db must skip init_schema");
+
+        // An older stamp (any other value) re-runs the migrations, repairs, and restamps.
+        {
+            let c = Connection::open(&path).unwrap();
+            c.pragma_update(None, "user_version", 12345).unwrap();
+        }
+        drop(Store::open(&path, std::path::Path::new("")).unwrap());
+        assert!(raw_trigger_exists(&path, "items_vec_au"));
+        assert_eq!(raw_user_version(&path), Store::SCHEMA_STAMP);
+    }
+
+    #[test]
+    fn an_existing_unstamped_database_is_migrated_on_open() {
+        // A database written by a build before the stamp existed has user_version 0 and old tables.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.sqlite");
+        drop(Store::open(&path, std::path::Path::new("")).unwrap());
+        {
+            let c = Connection::open(&path).unwrap();
+            c.pragma_update(None, "user_version", 0).unwrap();
+            c.execute_batch("DROP TABLE meeting_marker").unwrap();
+        }
+        drop(Store::open(&path, std::path::Path::new("")).unwrap());
+        let c = Connection::open(&path).unwrap();
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'meeting_marker'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn restart_recovery_still_runs_on_every_open_when_the_schema_is_current() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recover.sqlite");
+        drop(Store::open(&path, std::path::Path::new("")).unwrap());
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute(
+                "INSERT INTO jobs (job_type, payload_json, priority, not_before, attempts, content_hash, status, created_at_unix_ms, updated_at_unix_ms) \
+                 VALUES ('episode_summarize', NULL, 0, 0, 0, 'episode_summarize:1', 'running', 0, 5)",
+                [],
+            )
+            .unwrap();
+        }
+        assert_eq!(raw_user_version(&path), Store::SCHEMA_STAMP);
+        drop(Store::open(&path, std::path::Path::new("")).unwrap());
+        let c = Connection::open(&path).unwrap();
+        let status: String = c
+            .query_row("SELECT status FROM jobs WHERE content_hash = 'episode_summarize:1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(status, "pending");
     }
 
     #[test]
@@ -14273,6 +14552,7 @@ mod tests {
             store.conn.execute_batch(
                 "ALTER TABLE meeting DROP COLUMN away_outcome; ALTER TABLE meeting DROP COLUMN away_outcome_at_unix_ms;",
             ).unwrap();
+            store.conn.pragma_update(None, "user_version", 0).unwrap();
             id
         };
         let store = Store::open(&path, std::path::Path::new("")).unwrap();
@@ -17471,6 +17751,36 @@ mod tests {
     }
 
     #[test]
+    fn routine_run_exists_between_counts_any_origin_but_not_failed_runs_or_other_days() {
+        let store = Store::open_in_memory().unwrap();
+        store.seed_builtin_routines().unwrap();
+        let eod = store.list_routines().unwrap().into_iter().find(|r| r.template == RoutineTemplate::EodRecap).unwrap();
+        let (start, end) = (1_000_000, 2_000_000);
+        assert!(!store.routine_run_exists_between(eod.id, start, end).unwrap());
+        // A failed run ("left for your computer") is not a recap.
+        store
+            .insert_routine_run(&NewRoutineRun { routine_id: eod.id, ran_at_unix_ms: 1_500_000, status: RunStatus::Failed, output_summary: "x".into(), output_json: "{}".into() })
+            .unwrap();
+        assert!(!store.routine_run_exists_between(eod.id, start, end).unwrap());
+        // Nor is a run on the next day (the end is exclusive).
+        store
+            .insert_routine_run(&NewRoutineRun { routine_id: eod.id, ran_at_unix_ms: end, status: RunStatus::Success, output_summary: "x".into(), output_json: "{}".into() })
+            .unwrap();
+        assert!(!store.routine_run_exists_between(eod.id, start, end).unwrap());
+        // A run another device made counts.
+        store
+            .apply_synced_routine_run(
+                "other-device",
+                &AppliedRoutineRun { source_run_id: 1, template: "eod_recap".into(), ran_at_unix_ms: start, status: RunStatus::Success, output_summary: "y".into(), output_json: "{}".into() },
+            )
+            .unwrap();
+        assert!(store.routine_run_exists_between(eod.id, start, end).unwrap());
+        // Another routine's run does not.
+        let brief = store.list_routines().unwrap().into_iter().find(|r| r.template == RoutineTemplate::DailyBrief).unwrap();
+        assert!(!store.routine_run_exists_between(brief.id, start, end).unwrap());
+    }
+
+    #[test]
     fn search_routine_runs_matches_output_summary_case_insensitively() {
         let store = Store::open_in_memory().unwrap();
         let routine_id = store
@@ -17603,6 +17913,7 @@ mod tests {
                  ALTER TABLE routine_run DROP COLUMN pending_action_json;",
             )
             .unwrap();
+            conn.pragma_update(None, "user_version", 0).unwrap();
             // Guard the fixture itself: if a future schema change made these drops
             // silently no-op, this test would pass without ever exercising the migration.
             let columns: Vec<String> = {
@@ -19100,7 +19411,7 @@ mod tests {
                 "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
                 params![
                     item_id,
-                    embedding_to_json(&vec![0.0; EMBEDDING_DIM as usize])
+                    embedding_to_blob(&vec![0.0; EMBEDDING_DIM as usize])
                 ],
             )
             .unwrap();
@@ -19473,7 +19784,7 @@ mod tests {
                 "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
                 params![
                     item_id,
-                    embedding_to_json(&vec![0.0; EMBEDDING_DIM as usize])
+                    embedding_to_blob(&vec![0.0; EMBEDDING_DIM as usize])
                 ],
             )
             .unwrap();

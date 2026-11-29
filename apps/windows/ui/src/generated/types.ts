@@ -2588,8 +2588,20 @@ export interface LiveTranscriptLine {
  * via the `definition` "LiveTranscriptView".
  */
 export interface LiveTranscriptView {
+  /**
+   * True when `lines` holds only what is new since `afterId`; false when it is the whole transcript.
+   */
+  delta: boolean;
   enabled: boolean;
+  /**
+   * The whole transcript, or, when `delta` is true, only the lines after the cursor the caller passed.
+   */
   lines: LiveTranscriptLine[];
+  /**
+   * How many lines the whole transcript holds now. A caller whose own count plus a delta does not add up
+   * to this missed a change (a trim, a clear) and asks again without a cursor.
+   */
+  total: number;
 }
 /**
  * The small local model behind Ask (W-1.3).
@@ -4387,6 +4399,12 @@ export interface WorkspaceView {
    */
   summaryFallback?: SummaryFallbackView | null;
   summaryIsEdited: boolean;
+  /**
+   * The model that wrote the summary on screen and where it ran, as stored on the meeting.
+   * The note's feedback answer is logged with them.
+   */
+  summaryModel?: string | null;
+  summaryProvider?: string | null;
   /**
    * Why this finished meeting has no transcript, when its last run said so: it failed, or
    * it heard nothing. The page shows it with Transcribe again (the Mac's #530).

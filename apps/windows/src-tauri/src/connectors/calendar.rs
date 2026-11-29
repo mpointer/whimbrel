@@ -373,8 +373,12 @@ impl CalendarService {
         let mut acted_on: std::collections::HashSet<String> = prompted.keys().cloned().collect();
         let mut last_poll = std::time::Instant::now() - POLL;
         let mut first = true;
+        crate::meetings::perf::background_thread();
         loop {
-            std::thread::sleep(TRIGGER_CHECK);
+            // Held while the PC is locked, asleep or on the screen saver; one poll as the person comes back.
+            if crate::away::sleep(TRIGGER_CHECK) == crate::away::Wake::Returned {
+                last_poll = std::time::Instant::now() - POLL;
+            }
             if last_poll.elapsed() >= POLL {
                 last_poll = std::time::Instant::now();
                 self.poll(first);

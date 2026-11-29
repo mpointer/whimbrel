@@ -12,10 +12,11 @@ import { joinLines, statusRows, type StatusRowSpec } from "./StatusSectionModel"
 const REFRESH_MS = 15_000;
 
 /** The rows, drawn from lines already built. No state, so a test can call it and read what it returns. */
-export function StatusRows(props: { rows: readonly StatusRowSpec[] } & Pick<SectionProps, "onSection" | "onOpenAutomations">) {
-  const { rows, onSection, onOpenAutomations } = props;
+export function StatusRows(props: { rows: readonly StatusRowSpec[]; version?: string | null } & Pick<SectionProps, "onSection" | "onOpenAutomations">) {
+  const { rows, version, onSection, onOpenAutomations } = props;
   return (
-    <WSettingsCard title={t("Overview")} headingLevel={3} description={t("Each row opens the place where it is changed.")}>
+    <>
+    <WSettingsCard title={t("Status")} headingLevel={3} description={t("Each row opens the place where it is changed.")}>
       {rows.map((row) => (
         <WSettingsLinkRow
           key={row.key}
@@ -26,6 +27,9 @@ export function StatusRows(props: { rows: readonly StatusRowSpec[] } & Pick<Sect
         />
       ))}
     </WSettingsCard>
+    {/* P2: the version is on Overview, in plain words, not only inside the Updates row. */}
+    {version ? <p className="rs-version">{t("Whimbrel {version}", { version })}</p> : null}
+    </>
   );
 }
 
@@ -67,5 +71,5 @@ export function StatusSection({ onSection, onOpenAutomations }: SectionProps) {
   }, []);
 
   const rows = statusRows({ sync, devices, status, ai, retention, version, ready, check, host, lastRun, whimbrel, now, locale });
-  return <StatusRows rows={rows} onSection={onSection} onOpenAutomations={onOpenAutomations} />;
+  return <StatusRows rows={rows} version={version} onSection={onSection} onOpenAutomations={onOpenAutomations} />;
 }

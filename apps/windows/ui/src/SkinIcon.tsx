@@ -12,14 +12,16 @@ export const TAB_ICON: Record<TabId, IconRole | null> = {
   topics: null,
   conversations: null,
   automations: "routines",
+  integrations: null,
   settings: "settings",
 };
 
-/** A tab's icon: its skin role's, or the fixed tag for Topics. */
+/** A tab's icon: its skin role's, or a fixed glyph (Topics a tag, Conversations bubbles, Integrations a link). */
 export function TabIcon({ id }: { id: TabId }) {
   const role = TAB_ICON[id];
   if (role) return <SkinIcon role={role} />;
-  const tag = ICON_TABLE.find((e) => e.symbol === (id === "conversations" ? "bubble.left.and.bubble.right" : "tag"));
+  const symbol = id === "conversations" ? "bubble.left.and.bubble.right" : id === "integrations" ? "link" : "tag";
+  const tag = ICON_TABLE.find((e) => e.symbol === symbol);
   return (
     <span className="skin-icon" style={{ fontFamily: ICON_FONT }} aria-hidden="true">
       {tag ? String.fromCodePoint(tag.fluent) : ""}
@@ -37,13 +39,15 @@ export function SkinIcon({ role }: { role: IconRole }) {
   );
 }
 
-/** The skin's header image and header band, above every top-level screen and outside its scrolling. A skin
- *  with neither (Whimbrel, High Contrast) adds nothing. */
-export function SkinHeader() {
+/** The skin's header band above every top-level screen, and its header image on Home only (`image`): a working screen (a note, a
+ *  list, a chat) gets the window back, so it has the band (at most 12 px) and no image, never more than 56 px in all. The Memory
+ *  control, the recording state, the recording notice and the exclusion settings are not skin decoration and are not touched here.
+ *  A skin with neither (Whimbrel, High Contrast) adds nothing. */
+export function SkinHeader({ image = false }: { image?: boolean }) {
   const { skin, imagery } = useSkin();
   return (
     <div className="skin-header">
-      <SkinImage imagery={imagery} skinId={skin.id} placement="header" />
+      {image ? <SkinImage imagery={imagery} skinId={skin.id} placement="header" /> : null}
       <div className="skin-band" aria-hidden="true" />
     </div>
   );

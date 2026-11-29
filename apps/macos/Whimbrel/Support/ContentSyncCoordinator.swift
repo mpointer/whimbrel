@@ -59,6 +59,12 @@ final class ContentSyncCoordinator: ObservableObject {
     private var lastResumeAttemptAt: Date?
     private var healthTask: Task<Void, Never>?
     private var wakeSubscription: AnyCancellable?
+    private var activationSubscription: AnyCancellable?
+    /// The loop's wait between rounds, while it waits: cancelling it starts the next round now.
+    private var loopWait: Task<Void, Never>?
+    /// A local write landed while a round ran: the loop skips its wait once.
+    private var roundWantedSoon = false
+    private var writeRoundScheduled = false
     private var backlogRefreshInFlight = false
 
     private static let everSyncedKey = "com.mpointer.kestrel.contentSyncEverSynced"
@@ -145,6 +151,11 @@ final class ContentSyncCoordinator: ObservableObject {
                 }
             }
         startHealthChecks()
+        activationSubscription = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.appBecameActive() }
+            }
+        CoreMemoryStore.afterLocalWrite = { [weak self] in self?.noteLocalWrite() }
     }
 
     /// Starts the loop unless one is running. Use `restartPeriodicSync` to replace a stuck one.
@@ -156,10 +167,71 @@ final class ContentSyncCoordinator: ObservableObject {
             await self?.syncState.refreshDevices()
             while !Task.isCancelled {
                 await self?.syncNow()
-                let failures = self?.consecutiveFailures ?? 0
-                let more = self?.moreToPull ?? false
-                try? await Task.sleep(nanoseconds: SyncTiming.nextDelaySeconds(consecutiveFailures: failures, moreToPull: more) * 1_000_000_000)
+                await self?.waitForNextRound(unit: Double.random(in: 0..<1))
             }
+        }
+    }
+
+    /// Idle or on battery (perf review item 41): rounds come every 5 minutes instead of every minute.
+    var isQuiet: () -> Bool = { PowerIdleGate.syncIsQuiet() }
+    /// The loop's sleep; tests replace it.
+    var sleepSeconds: (UInt64) async -> Bool = { seconds in (try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)) != nil }
+
+    /// The loop's wait, one task however many slices it sleeps in, so `nudge` ends all of it. It is
+    /// skipped once when a local write landed during the round.
+    func waitForNextRound(unit: Double) async {
+        if roundWantedSoon {
+            roundWantedSoon = false
+            return
+        }
+        let failures = consecutiveFailures, more = moreToPull
+        let wait = Task<Void, Never> { @MainActor [weak self] in
+            var elapsed: UInt64 = 0
+            while !Task.isCancelled, let self {
+                let slice = SyncTiming.nextWaitSlice(elapsed: elapsed, consecutiveFailures: failures, moreToPull: more,
+                                                     quiet: self.isQuiet(), unit: unit)
+                guard slice > 0, await self.sleepSeconds(slice) else { return }
+                elapsed += slice
+            }
+        }
+        loopWait = wait
+        await withTaskCancellationHandler { await wait.value } onCancel: { wait.cancel() }
+        if loopWait == wait { loopWait = nil }
+    }
+
+    /// Starts the next round now when the loop is waiting. Does nothing when a round is running (it
+    /// asks for another one only for a local write) or when the loop is not running.
+    func nudge(afterLocalWrite: Bool) {
+        if let loopWait {
+            loopWait.cancel()
+        } else if afterLocalWrite, roundInFlight {
+            roundWantedSoon = true
+        }
+    }
+
+    /// The app became active (the user came back): sync now instead of up to a minute later.
+    func appBecameActive(now: Date = Date()) {
+        guard periodicTask != nil,
+              SyncTiming.activationRoundAllowed(now: now, lastRoundFinishedAt: lastRoundFinishedAt, consecutiveFailures: consecutiveFailures) else { return }
+        log.log("sync on activation")
+        nudge(afterLocalWrite: false)
+    }
+
+    /// Something was written here that sync sends. The first write starts a round a few seconds later;
+    /// writes in that wait join it. Safe to call from any thread.
+    nonisolated func noteLocalWrite() {
+        Task { @MainActor in self.scheduleWriteRound() }
+    }
+
+    private func scheduleWriteRound() {
+        guard periodicTask != nil, !writeRoundScheduled,
+              let delay = SyncTiming.writeRoundDelay(now: Date(), lastRoundFinishedAt: lastRoundFinishedAt, consecutiveFailures: consecutiveFailures) else { return }
+        writeRoundScheduled = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self else { return }
+            self.writeRoundScheduled = false
+            self.nudge(afterLocalWrite: true)
         }
     }
 

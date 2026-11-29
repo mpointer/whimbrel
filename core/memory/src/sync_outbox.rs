@@ -167,6 +167,48 @@ pub fn recent_sync_rounds(conn: &Connection, limit: i64) -> rusqlite::Result<Vec
     rows.collect()
 }
 
+static LOCAL_WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many outbox operations this process has queued so far (every local write that content
+/// sync sends queues one). A shell reads it, without touching the database, to see that
+/// something new is waiting to be sent and start a round soon instead of at the next interval.
+pub fn local_write_count() -> u64 {
+    LOCAL_WRITES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+thread_local! {
+    static COUNT_PAUSED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// While alive, outbox operations queued on this thread are not counted by [`local_write_count`].
+/// A sync round holds it: rows applied from other devices must not read as something to send.
+pub struct LocalWriteCountPaused(());
+
+impl LocalWriteCountPaused {
+    pub fn new() -> Self {
+        COUNT_PAUSED.with(|c| c.set(c.get() + 1));
+        LocalWriteCountPaused(())
+    }
+}
+
+impl Default for LocalWriteCountPaused {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for LocalWriteCountPaused {
+    fn drop(&mut self) {
+        COUNT_PAUSED.with(|c| c.set(c.get().saturating_sub(1)));
+    }
+}
+
+fn count_local_write() {
+    if COUNT_PAUSED.with(|c| c.get()) == 0 {
+        LOCAL_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Must be called inside the caller's mutation transaction — never a standalone commit.
 pub(crate) fn enqueue_outbox_tx(
     tx: &Transaction<'_>,
@@ -174,6 +216,7 @@ pub(crate) fn enqueue_outbox_tx(
     now_unix_ms: i64,
 ) -> rusqlite::Result<String> {
     let operation_id = new_operation_id();
+    count_local_write();
     tx.execute(
         "INSERT INTO sync_outbox (
              operation_id, device_id, local_seq, row_type, aggregate_type, aggregate_id,
@@ -319,7 +362,8 @@ pub fn acknowledge_outbox_operation(
              lease_expires_at_unix_ms = NULL,
              last_error_code = NULL,
              last_error_message = NULL,
-             updated_at_unix_ms = ?2
+             updated_at_unix_ms = ?2,
+             payload_json = CASE WHEN row_type IN (?7, ?8) THEN '' ELSE payload_json END
          WHERE operation_id = ?4 AND state = ?5 AND lease_owner = ?6",
         params![
             OUTBOX_DELIVERED,
@@ -328,9 +372,28 @@ pub fn acknowledge_outbox_operation(
             operation_id,
             OUTBOX_LEASED,
             worker_id,
+            PAYLOAD_DROPPED_ON_DELIVERY[0],
+            PAYLOAD_DROPPED_ON_DELIVERY[1],
         ],
     )?;
     Ok(affected == 1)
+}
+
+/// Row types whose payload is emptied once delivered (perf review item 36): a meeting and its transcript
+/// lines, most of the outbox's size. Every later lookup of a delivered row of these types (a forget, a
+/// retention delete, the meeting-row snapshot) goes by `aggregate_id`, never by its payload. Other types
+/// keep theirs: a client delete reads a derived row's text, and a topic forget its `topic_key` or
+/// `source_key`, to find the relay copy it must delete.
+pub const PAYLOAD_DROPPED_ON_DELIVERY: [&str; 2] = [crate::OUTBOX_ROW_TYPE_MEETING, crate::OUTBOX_ROW_TYPE_ITEMS];
+
+/// Empties the payload of delivered rows of [`PAYLOAD_DROPPED_ON_DELIVERY`] that still hold one (delivered
+/// before payloads were dropped on delivery). Returns how many were emptied.
+pub fn drop_delivered_payloads(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE sync_outbox SET payload_json = '' \
+         WHERE row_type IN (?1, ?2) AND state = ?3 AND payload_json <> ''",
+        params![PAYLOAD_DROPPED_ON_DELIVERY[0], PAYLOAD_DROPPED_ON_DELIVERY[1], OUTBOX_DELIVERED],
+    )
 }
 
 /// Do not delete on error. A retryable error releases the row back to pending with a
@@ -438,6 +501,31 @@ mod tests {
 
     /// SYNC-003: commit succeeds, so the operation is durably pending for a later
     /// dispatcher to reclaim (simulated here by directly reading it back).
+    #[test]
+    fn a_sync_round_pauses_the_local_write_count_on_its_thread_only() {
+        let mut conn = setup();
+        let before = local_write_count();
+        {
+            let _paused = LocalWriteCountPaused::new();
+            let tx = conn.transaction().unwrap();
+            enqueue_outbox_tx(&tx, sample_op(1), 1000).unwrap();
+            tx.commit().unwrap();
+            assert!(COUNT_PAUSED.with(|c| c.get()) > 0);
+        }
+        assert_eq!(COUNT_PAUSED.with(|c| c.get()), 0, "dropping the guard counts again");
+        let tx = conn.transaction().unwrap();
+        enqueue_outbox_tx(&tx, sample_op(2), 1001).unwrap();
+        tx.commit().unwrap();
+        // Other tests enqueue on their own threads at the same time, so only a lower bound holds:
+        // the paused enqueue is not in it, the unpaused one is.
+        assert!(local_write_count() > before);
+        // On another thread the pause is not in force.
+        let paused = LocalWriteCountPaused::new();
+        let other = std::thread::spawn(|| COUNT_PAUSED.with(|c| c.get())).join().unwrap();
+        assert_eq!(other, 0);
+        drop(paused);
+    }
+
     #[test]
     fn enqueue_is_durable_once_committed() {
         let mut conn = setup();

@@ -997,6 +997,9 @@ struct CoreRoutingConfig: Encodable {
     var streamedOllamaModel: String = ""
     /// That Ollama's base URL; "" is core's default, http://localhost:11434.
     var streamedOllamaBaseUrl: String = ""
+    /// The calendar a schedule question ("what do I have tomorrow?") is answered from, set per Ask by
+    /// `AppState.askCalendarSnapshot`. Nil leaves the Ask as it was (core/llm calendar_ask).
+    var calendar: CoreAskCalendar? = nil
 
     /// Cents per 1K tokens, in and out, as core's price table counts.
     struct Price: Codable, Equatable {
@@ -1018,7 +1021,8 @@ struct CoreRoutingConfig: Encodable {
             whimbrelIdToken: whimbrelIdToken, whimbrelDeviceKey: whimbrelDeviceKey,
             ollamaModel: ollamaModel,
             googleAiBillingConfirmed: googleAiBillingConfirmed, remoteOllamaGoogleData: remoteOllamaGoogleData,
-            streamedOllamaModel: streamedOllamaModel, streamedOllamaBaseUrl: streamedOllamaBaseUrl
+            streamedOllamaModel: streamedOllamaModel, streamedOllamaBaseUrl: streamedOllamaBaseUrl,
+            calendar: calendar
         )
     }
 
@@ -1036,7 +1040,8 @@ struct CoreRoutingConfig: Encodable {
             whimbrelIdToken: whimbrelIdToken, whimbrelDeviceKey: whimbrelDeviceKey,
             ollamaModel: ollamaModel,
             googleAiBillingConfirmed: googleAiBillingConfirmed, remoteOllamaGoogleData: remoteOllamaGoogleData,
-            streamedOllamaModel: streamedOllamaModel, streamedOllamaBaseUrl: streamedOllamaBaseUrl
+            streamedOllamaModel: streamedOllamaModel, streamedOllamaBaseUrl: streamedOllamaBaseUrl,
+            calendar: calendar
         )
     }
 
@@ -1067,6 +1072,66 @@ struct CoreRoutingConfig: Encodable {
         case remoteOllamaGoogleData = "remote_ollama_google_data"
         case streamedOllamaModel = "streamed_ollama_model"
         case streamedOllamaBaseUrl = "streamed_ollama_base_url"
+        case calendar
+    }
+}
+
+/// The calendar one Ask carries so core can answer a schedule question ("what meetings do I have
+/// tomorrow?") from it: the events Today shows, from a little before now to the end of the week window,
+/// as the `calendar` object of the routing JSON (core/api routing `parse_calendar`).
+struct CoreAskCalendar: Encodable, Equatable {
+    /// A calendar is connected and was read (EventKit access, or a connected Google account).
+    var connected: Bool
+    /// The events cover `[fromUnixMs, untilUnixMs)`: a quiet stretch inside it is a free one.
+    var fromUnixMs: Int64
+    var untilUnixMs: Int64
+    var events: [Event]
+    /// How to connect a calendar, in the user's words (core says it when none is connected).
+    var connectHint: String
+    /// Some events are only the meetings (Google, synced): core then says "meetings" and never calls a time free.
+    var meetingsOnly: Bool
+
+    struct Event: Encodable, Equatable {
+        var id: String
+        var title: String
+        var startUnixMs: Int64
+        var endUnixMs: Int64
+        var allDay: Bool
+        var attendees: [String]
+        var link: String
+        /// "google" for the Google connector (Limited Use data in core), "eventkit" otherwise.
+        var source: String
+
+        enum CodingKeys: String, CodingKey {
+            case id, title, attendees, link, source
+            case startUnixMs = "start_unix_ms"
+            case endUnixMs = "end_unix_ms"
+            case allDay = "all_day"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case connected, events
+        case fromUnixMs = "from_unix_ms"
+        case untilUnixMs = "until_unix_ms"
+        case connectHint = "connect_hint"
+        case meetingsOnly = "meetings_only"
+    }
+
+    /// `meetings` (already merged and deduped the way Today shows them) as one Ask's calendar. Events that
+    /// repeat an id and start are listed once.
+    static func make(meetings: [QualifyingMeeting], connected: Bool, meetingsOnly: Bool, from: Date, until: Date, connectHint: String) -> CoreAskCalendar {
+        func ms(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+        var seen = Set<String>()
+        let events = meetings.compactMap { m -> Event? in
+            guard seen.insert("\(m.id)#\(ms(m.startDate))").inserted else { return nil }
+            return Event(
+                id: m.id, title: m.title, startUnixMs: ms(m.startDate), endUnixMs: ms(m.endDate), allDay: m.isAllDay,
+                attendees: m.attendees, link: m.conferenceLink?.url.absoluteString ?? "",
+                source: m.source == .googleCalendar ? "google" : "eventkit"
+            )
+        }
+        return CoreAskCalendar(connected: connected, fromUnixMs: ms(from), untilUnixMs: ms(until), events: events, connectHint: connectHint, meetingsOnly: meetingsOnly)
     }
 }
 
@@ -2339,6 +2404,10 @@ final class CoreMemoryStore {
     /// post budget notices. Nil in tests. `nonisolated(unsafe)`: set once on the main thread at
     /// launch, before any governed call can run, and only read after that.
     nonisolated(unsafe) static var afterGovernedCall: (() -> Void)?
+    /// Runs after a write that content sync should send (a meeting, its notes, transcript rows, calendar
+    /// items, an ingest), on the caller's thread. `ContentSyncCoordinator` uses it to start a round a few
+    /// seconds later instead of waiting for the next minute. Set once on the main thread at launch.
+    nonisolated(unsafe) static var afterLocalWrite: (() -> Void)?
 
     private let handle: OpaquePointer
     /// The database key this store was opened with (`openKeyed`), nil for a plain store.
@@ -2739,6 +2808,7 @@ final class CoreMemoryStore {
             }
         }) else { return nil }
         defer { whimbrel_core_free_string(json) }
+        Self.afterLocalWrite?()
         return decode(json)
     }
 
@@ -3899,7 +3969,9 @@ final class CoreMemoryStore {
     /// Autosaves the During-state live note field. Returns whether the write succeeded.
     @discardableResult
     func savePersonalNotes(meetingId: Int64, notes: String, nowUnixMs: Int64) -> Bool {
-        notes.withCString { whimbrel_memory_save_meeting_personal_notes(handle, meetingId, $0, nowUnixMs) }
+        let ok = notes.withCString { whimbrel_memory_save_meeting_personal_notes(handle, meetingId, $0, nowUnixMs) }
+        if ok { Self.afterLocalWrite?() }
+        return ok
     }
 
     /// Writes structured overrides for Summary/Decisions/Open-questions. Pass nil for
@@ -3919,7 +3991,9 @@ final class CoreMemoryStore {
         }
         let overrides = Overrides(summaryEdited: summaryEdited, decisionsEdited: decisionsEdited, openQuestionsEdited: openQuestionsEdited)
         guard let json = try? JSONEncoder().encode(overrides), let jsonString = String(data: json, encoding: .utf8) else { return false }
-        return jsonString.withCString { whimbrel_memory_save_meeting_note_overrides(handle, meetingId, $0, nowUnixMs) }
+        let ok = jsonString.withCString { whimbrel_memory_save_meeting_note_overrides(handle, meetingId, $0, nowUnixMs) }
+        if ok { Self.afterLocalWrite?() }
+        return ok
     }
 
     /// "Replace editable draft" -- discards structured overrides, keeps personal notes.
@@ -3996,7 +4070,9 @@ final class CoreMemoryStore {
     func insertTranscriptSegments(meetingId: Int64, segments: [NewTranscriptSegmentInput]) -> Bool {
         guard let segmentsJSON = try? JSONEncoder().encode(segments),
               let segmentsString = String(data: segmentsJSON, encoding: .utf8) else { return false }
-        return segmentsString.withCString { whimbrel_memory_insert_transcript_segments(handle, meetingId, $0) }
+        let ok = segmentsString.withCString { whimbrel_memory_insert_transcript_segments(handle, meetingId, $0) }
+        if ok { Self.afterLocalWrite?() }
+        return ok
     }
 
     /// docs/superpowers/specs/2026-08-07-items-schema-migration-design.md: upserts
@@ -4007,7 +4083,9 @@ final class CoreMemoryStore {
         guard !items.isEmpty else { return true }
         guard let itemsJSON = try? JSONEncoder().encode(items),
               let itemsString = String(data: itemsJSON, encoding: .utf8) else { return false }
-        return itemsString.withCString { whimbrel_memory_upsert_calendar_event_items(handle, $0) }
+        let ok = itemsString.withCString { whimbrel_memory_upsert_calendar_event_items(handle, $0) }
+        if ok { Self.afterLocalWrite?() }
+        return ok
     }
 
     /// Tells core everything `source`/`account` shows in [windowStart, windowEnd): what is listed
@@ -4378,6 +4456,11 @@ final class CoreMemoryStore {
         guard let out = whimbrel_store_space_json(handle) else { return nil }
         defer { whimbrel_core_free_string(out) }
         return try? JSONDecoder().decode(CoreDbSpace.self, from: Data(String(cString: out).utf8))
+    }
+
+    /// Whether core would find a compaction worth it now (two pragmas, no rewrite). Call on `accessQueue`.
+    func worthCompacting() -> Bool {
+        whimbrel_store_worth_compacting(handle)
     }
 
     /// Compacts the database when core says it's worth it (or `forced`) and the volume can hold
@@ -5750,7 +5833,7 @@ struct CoreMeetingEndState: Codable, Equatable {
 /// How long work waits on `CoreMemoryStore.accessQueue` before it runs. Every call into
 /// the store shares that one serial queue, and some (meeting summaries, routine runs,
 /// episode and thread summaries, title generation) hold it while waiting on an AI
-/// provider. Once a second this enqueues an empty job and records how long it waited;
+/// provider. Every 5 seconds this enqueues an empty job and records how long it waited;
 /// once a minute it logs `[queue-wait] jobs= p50_ms= p95_ms= max_ms=`, the same shape as
 /// Windows' `store queue wait` line. That data decides whether the Mac needs a second
 /// store connection for slow calls, as Windows added in #164. A probe still waiting
@@ -5762,12 +5845,15 @@ enum AccessQueueWaitProbe {
     private static var waitsMs: [Double] = []
     private static var inFlight = false
     private static var lastLog = Date()
+    static let probeInterval: Double = 5
 
     static func start() {
         queue.async {
             guard timer == nil else { return }
             let source = DispatchSource.makeTimerSource(queue: queue)
-            source.schedule(deadline: .now() + 1, repeating: 1)
+            // Every 5 s with leeway, not every second: a minute still gives about 12 samples, and a
+            // long hold still shows as one large wait (perf review item 7).
+            source.schedule(deadline: .now() + probeInterval, repeating: probeInterval, leeway: .seconds(1))
             source.setEventHandler(handler: tick)
             source.resume()
             timer = source
@@ -5848,6 +5934,19 @@ final class CoreLiveTranscriber {
         guard let code = whimbrel_live_transcriber_language(handle) else { return nil }
         defer { whimbrel_core_free_string(code) }
         return String(cString: code)
+    }
+
+    /// A whole 16 kHz mono WAV in `language` (nil detects) on this already-loaded model. Does not
+    /// use or change the language `setLanguage` holds.
+    func transcribeWav(wavPath: URL, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
+        struct Result: Decodable { let segments: [CoreTranscriptSegment]; let language: String? }
+        guard let json = wavPath.path.withCString({ wav in
+            (language.map { $0.withCString { whimbrel_transcriber_transcribe_wav_lang(handle, wav, $0) } }
+                ?? whimbrel_transcriber_transcribe_wav_lang(handle, wav, nil))
+        }) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        guard let r = try? JSONDecoder().decode(Result.self, from: Data(String(cString: json).utf8)) else { return nil }
+        return (r.segments, r.language)
     }
 
     /// The segments JSON (timestamps offset by `startOffsetCs`), or nil on failure.

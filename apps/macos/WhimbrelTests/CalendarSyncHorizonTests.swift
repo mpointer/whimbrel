@@ -211,3 +211,116 @@ final class CalendarSyncHorizonTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), ["a"])
     }
 }
+
+/// Ask answers schedule questions from the calendar Today holds: every Ask carries the events (EventKit and
+/// the Google connector, deduped the way Today does) in its routing JSON, and core answers from them.
+final class AskCalendarTests: XCTestCase {
+    private func meeting(id: String, title: String, start: Date, source: MeetingSource = .calendar, attendees: [String] = ["Ann Lee"]) -> QualifyingMeeting {
+        QualifyingMeeting(
+            id: id, title: title, startDate: start, endDate: start.addingTimeInterval(1800),
+            attendees: attendees, conferenceLink: nil, source: source, appBundleID: nil, organizerEmail: nil, organizerName: nil, selfIsOrganizer: false, selfResponse: nil
+        )
+    }
+
+    private func routing(_ calendar: CoreAskCalendar?) -> CoreRoutingConfig {
+        CoreRoutingConfig(
+            anthropicKey: nil, openaiKey: nil, googleKey: nil, typesafeKey: nil, userDailyCapCents: nil, globalDailyCapCents: nil,
+            sensitive: false, preferredProvider: "ollama", preferredModel: "", customInstructions: "",
+            dailyDigestInstructions: "", weeklyDigestInstructions: "", calendar: calendar
+        )
+    }
+
+    /// Tomorrow at `hour` o'clock, local time.
+    private func tomorrow(at hour: Int) -> Date {
+        let cal = Calendar.current
+        let day = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
+        return cal.date(bySettingHour: hour, minute: 0, second: 0, of: day)!
+    }
+
+    func testTheSnapshotHoldsTodayAndTheWeekOnceEachAndMarksTheGoogleConnector() throws {
+        let now = Date()
+        let standup = meeting(id: "ek-1", title: "Standup", start: tomorrow(at: 9))
+        let twin = meeting(id: "ek-1", title: "Standup", start: tomorrow(at: 9))
+        let review = meeting(id: "g-1", title: "Design review", start: tomorrow(at: 14), source: .googleCalendar)
+        let snapshot = AppState.askCalendar(eventKit: [standup], others: [twin, review], connected: true, meetingsOnly: true, now: now, connectHint: "Connect one.")
+        XCTAssertTrue(snapshot.meetingsOnly)
+        XCTAssertEqual(snapshot.events.map(\.title), ["Standup", "Design review"])
+        XCTAssertEqual(snapshot.events.map(\.source), ["eventkit", "google"])
+        XCTAssertTrue(snapshot.connected)
+        XCTAssertEqual(snapshot.fromUnixMs, Int64((now.addingTimeInterval(-15 * 60).timeIntervalSince1970 * 1000).rounded()))
+        let until = CalendarService.weekWindow(now: now).upperBound
+        XCTAssertEqual(snapshot.untilUnixMs, Int64((until.timeIntervalSince1970 * 1000).rounded()))
+    }
+
+    func testSoloAndAllDayEventsAreSentAndDeclinedOnesAreNot() {
+        let solo = meeting(id: "solo", title: "Dentist", start: tomorrow(at: 15), attendees: [])
+        var allDay = meeting(id: "all", title: "Offsite", start: Calendar.current.startOfDay(for: tomorrow(at: 9)))
+        allDay.isAllDay = true
+        let declined = QualifyingMeeting(
+            id: "d", title: "Skipped", startDate: tomorrow(at: 11), endDate: tomorrow(at: 12), attendees: ["Bo"], conferenceLink: nil,
+            source: .googleCalendar, appBundleID: nil, organizerEmail: nil, organizerName: nil, selfIsOrganizer: false, selfResponse: .declined
+        )
+        let snapshot = AppState.askCalendar(eventKit: [solo, allDay], others: [declined], connected: true, meetingsOnly: false, now: Date(), connectHint: "x")
+        XCTAssertEqual(snapshot.events.map(\.title), ["Offsite", "Dentist"])
+        XCTAssertEqual(snapshot.events.map(\.allDay), [true, false])
+        XCTAssertEqual(snapshot.events.last?.attendees, [])
+    }
+
+    func testTheRoutingJSONCarriesTheCalendarOnlyWhenOneIsSet() throws {
+        let snapshot = CoreAskCalendar.make(
+            meetings: [meeting(id: "a", title: "Standup", start: tomorrow(at: 9), source: .googleCalendar)],
+            connected: true, meetingsOnly: false, from: Date(), until: Date().addingTimeInterval(86_400 * 7), connectHint: "Connect one."
+        )
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(routing(snapshot))) as? [String: Any])
+        let calendar = try XCTUnwrap(json["calendar"] as? [String: Any])
+        XCTAssertEqual(calendar["connected"] as? Bool, true)
+        XCTAssertEqual(calendar["connect_hint"] as? String, "Connect one.")
+        let events = try XCTUnwrap(calendar["events"] as? [[String: Any]])
+        XCTAssertEqual(events.first?["title"] as? String, "Standup")
+        XCTAssertEqual(events.first?["source"] as? String, "google")
+        XCTAssertNotNil(events.first?["start_unix_ms"])
+        // Every copy of a routing config keeps it.
+        XCTAssertEqual(routing(snapshot).localOnly().calendar, snapshot)
+        XCTAssertEqual(routing(snapshot).withTypesafeKey("k").calendar, snapshot)
+        let bare = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(routing(nil))) as? [String: Any])
+        XCTAssertNil(bare["calendar"])
+    }
+
+    /// The whole path through the real core: the events passed in are what the prompt lists, and an empty
+    /// day and a missing calendar get their short instructions.
+    func testCoreAnswersFromTheEventsPassedIn() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try XCTUnwrap(CoreMemoryStore(path: dir.appendingPathComponent("test.sqlite"), modelsDir: nil))
+        let now = Date()
+        let query = "what meetings do I have tomorrow?"
+        func prompt(_ calendar: CoreAskCalendar?) throws -> String {
+            let prepared = try XCTUnwrap(store.prepareAsk(query, routing: routing(calendar)))
+            let data = try prepared.get()
+            _ = store.discardAsk(prepareId: data.prepareId)
+            return data.prompt
+        }
+
+        let busy = AppState.askCalendar(
+            eventKit: [meeting(id: "ek-1", title: "Zebra planning sync", start: tomorrow(at: 9), attendees: ["Ann Lee"])], others: [],
+            connected: true, meetingsOnly: false, now: now, connectHint: "x"
+        )
+        let listed = try prompt(busy)
+        XCTAssertTrue(listed.contains("YOUR CALENDAR") && listed.contains("Zebra planning sync") && listed.contains("Ann Lee"), listed)
+
+        let empty = AppState.askCalendar(eventKit: [], others: [], connected: true, meetingsOnly: false, now: now, connectHint: "x")
+        XCTAssertTrue(try prompt(empty).contains("Nothing on your calendar tomorrow."))
+
+        // With only meetings on the list (Google), an empty day is "no meetings", never a free day.
+        let meetingsOnly = AppState.askCalendar(eventKit: [], others: [], connected: true, meetingsOnly: true, now: now, connectHint: "x")
+        XCTAssertTrue(try prompt(meetingsOnly).contains("No meetings on your calendar tomorrow."))
+
+        let none = AppState.askCalendar(eventKit: [], others: [], connected: false, meetingsOnly: false, now: now, connectHint: "Open Settings, then Connectors.")
+        let missing = try prompt(none)
+        XCTAssertTrue(missing.contains("no calendar is connected") && missing.contains("Open Settings, then Connectors."), missing)
+
+        // No calendar sent: the Ask is the plain memory Ask.
+        XCTAssertFalse(try prompt(nil).contains("YOUR CALENDAR"))
+    }
+}

@@ -106,10 +106,10 @@ enum TranscriptionService {
 
     /// The chosen engine on one converted WAV. An engine that can't detect a language gets
     /// it from `base` first.
-    private static func runEngine(_ wav: URL, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
-        let engine = TranscriptionEngines.batch(language: language)
+    private static func runEngine(_ wav: URL, language: String?, cache: BatchModelCache) -> (segments: [CoreTranscriptSegment], language: String?)? {
+        let engine = TranscriptionEngines.batch(language: language, cache: cache)
         var language = language
-        if language == nil, engine.needsLanguage { language = LanguageDetection.language(of: wav) }
+        if language == nil, engine.needsLanguage { language = LanguageDetection.language(of: wav, cache: cache) }
         return engine.transcribe(wav: wav, language: language)
     }
 
@@ -138,18 +138,20 @@ enum TranscriptionService {
             throw TranscriptionError.noRecordingFound
         }
 
+        // One whisper load per model for the whole meeting, shared by both tracks and the language check.
+        let models = BatchModelCache.forMeeting()
         var language = language
         var systemLines: [Line] = []
         var voices: [CoreVoice] = []
         if hasSystemAudio {
-            let system = try transcribeSystemAudioWithDiarization(systemURL, expectedSpeakerCount: expectedSpeakerCount, language: language)
+            let system = try transcribeSystemAudioWithDiarization(systemURL, expectedSpeakerCount: expectedSpeakerCount, language: language, models: models)
             systemLines = system.lines
             voices = system.voices
             if language == nil, !systemLines.isEmpty { language = system.language }
         }
         var micLines: [Line] = []
         if hasMicAudio {
-            let mic = try transcribeFile(micURL, speaker: .me, language: language)
+            let mic = try transcribeFile(micURL, speaker: .me, language: language, models: models)
             micLines = mic.lines
             if language == nil, !micLines.isEmpty { language = mic.language }
         }
@@ -182,7 +184,7 @@ enum TranscriptionService {
     /// fails for any reason, or the merge step fails; never throws over a diarization
     /// problem specifically, only over a transcription failure (matching
     /// `transcribeFile`'s existing contract). Voices come back only with labeled lines.
-    private static func transcribeSystemAudioWithDiarization(_ source: URL, expectedSpeakerCount: Int?, language: String?) throws -> (lines: [Line], language: String?, voices: [CoreVoice]) {
+    private static func transcribeSystemAudioWithDiarization(_ source: URL, expectedSpeakerCount: Int?, language: String?, models: BatchModelCache) throws -> (lines: [Line], language: String?, voices: [CoreVoice]) {
         let wavURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         defer { try? FileManager.default.removeItem(at: wavURL) }
         do {
@@ -196,16 +198,17 @@ enum TranscriptionService {
         var diarization: CoreDiarization?
         let group = DispatchGroup()
 
+        let qos = PowerIdleGate.batchTranscriptionQoS()
         group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = runEngine(wavURL, language: language)
+        DispatchQueue.global(qos: qos).async {
+            let result = runEngine(wavURL, language: language, cache: models)
             transcriptSegments = result?.segments
             detected = result?.language
             group.leave()
         }
 
         group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: qos).async {
             if DiarizationService.modelsAvailable {
                 diarization = CoreMemoryStore.diarizeWavVoices(
                     segmentationModelPath: DiarizationService.segmentationModelPath,
@@ -247,7 +250,7 @@ enum TranscriptionService {
         }, detected, diarization.voices)
     }
 
-    private static func transcribeFile(_ source: URL, speaker: Speaker, language: String?) throws -> (lines: [Line], language: String?) {
+    private static func transcribeFile(_ source: URL, speaker: Speaker, language: String?, models: BatchModelCache) throws -> (lines: [Line], language: String?) {
         let wavURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         defer { try? FileManager.default.removeItem(at: wavURL) }
         do {
@@ -256,7 +259,16 @@ enum TranscriptionService {
             throw TranscriptionError.conversionFailed(String(describing: error))
         }
 
-        guard let result = runEngine(wavURL, language: language) else {
+        // At the pass's priority (utility on battery), like the system-audio channel.
+        var engineResult: (segments: [CoreTranscriptSegment], language: String?)?
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: PowerIdleGate.batchTranscriptionQoS()).async {
+            engineResult = runEngine(wavURL, language: language, cache: models)
+            group.leave()
+        }
+        group.wait()
+        guard let result = engineResult else {
             throw TranscriptionError.transcriptionFailed(source.lastPathComponent)
         }
         return (result.segments.map { Line(speakerLabel: speaker.rawValue, startCs: $0.startCs, endCs: $0.endCs, text: $0.text) }, result.language)

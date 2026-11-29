@@ -11,7 +11,6 @@ import { timeLabel } from "../../library/rows";
 import {
   captureLabel,
   WButton,
-  WEmptyState,
   WErrorState,
   WLoadingState,
   WMeetingCard,
@@ -40,17 +39,19 @@ import { UpcomingBody, upcomingShows } from "../UpcomingCard";
 import { elementsFromOptions } from "./elements";
 import {
   arrangeTimeline,
-  earlierGroups,
   blockItems,
   blockRange,
   buildTimeline,
   captureLine,
+  comingUp,
+  BUSY_DAY_MEETINGS,
+  todayMeetingCount,
   dayIsEmpty,
   heroOf,
   minutesLabel,
   NO_FILTER,
+  recentDays,
   soonLabel,
-  type EarlierGroup,
   type Hero,
   type MeetingStop,
 } from "./homeModel";
@@ -79,6 +80,8 @@ export interface RedesignedHomeProps {
   onOpenPrep: (key: string) => void;
   prep: ReactNode;
   onOpenSection: (target: HomeSection) => void;
+  /** The Ask bar pinned at Home's foot (P1); the line and the sections scroll above it. */
+  askBar?: ReactNode;
 }
 
 export { withDividers };
@@ -94,7 +97,6 @@ export function RedesignedHome(p: RedesignedHomeProps) {
   const { blocks } = useDayBlocks(sched.schedule, now);
   const calendarConnected = useCalendarConnected();
   const approvals = useApprovals();
-  const [openGroup, setOpenGroup] = useState<EarlierGroup["id"] | null>(null);
   const links = el.actions === "links";
   // A skin with a divider style draws a rule above each section after the first (decoration.dividers; Thread has none).
   const dividers = skin.skin.decoration.dividers !== "none";
@@ -103,7 +105,8 @@ export function RedesignedHome(p: RedesignedHomeProps) {
       {words}
     </WSectionLabel>
   );
-  const groups = earlierGroups(p.earlier, now, locale);
+  const days = recentDays(p.earlier, now, locale);
+  const dayLabel = (d: (typeof days)[number]) => (d.yesterday ? t("Yesterday") : d.dateText);
 
   const hero = heroOf({ now, schedule: sched.schedule, relevantMeeting: p.relevantMeeting, calendarConnected });
   const stops = buildTimeline({
@@ -114,14 +117,16 @@ export function RedesignedHome(p: RedesignedHomeProps) {
     heroMeetingId: hero.kind === "live" ? hero.meetingId : null,
     blocks,
   });
+  const [weekOpen, setWeekOpen] = useState(false);
   const dayEmpty = (hero.kind === "noCalendar" || hero.kind === "noMeetings") && dayIsEmpty(stops);
 
-  // The sidebar's Thread list: the parts of the line that have content.
-  const partsKey = `${p.overview ? (dayEmpty ? "-" : "t") : "-"}|${groups.map((g) => `${g.id}:${g.note}`).join(",")}`;
+  // The sidebar's Thread list: Today when the line has content, then the first days of Recent.
+  const threadDays = days.slice(0, 5);
+  const partsKey = `${p.overview ? (dayEmpty ? "-" : "t") : "-"}|${threadDays.map((d) => d.id).join(",")}`;
   useEffect(() => {
     const parts = [
       ...(p.overview && !dayEmpty ? [{ id: "today" as const, label: t("Today"), note: timeLabel(now, locale) }] : []),
-      ...groups.map((g) => ({ id: g.id, label: g.id === "yesterday" ? t("Yesterday") : t("Earlier"), note: g.note })),
+      ...threadDays.map((d) => ({ id: d.id, label: dayLabel(d) })),
     ];
     setThreadParts(parts);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,37 +242,6 @@ export function RedesignedHome(p: RedesignedHomeProps) {
   const { ahead, behind } = arrangeTimeline(stops);
   const note = captureLine(capture.state, now, locale);
   const nowText = capture.state ? captureLabel(capture.state.kind, capture.state.kind === "paused" ? pauseEndLabel(capture.state.resumeAt, now, locale) : undefined) : "";
-  const label = (g: EarlierGroup) => (g.id === "yesterday" ? t("Yesterday") : t("Earlier"));
-  const renderGroup = (g: EarlierGroup, last: boolean) => {
-    const expanded = openGroup === g.id;
-    return (
-      <WSpineStop key={g.id} time="" node="upcoming" last={last}>
-        <div id={threadAnchorId(g.id)} tabIndex={-1} className="th-earlier">
-          <button type="button" className="th-earlier-head" aria-expanded={expanded} onClick={() => setOpenGroup(expanded ? null : g.id)}>
-            <WIcon name="chevron" size={16} />
-            <b>{label(g)}</b>
-            <span className="th-earlier-note">{g.note}</span>
-            {!expanded
-              ? g.meetings.slice(0, 3).map((m) => (
-                  <span key={m.id} className="w-meeting-tag">
-                    {m.title}
-                  </span>
-                ))
-              : null}
-          </button>
-          {expanded ? (
-            <ul className="th-earlier-list">
-              {g.meetings.map((m) => (
-                <li key={m.id}>
-                  <WMeetingCard variant="past" links={links} title={m.title} attendees={[]} primaryLabel={t("Open")} onPrimary={() => open(m.id)} />
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      </WSpineStop>
-    );
-  };
   const lineItems = [
     ...ahead.map((s, i) => renderStop(s, false) ?? <Fragment key={`a${i}`} />),
     heroStop(false),
@@ -279,7 +253,7 @@ export function RedesignedHome(p: RedesignedHomeProps) {
         ]
       : []),
   ];
-  const tail = [...behind.map((s) => renderStop(s, false)), ...groups.map((g) => renderGroup(g, false))];
+  const tail = behind.map((s) => renderStop(s, false));
   const timeline = (
     <section id={threadAnchorId("today")} tabIndex={-1} className="th-timeline" data-section="schedule" aria-labelledby="th-timeline-label">
       {section("th-timeline-label", t("Today"))}
@@ -292,29 +266,50 @@ export function RedesignedHome(p: RedesignedHomeProps) {
   );
 
   const recapState = recapModel(overview, p.recap, p.writing, p.recapError);
+  // Never a big empty card (P1): one line that says so, with Connect a calendar when there is none, so Coming up and Recent stay in
+  // view. The capture note stays: the recording and memory state is never hidden.
   const emptyDay = (
     <>
-      <WEmptyState
-        icon="calendar"
-        title={t("Nothing on today yet.")}
-        actionLabel={hero.kind === "noCalendar" ? t("Connect a calendar") : undefined}
-        onAction={hero.kind === "noCalendar" ? () => p.onOpenSection("connectors") : undefined}
-      />
+      <p className="th-quiet-day" id={threadAnchorId("today")} tabIndex={-1}>
+        <WIcon name="calendar" />
+        <b>{t("Nothing on today yet.")}</b>
+        {hero.kind === "noCalendar" ? (
+          <WButton link={links} onClick={() => p.onOpenSection("connectors")}>
+            {t("Connect a calendar")}
+          </WButton>
+        ) : null}
+      </p>
       {note ? (
         <p className="th-capture-note" role="status">
           {note}
         </p>
       ) : null}
-      {groups.length > 0 ? (
-        <WSpine label={t("Earlier")} variant={el.timeline}>
-          {groups.map((g, i) => renderGroup(g, i === groups.length - 1))}
-        </WSpine>
-      ) : null}
     </>
   );
+  const week = p.upcoming ? comingUp(p.upcoming, now) : null;
+  // Owner decision: on a busy day Coming up is one line that opens.
+  const busyDay = todayMeetingCount(stops, hero) >= BUSY_DAY_MEETINGS;
   // The parts of Home below the greeting, in order. A skin's divider goes above each one after the first.
   const parts: ReactNode[] = [
     dayEmpty ? emptyDay : timeline,
+
+    // Coming up leads, so the next days are never pushed out of view (P1).
+    upcomingShows(week) && week ? (
+      <section className="th-section" data-section="upcoming" aria-labelledby="th-week">
+        {section("th-week", t("Coming up"))}
+        {busyDay ? (
+          <button type="button" className="th-week-head" aria-expanded={weekOpen} aria-controls="th-week-body" onClick={() => setWeekOpen(!weekOpen)}>
+            <WIcon name="chevron" size={14} />
+            <span>{t("{count} meetings in the next 4 days", { count: week.days.reduce((n, d) => n + d.events.length, 0) })}</span>
+          </button>
+        ) : null}
+        {!busyDay || weekOpen ? (
+          <div id="th-week-body">
+            <UpcomingBody view={week} all />
+          </div>
+        ) : null}
+      </section>
+    ) : null,
 
     approvals > 0 ? (
       <section className="th-section" data-section="approvals" aria-labelledby="th-approvals">
@@ -358,10 +353,25 @@ export function RedesignedHome(p: RedesignedHomeProps) {
       </section>
     ) : null,
 
-    upcomingShows(p.upcoming) && p.upcoming ? (
-      <section className="th-section" data-section="upcoming" aria-labelledby="th-week">
-        {section("th-week", t("This week"))}
-        <UpcomingBody view={p.upcoming} />
+    days.length > 0 ? (
+      <section className="th-section" data-section="recent" aria-labelledby="th-recent">
+        {section("th-recent", t("Recent"))}
+        {days.map((d) => (
+          <div key={d.id} id={threadAnchorId(d.id)} tabIndex={-1} className="th-recent-day">
+            <h3 className="th-recent-head">{dayLabel(d)}</h3>
+            <ul className="th-list">
+              {d.meetings.map((m) => (
+                <li key={m.id} className="th-recent-row">
+                  <span className="th-recent-time">{timeLabel(m.tsUnixMs, locale)}</span>
+                  <span className="th-list-title">{m.title}</span>
+                  <WButton link={links} aria-label={t("Open {title}", { title: m.title })} onClick={() => open(m.id)}>
+                    {t("Open")}
+                  </WButton>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </section>
     ) : null,
   ];
@@ -373,6 +383,7 @@ export function RedesignedHome(p: RedesignedHomeProps) {
         </p>
       ) : null}
       {withDividers(parts, dividers)}
+      {p.askBar ? <div className="th-today-ask-dock">{p.askBar}</div> : null}
     </>,
   );
 }

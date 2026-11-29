@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { meetingLiveTranscript } from "../api";
 import type { LiveTranscriptView } from "../generated/types";
 import { useL10n } from "../l10n";
-import { followsNewLines, LIVE_POLL_MS, liveClock } from "./liveTranscriptModel";
+import { followsNewLines, LIVE_POLL_MS, liveClock, pollLiveTranscript } from "./liveTranscriptModel";
 import { speakerLabel } from "./sentinels";
 
 /**
@@ -15,17 +15,21 @@ export function LiveTranscriptPane({ meetingId, onView }: { meetingId: number; o
   const [view, setView] = useState<LiveTranscriptView | null>(null);
   const box = useRef<HTMLOListElement>(null);
   const follow = useRef(true);
+  // What the pane shows, for the next poll to ask only for what is newer.
+  const held = useRef<LiveTranscriptView | null>(null);
   // The meeting Ask bar needs to know whether there are lines yet; a ref so a new callback doesn't restart the poll.
   const onViewRef = useRef(onView);
   onViewRef.current = onView;
 
   useEffect(() => {
     let live = true;
+    held.current = null;
     const load = () =>
-      meetingLiveTranscript(meetingId).then(
+      pollLiveTranscript(meetingId, held.current, meetingLiveTranscript).then(
         (v) => {
-          if (!live) return;
+          if (!live || v === held.current) return;
           if (box.current) follow.current = followsNewLines(box.current);
+          held.current = v;
           setView(v);
           onViewRef.current?.(v);
         },

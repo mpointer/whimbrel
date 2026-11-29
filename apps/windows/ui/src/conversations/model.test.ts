@@ -18,20 +18,18 @@ describe("the composer's button names a place only for an everything question", 
 });
 
 describe("where a question from the header goes (the Mac's WhimbrelTab.askTarget)", () => {
-  it("answers on Today, asks everything from Conversations, asks the topic shown on a topic page, and leaves the rest to Find", () => {
-    expect(askTarget("today", null)).toEqual({ kind: "today" });
-    expect(askTarget("today", 7)).toEqual({ kind: "today" });
-    expect(askTarget("conversations", null)).toEqual({ kind: "conversation", scope: { kind: "everything" } });
+  it("asks in Conversations from every section: the topic shown on a topic page, everything anywhere else (P1, one main Ask)", () => {
+    const everything = { kind: "conversation", scope: { kind: "everything" } };
+    for (const tab of ["today", "conversations", "meetings", "library", "automations", "settings"] as const) expect(askTarget(tab, 7)).toEqual(everything);
     expect(askTarget("topics", 7)).toEqual({ kind: "conversation", scope: { kind: "topic", id: 7 } });
-    expect(askTarget("topics", null)).toEqual({ kind: "library" });
-    for (const tab of ["meetings", "library", "automations", "settings"] as const) expect(askTarget(tab, 7)).toEqual({ kind: "library" });
+    expect(askTarget("topics", null)).toEqual(everything);
   });
 
-  it("sends a question asked under a visible filter to Find, which obeys the chips, wherever it would have gone", () => {
-    expect(askTarget("today", null, true)).toEqual({ kind: "library" });
-    expect(askTarget("conversations", null, true)).toEqual({ kind: "library" });
-    expect(askTarget("topics", 7, true)).toEqual({ kind: "library" });
-    expect(askTarget("today", null, false)).toEqual({ kind: "today" });
+  it("asks a question under visible chips about everything, under them, wherever it is asked", () => {
+    const everything = { kind: "conversation", scope: { kind: "everything" } };
+    expect(askTarget("today", null, true)).toEqual(everything);
+    expect(askTarget("library", null, true)).toEqual(everything);
+    expect(askTarget("topics", 7, true)).toEqual(everything);
   });
 });
 

@@ -181,6 +181,30 @@ public enum WTextRole: CaseIterable, Sendable {
             size: size, smallCaps: smallCaps, monospacedDigits: false)
     }
 
+    /// The note's body (the summary, the lines under each heading, the person's own notes): the sans body face at 15 points
+    /// (line height 24), regular, in the text colour. A skin's serif, monospaced or unknown body face falls back to the system
+    /// sans here: a note is read in long runs, and a skin's face is for its labels and controls.
+    public static let noteBodySize: CGFloat = 15
+    public static let noteBodyLineHeight: CGFloat = 24
+    public static let noteHeadingSize: CGFloat = 18
+    public static let noteHeadingLineHeight: CGFloat = 24
+
+    static func noteFamily(_ style: WTypeStyle) -> WFontFamily {
+        switch style.bodyFamily {
+        case .system, .rounded: return style.bodyFamily
+        case .serif, .monospaced, .named: return .system
+        }
+    }
+
+    public static func noteBodySpec(scale: CGFloat = 1, style: WTypeStyle = .thread) -> WFontSpec {
+        WFontSpec(face: .body, family: noteFamily(style).resolved, weight: .regular, italic: false, size: noteBodySize * scale, smallCaps: false, monospacedDigits: false)
+    }
+
+    /// A section heading in the note (Summary, Decisions, Open questions, Action items): the same sans at 18 points, semibold.
+    public static func noteHeadingSpec(scale: CGFloat = 1, style: WTypeStyle = .thread) -> WFontSpec {
+        WFontSpec(face: .body, family: noteFamily(style).resolved, weight: .semibold, italic: false, size: noteHeadingSize * scale, smallCaps: false, monospacedDigits: false)
+    }
+
     /// The scoreboard's big digits: the numerals face at 44 points, bold (as Thread has drawn them) unless the skin sets a
     /// numerals weight. Never italic.
     public static func scoreboardSpec(scale: CGFloat = 1, style: WTypeStyle = .thread) -> WFontSpec {
@@ -231,7 +255,27 @@ private struct WSectionLabelModifier: ViewModifier {
     }
 }
 
+private struct WNoteTextModifier: ViewModifier {
+    @Environment(\.wTextScale) private var scale
+    @Environment(\.wTheme) private var theme
+    let heading: Bool
+
+    func body(content: Content) -> some View {
+        let spec = heading ? WTextRole.noteHeadingSpec(scale: scale, style: theme.type) : WTextRole.noteBodySpec(scale: scale, style: theme.type)
+        let lineHeight = (heading ? WTextRole.noteHeadingLineHeight : WTextRole.noteBodyLineHeight) * scale
+        return content
+            .font(spec.font)
+            .lineSpacing(WTextRole.extraSpacing(lineHeight: lineHeight, size: spec.size, family: WTextRole.noteFamily(theme.type)))
+    }
+}
+
 extension View {
+    /// The note's body text (see `WTextRole.noteBodySpec`).
+    public func wNoteBody() -> some View { modifier(WNoteTextModifier(heading: false)) }
+
+    /// The note's section headings (see `WTextRole.noteHeadingSpec`).
+    public func wNoteHeading() -> some View { modifier(WNoteTextModifier(heading: true)) }
+
     /// Applies a type role at the current text scale.
     public func wFont(_ role: WTextRole) -> some View {
         modifier(WTextModifier(role: role))

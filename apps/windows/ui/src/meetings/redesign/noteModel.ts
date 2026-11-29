@@ -161,6 +161,12 @@ export function resolveTarget(lines: readonly Pick<TranscriptLineView, "id" | "s
 /** Which of the two views the page shows. */
 export type NoteMode = "note" | "transcript";
 
+/** Whether a summary has structure (a heading, a bullet or a numbered item on a line of its own), so it is drawn as headings and
+ *  bullets. A summary written before that is one plain paragraph and is not. */
+export function summaryIsStructured(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => /^\s*(#{1,6}\s+\S|[-*\u2022]\s+\S|\d{1,3}[.)]\s+\S)/.test(line));
+}
+
 /** What the page says about its summary, from the workspace: one state at a time. */
 export type NoteState = "processing" | "failed" | "noSummary" | "ready";
 

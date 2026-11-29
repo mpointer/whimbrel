@@ -48,6 +48,7 @@ import type {
 import { isCommandError } from "../errors";
 import { t } from "../l10n";
 import { dayLabel } from "./topicPageModel";
+import { setAlwaysInterval } from "../visibleIntervals";
 
 // MARK: - Seam
 
@@ -552,7 +553,7 @@ export class ClientReviewModel extends Observable {
     };
     this.set({ kind: "running" });
     void waitingOrRunning();
-    const poll = setInterval(() => void waitingOrRunning(), this.waitPollMs);
+    const poll = setAlwaysInterval(() => void waitingOrRunning(), this.waitPollMs);
     let r: ClientResult<ClientDeleteReceipt>;
     try {
       r = await this.bridge.delete(this.key, picks, this.deleteExports, seen, this.waitToken);

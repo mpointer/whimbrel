@@ -880,9 +880,12 @@
   gap: var(--w-space-sm);
   align-items: baseline;
   padding: var(--w-space-xs) var(--w-space-sm);
-  font-family: var(--sx-font-reading);
-  font-size: var(--w-text-reading-size);
-  line-height: var(--w-text-reading-line);
+  /* The note's body: the sans body face at 15 px on a 24 px line, regular, in the text colour, whatever the skin's fonts (a
+     skin's serif or mono is for its labels and controls; a note is read in long runs). */
+  font-family: var(--w-font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  font-weight: 400;
   color: var(--color-text-primary);
   max-width: var(--w-reading-measure);
 }
@@ -891,16 +894,19 @@
   margin: 0;
 }
 .w-note-heading {
-  font-family: var(--sx-font-label);
-  font-size: var(--w-text-secondary-size);
-  line-height: var(--w-text-secondary-line);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--w-font-ui);
+  font-size: 1.125rem;
+  line-height: 1.5rem;
   font-weight: 600;
   margin-top: var(--w-space-lg);
-  color: var(--color-text-secondary);
+  color: var(--color-text-primary);
 }
-.w-note-heading.w-note-ai {
+/* A section Whimbrel wrote carries a small sparkle beside its heading. It is decoration: a screen reader is told "Written by
+   Whimbrel" in words. */
+.w-note-spark {
+  flex: none;
+  align-self: center;
+  margin-right: var(--w-space-xs);
   color: var(--w-color-ai-ink);
 }
 .w-note-bullet::before {
@@ -912,10 +918,10 @@
   background: currentColor;
   transform: translateY(-0.2em);
 }
+/* Whimbrel's lines are not tinted and carry no rule: they read in the text colour. What marks them is the sparkle on the section
+   heading and the numbered source marks on the lines. */
 .w-note-ai {
-  color: var(--w-color-ai-ink);
-  border-left: 2px solid var(--w-color-ai-ink);
-  padding-left: var(--w-space-md);
+  color: var(--color-text-primary);
 }
 .w-note-selected {
   background: var(--w-color-ai-tint);
@@ -1362,12 +1368,10 @@
 
 /* A line Whimbrel wrote, inside an action item. */
 .w-action-ai {
-  font-family: var(--sx-font-reading);
-  font-size: var(--w-text-reading-size);
-  line-height: var(--w-text-reading-line);
-  color: var(--w-color-ai-ink);
-  border-left: 2px solid var(--w-color-ai-ink);
-  padding-left: var(--w-space-md);
+  font-family: var(--w-font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  color: var(--color-text-primary);
 }
 
 /* ---- Flow pages: launch and first run (flow.tsx) ---- */

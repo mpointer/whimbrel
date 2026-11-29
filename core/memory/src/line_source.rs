@@ -1022,6 +1022,7 @@ mod tests {
             let s = Store::open(&path, dir.path()).unwrap();
             let m = meeting(&s, START);
             s.conn.execute_batch("DROP TABLE meeting_line_source; DROP TABLE transcript_segment_end; DROP TRIGGER transcript_segment_end_ad;").unwrap();
+            s.conn.pragma_update(None, "user_version", 0).unwrap();
             m
         };
         let s = Store::open(&path, dir.path()).unwrap();
@@ -1188,6 +1189,7 @@ mod tests {
             let s = Store::open(&path, dir.path()).unwrap();
             let m = meeting(&s, START);
             s.conn.execute_batch("DROP TABLE meeting_line_source;").unwrap();
+            s.conn.pragma_update(None, "user_version", 0).unwrap();
             s.conn
                 .execute_batch(
                     "CREATE TABLE meeting_line_source (id INTEGER PRIMARY KEY, meeting_id INTEGER NOT NULL, kind TEXT NOT NULL, \

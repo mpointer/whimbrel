@@ -5,7 +5,7 @@
 import type { TabId } from "../../tabs";
 
 /** The Ctrl+number of each section. The six keep what they have always had; Conversations, which came later, takes the next free one. */
-export const SECTION_KEY: Readonly<Record<TabId, number>> = { today: 1, meetings: 2, library: 3, topics: 4, automations: 5, settings: 6, conversations: 7 };
+export const SECTION_KEY: Readonly<Record<TabId, number>> = { today: 1, meetings: 2, library: 3, topics: 4, automations: 5, settings: 6, conversations: 7, integrations: 8 };
 
 export type ShortcutAction = { kind: "section"; id: TabId } | { kind: "search" };
 

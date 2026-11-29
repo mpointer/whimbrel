@@ -145,6 +145,7 @@ pub fn start(
     std::thread::Builder::new()
         .name("whimbrel-capture".into())
         .spawn(move || {
+            crate::meetings::perf::background_thread();
             let mut service = match Service::new(store, device_id, enabled, resume_at_unix_ms, user_exclusions, loop_status.clone()) {
                 Ok(s) => s,
                 Err(e) => {

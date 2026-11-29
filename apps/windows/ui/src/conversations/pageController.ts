@@ -22,6 +22,7 @@ import type { ConversationPageView, ConversationScopeView, FindFilterInput, Rout
 import { t } from "../l10n";
 import { newSourcedTurn, turnsOf, type SourcedTurn } from "../library/redesign/askSession";
 import { filterInput, filtersOnLine, keptChips, resolveSend } from "../library/redesign/findModel";
+import type { SearchFilter } from "../today/redesign/homeModel";
 import { meetingHistory, meetingLabel, meetingPointers, pointersOf, savedInput, scopeLine } from "./model";
 import { conversationsChanged, openConversation, showConversationList } from "./nav";
 import { inFlight, messageOf, NO_FILTER_INPUT, runTurn, type RunHandle, type TurnEnd } from "./runTurn";
@@ -114,7 +115,7 @@ export interface PageController {
   state(): PageState;
   subscribe(listener: () => void): () => void;
   open(id: number): Promise<void>;
-  startDraft(scope: ConversationScopeView, name: string | null, question: string | null, shown?: RoutePreviewView | null): void;
+  startDraft(scope: ConversationScopeView, name: string | null, question: string | null, shown?: RoutePreviewView | null, filter?: SearchFilter | null): void;
   /** Re-reads a stored conversation (a title landed, a keep finished). Does nothing while a question is in flight. */
   refresh(): Promise<void>;
   /** True when the question went out; false when it was refused (busy, empty, or the route no longer says what the button promised). */
@@ -138,8 +139,13 @@ export function createPageController(): PageController {
   /** Changes with every question, open and dispose, so late work for something no longer on screen is dropped. */
   let serial = 0;
   let restoreSeq = 0;
-  /** The Dates and App an everything conversation kept (its follow-ups are asked under them). */
+  /** The Dates and App an everything conversation kept (its follow-ups are asked under them). A new conversation asked under chips (P1)
+   *  holds all of them, People included, for its first question, as Find did. */
   let kept: FindFilterInput = NO_FILTER_INPUT;
+  /** A new conversation asked under chips: the shell saves its first answer, with the Dates and Apps kept, as Find's first answers are saved. */
+  let draftFiltered = false;
+  /** The conversation the shell saved the answer in, when it did (`onSaved`). */
+  let shellSavedId: number | null = null;
   /** The question in flight was asked held to this PC. */
   let heldLocal = false;
   /** The scope the last question was asked with (not always the page's: "Ask about everything instead" asks everything). */
@@ -197,8 +203,10 @@ export function createPageController(): PageController {
     const earlier = state.turns.filter((x) => x.status === "done");
     const id = state.id;
     const filter = scope.kind === "everything" ? kept : NO_FILTER_INPUT;
-    // The shell saves an everything answer in a stored conversation; every other answer is kept by the page after it ends.
-    const shellSaves = scope.kind === "everything" && id !== null;
+    // The shell saves an everything answer in a stored conversation, and the first answer of a new conversation asked under chips (so the
+    // filters are kept with it); every other answer is kept by the page after it ends.
+    const shellSaves = scope.kind === "everything" && (id !== null || draftFiltered);
+    shellSavedId = null;
     set({ busy: true, failed: false, nothingInScope: null, note: null, turns: [...earlier, newSourcedTurn(query)] });
     const start = (onEvent: Parameters<typeof pageDeps.askTopic>[4]) => {
       switch (scope.kind) {
@@ -220,6 +228,9 @@ export function createPageController(): PageController {
         if (state.id === conversationId && !disposed) set({ title });
         conversationsChanged();
       },
+      onSaved: (conversationId) => {
+        if (mark === serial) shellSavedId = conversationId;
+      },
       onEnd: (end, turn) => {
         if (mark === serial) void ended(end, turn, query, scope, shellSaves, mark);
       },
@@ -239,6 +250,13 @@ export function createPageController(): PageController {
       await load(state.id, mark);
       conversationsChanged();
       return;
+    }
+    if (shellSaves && state.id === null) {
+      // A new conversation asked under chips: the shell stored it, filters kept; the stored conversation takes the page's place.
+      set({ busy: false });
+      conversationsChanged();
+      if (shellSavedId !== null) return openConversation(shellSavedId);
+      return set({ failed: true });
     }
     const pointers = scope.kind === "meeting" ? meetingPointers(turn.text, turn.citations) : pointersOf(turn);
     try {
@@ -272,6 +290,7 @@ export function createPageController(): PageController {
       return () => void listeners.delete(listener);
     },
     async open(id) {
+      draftFiltered = false;
       const mark = ++serial;
       set({ ...initial(), status: "loading", id });
       try {
@@ -280,15 +299,20 @@ export function createPageController(): PageController {
         if (mark === serial) set({ status: "missing" });
       }
     },
-    startDraft(scope, name, question, shown = null) {
+    startDraft(scope, name, question, shown = null, filter = null) {
       ++serial;
-      kept = NO_FILTER_INPUT;
+      const chips = scope.kind === "everything" && filter ? filter : null;
+      kept = chips ? filterInput(chips, pageDeps.now()) : NO_FILTER_INPUT;
+      draftFiltered = chips !== null;
+      const line = chips ? filtersOnLine(chips) : "";
       state = {
         ...initial(),
         status: "ready",
         scope,
         title: t("New conversation"),
-        scopeLine: scopeLine(scope, { topic: name, meeting: null }),
+        scopeLine: line ? t("Asking about {name}", { name: line }) : scopeLine(scope, { topic: name, meeting: null }),
+        filter: kept,
+        filterNote: chips?.person ? t("The People filter was not kept with this conversation, so follow-ups are not limited to a person.") : null,
       };
       listeners.forEach((l) => l());
       if (question) void controller.ask(question, shown);

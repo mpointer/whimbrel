@@ -192,7 +192,12 @@ enum WhimbrelUIStrings {
                 showingLine: { time in
                     String(localized: "Showing the line at \(time)", comment: "Spoken once when a transcript line is highlighted. The placeholder is a time in the meeting, for example 18:25.")
                 },
-                lanesHint: String(localized: "Use the arrow keys to move between spans, and Return to open the line.", comment: "Spoken hint of the speaker lanes above a transcript.")
+                lanesHint: String(localized: "Use the arrow keys to move between spans, and Return to open the line.", comment: "Spoken hint of the speaker lanes above a transcript."),
+                feedbackQuestion: String(localized: "How are these notes?", comment: "Question at the foot of a finished meeting note that Whimbrel wrote. Two buttons follow: Good and Not good."),
+                feedbackGood: String(localized: "Good", comment: "Answer to \"How are these notes?\" at the foot of a finished meeting note."),
+                feedbackNotGood: String(localized: "Not good", comment: "Answer to \"How are these notes?\" at the foot of a finished meeting note."),
+                feedbackHide: String(localized: "Hide", comment: "Button beside \"How are these notes?\" on a finished meeting note. It closes the question without an answer."),
+                feedbackThanks: String(localized: "Thanks. Your answer stays on this Mac.", comment: "Shown in place of \"How are these notes?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere.")
             ),
             find: findStrings(),
             menu: menuStrings()

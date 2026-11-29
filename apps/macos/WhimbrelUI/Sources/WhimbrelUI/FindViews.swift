@@ -563,13 +563,13 @@ public struct WFindView<Picker: View, Notices: View, Setup: View>: View {
 
     public var body: some View {
         HStack(spacing: 0) {
-            if model.showsConversations {
+            if model.asksHere && model.showsConversations {
                 WFindConversationList(conversations: model.conversations, actions: actions)
                 Divider().overlay(theme.border.opacity(0.6))
             }
             VStack(spacing: 0) {
                 content
-                if model.followUpAvailable && !model.exchanges.isEmpty { followUpBar }
+                if model.asksHere && model.followUpAvailable && !model.exchanges.isEmpty { followUpBar }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -645,7 +645,10 @@ public struct WFindView<Picker: View, Notices: View, Setup: View>: View {
 
     private var askRow: some View {
         VStack(alignment: .leading, spacing: theme.space(6)) {
-            if !model.canAsk {
+            if !model.asksHere {
+                // Search only: the order switch alone, once there are results to order.
+                if model.stage == .results || model.stage == .noResults || !model.results.isEmpty { orderSwitch }
+            } else if !model.canAsk {
                 setup
             } else {
                 WFlowLayout(spacing: theme.space(10), lineSpacing: theme.space(8)) {
@@ -711,6 +714,8 @@ public struct WFindView<Picker: View, Notices: View, Setup: View>: View {
             if model.exchanges.isEmpty && model.asking == .idle {
                 VStack(spacing: theme.space(12)) {
                     WEmptyState(glyph: "magnifyingglass", title: f.emptyTitle, help: f.emptyHelp)
+                    // The starters are questions: where the page asks none (P1), they are Conversations' presets instead.
+                    if model.asksHere {
                     WFlowLayout(spacing: theme.space(8), lineSpacing: theme.space(8)) {
                         ForEach(model.starters) { starter in
                             WButton(starter.title, kind: .secondary) { actions.starter(starter) }
@@ -718,6 +723,7 @@ public struct WFindView<Picker: View, Notices: View, Setup: View>: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(f.startersName)
+                    }
                 }
             }
         case .searching:

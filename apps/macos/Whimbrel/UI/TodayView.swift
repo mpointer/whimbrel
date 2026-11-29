@@ -14,7 +14,7 @@ import SwiftUI
 /// over `TodayLogic`.
 struct TodayView: View {
     /// Ticks once a minute so memory blocks grow while Home stays open.
-    private static let homeTick = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    private static let homeTick = Timer.publish(every: 60, tolerance: 6, on: .main, in: .common).autoconnect()
 
     @EnvironmentObject var appState: AppState
     @Environment(\.openSettings) private var openSettings
@@ -217,7 +217,8 @@ struct TodayView: View {
                 prepKeys.compactMap { key in store.meetingPrep(key: key).flatMap { $0.brief != nil ? (key, $0) : nil } },
                 uniquingKeysWith: { first, _ in first }
             )
-            let meetings = store.recentMeetingsGrouped(limit: 10)
+            // Today's line and Recent (the days before, P1): 20 is the store's own default, so the load stays small.
+            let meetings = store.recentMeetingsGrouped(limit: 20)
             let eventTopics = Dictionary(
                 events.compactMap { e in store.topicForEvent(eventId: e.id, title: e.title).map { (e.id, $0) } },
                 uniquingKeysWith: { first, _ in first }

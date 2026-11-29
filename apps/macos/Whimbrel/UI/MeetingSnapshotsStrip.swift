@@ -77,7 +77,19 @@ final class MeetingSnapshotsModel: ObservableObject {
 /// Shared by the snapshots strip and Timeline's snapshot rows.
 @MainActor
 enum SnapshotThumbnails {
-    private static let cache = NSCache<NSString, NSImage>()
+    /// At most this many thumbnails, and about this many decoded bytes, so a long meeting with
+    /// hundreds of slides cannot keep them all in memory. A dropped one is decoded again on view.
+    static let cacheCountLimit = 200
+    static let cacheCostLimit = 64 * 1024 * 1024
+    static func makeCache() -> NSCache<NSString, NSImage> {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = cacheCountLimit
+        cache.totalCostLimit = cacheCostLimit
+        return cache
+    }
+    /// Decoded size: 4 bytes a pixel.
+    static func cost(width: Int, height: Int) -> Int { max(1, width * height * 4) }
+    private static let cache = makeCache()
 
     /// nil when the file is missing or unreadable (not cached, so a restored file shows up).
     /// Keyed by path and modification time: a replaced build can reuse an earlier file name.
@@ -88,7 +100,7 @@ enum SnapshotThumbnails {
         if let hit = cache.object(forKey: key) { return hit }
         let url = URL(fileURLWithPath: path)
         guard let image = await Task.detached(priority: .utility, operation: { decode(url) }).value else { return nil }
-        cache.setObject(image, forKey: key)
+        cache.setObject(image, forKey: key, cost: cost(width: Int(image.size.width), height: Int(image.size.height)))
         return image
     }
 

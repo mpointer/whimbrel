@@ -25,10 +25,26 @@ class TodayModel {
     /** False until the first read finished, so the screen can tell "loading" from "nothing". */
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
-    private class Snapshot(val runs: List<PhoneRoutineRun>, val event: PhoneCalendarEvent?, val prep: PhoneMeetingPrep?, val meetings: List<PhoneMeeting>)
+    private class Snapshot(val runs: List<PhoneRoutineRun>, val candidates: List<Pair<PhoneCalendarEvent, PhoneMeetingPrep?>>, val meetings: List<PhoneMeeting>)
+
+    /** Today's events from 15 minutes ago to midnight, each with its prep, as of the last read. */
+    private var candidates: List<Pair<PhoneCalendarEvent, PhoneMeetingPrep?>> = emptyList()
 
     companion object {
         private const val DAILY_BRIEF = "Daily Brief" // the routine's stored name, not display text
+
+        /** How long an event that has started still counts as next (like the Mac). */
+        const val GRACE_MS = 15 * 60_000L
+
+        /** How many of today's events are kept, so the next one can take over without reading the store again. */
+        const val CANDIDATE_LIMIT = 50
+
+        /** Milliseconds until Today next needs the clock: a minute at most, sooner when the shown meeting stops counting as next. */
+        fun tickMs(upNextStartMs: Long?, nowMs: Long): Long {
+            var wait = 60_000L
+            if (upNextStartMs != null) wait = minOf(wait, upNextStartMs + GRACE_MS - nowMs)
+            return maxOf(1_000L, wait)
+        }
 
         private fun startOfDay(nowMs: Long, zone: ZoneId) =
             Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().atStartOfDay(zone)
@@ -46,16 +62,29 @@ class TodayModel {
 
     suspend fun reload(sync: SyncModel, nowMs: Long, zone: ZoneId) {
         // Like the Mac: an event that started up to 15 minutes ago still counts as next.
-        val from = nowMs - 15 * 60_000
+        val from = nowMs - GRACE_MS
         val endOfToday = startOfDay(nowMs, zone).plusDays(1).toInstant().toEpochMilli()
         val snapshot = sync.read { store ->
-            val event = store.upcomingEvents(from, endOfToday, 1).firstOrNull()
-            Snapshot(store.routineRuns(50), event, event?.let { store.prep(it.externalId) }, store.recentMeetings(10))
+            val events = store.upcomingEvents(from, endOfToday, CANDIDATE_LIMIT)
+            Snapshot(store.routineRuns(50), events.map { it to store.prep(it.externalId) }, store.recentMeetings(10))
         }
+        candidates = snapshot?.candidates.orEmpty()
         _brief.value = snapshot?.let { briefRun(it.runs, nowMs, zone) }
-        _upNext.value = snapshot?.event
-        _prep.value = snapshot?.prep
+        advance(nowMs)
         _recent.value = snapshot?.meetings.orEmpty()
         _loaded.value = true
+    }
+
+    /**
+     * Re-picks the next meeting from what is already loaded (no store read): the first event that has not
+     * started more than 15 minutes ago. Driven by the clock, never by a sync.
+     */
+    fun advance(nowMs: Long) {
+        val pick = candidates.firstOrNull { it.first.startUnixMs >= nowMs - GRACE_MS }
+        val shown = _upNext.value
+        if (pick?.first?.externalId != shown?.externalId || pick?.first?.startUnixMs != shown?.startUnixMs) {
+            _upNext.value = pick?.first
+            _prep.value = pick?.second
+        }
     }
 }

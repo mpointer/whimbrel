@@ -45,6 +45,17 @@ final class MeetingHeuristicDetector: ObservableObject {
     var isBidirectionalAudioActive: () -> Bool = {
         AudioDeviceActivity.isDefaultInputInUse() && AudioDeviceActivity.isDefaultOutputInUse()
     }
+    /// Test seam: whether some process has the default input device open.
+    var isMicInUse: () -> Bool = { AudioDeviceActivity.isDefaultInputInUse() }
+    /// Test seam: the frontmost app when it is a known browser showing a meeting URL, read through
+    /// Accessibility (`BrowserMeetingCheck.focusedWebAreaURL`), the poll's one costly step.
+    var frontmostBrowserMeeting: () -> (bundleID: String, window: AXUIElement, url: String)? = {
+        guard let frontmost = NSWorkspace.shared.frontmostApplication,
+              let bundleID = frontmost.bundleIdentifier,
+              BrowserMeetingCheck.knownBrowserBundleIDs.contains(bundleID),
+              let (window, urlString) = BrowserMeetingCheck.focusedWebAreaURL(for: frontmost) else { return nil }
+        return (bundleID, window, urlString)
+    }
 
     /// Set only when `poll()`'s browser-based detection path matches —
     /// nil for every native-app-detected or calendar-triggered meeting. Correlated by
@@ -91,7 +102,7 @@ final class MeetingHeuristicDetector: ObservableObject {
 
     func start() {
         pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
     }
@@ -106,19 +117,24 @@ final class MeetingHeuristicDetector: ObservableObject {
         trackedBrowserWindowGoneStartedAt = nil
     }
 
-    private func poll() {
+    func poll() {
+        let micInUse = isMicInUse()
         chromium.update(frontmost: NSWorkspace.shared.frontmostApplication, trackedWindow: browserMeetingWindow?.window,
-                        micInUse: AudioDeviceActivity.isDefaultInputInUse())
+                        micInUse: micInUse)
+        // With no process on the mic, no meeting can be detected (`handleMatch` needs mic and output), so
+        // the browser's Accessibility read is skipped, and with it the poll's steady cost on an idle Mac
+        // (perf review item 8). No match counts toward the debounce either way.
+        if !micInUse {
+            consecutiveMatches = 0
+        }
         // Checked first, based on the *frontmost* app: a much stronger, more specific
         // real-time signal than "some known meeting app happens to be running
         // somewhere" below. Checking the native "running anywhere" path first would
         // starve this branch entirely whenever any of knownMeetingAppBundleIDs (e.g.
         // Slack) is merely open in the background — extremely common — even during a
         // genuinely audio-active Meet call in the actual frontmost browser tab.
-        if let frontmost = NSWorkspace.shared.frontmostApplication,
-           let bundleID = frontmost.bundleIdentifier,
-           BrowserMeetingCheck.knownBrowserBundleIDs.contains(bundleID),
-           let (window, urlString) = BrowserMeetingCheck.focusedWebAreaURL(for: frontmost),
+        if micInUse,
+           let (bundleID, window, urlString) = frontmostBrowserMeeting(),
            let provider = Self.meetingURLProvider(urlString) {
             // A known browser is frontmost and on Meet, so a browser meeting is still
             // live (not necessarily a check against this exact tracked window — this

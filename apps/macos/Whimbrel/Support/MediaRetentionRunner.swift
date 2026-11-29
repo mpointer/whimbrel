@@ -44,7 +44,9 @@ final class MediaRetentionRunner: ObservableObject {
         var deleteAudio: (String) -> Void
         var shrink: (CoreMeetingSnapshot) -> Bool
 
-        static func live(_ store: CoreMemoryStore) -> Ops {
+        /// `recordingsDir` and `mediaDir`: the only folders a delete may remove audio from.
+        static func live(_ store: CoreMemoryStore, recordingsDir: URL = SpikePaths.root,
+                         mediaDir: @escaping () -> URL = { MediaSettings.currentFolderURL() }) -> Ops {
             Ops(
                 plan: { policy, nowMs, root, busy in
                     CoreMemoryStore.accessQueue.sync { store.mediaPlan(policy: policy, nowUnixMs: nowMs, mediaRoot: root, busy: busy) }
@@ -67,8 +69,8 @@ final class MediaRetentionRunner: ObservableObject {
                 // Files only: `audio_path` stays set (a NULL path would list the meeting under
                 // "Meetings without audio", which offers it for deletion).
                 deleteAudio: {
-                    CoreMemoryStore.deleteMeetingFiles(audioPath: $0, transcriptPath: nil, snapshotsDir: nil, recordingsDir: SpikePaths.root,
-                                                       mediaDir: MediaSettings.currentFolderURL())
+                    CoreMemoryStore.deleteMeetingFiles(audioPath: $0, transcriptPath: nil, snapshotsDir: nil, recordingsDir: recordingsDir,
+                                                       mediaDir: mediaDir())
                 },
                 shrink: { SnapshotThumbnailer.shrinkSnapshot($0, store: store) }
             )
@@ -101,7 +103,7 @@ final class MediaRetentionRunner: ObservableObject {
     init(store: CoreMemoryStore?, settings: MediaSettings, deviceId: String, isBusy: @escaping @MainActor (Int64) -> Bool,
          busyIds: @escaping @MainActor () -> Set<Int64>, now: @escaping () -> Date = Date.init,
          defaults: UserDefaults = .standard, ops: Ops? = nil) {
-        self.ops = ops ?? store.map(Ops.live)
+        self.ops = ops ?? store.map { Ops.live($0) }
         self.settings = settings
         self.deviceId = deviceId
         self.isBusy = isBusy

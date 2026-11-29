@@ -269,41 +269,125 @@ impl Embedder for EmbeddingModel {
     }
 }
 
-/// Wraps `EmbeddingModel::load`'s lazy-load-and-memoize-failure behavior — moved here
-/// verbatim from what was previously inline in `Store::embed`/`Store::reindex_batch`
-/// (`self.embedding_model.get_or_init(|| EmbeddingModel::load(&self.models_dir))`).
-/// This is the `Embedder` `Store::open`/`open_in_memory` construct internally, so
-/// every production caller's behavior is unchanged by this refactor.
+/// How long the embedder may sit unused before its weights are dropped (about 85 MB of encoder
+/// plus the touched vocabulary pages). The next embed loads it again, which takes a fraction
+/// of a second, so only an app that has stopped capturing and searching ever notices.
+pub const EMBEDDER_IDLE_UNLOAD: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// A lazily loaded value that is dropped again after `idle_limit` without use, and loaded again
+/// on the next [`get`](Self::get). A value that a caller still holds (an embed in flight) is never
+/// dropped from under it: the sweep only releases when the cache holds the last reference.
+/// The sweep thread exists only while something is loaded, holds the cache weakly, and exits
+/// when the cache is dropped or has unloaded.
+pub(crate) struct IdleCache<M: Send + Sync + 'static, E: Clone + Send + 'static> {
+    slot: std::sync::Arc<std::sync::Mutex<IdleSlot<M, E>>>,
+    idle_limit: std::time::Duration,
+}
+
+struct IdleSlot<M, E> {
+    cached: Option<Result<std::sync::Arc<M>, E>>,
+    last_used: std::time::Instant,
+    sweeping: bool,
+}
+
+impl<M: Send + Sync + 'static, E: Clone + Send + 'static> IdleCache<M, E> {
+    pub(crate) fn new(idle_limit: std::time::Duration) -> Self {
+        Self {
+            slot: std::sync::Arc::new(std::sync::Mutex::new(IdleSlot {
+                cached: None,
+                last_used: std::time::Instant::now(),
+                sweeping: false,
+            })),
+            idle_limit,
+        }
+    }
+
+    /// The loaded value, calling `load` first when nothing is loaded or `retry` says the memoized
+    /// result should be tried again. Marks the value used.
+    pub(crate) fn get(
+        &self,
+        retry: impl Fn(&E) -> bool,
+        load: impl FnOnce() -> Result<M, E>,
+    ) -> Result<std::sync::Arc<M>, E> {
+        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        let reload = match &slot.cached {
+            None => true,
+            Some(Ok(_)) => false,
+            Some(Err(e)) => retry(e),
+        };
+        if reload {
+            slot.cached = Some(load().map(std::sync::Arc::new));
+        }
+        slot.last_used = std::time::Instant::now();
+        let out = slot.cached.clone().expect("set above");
+        if out.is_ok() && !slot.sweeping {
+            slot.sweeping = true;
+            let weak = std::sync::Arc::downgrade(&self.slot);
+            let limit = self.idle_limit;
+            let tick = (limit / 4).clamp(std::time::Duration::from_millis(10), std::time::Duration::from_secs(30));
+            std::thread::spawn(move || loop {
+                std::thread::sleep(tick);
+                let Some(slot) = weak.upgrade() else { return };
+                let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+                match &slot.cached {
+                    Some(Ok(model)) => {
+                        if slot.last_used.elapsed() >= limit && std::sync::Arc::strong_count(model) == 1 {
+                            slot.cached = None;
+                            slot.sweeping = false;
+                            return;
+                        }
+                    }
+                    _ => {
+                        slot.sweeping = false;
+                        return;
+                    }
+                }
+            });
+        }
+        out
+    }
+
+    /// Whether a value is loaded right now (does not load, does not count as use).
+    pub(crate) fn is_resident(&self) -> bool {
+        matches!(self.slot.lock().unwrap_or_else(|e| e.into_inner()).cached, Some(Ok(_)))
+    }
+}
+
+/// Wraps `EmbeddingModel::load`'s lazy-load-and-memoize-failure behavior, and drops the model
+/// again after [`EMBEDDER_IDLE_UNLOAD`] unused.
+/// This is the `Embedder` `Store::open`/`open_in_memory` construct internally.
 pub struct LazyModelEmbedder {
     models_dir: std::path::PathBuf,
-    cached: std::sync::Mutex<Option<Result<std::sync::Arc<EmbeddingModel>, EmbeddingError>>>,
+    cached: IdleCache<EmbeddingModel, EmbeddingError>,
 }
 
 impl LazyModelEmbedder {
     pub fn new(models_dir: std::path::PathBuf) -> Self {
-        Self {
-            models_dir,
-            cached: std::sync::Mutex::new(None),
-        }
+        Self::with_idle_unload(models_dir, EMBEDDER_IDLE_UNLOAD)
+    }
+
+    pub fn with_idle_unload(models_dir: std::path::PathBuf, idle_limit: std::time::Duration) -> Self {
+        Self { models_dir, cached: IdleCache::new(idle_limit) }
     }
 
     /// The loaded model, or the memoized failure. Missing files are not memoized: the model
     /// downloads at runtime, so a later call loads it once the files land.
     fn model(&self) -> Result<std::sync::Arc<EmbeddingModel>, EmbeddingError> {
-        let mut cached = self.cached.lock().unwrap_or_else(|e| e.into_inner());
-        if matches!(
-            *cached,
-            None | Some(Err(EmbeddingError::ModelFilesMissing(_)))
-        ) {
-            *cached = Some(EmbeddingModel::load(&self.models_dir).map(std::sync::Arc::new));
-        }
-        cached.clone().expect("set above")
+        self.cached.get(
+            |e| matches!(e, EmbeddingError::ModelFilesMissing(_)),
+            || EmbeddingModel::load(&self.models_dir),
+        )
     }
 
     /// Whether the model is loaded and usable right now, attempting the lazy load if
     /// it hasn't happened yet. Backs `Store::embedding_model_loaded()`.
     pub fn is_loaded(&self) -> bool {
         self.model().is_ok()
+    }
+
+    /// Whether the weights are in memory at this moment (no load attempt).
+    pub fn is_resident(&self) -> bool {
+        self.cached.is_resident()
     }
 }
 
@@ -325,6 +409,70 @@ impl Embedder for LazyModelEmbedder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_cache_drops_an_unused_value_and_loads_it_again_on_demand() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let loads = AtomicUsize::new(0);
+        let cache: IdleCache<u32, String> = IdleCache::new(std::time::Duration::from_millis(40));
+        let load = || {
+            loads.fetch_add(1, Ordering::SeqCst);
+            Ok(7u32)
+        };
+        assert_eq!(*cache.get(|_| false, load).unwrap(), 7);
+        assert_eq!(*cache.get(|_| false, load).unwrap(), 7);
+        assert_eq!(loads.load(Ordering::SeqCst), 1, "a used value stays loaded");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while cache.is_resident() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!cache.is_resident(), "idle value is dropped");
+        assert_eq!(*cache.get(|_| false, load).unwrap(), 7);
+        assert_eq!(loads.load(Ordering::SeqCst), 2, "loaded again on next use");
+    }
+
+    #[test]
+    fn idle_cache_never_drops_a_value_a_caller_still_holds() {
+        let cache: IdleCache<u32, String> = IdleCache::new(std::time::Duration::from_millis(20));
+        let held = cache.get(|_| false, || Ok(1u32)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        assert!(cache.is_resident(), "an embed in flight keeps the model");
+        drop(held);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while cache.is_resident() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!cache.is_resident());
+    }
+
+    #[test]
+    fn idle_cache_memoizes_failures_unless_told_to_retry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let loads = AtomicUsize::new(0);
+        let cache: IdleCache<u32, String> = IdleCache::new(std::time::Duration::from_secs(60));
+        let fail = || {
+            loads.fetch_add(1, Ordering::SeqCst);
+            Err("broken".to_string())
+        };
+        assert!(cache.get(|_| false, fail).is_err());
+        assert!(cache.get(|_| false, fail).is_err());
+        assert_eq!(loads.load(Ordering::SeqCst), 1, "failure is memoized");
+        assert!(cache.get(|_| true, fail).is_err());
+        assert_eq!(loads.load(Ordering::SeqCst), 2, "retried when asked");
+    }
+
+    #[test]
+    fn a_dropped_cache_stops_its_sweep_thread() {
+        let cache: IdleCache<u32, String> = IdleCache::new(std::time::Duration::from_millis(20));
+        let weak = std::sync::Arc::downgrade(&cache.slot);
+        drop(cache.get(|_| false, || Ok(1u32)).unwrap());
+        drop(cache);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while weak.strong_count() > 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(weak.strong_count(), 0);
+    }
 
     #[test]
     fn the_shipped_model_has_no_prefixes_and_an_empty_prefix_hands_back_the_text_itself() {

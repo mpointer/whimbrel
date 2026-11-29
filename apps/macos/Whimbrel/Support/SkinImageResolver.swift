@@ -7,10 +7,17 @@ import AppKit
 enum SkinImageResolver {
     /// Where `user-` skins live; tests point it at a temp folder.
     static var userSkins: UserSkinStore = .shared
-    /// Main thread only (views call it). Not an NSCache: that may evict at any time, and the images are the
-    /// installed skins' few files, dropped on every reinstall.
-    // ponytail: unbounded between reloads; switch to an LRU if skins ever carry many large images.
-    private static var cache: [URL: NSImage] = [:]
+    /// Bounded, so skins with many large images cannot grow it without limit. A dropped image is read
+    /// again on the next use (a view holding one keeps it alive), and every reinstall empties it.
+    static let cacheCountLimit = 64
+    static let cacheCostLimit = 96 * 1024 * 1024
+    static func makeCache() -> NSCache<NSURL, NSImage> {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = cacheCountLimit
+        cache.totalCostLimit = cacheCostLimit
+        return cache
+    }
+    private static let cache = makeCache()
 
     static func image(for image: SkinImage, skin: Skin) -> NSImage? {
         // A plain file name only: no "..", "." or path, so nothing outside `images/` is read.
@@ -20,9 +27,9 @@ enum SkinImageResolver {
             ? userSkins.imageURL(asset: asset, skinId: skin.id)
             : SkinStore.bundledSkinsDirectory?.appendingPathComponent("images").appendingPathComponent(asset)
         guard let url else { return nil }
-        if let cached = cache[url] { return cached }
+        if let cached = cache.object(forKey: url as NSURL) { return cached }
         guard staysInside(url, depth: skin.id.hasPrefix("user-") ? 3 : 2), let loaded = NSImage(contentsOf: url), loaded.isValid else { return nil }
-        cache[url] = loaded
+        cache.setObject(loaded, forKey: url as NSURL, cost: max(1, Int(loaded.size.width * loaded.size.height) * 4))
         return loaded
     }
 
@@ -52,7 +59,7 @@ enum SkinImageResolver {
 
     /// Drops every decoded image (`SkinStore.install`, which every reload of the skins goes through).
     static func invalidate() {
-        cache.removeAll()
+        cache.removeAllObjects()
         scrims.removeAllObjects()
     }
 }

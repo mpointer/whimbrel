@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WhimbrelUI
 
 /// The skin's header band at the top of a top-level screen. `none` (Whimbrel, High Contrast) draws nothing,
 /// so those screens are unchanged. (Named `...View` because `SkinHeaderBand` is the manifest enum.) Reads the
@@ -14,21 +15,23 @@ struct SkinHeaderBandView: View {
         case .rule:
             Rectangle().fill(Color.whimbrelAccentPrimary).frame(height: 2)
         case .block:
-            Rectangle().fill(Color.whimbrelAccentPrimary).frame(height: 12)
+            Rectangle().fill(Color.whimbrelAccentPrimary).frame(height: WScreenChrome.bandHeight(requested: 12))
         case .stripesDiagonal:
             DiagonalStripes().frame(height: 8).clipped().accessibilityHidden(true)
         }
     }
 }
 
-/// A top-level screen under the skin's header image and header band, both outside the screen's own
-/// padding and scrolling so they stay put. A skin with neither (Whimbrel, High Contrast) adds nothing.
+/// A top-level working screen under the skin's header band, outside the screen's own padding and scrolling so it stays
+/// put. The header image is not drawn here (`WScreenChrome.drawsHeaderImage`: Home only), so the skin adds at most the
+/// band, 12 pt, and the screen keeps the window. A skin with no band (Whimbrel, High Contrast) adds nothing.
 struct SkinHeaderArea<Screen: View>: View {
+    let chromeScreen: WScreenChrome.Screen
     @ViewBuilder let screen: () -> Screen
 
     var body: some View {
         VStack(spacing: 0) {
-            SkinImagerySlot(placement: .header)
+            if WScreenChrome.drawsHeaderImage(on: chromeScreen) { SkinImagerySlot(placement: .header) }
             SkinHeaderBandView()
             screen()
         }
@@ -41,12 +44,12 @@ struct SkinImageryPlacementsKey: PreferenceKey {
     static func reduce(value: inout Set<SkinImagePlacement>, nextValue: () -> Set<SkinImagePlacement>) { value.formUnion(nextValue()) }
 }
 
-/// The selected skin's image for `placement`, sized for it: `header` a full-width 120 pt band, `badge`
+/// The selected skin's image for `placement`, sized for it: `header` a full-width 120 pt band (Home only, see `WScreenChrome`), `badge`
 /// 40 pt square. Draws nothing (and takes no space) when the skin has no such image or the file is missing
 /// or not a plain file name. The `background` placement is dropped in Thread: an old skin that has one loads
 /// and shows nothing there. Every image is decorative and hidden from VoiceOver.
 struct SkinImagerySlot: View {
-    static let headerHeight: CGFloat = 120
+    static let headerHeight: CGFloat = WScreenChrome.headerImageHeight
     static let badgeSide: CGFloat = 40
 
     let placement: SkinImagePlacement

@@ -46,13 +46,15 @@ enum MeetingDayGrouping {
 
 enum MeetingAskAvailability {
     /// Why the Ask bar is disabled, or nil when a question can be asked.
-    static func disabledReason(status: CoreMeetingStatus, isProcessing: Bool, segmentCount: Int) -> String? {
+    /// `hasWrittenNotes`: the meeting has a summary, decisions, open questions, action items or notes, so a meeting with no
+    /// transcript can still be asked about (the core answers from those). Only a meeting with neither says nothing can be asked.
+    static func disabledReason(status: CoreMeetingStatus, isProcessing: Bool, segmentCount: Int, hasWrittenNotes: Bool = false) -> String? {
         if status == .recording {
             return segmentCount > 0 ? nil : "Listening. The transcript starts appearing after the first minute."
         }
         if status != .completed { return String(localized: "Ask is available once the meeting has ended.") }
         if isProcessing { return String(localized: "Transcribing — Ask will be available shortly.") }
-        if segmentCount == 0 { return String(localized: "There is no transcript for this meeting to ask about.") }
+        if segmentCount == 0 && !hasWrittenNotes { return String(localized: "There is no transcript for this meeting to ask about.") }
         return nil
     }
 }

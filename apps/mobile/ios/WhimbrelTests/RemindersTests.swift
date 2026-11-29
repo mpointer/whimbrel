@@ -65,6 +65,45 @@ final class ReminderCoordinatorTests: XCTestCase {
         PhoneCalendarEvent(externalId: "e1", source: "google_calendar", title: "Soon", startUnixMs: 1_800_003_600_000, attendees: [], rowId: 1)
     }
 
+    private func event(_ id: String = "e1", start: Int64 = 1_800_003_600_000) -> PhoneCalendarEvent {
+        PhoneCalendarEvent(externalId: id, source: "google_calendar", title: "Soon \(id)", startUnixMs: start, attendees: [], rowId: 1)
+    }
+
+    func testAnIdenticalPlanIsNotHandedToTheSchedulerAgain() async {
+        let events = [event()]
+        let (coordinator, scheduler) = make(readReplica: { _, _ in (events: events, snapshots: []) })
+        await coordinator.reschedule()
+        await coordinator.reschedule()
+        await coordinator.reschedule()
+        XCTAssertEqual(scheduler.replaced.count, 1, "one remove and re-add, not three")
+    }
+
+    func testAChangedPlanReplacesAndAWipeForgetsWhatWasApplied() async {
+        var events = [event()]
+        let (coordinator, scheduler) = make(readReplica: { _, _ in (events: events, snapshots: []) })
+        await coordinator.reschedule()
+        events = [event(start: 1_800_007_200_000)] // moved
+        await coordinator.reschedule()
+        events = [event(), event("e2", start: 1_800_005_400_000)] // added
+        await coordinator.reschedule()
+        events = [] // deleted
+        await coordinator.reschedule()
+        await coordinator.reschedule()
+        XCTAssertEqual(scheduler.replaced.map(\.count), [1, 1, 2, 0])
+        coordinator.forgetApplied()
+        await coordinator.reschedule()
+        XCTAssertEqual(scheduler.replaced.count, 5, "after a wipe the same plan is applied again")
+    }
+
+    func testASettingsChangeReplans() async {
+        let events = [event()]
+        let (coordinator, scheduler) = make(readReplica: { _, _ in (events: events, snapshots: []) })
+        await coordinator.reschedule()
+        coordinator.settings.settings = ReminderSettings(meetingEnabled: true, leadMinutes: 15, digestEnabled: true, digestMinuteOfDay: 480)
+        await coordinator.reschedule()
+        XCTAssertEqual(scheduler.replaced.count, 2)
+    }
+
     func testApprovedPhoneGetsRemindersWithNoPlanCheck() async {
         // No plan is fetched or cached: a Free account schedules the same reminders as Cloud.
         let event = soonEvent()

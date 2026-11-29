@@ -170,7 +170,12 @@ pub(crate) fn meeting_sections(m: &memory::Meeting, esc: &dyn Fn(&str) -> String
     let mut md = String::new();
     if let Some(tldr) = &m.summary_tldr {
         md.push_str("## Summary\n\n");
-        md.push_str(&esc(tldr));
+        // A summary of headings and bullets keeps them, written here under "## Summary"; a plain one is escaped whole.
+        if memory::summary_text::is_structured(tldr) {
+            md.push_str(&memory::summary_text::rebuild(tldr, 1, esc));
+        } else {
+            md.push_str(&esc(tldr));
+        }
         md.push_str("\n\n");
     }
     for (heading, list) in [
@@ -583,6 +588,23 @@ mod tests {
         let w = memory::mcp_items::McpWriter { token_id: token, client_name: format!("Client {token}") };
         let clock = memory::mcp_items::WriteClock { now_unix_ms: 1_795_269_780_000, day_start_unix_ms: 1_795_219_200_000 };
         assert_eq!(store.upsert_mcp_items(&w, &[item], &Default::default(), clock).unwrap().accepted, 1);
+    }
+
+    #[test]
+    fn a_summary_of_headings_and_bullets_is_kept_in_the_export_and_cannot_make_a_section_heading() {
+        let store = seeded();
+        let id = store.get_meeting(1).unwrap().unwrap().id;
+        store
+            .update_meeting_summary(id, "# Notes\n## Pricing\n- Up to **$12**\n  - From March\n#tag", &[], &[], &[], "p", "m")
+            .unwrap();
+        let m = store.get_meeting(id).unwrap().unwrap();
+        let md = meeting_sections(&m, &escape_md);
+        assert!(md.contains("## Summary\n\n### Notes\n\n### Pricing\n- Up to $12\n  - From March\n#tag\n"), "{md}");
+        assert!(!md.lines().any(|l| l == "# Notes" || l == "## Pricing" || l == "## Notes"), "{md}");
+        // A plain summary is escaped whole, as it was.
+        store.update_meeting_summary(id, "one\n#two", &[], &[], &[], "p", "m").unwrap();
+        let plain = meeting_sections(&store.get_meeting(id).unwrap().unwrap(), &escape_md);
+        assert!(plain.contains("one\n\\#two"), "{plain}");
     }
 
     #[test]

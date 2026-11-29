@@ -2,7 +2,7 @@
 // Pure: nothing here touches the DOM or the shell. (docs/ui-redesign/screens/home.md)
 
 import type { DayBlock } from "../../api";
-import type { MeetingRow, ScheduleEvent, ScheduleView } from "../../generated/types";
+import type { MeetingRow, ScheduleEvent, ScheduleView, UpcomingView } from "../../generated/types";
 import { timeLabel } from "../../library/rows";
 import { currentLocale, t } from "../../l10n";
 import type { WIconName } from "../../system";
@@ -427,23 +427,58 @@ export function arrangeTimeline(stops: Stop[]): { ahead: Stop[]; behind: Stop[] 
   return { ahead: ordered.filter((s) => s.at > nowAt), behind: ordered.filter((s) => s.at <= nowAt) };
 }
 
-export interface EarlierGroup {
-  id: "yesterday" | "lastWeek";
-  /** The day or the span the group covers, written for the locale ("Mon, Nov 16"). */
-  note: string;
+
+// --- P1: Coming up and Recent ----------------------------------------------------------------------------------------
+
+/** How many days "Coming up" covers, today included: today's meetings are in the line, the next four in Coming up. */
+export const COMING_UP_DAYS = 5;
+
+/** From this many meetings today, Coming up starts as one line that opens (owner decision), so today's meetings keep the space. */
+export const BUSY_DAY_MEETINGS = 4;
+
+/** Today's meetings on the page: the hero and the meetings on the line. */
+export function todayMeetingCount(stops: readonly Stop[], hero: Hero): number {
+  const onLine = stops.filter((s) => s.kind === "meeting").length;
+  return onLine + (hero.kind === "next" || hero.kind === "live" ? 1 : 0);
+}
+
+const ymd = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** "Coming up": the week's days cut to the ones after today within COMING_UP_DAYS (the calendar read is unchanged). */
+export function comingUp(view: UpcomingView, now: number): UpcomingView {
+  const today = startOfDay(now);
+  const first = ymd(today);
+  const end = new Date(today);
+  end.setDate(end.getDate() + COMING_UP_DAYS);
+  const last = ymd(end.getTime());
+  return { ...view, days: view.days.filter((d) => d.date > first && d.date < last) };
+}
+
+export interface RecentDay {
+  /** Where the sidebar's Thread list scrolls to: `day-YYYY-MM-DD`. */
+  id: `day-${string}`;
+  yesterday: boolean;
+  /** "Tue, Nov 24", written for the locale. */
+  dateText: string;
   meetings: MeetingRow[];
 }
 
-/** Yesterday's meetings and the older ones, from the recent meetings Home already loads (newest first). A group with
- *  no meetings is not there. */
-export function earlierGroups(earlier: MeetingRow[], now: number, locale: string): EarlierGroup[] {
+/** "Recent": the meetings before today, newest first, grouped by their local day. */
+export function recentDays(earlier: MeetingRow[], now: number, locale: string): RecentDay[] {
   const today = startOfDay(now);
-  const yesterday = new Date(new Date(today).getFullYear(), new Date(today).getMonth(), new Date(today).getDate() - 1).getTime();
-  const day = (ms: number) => new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(new Date(ms));
-  const y = earlier.filter((m) => m.tsUnixMs >= yesterday && m.tsUnixMs < today);
-  const w = earlier.filter((m) => m.tsUnixMs < yesterday);
-  const out: EarlierGroup[] = [];
-  if (y.length) out.push({ id: "yesterday", note: day(yesterday), meetings: y });
-  if (w.length) out.push({ id: "lastWeek", note: day(w[0].tsUnixMs), meetings: w });
+  const y = new Date(today);
+  y.setDate(y.getDate() - 1);
+  const yesterday = ymd(y.getTime());
+  const fmt = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" });
+  const out: RecentDay[] = [];
+  for (const m of [...earlier].filter((m) => m.tsUnixMs < today).sort((a, b) => b.tsUnixMs - a.tsUnixMs)) {
+    const key = ymd(m.tsUnixMs);
+    const last = out[out.length - 1];
+    if (last && last.id === `day-${key}`) last.meetings.push(m);
+    else out.push({ id: `day-${key}`, yesterday: key === yesterday, dateText: fmt.format(new Date(m.tsUnixMs)), meetings: [m] });
+  }
   return out;
 }

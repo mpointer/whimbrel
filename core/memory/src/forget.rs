@@ -1099,6 +1099,46 @@ mod tests {
         );
     }
 
+    /// Perf review item 36: a delivered meeting's and transcript line's payload is emptied, and a forget still
+    /// finds every one of its delivered rows (by `aggregate_id`). Other row types keep their payload.
+    #[test]
+    fn a_forget_finds_delivered_rows_whose_payload_was_dropped() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_own_device_id("dev-a");
+        let id = meeting(&store, "dev-a", 5000);
+        segments(&store, id);
+        store.complete_meeting(id, 6000, None).unwrap();
+        store.upsert_person("sam@x.com", "Sam", Some("sam@x.com")).unwrap();
+        let ops = deliver_all(&store);
+        let expected = rows_of(&store, &ops, id);
+        assert_eq!(expected.len(), 3, "two items and the meeting");
+        let payload = |row_type: &str| -> Vec<String> {
+            let mut stmt = store.conn.prepare("SELECT payload_json FROM sync_outbox WHERE row_type = ?1 AND state = 'delivered'").unwrap();
+            stmt.query_map([row_type], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        assert!(payload(OUTBOX_ROW_TYPE_MEETING).iter().all(String::is_empty));
+        assert!(payload(OUTBOX_ROW_TYPE_ITEMS).iter().all(String::is_empty));
+        let person = payload(crate::OUTBOX_ROW_TYPE_PERSON);
+        assert!(!person.is_empty() && person.iter().all(|p| p.contains("Sam")), "a person row keeps its text: {person:?}");
+
+        store.forget_meeting(id).unwrap();
+        assert_eq!(store.pushed_meeting_rows(id).unwrap(), expected, "every delivered row is still found");
+    }
+
+    /// Rows delivered before payloads were dropped are emptied by the sweep, once.
+    #[test]
+    fn the_sweep_empties_payloads_delivered_before() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_own_device_id("dev-a");
+        let id = meeting(&store, "dev-a", 5000);
+        segments(&store, id);
+        store.complete_meeting(id, 6000, None).unwrap();
+        deliver_all(&store);
+        store.conn.execute("UPDATE sync_outbox SET payload_json = '{\"old\":1}'", []).unwrap();
+        assert_eq!(store.drop_delivered_outbox_payloads().unwrap(), 3);
+        assert_eq!(store.drop_delivered_outbox_payloads().unwrap(), 0);
+    }
+
     fn pushed_count(store: &Store) -> i64 {
         store
             .conn

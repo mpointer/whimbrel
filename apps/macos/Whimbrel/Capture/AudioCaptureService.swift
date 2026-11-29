@@ -139,7 +139,7 @@ final class AudioCaptureService: NSObject, ObservableObject {
         // start, and startSystemAudio already published nothing.
         guard epochs.owns(epoch) else { return }
         startMicrophone(timestamp: timestamp)
-        healthTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        healthTimer = Timer.scheduledCoalescedTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 // While paused no buffer should arrive, so the stall restarts and the device check are held.
                 // The length cap and the disk check keep running: the cap counts the pause.
@@ -284,7 +284,7 @@ final class AudioCaptureService: NSObject, ObservableObject {
         guard levelTimer == nil else { return }
         micLevelPeak.isEnabled = true
         systemLevelPeak.isEnabled = true
-        levelTimer = Timer.scheduledTimer(withTimeInterval: Self.levelInterval, repeats: true) { [weak self] _ in
+        levelTimer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.levelInterval, tolerance: 0.02, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.sampleLevel() }
         }
     }

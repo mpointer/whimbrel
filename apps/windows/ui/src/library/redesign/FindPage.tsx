@@ -48,6 +48,10 @@ import { routePreviews, useRoutePreview } from "./routePreview";
 import { useFindResults } from "./useFind";
 import "./find.css";
 
+/** P1, one main Ask: Library is search only. The page's Ask button, follow-up field and conversation panel are not drawn; questions are
+ *  asked in Conversations (the header's Ask, Ctrl+Enter, goes there from this page too). The machinery stays for now. */
+const ASKS_HERE = false;
+
 export function FindPage({ hidden, onOpen, onOpenSettings }: { hidden: boolean; onOpen: (open: FindOpen) => void; onOpenSettings?: () => void }) {
   const { locale } = useL10n();
   const header = useHeader();
@@ -289,6 +293,7 @@ export function FindPage({ hidden, onOpen, onOpenSettings }: { hidden: boolean; 
         <BetterTranscriptsCard />
         {query ? <TopicPageOffer text={query} /> : null}
 
+        {ASKS_HERE ? (
         <section className="th-find-ask" aria-label={t("Ask")}>
           <div className="th-find-ask-row" ref={askRow}>
             {readiness === "unavailable" ? (
@@ -316,6 +321,7 @@ export function FindPage({ hidden, onOpen, onOpenSettings }: { hidden: boolean; 
           ) : null}
           {spend ? <p className="th-find-small">{spendLine(spend)}</p> : null}
         </section>
+        ) : null}
 
         {session.startedOver ? (
           <WNotice tone="info">{t("The filters changed, so this is a new conversation. Your earlier answers are in the conversation list.")}</WNotice>
@@ -388,7 +394,7 @@ export function FindPage({ hidden, onOpen, onOpenSettings }: { hidden: boolean; 
               </div>
             );
           })}
-          {followShown ? (
+          {ASKS_HERE && followShown ? (
             <form
               className="th-find-follow"
               onSubmit={(e) => {
@@ -423,7 +429,7 @@ export function FindPage({ hidden, onOpen, onOpenSettings }: { hidden: boolean; 
           <section className="th-find-empty" aria-label={t("Find")}>
             <p>{t("Ask about anything Whimbrel has captured, on this PC or your other devices.")}</p>
             <p className="th-find-small">{t("Find searches captures, meeting transcripts, slides, email and episodes in your work memory. Press Enter to see results.")}</p>
-            {starters.length > 0 ? (
+            {ASKS_HERE && starters.length > 0 ? (
               <>
                 <p className="th-find-small" id="th-find-starters-h">
                   {t("Questions you can ask. Picking one fills the field and searches; nothing is sent until you press Ask.")}
@@ -470,7 +476,7 @@ export function FindPage({ hidden, onOpen, onOpenSettings }: { hidden: boolean; 
           </div>
         ) : null}
       </div>
-      {panel ? (
+      {ASKS_HERE && panel ? (
         <div id="th-find-convs" className="th-find-side">
           <ConversationPanel
             rows={session.conversations}

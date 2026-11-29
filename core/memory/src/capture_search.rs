@@ -2,7 +2,7 @@
 //! and semantic capture searches with an optional app and an optional time range, plus the app choices
 //! the filter offers. Read-only; no schema change, no new index.
 
-use crate::{embedding_to_json, fts5_all_words, sanitize_fts5_query, CaptureItem, Store, ITEMS_VEC_MAX_K};
+use crate::{embedding_to_blob, fts5_all_words, sanitize_fts5_query, CaptureItem, Store, ITEMS_VEC_MAX_K};
 use rusqlite::types::Value;
 use rusqlite::params_from_iter;
 
@@ -64,8 +64,7 @@ impl Store {
             let Ok(embedding) = self.embed_query(query) else {
                 return Ok(Vec::new());
             };
-            let total_items: i64 = self.conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))?;
-            let k = total_items.clamp(1, ITEMS_VEC_MAX_K);
+            let k = crate::items_vec_k(&self.conn)?.min(ITEMS_VEC_MAX_K);
             let (extra, vals) = conditions(4);
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT i.id, i.device_id, i.ts_unix_ms, i.app_bundle_id, i.title, i.url, i.body_text, i.hash, i.source, NULL \
@@ -75,7 +74,7 @@ impl Store {
                  ORDER BY v.distance \
                  LIMIT ?3"
             ))?;
-            let mut all = vec![Value::Text(embedding_to_json(&embedding)), Value::Integer(k), Value::Integer(limit as i64)];
+            let mut all = vec![Value::Blob(embedding_to_blob(&embedding)), Value::Integer(k), Value::Integer(limit as i64)];
             all.extend(vals);
             let rows = stmt.query_map(params_from_iter(all), Self::row_to_item)?;
             rows.collect()

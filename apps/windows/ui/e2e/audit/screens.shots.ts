@@ -1241,7 +1241,8 @@ for (const mode of ["light", "dark"] as const) {
         await searchFor(page, "pricing");
         await shot(page, `find-results-${mode}-${size.name}`, size === LARGE);
       });
-      test(`find answered ${mode} ${size.name}`, async ({ page }) => {
+      // P1: the Find page asks no questions (Library is search only), so the shots of its answers are skipped.
+      test.skip(`find answered ${mode} ${size.name}`, async ({ page }) => {
         await openFind(page, find("local", "answer"), size);
         await searchFor(page, QUESTION);
         await askFor(page, QUESTION);
@@ -1257,13 +1258,13 @@ for (const mode of ["light", "dark"] as const) {
       await settle(page, 500);
       await shot(page, `find-best-matches-${mode}-large`, true);
     });
-    test(`find streaming ${mode}`, async ({ page }) => {
+    test.skip(`find streaming ${mode}`, async ({ page }) => {
       await openFind(page, find("local", "stream"));
       await searchFor(page, QUESTION);
       await askFor(page, QUESTION, 900);
       await shot(page, `find-streaming-${mode}-large`);
     });
-    test(`find queued ${mode}`, async ({ page }) => {
+    test.skip(`find queued ${mode}`, async ({ page }) => {
       await openFind(page, find("local", "stream"));
       await askFor(page, QUESTION, 700);
       await askFor(page, "And what did Priya say?", 600);
@@ -1400,7 +1401,8 @@ for (const mode of ["light", "dark"] as const) {
       await settle(page, 900);
     };
     for (const size of SIZES) {
-      test(`conv today answered ${mode} ${size.name}`, async ({ page }) => {
+      // P1, one main Ask: Today no longer answers in place (its question opens in Conversations), so the shots of that answer are skipped.
+      test.skip(`conv today answered ${mode} ${size.name}`, async ({ page }) => {
         await openToday(page, conv("default", "answer"), size);
         await askFor(page, QUESTION);
         // From the top: the question and the start of the answer are in frame.
@@ -1414,30 +1416,37 @@ for (const mode of ["light", "dark"] as const) {
         await openConv(page, conv(), size);
         await shot(page, `conv-list-${mode}-${size.name}`, size === LARGE);
       });
+      // P2 item 7: the Integrations tab (Gmail and Google Calendar connected, MCP and Obsidian on, in the fixtures).
+      test(`integrations ${mode} ${size.name}`, async ({ page }) => {
+        await openToday(page, conv(), size);
+        await tab(page, "integrations");
+        await settle(page, 800);
+        await shot(page, `integrations-${mode}-${size.name}`, size === LARGE);
+      });
       test(`conv page topic ${mode} ${size.name}`, async ({ page }) => {
         await openConv(page, conv(), size);
         await openRow(page, 4);
         await shot(page, `conv-page-topic-${mode}-${size.name}`, size === LARGE);
       });
     }
-    test(`conv today streaming ${mode}`, async ({ page }) => {
+    test.skip(`conv today streaming ${mode}`, async ({ page }) => {
       await openToday(page, conv("default", "stream"));
       await askFor(page, QUESTION, 900);
       await shot(page, `conv-today-streaming-${mode}-large`);
     });
-    test(`conv today error ${mode}`, async ({ page }) => {
+    test.skip(`conv today error ${mode}`, async ({ page }) => {
       await openToday(page, conv("default", "failed"));
       await askFor(page, QUESTION, 900);
       await shot(page, `conv-today-error-${mode}-large`);
     });
-    test(`conv today continue ${mode}`, async ({ page }) => {
+    test.skip(`conv today continue ${mode}`, async ({ page }) => {
       await openToday(page, conv("default", "answer"));
       await askFor(page, QUESTION);
       await page.getByRole("button", { name: "Continue as a conversation" }).click();
       await settle(page, 1200);
       await shot(page, `conv-today-continued-${mode}-large`, true);
     });
-    test(`conv today zoom 200 ${mode}`, async ({ page }) => {
+    test.skip(`conv today zoom 200 ${mode}`, async ({ page }) => {
       await openToday(page, conv("default", "answer"), SMALL);
       await askFor(page, QUESTION);
       await zoom200(page);

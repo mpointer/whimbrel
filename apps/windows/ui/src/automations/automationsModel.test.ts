@@ -10,6 +10,8 @@ import {
   canToggle,
   description,
   fastHostPoll,
+  starterRoutines,
+  starterWhen,
   formatRange,
   formatWhen,
   hasModelPicker,
@@ -278,5 +280,19 @@ describe("the Routines run on picker", () => {
     expect(fastHostPoll(one, 5_000)).toBe(true);
     expect(fastHostPoll(two, 5_000)).toBe(false);
     expect(fastHostPoll(one, 60_000)).toBe(false);
+  });
+});
+
+describe("starter routines (P2)", () => {
+  it("offers the routines that are off and can run here, and nothing else", () => {
+    const off = routine({ id: 2, enabled: false });
+    const on = routine({ id: 3, enabled: true });
+    const cannot = routine({ id: 4, enabled: false, unavailable: "Connect Gmail first." });
+    expect(starterRoutines([off, on, cannot]).map((r) => r.id)).toEqual([2]);
+  });
+
+  it("says when each runs", () => {
+    expect(starterWhen(routine({ kind: "dailyBrief", schedule: "16:00" }), "en-US")).toBe("Every day at 4:00 PM");
+    expect(starterWhen(routine({ kind: "meetingPrep" }))).toBe("Before each calendar meeting");
   });
 });

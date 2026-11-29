@@ -490,6 +490,9 @@ struct SourcedAsk {
     labeler: DeviceLabeler,
     /// False for an answer the page only shows (Today's): nothing is saved and no conversation is made.
     save: bool,
+    /// The calendar Today holds, read when the question is asked, for a schedule question ("what meetings do I
+    /// have tomorrow?"). Core uses it only when the Ask has no date, app or person filter.
+    calendar: Option<llm::calendar_ask::CalendarSnapshot>,
 }
 
 /// Starts answering `query` and returns at once; the events arrive on `on_event`, the same stream `chat_ask` sends,
@@ -531,8 +534,10 @@ pub fn chat_ask_sourced(
         scope,
         labeler: state.device_labeler(),
         save: save.unwrap_or(true),
+        calendar: None,
     };
     let sync = state.sync.clone();
+    let calendar = state.calendar.clone();
     // Background model requests hold back from now until the answer ends (PR 874).
     let gate = crate::user_model_gate::enter();
     std::thread::Builder::new()
@@ -540,6 +545,7 @@ pub fn chat_ask_sourced(
         .spawn(move || {
             let _gate = gate;
             crate::chat::freshen_whimbrel(sync.as_deref(), &ask.settings, &mut ask.keys);
+            ask.calendar = chat::calendar::for_ask(&store, calendar);
             // A closed window drops the UI's end of the channel. The answer is still finished and persisted.
             let send = |event: ChatEvent| {
                 let _ = on_event.send(event);
@@ -563,7 +569,8 @@ fn run(store: &StoreHandle, ask: &SourcedAsk, send: &(dyn Fn(ChatEvent) + Sync))
         require_local = ask.scope.require_local,
         "answering a question with sources"
     );
-    let routing = effective.routing_config(&ask.keys, &ask.instructions);
+    let mut routing = effective.routing_config(&ask.keys, &ask.instructions);
+    routing.calendar = ask.calendar.clone();
     let call = effective.limited_use();
     let (query, conversation_id, streams, scope) = (ask.query.clone(), ask.conversation_id, route.is_some(), ask.scope.clone());
     // One store call: history and (to stream) the prompt with its numbered sources.
@@ -695,7 +702,8 @@ fn stream(
 
 fn blocking(store: &StoreHandle, ask: &SourcedAsk, effective: &RoutingSettings, history: Vec<llm::ChatTurn>, send: &dyn Fn(ChatEvent)) {
     let (_, model) = chat::answering(effective);
-    let routing = effective.routing_config(&ask.keys, &ask.instructions);
+    let mut routing = effective.routing_config(&ask.keys, &ask.instructions);
+    routing.calendar = ask.calendar.clone();
     let (query, ollama_model, scope) = (ask.query.clone(), effective.ollama_model.clone(), ask.scope.clone());
     // The error is converted on the slow lane's thread, where core left the refusal's reason (take-once).
     let answered = ask.slow.call_blocking(move |s| {

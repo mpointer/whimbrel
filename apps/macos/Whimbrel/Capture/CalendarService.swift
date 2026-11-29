@@ -126,6 +126,10 @@ final class CalendarService: ObservableObject {
     /// Today's "Upcoming" section: the 7 days after today, all-day events left out. Kept apart
     /// from `upcomingMeetings` so the meeting trigger and today's schedule don't see it.
     @Published private(set) var upcomingWeek: [QualifyingMeeting] = []
+    /// Every event on EventKit calendars from a little before now to the end of the week window, for the
+    /// schedule questions Ask answers: solo appointments, events with nobody else on them and all-day events
+    /// are in (all-day marked); only events the user declined are out. Not the meeting trigger's list.
+    @Published private(set) var scheduleEvents: [QualifyingMeeting] = []
     @Published private(set) var availableCalendars: [CalendarSummary] = []
     /// Whether the last `refresh` had calendar access and read the store. False when access is
     /// missing or revoked, in which case the empty lists are "unknown", not "nothing there".
@@ -151,6 +155,8 @@ final class CalendarService: ObservableObject {
     private let store = EKEventStore()
     private let log = Logger(subsystem: "com.mpointer.kestrel", category: "calendar")
     private var refreshTimer: Timer?
+    private var changeObserver: NSObjectProtocol?
+    private var changeDebounce: DispatchWorkItem?
 
     /// How far back a meeting can have started and still count as "current" (covers a
     /// meeting already in progress when the app launches or refreshes).
@@ -161,17 +167,47 @@ final class CalendarService: ObservableObject {
         alwaysQualifyCalendarIDs = Set(saved)
     }
 
+    /// The safety net under the change notification: a missed notification, midnight, or a
+    /// meeting sliding out of the 15-minute look-behind is picked up by the next tick.
+    static let safetyPollSeconds: TimeInterval = 5 * 60
+
     func start() {
         refresh()
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        refreshTimer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.safetyPollSeconds, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
+        }
+        if changeObserver == nil {
+            // EventKit says when the calendar changed, so it is read then and not once a minute.
+            changeObserver = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.storeChanged() }
+            }
         }
     }
 
     func stop() {
         refreshTimer?.invalidate()
         refreshTimer = nil
+        changeDebounce?.cancel()
+        changeDebounce = nil
+        if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
+        changeObserver = nil
+    }
+
+    /// A sync can post many changes in a row: one read after they settle.
+    private func storeChanged() {
+        changeDebounce?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        changeDebounce = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    /// Assigns only a changed value: `@Published` announces every assignment, equal or not, and
+    /// every view that watches the calendar would redraw.
+    private func assignIfChanged<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<CalendarService, T>, _ value: T) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
     }
 
     /// The end of the meeting window: the start of tomorrow.
@@ -205,15 +241,16 @@ final class CalendarService: ObservableObject {
         let authStatus = EKEventStore.authorizationStatus(for: .event)
         guard PermissionsManager.calendarAccessible else {
             log.log("Calendar refresh: skipped, authorizationStatus=\(String(describing: authStatus), privacy: .public) (no calendar access)")
-            lastFetchSucceeded = false
-            upcomingMeetings = []
-            upcomingWeek = []
-            availableCalendars = []
+            assignIfChanged(\.lastFetchSucceeded, false)
+            assignIfChanged(\.upcomingMeetings, [])
+            assignIfChanged(\.upcomingWeek, [])
+            assignIfChanged(\.scheduleEvents, [])
+            assignIfChanged(\.availableCalendars, [])
             return
         }
-        availableCalendars = store.calendars(for: .event)
+        assignIfChanged(\.availableCalendars, store.calendars(for: .event)
             .map { CalendarSummary(id: $0.calendarIdentifier, title: $0.title) }
-            .sorted { $0.title < $1.title }
+            .sorted { $0.title < $1.title })
         let now = Date()
         let windowStart = now.addingTimeInterval(-lookbehindInterval)
         // Rest of the calendar day, not a fixed lookahead — so the panel reads as
@@ -224,18 +261,39 @@ final class CalendarService: ObservableObject {
         let predicate = store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: nil)
         let events = store.events(matching: predicate) ?? []
         let alwaysQualifyIDs = alwaysQualifyCalendarIDs
-        upcomingMeetings = events.compactMap { Self.qualify($0, alwaysQualifyCalendarIDs: alwaysQualifyIDs) }
-            .sorted { $0.startDate < $1.startDate }
+        assignIfChanged(\.upcomingMeetings, events.compactMap { Self.qualify($0, alwaysQualifyCalendarIDs: alwaysQualifyIDs) }
+            .sorted { $0.startDate < $1.startDate })
         let week = Self.weekWindow(now: now)
         let weekEvents = store.events(matching: store.predicateForEvents(withStart: week.lowerBound, end: week.upperBound, calendars: nil))
-        upcomingWeek = weekEvents.filter { !$0.isAllDay && week.contains($0.startDate) }
+        assignIfChanged(\.upcomingWeek, weekEvents.filter { !$0.isAllDay && week.contains($0.startDate) }
             .compactMap { Self.qualify($0, alwaysQualifyCalendarIDs: alwaysQualifyIDs, logDrops: false) }
-            .sorted { $0.startDate < $1.startDate }
-        lastFetchSucceeded = Self.fetchSucceeded(accessible: true, calendarCount: availableCalendars.count)
+            .sorted { $0.startDate < $1.startDate })
+        assignIfChanged(\.scheduleEvents, Self.scheduleEvents(events + weekEvents))
+        assignIfChanged(\.lastFetchSucceeded, Self.fetchSucceeded(accessible: true, calendarCount: availableCalendars.count))
         log.log("Calendar refresh: window \(windowStart, privacy: .public)..\(windowEnd, privacy: .public), \(events.count, privacy: .public) events in window, \(self.upcomingMeetings.count, privacy: .public) qualify as meetings, \(self.upcomingWeek.count, privacy: .public) in the next 7 days")
     }
 
     private static let log = Logger(subsystem: "com.mpointer.kestrel", category: "calendar")
+
+    /// All of `events` for the schedule (see `scheduleEvents`), soonest first, one per id and start.
+    nonisolated static func scheduleEvents(_ events: [EKEvent]) -> [QualifyingMeeting] {
+        var seen = Set<String>()
+        return events.compactMap { event -> QualifyingMeeting? in
+            guard let startDate = event.startDate, let endDate = event.endDate else { return nil }
+            let me = (event.attendees ?? []).first(where: \.isCurrentUser)
+            if me?.participantStatus == .declined { return nil }
+            let key = "\(event.eventIdentifier ?? event.title ?? "")#\(Int(startDate.timeIntervalSince1970))"
+            guard seen.insert(key).inserted else { return nil }
+            let others = (event.attendees ?? []).filter { !$0.isCurrentUser }
+            return QualifyingMeeting(
+                id: event.eventIdentifier ?? key, title: event.title?.isEmpty == false ? event.title : "Untitled event",
+                startDate: startDate, endDate: endDate, attendees: others.map { $0.name ?? $0.url.absoluteString },
+                conferenceLink: MeetingLinkDetector.detectLink(location: event.location, notes: event.notes, url: event.url),
+                source: .calendar, appBundleID: nil, organizerEmail: nil, organizerName: nil, selfIsOrganizer: false,
+                selfResponse: me.flatMap { selfResponse(from: $0.participantStatus) }, isAllDay: event.isAllDay
+            )
+        }.sorted { $0.startDate < $1.startDate }
+    }
 
     /// FR-MTG-1: "events containing a conferencing link or ≥1 other attendee" — or,
     /// per #64 above, any non-all-day event on a calendar the user opted into

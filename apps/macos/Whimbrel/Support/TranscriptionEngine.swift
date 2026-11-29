@@ -45,16 +45,56 @@ protocol TranscriptionEngine: AnyObject {
     func transcribe(samples: [Float], startOffsetCs: Int64, threads: Int32) -> String?
 }
 
+/// Whisper models loaded for one meeting's batch transcription, kept by file so the system track,
+/// the mic track and the language check load each model once, not once per call. Freed with the
+/// cache. `Model` is `CoreLiveTranscriber` in the app; a test passes anything.
+final class WhisperModelCache<Model: AnyObject> {
+    private let lock = NSLock()
+    private var loaded: [String: Model] = [:]
+    private let load: (URL) -> Model?
+    private(set) var loadCount = 0
+
+    init(load: @escaping (URL) -> Model?) { self.load = load }
+
+    /// The loaded model, loading it on first use. Nil when it won't load (not remembered, so a
+    /// later call tries again).
+    func model(at url: URL) -> Model? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let have = loaded[url.path] { return have }
+        guard let fresh = load(url) else { return nil }
+        loadCount += 1
+        loaded[url.path] = fresh
+        return fresh
+    }
+}
+
+typealias BatchModelCache = WhisperModelCache<CoreLiveTranscriber>
+
+extension WhisperModelCache where Model == CoreLiveTranscriber {
+    static func forMeeting() -> BatchModelCache {
+        WhisperModelCache { CoreLiveTranscriber(modelPath: $0.path) }
+    }
+}
+
 final class WhisperEngine: TranscriptionEngine {
     private let model: URL
+    private let cache: BatchModelCache?
     private var live: CoreLiveTranscriber?
 
-    init(model: URL) { self.model = model }
+    init(model: URL, cache: BatchModelCache? = nil) {
+        self.model = model
+        self.cache = cache
+    }
 
     var isReady: Bool { FileManager.default.fileExists(atPath: model.path) }
     var needsLanguage: Bool { false }
 
     func transcribe(wav: URL, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
+        // The meeting's already-loaded model, when it has one.
+        if let loaded = cache?.model(at: model) {
+            return loaded.transcribeWav(wavPath: wav, language: language)
+        }
         // The small default is English-only and takes no language.
         if model == TranscriptionService.modelPath, language == "en" {
             return CoreMemoryStore.transcribeWav(modelPath: model, wavPath: wav).map { ($0, "en") }
@@ -251,17 +291,17 @@ enum TranscriptionEngines {
         )
     }
 
-    static func batch(language: String?) -> TranscriptionEngine {
-        engine(detecting: language == nil, language: language) { $0.batch }
+    static func batch(language: String?, cache: BatchModelCache? = nil) -> TranscriptionEngine {
+        engine(detecting: language == nil, language: language, cache: cache) { $0.batch }
     }
 
     static func live(detecting: Bool) -> TranscriptionEngine {
         engine(detecting: detecting, language: detecting ? nil : "en") { $0.live }
     }
 
-    private static func engine(detecting: Bool, language: String?, pick: (CoreEngineChoice) -> CoreEngine) -> TranscriptionEngine {
+    private static func engine(detecting: Bool, language: String?, cache: BatchModelCache? = nil, pick: (CoreEngineChoice) -> CoreEngine) -> TranscriptionEngine {
         let whisper = pick(CoreMemoryStore.chooseEngine(inputs(detecting: detecting, speechAnalyzer: false)) ?? .current)
-        let floor = WhisperEngine(model: model(whisper, language: language))
+        let floor = WhisperEngine(model: model(whisper, language: language), cache: cache)
         guard pick(CoreMemoryStore.chooseEngine(inputs(detecting: detecting)) ?? .current) == .speechAnalyzer else { return floor }
         return FallbackEngine(primary: SpeechAnalyzerEngine(), fallback: floor)
     }
@@ -279,9 +319,10 @@ enum TranscriptionEngines {
 
 /// `base` listens to the start of a recording, for an engine that can't detect the language itself.
 enum LanguageDetection {
-    static func language(of wav: URL) -> String? {
+    static func language(of wav: URL, cache: BatchModelCache? = nil) -> String? {
         guard let samples = EngineBenchmark.samples(in: wav, seconds: 120),
-              let live = CoreLiveTranscriber(modelPath: TranscriptionService.multilingualModelPath.path) else { return nil }
+              let live = cache?.model(at: TranscriptionService.multilingualModelPath)
+                ?? CoreLiveTranscriber(modelPath: TranscriptionService.multilingualModelPath.path) else { return nil }
         live.setLanguage(nil)
         let threads = LiveCadence.threads(forCores: ProcessInfo.processInfo.activeProcessorCount)
         guard live.transcribe(samples: samples, startOffsetCs: 0, threads: threads) != nil else { return nil }

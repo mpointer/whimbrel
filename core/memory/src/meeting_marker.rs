@@ -374,6 +374,7 @@ mod tests {
             let s = Store::open(&path, dir.path()).unwrap();
             let m = meeting(&s, 1_000);
             s.conn.execute("DROP TABLE meeting_marker", []).unwrap();
+            s.conn.pragma_update(None, "user_version", 0).unwrap();
             m
         };
         let s = Store::open(&path, dir.path()).unwrap();

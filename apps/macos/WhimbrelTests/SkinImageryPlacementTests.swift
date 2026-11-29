@@ -78,14 +78,18 @@ final class SkinImageryPlacementTests: XCTestCase {
         }
     }
 
-    /// Top-level screens get the header image above the skin's band.
-    func testTopLevelScreenDrawsHeaderOnly() throws {
+    /// A working screen gets the skin's band and no header image (the image is Home's; `WScreenChrome` pins the rule).
+    func testWorkingScreenDrawsNoHeaderImage() throws {
         let fixture = try SkinImageryFixture(self)
         let skin = try fixture.skin(from: try XCTUnwrap(skinPerArchetype()[.glass]))
         let drawn = SkinStore.shared.withOverride(skin: skin, paletteId: "default") {
-            SkinImageryFixture.drawnPlacements(SkinHeaderArea { Text("screen") }, expecting: [.header])
+            SkinImageryFixture.drawnPlacements(SkinHeaderArea(chromeScreen: .meetings) { Text("screen") }, expecting: [])
         }
-        XCTAssertEqual(drawn, [.header])
+        XCTAssertEqual(drawn, [])
+        let home = SkinStore.shared.withOverride(skin: skin, paletteId: "default") {
+            SkinImageryFixture.drawnPlacements(SkinHeaderArea(chromeScreen: .home) { Text("screen") }, expecting: [.header])
+        }
+        XCTAssertEqual(drawn.union(home), [.header], "only Home keeps the header image")
     }
 
     /// A header image has the page-colour scrim over it (so the title row against it reads at 4.5:1); a text-free one and the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionItemView, NoteSourcesView } from "../../generated/types";
-import { buildNote, clockToCs, hasWhimbrelLines, holdMargin, lineSpeaker, marginShown, nearestLineId, noteState, offerSources, offsetClock, resolveTarget, sourceName } from "./noteModel";
+import { buildNote, clockToCs, hasWhimbrelLines, holdMargin, lineSpeaker, marginShown, nearestLineId, noteState, offerSources, offsetClock, resolveTarget, sourceName, summaryIsStructured } from "./noteModel";
 
 const src = (segmentId: number, startCs: number, speaker = "Jo", text = "words") => ({ segmentId, startCs, speaker, text });
 const item = (id: number, text: string, source = "generated"): ActionItemView => ({ id, text, source, completed: false });
@@ -183,5 +183,19 @@ describe("the margin while editing", () => {
   });
   it("is released when Edit ends", () => {
     expect(holdMargin(true, false, false).shown).toBe(false);
+  });
+});
+
+describe("summaryIsStructured", () => {
+  it("is true for a summary with a heading, a bullet or a numbered item on a line of its own", () => {
+    expect(summaryIsStructured("## Pricing\n- Up to $12\n  - From March")).toBe(true);
+    expect(summaryIsStructured("Intro.\n\n* one\n* two")).toBe(true);
+    expect(summaryIsStructured("1. Send the quote")).toBe(true);
+  });
+  it("is false for the one paragraph a summary was before, even with a dash or a number in it", () => {
+    expect(summaryIsStructured("We agreed to ship on Friday - and revisit the tiers.")).toBe(false);
+    expect(summaryIsStructured("Costs rose 3. Then fell.\nA second line.")).toBe(false);
+    expect(summaryIsStructured("#hashtag only")).toBe(false);
+    expect(summaryIsStructured("")).toBe(false);
   });
 });

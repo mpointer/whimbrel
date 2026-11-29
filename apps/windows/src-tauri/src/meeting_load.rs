@@ -28,6 +28,8 @@ pub const TURN_OFF: Duration = Duration::from_secs(60);
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(5);
 /// The snapshot interval while the guard is on (5 s otherwise).
 pub const PRESSURE_SNAPSHOT_EVERY: Duration = Duration::from_secs(30);
+/// Between meetings the guard has nothing to sample and waits for a recording to start; this only bounds that wait.
+pub const IDLE_WAIT: Duration = Duration::from_secs(10 * 60);
 /// How often the recording lease is renewed; it holds for `RECORDING_LEASE_MS` (10 minutes).
 pub const LEASE_RENEW_EVERY: Duration = Duration::from_secs(120);
 
@@ -79,8 +81,12 @@ pub fn start() {
         let mut guard = Guard::default();
         let mut last = crate::perf_log::system_times();
         let mut renewed = std::time::Instant::now();
+        let mut was_recording = false;
         loop {
-            std::thread::sleep(SAMPLE_EVERY);
+            // Sampling every 5 s while a meeting records; between meetings it waits for one to start (or stop).
+            let seen = crate::perf_report::recording_seen();
+            let wait = if crate::perf_report::recording() { SAMPLE_EVERY } else { IDLE_WAIT };
+            crate::perf_report::wait_recording_change(seen, wait);
             let now = crate::perf_log::system_times();
             if crate::perf_report::recording() && renewed.elapsed() >= LEASE_RENEW_EVERY {
                 memory::background_gate::set_recording_active(true);
@@ -91,6 +97,13 @@ pub fn start() {
                     set(false, None, None);
                 }
                 guard = Guard::default();
+                was_recording = false;
+                last = now;
+                continue;
+            }
+            if !was_recording {
+                // The first look at a new recording: the last reading is from before it, so start from here.
+                was_recording = true;
                 last = now;
                 continue;
             }

@@ -4,6 +4,38 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.86] - 2026-11-29
+
+### Mac and Windows
+- The End-of-day recap now covers your whole day, not just the last hour or two. It starts with your meetings and what was decided in them, then samples your screen across every hour, and it reads far more than before. Activity Monitor, permission and approval prompts, and terminal agent prompts no longer count as work or show up as open loops. The weekly digest reads the same way across the whole week.
+- The End-of-day recap and weekly digest are written to you ("You shipped...") instead of switching between "the user" and your name, lead with the most important outcomes, and are shorter.
+- If your Mac or PC was asleep, or Whimbrel was closed, at your End-of-day recap time, it now makes that day's recap the next morning (from 6:00), once. It never makes up an older day, and never repeats a day that already has a recap, including one from another device. The email names the day.
+- Changes from your other devices now show up sooner. Whimbrel syncs as soon as you come back to it, and a few seconds after you make a change here, instead of waiting for the next minute. The one-minute check now varies a little in timing, and on Windows a sync that keeps failing now waits longer between tries (up to 15 minutes), as it already did on the Mac.
+- When your Mac or PC is on battery, or you haven't used it for 5 minutes, Whimbrel checks for changes from your other devices every 5 minutes instead of every minute, which saves battery. It still syncs as soon as you come back to it, a few seconds after you make a change, and every minute while it records a meeting.
+- The Obsidian vault no longer does any work every 5 minutes when nothing in Whimbrel changed, and it no longer re-reads notes you haven't touched. If you save a note in Obsidian just as Whimbrel is about to update it, Whimbrel leaves your note alone and updates it on the next round, so your edit isn't lost.
+- Ask now answers "what meetings do I have tomorrow?" (and today, this week, "when is my next meeting") from your calendar, with a short list of time, title and who is in it, or "Nothing on your calendar tomorrow." Before, it searched only what Whimbrel had saved and could answer with a long "no". With no calendar connected, it says so in a sentence and tells you how to connect one. Google Calendar events are sent only to models that may receive them, as before.
+- Whimbrel starts and opens its background connections faster and with less waiting on the database. Searching and saving use less processor time, and the search model leaves memory after 10 minutes unused and loads again when needed. The database refreshes its search statistics once a day.
+- Once a meeting or transcript has reached your other devices, Whimbrel no longer keeps a second copy of it waiting to send, so the database takes less space. Whimbrel tidies up the database only while you are away, and only when at least a tenth of it is free space.
+
+### Mac
+- Whimbrel now does much less in the background while your Mac is asleep, locked or showing the screen saver: it stops reading your calendar, watching for meetings and capturing screen text, and picks them up again when you are back. Background jobs such as meeting summaries pause only while the Mac sleeps. A meeting you are recording is never paused.
+- The calendar is read when it changes instead of every minute, and Whimbrel's timers now let the Mac group their wake-ups, which saves battery.
+- Transcribing a meeting loads the speech model once instead of two or three times, so it finishes sooner.
+- Whimbrel keeps less memory for slide thumbnails and skin images, and cleans up leftover temporary audio files when it starts.
+- On a new install, meeting audio is compressed after 7 days instead of 30 (about 29 MB an hour instead of 230). If you already use Whimbrel, your setting stays as it is.
+
+### Phones
+- Android: Install on the "Whimbrel is available" banner now downloads the update in the app and opens Android's installer, which asks you to confirm. The first time, Android asks you to allow Whimbrel to install apps. Before, the banner only opened the download in the browser.
+- Android: Settings has a Check now button for updates. Before, the phone checked at most every 6 hours, so a new version could take that long to show.
+- iPhone and Android: The phone no longer redraws its screens and resets all your meeting reminders every minute when a sync finds nothing new. Reminders are now only reset when a meeting is added, moved or removed, or when you change the reminder settings. This saves battery.
+- Android: Meeting reminders are refreshed once an hour instead of more often, and not at all while the battery is low.
+
+### Windows
+- Whimbrel's background work (reading the screen, syncing, checking your calendar and Gmail, the job loops) now runs on the PC's efficiency cores at a lower priority, so a laptop stays cooler and lasts longer. Recording and live transcription are not slowed down.
+- When the PC goes to sleep, the screen is locked or the screen saver runs, Whimbrel stops checking for meetings, your calendar and Gmail, then does one round as soon as you are back. A recording in progress is never paused, and summaries and other background jobs still run while the PC is locked on AC power.
+- During a meeting the live transcript sends only the new lines every few seconds instead of the whole transcript each time.
+- A hidden or minimized Whimbrel window no longer refreshes its pages in the background; it refreshes once when you open it again. A few small background checks now wait for a change instead of looking every few seconds.
+
 ## [0.9.85] - 2026-11-28
 
 ### Mac and Windows

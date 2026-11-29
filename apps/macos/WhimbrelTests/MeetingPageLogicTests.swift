@@ -49,6 +49,9 @@ final class MeetingPageLogicTests: XCTestCase {
         XCTAssertNotNil(MeetingAskAvailability.disabledReason(status: .completed, isProcessing: true, segmentCount: 0))
         XCTAssertNotNil(MeetingAskAvailability.disabledReason(status: .completed, isProcessing: false, segmentCount: 0))
         XCTAssertNil(MeetingAskAvailability.disabledReason(status: .completed, isProcessing: false, segmentCount: 12))
+        // No transcript but a summary, notes, decisions or action items: asking is allowed; with nothing at all it is not.
+        XCTAssertNil(MeetingAskAvailability.disabledReason(status: .completed, isProcessing: false, segmentCount: 0, hasWrittenNotes: true))
+        XCTAssertNotNil(MeetingAskAvailability.disabledReason(status: .completed, isProcessing: false, segmentCount: 0, hasWrittenNotes: false))
     }
 
     func testOnlyTranscriptCitationsBecomeSegmentIdsInOrderWithoutDuplicates() {

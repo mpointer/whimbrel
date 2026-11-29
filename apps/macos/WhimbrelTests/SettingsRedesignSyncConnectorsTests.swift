@@ -223,4 +223,85 @@ final class SettingsRedesignSyncConnectorsTests: XCTestCase {
         XCTAssertEqual(LibraryCopyRedesign.map(EncryptionCopy.attentionKeyUnavailable), EncryptionCopy.attentionKeyUnavailable)
         XCTAssertEqual(LibraryCopyRedesign.map(EncryptionCopy.attentionUnexpected(42)), LibraryCopyRedesign.unexpected(42))
     }
+
+    // MARK: Starter routines (P2 item 8)
+
+    private func routine(_ id: Int64, _ template: String, enabled: Bool, at hhmm: String = "17:30") -> CoreRoutine {
+        CoreRoutine(id: id, name: template, template: template, scheduleHhmm: hhmm, enabled: enabled, autoApproveWriteActions: false, createdAtUnixMs: 0)
+    }
+
+    func testStarterRoutinesAreTheOffOnesExceptAwayModes() {
+        let all = [routine(1, "daily_brief", enabled: true), routine(2, "eod_recap", enabled: false),
+                   routine(3, "away_follow_up", enabled: false), routine(4, "meeting_prep", enabled: false)]
+        XCTAssertEqual(StarterRoutinesAdapter.starters(all).map(\.id), [2, 4])
+    }
+
+    func testStarterRoutinesSayWhenTheyRunAndWhatTheyDo() {
+        let en = Locale(identifier: "en_US")
+        XCTAssertEqual(StarterRoutinesAdapter.when(template: "eod_recap", scheduleHhmm: "17:30", locale: en), "Every day at 5:30\u{202F}PM")
+        XCTAssertEqual(StarterRoutinesAdapter.when(template: "meeting_prep", scheduleHhmm: "00:00", locale: en), "Before each calendar meeting")
+        for template in ["daily_brief", "focus_time", "eod_recap", "weekly_digest", "reply_priorities", "meeting_prep"] {
+            XCTAssertFalse(StarterRoutinesAdapter.detail(template: template).isEmpty, template)
+        }
+        // A routine that calls a model says that a hosted model sees it unless Local-only is on.
+        XCTAssertTrue(StarterRoutinesAdapter.detail(template: "daily_brief").contains("Local-only"))
+    }
+
+    func testTurningOneOnIsTheSettingsCallWithItsSyncNote() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let view = try String(contentsOf: root.appendingPathComponent("Whimbrel/UI/AutomationsView.swift"), encoding: .utf8)
+        XCTAssertTrue(view.contains("store.setRoutineEnabled(id: r.id, enabled: true)"))
+        XCTAssertTrue(view.contains("RoutineSyncFields.noteLocalChange(template: r.template, field: .enabled)"))
+    }
+
+
+    // MARK: Integrations (P2 item 7)
+
+    private func input(gmail: [String] = [], reconnect: Bool = false, connecting: Bool = false) -> IntegrationsAdapter.Input {
+        IntegrationsAdapter.Input(
+            calendar: .init(emails: [], connecting: false, needsReconnect: false),
+            gmail: .init(emails: gmail, connecting: connecting, needsReconnect: reconnect),
+            outlook: .init(emails: [], connecting: false, needsReconnect: false),
+            appleCalendar: true, mcpServerOn: false, vaultOn: false)
+    }
+
+    private func state(_ model: WIntegrationsModel, _ id: String) -> WIntegrationState? { model.integrations.first { $0.id == id }?.state }
+
+    func testGmailShowsAsConnectedWhenAnAccountIsThere() {
+        XCTAssertEqual(state(IntegrationsAdapter.model(input(gmail: ["a@example.test"])), "gmail"), .connected(detail: "a@example.test"))
+        XCTAssertEqual(state(IntegrationsAdapter.model(input(gmail: ["a@example.test", "b@example.test"])), "gmail"), .connected(detail: "2 accounts"))
+        XCTAssertEqual(state(IntegrationsAdapter.model(input(gmail: ["a@example.test"], reconnect: true)), "gmail"), .needsAttention("Sign in again"))
+        XCTAssertEqual(state(IntegrationsAdapter.model(input()), "gmail"), .available)
+        XCTAssertEqual(state(IntegrationsAdapter.model(input(connecting: true)), "gmail"), .connecting)
+    }
+
+    func testTheOtherIntegrationsReadTheirOwnState() {
+        let m = IntegrationsAdapter.model(input())
+        XCTAssertEqual(state(m, "appleCalendar"), .connected(detail: nil))
+        XCTAssertEqual(state(m, "mcp"), .available)
+        XCTAssertEqual(state(m, "obsidian"), .available)
+    }
+
+    func testAFailedSignInIsSaidUnderConnect() {
+        var i = input()
+        i.gmail.error = "Gmail connector is not configured"
+        let gmail = IntegrationsAdapter.model(i).integrations.first { $0.id == "gmail" }
+        XCTAssertEqual(gmail?.state, .available)
+        XCTAssertEqual(gmail?.note, "Gmail connector is not configured")
+    }
+
+    func testSwitchesThatAreOnSayOnNotConnected() {
+        var i = input()
+        i.mcpServerOn = true
+        i.vaultOn = true
+        let m = IntegrationsAdapter.model(i)
+        XCTAssertEqual(state(m, "mcp"), .on)
+        XCTAssertEqual(state(m, "obsidian"), .on)
+    }
+
+    func testOnlyTheFourChosenShowAsComingSoon() {
+        let soon = IntegrationsAdapter.model(input()).integrations.filter { $0.state == .comingSoon }.map(\.id)
+        XCTAssertEqual(soon, ["slack", "notion", "zoom", "teams"])
+    }
+
 }

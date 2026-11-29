@@ -567,6 +567,9 @@ public struct WFindModel: Equatable, Sendable {
     public var conversations: [WFindConversation] = []
     public var showsConversations: Bool = true
     public var followUpAvailable: Bool = true
+    /// The page asks questions itself: its Ask button, model picker, conversation list and follow-up field. False (P1, one main Ask:
+    /// Library is search only) leaves search, the order switch and the filters; questions are asked in Conversations.
+    public var asksHere: Bool = true
     /// A new value sends the follow-up field's text, as Return does (Command Return while that field has the keyboard).
     public var submitFollowUpToken: Int = 0
 

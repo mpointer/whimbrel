@@ -135,10 +135,12 @@ impl GmailService {
     pub fn start(self: &Arc<Self>) {
         let service = self.clone();
         let spawned = std::thread::Builder::new().name("whimbrel-gmail".into()).spawn(move || {
+            crate::meetings::perf::background_thread();
             std::thread::sleep(FIRST_ROUND_DELAY);
             loop {
                 service.poll_now();
-                std::thread::sleep(POLL);
+                // Held while the PC is locked, asleep or on the screen saver; one round as the person comes back.
+                crate::away::sleep(POLL);
             }
         });
         if let Err(e) = spawned {

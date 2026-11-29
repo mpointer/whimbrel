@@ -19,6 +19,7 @@ private const val NOW = 1_800_000_000_000L
 
 private class FakeScheduler : ReminderScheduling {
     val replaced = mutableListOf<List<PlannedReminder>>()
+    override var lastReplaceFailed = false
     override fun replaceAll(reminders: List<PlannedReminder>) { replaced += reminders }
 }
 
@@ -106,6 +107,57 @@ class RemindersTest {
         rig.coordinator.reschedule()
         assertEquals(listOf("meeting:e1"), rig.scheduler.replaced.single().map { it.id })
         assertEquals("Standup in 10 minutes", rig.scheduler.replaced.single().single().title)
+    }
+
+    private fun standup(id: String = "e1", startMs: Long = NOW + 3_600_000) =
+        PhoneCalendarEvent(externalId = id, source = "google_calendar", title = "Standup $id", startUnixMs = startMs, attendees = emptyList(), rowId = 1)
+
+    @Test
+    fun anIdenticalPlanIsNotHandedToTheSchedulerAgain() = runTest {
+        val rig = Rig(readReplica = { _, _ -> ReminderCoordinator.ReplicaRead(listOf(standup()), emptyList()) })
+        rig.coordinator.reschedule()
+        rig.coordinator.reschedule()
+        rig.coordinator.reschedule()
+        assertEquals("one cancel and re-set, not three", 1, rig.scheduler.replaced.size)
+    }
+
+    @Test
+    fun aChangedPlanReplacesAndAnEmptyFirstPlanStillClears() = runTest {
+        var events = listOf(standup())
+        val rig = Rig(readReplica = { _, _ -> ReminderCoordinator.ReplicaRead(events, emptyList()) })
+        rig.coordinator.reschedule()
+        events = listOf(standup(startMs = NOW + 7_200_000)) // moved
+        rig.coordinator.reschedule()
+        events = listOf(standup(), standup(id = "e2", startMs = NOW + 5_400_000)) // added
+        rig.coordinator.reschedule()
+        events = emptyList() // deleted
+        rig.coordinator.reschedule()
+        rig.coordinator.reschedule()
+        assertEquals(listOf(1, 1, 2, 0), rig.scheduler.replaced.map { it.size })
+    }
+
+    @Test
+    fun aFailedAlarmIsRetriedOnTheNextPassEvenWhenThePlanIsTheSame() = runTest {
+        val rig = Rig(readReplica = { _, _ -> ReminderCoordinator.ReplicaRead(listOf(standup()), emptyList()) })
+        rig.scheduler.lastReplaceFailed = true
+        rig.coordinator.reschedule()
+        rig.coordinator.reschedule() // still failing: tried again
+        rig.scheduler.lastReplaceFailed = false
+        rig.coordinator.reschedule() // the last try worked: skipped
+        rig.coordinator.reschedule()
+        assertEquals(2, rig.scheduler.replaced.size)
+    }
+
+    @Test
+    fun aSettingsChangeReplansAndTheWipeForgetsWhatWasApplied() = runTest {
+        val rig = Rig(readReplica = { _, _ -> ReminderCoordinator.ReplicaRead(listOf(standup()), emptyList()) })
+        rig.coordinator.reschedule()
+        rig.coordinator.settings.settings = rig.coordinator.settings.settings.copy(leadMinutes = 30)
+        rig.coordinator.reschedule()
+        assertEquals(2, rig.scheduler.replaced.size)
+        rig.coordinator.clearOnWipe()
+        rig.coordinator.reschedule()
+        assertEquals("after a wipe the same plan is applied again", 4, rig.scheduler.replaced.size)
     }
 
     @Test
@@ -272,6 +324,19 @@ class AlarmReminderSchedulerTest {
         scheduler.replaceAll(listOf(reminder("c")))
         assertEquals(listOf("set:a", "set:b", "cancel:a", "cancel:b", "set:c"), alarms.events)
         assertEquals(setOf("c"), AlarmReminderScheduler(prefs, RecordingAlarms()).scheduledIds())
+    }
+
+    @Test
+    fun replaceAllReportsAnAlarmThatFailedToSet() {
+        val alarms = object : AlarmBackend {
+            override fun cancel(id: String) {}
+            override fun set(reminder: PlannedReminder) { if (reminder.id == "bad") throw SecurityException() }
+        }
+        val scheduler = AlarmReminderScheduler(FakePrefs(), alarms)
+        scheduler.replaceAll(listOf(reminder("a"), reminder("bad")))
+        assertTrue(scheduler.lastReplaceFailed)
+        scheduler.replaceAll(listOf(reminder("a")))
+        assertFalse(scheduler.lastReplaceFailed)
     }
 
     @Test

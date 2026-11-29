@@ -145,6 +145,7 @@ pub fn start(store: StoreHandle, episodes: StoreHandle, settings: Arc<Mutex<Sett
             let mut probe = OllamaProbe { last: None };
             let mut delay = BUSY_DELAY;
             loop {
+                // Not held by `away` on lock or screen saver: the AC + idle gate below is how a summary gets made after the person walks away.
                 std::thread::sleep(delay);
                 // A recording meeting comes first: nothing heavy runs until it stops.
                 if !heavy_jobs_allowed(on_ac_power(), idle_duration()) || crate::meeting_load::background_paused() {
@@ -345,7 +346,12 @@ pub fn start_profile_suggestions(
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(f) {
+    // Job loops are background work: the efficiency cores, below-normal priority.
+    let background = move || {
+        crate::meetings::perf::background_thread();
+        f()
+    };
+    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(background) {
         tracing::error!(error = %e, name, "could not start a job loop");
     }
 }

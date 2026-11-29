@@ -37,8 +37,8 @@ public enum WNoteAuthor: Equatable, Sendable {
     case whimbrel(source: Int?)
 }
 
-/// One block of a note. Your lines are set in the reading serif in the text color. Whimbrel's lines
-/// are in the AI ink with a left rule and a numbered source mark.
+/// One block of a note, in the sans body face in the text color, whoever wrote it. Whimbrel's lines end in a numbered source
+/// mark and its headings carry a small mark; the text itself is never tinted.
 public struct WNoteBlock: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k
@@ -74,23 +74,28 @@ public struct WNoteBlock: View {
     }
 
     private var isAI: Bool { if case .whimbrel = author { return true } else { return false } }
-    private var ink: Color { isAI ? theme.aiInk : theme.textPrimary }
-    /// A heading is only coloured; the left rule belongs to Whimbrel's lines.
-    private var ruled: Bool { isAI && kind != .heading }
 
+    /// Whimbrel's lines are in the same ink as the person's: tinted body text read badly on dark skins. What marks a line as
+    /// Whimbrel's is the numbered source mark at its end and the mark on its heading, neither of which is body text.
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous)
         Group {
             if kind == .heading {
-                Text(theme.sectionLabel(text))
-                    .wFont(.secondary).fontWeight(.bold)
-                    .tracking(theme.type.sectionLabelCaps ? 0.8 : 0)
-                    .foregroundStyle(isAI ? theme.aiInk : theme.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: theme.space(6)) {
+                    Text(text)
+                        .wNoteHeading()
+                        .foregroundStyle(theme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    if isAI {
+                        WGlyph(name: "sparkles", size: 12, weight: .semibold)
+                            .foregroundStyle(theme.aiInk)
+                            .accessibilityHidden(true)
+                    }
+                }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: theme.space(8)) {
                     if kind == .bullet {
-                        Text("\u{2022}").wFont(.reading).foregroundStyle(ink).accessibilityHidden(true)
+                        Text("\u{2022}").wNoteBody().foregroundStyle(theme.textPrimary).accessibilityHidden(true)
                     }
                     if kind == .check {
                         Toggle(isOn: Binding(get: { isChecked }, set: { onToggle?($0) })) {
@@ -108,26 +113,60 @@ public struct WNoteBlock: View {
                 }
             }
         }
-        .padding(.vertical, ruled ? theme.space(4) : 0)
-        .padding(.leading, ruled ? theme.space(12) : 0)
-        .padding(.trailing, ruled ? theme.space(8) : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(isSelected ? theme.aiTint : .clear))
-        .overlay(alignment: .leading) {
-            if ruled {
-                Rectangle().fill(theme.aiInk).frame(width: theme.isHighContrast ? 3 : 2)
-            }
-        }
+        .padding(.vertical, theme.space(3))
+        .padding(.horizontal, theme.space(6))
+        // A selected line sits on the skin's selection colour, which the skin's text colour is checked against.
+        .background(shape.fill(isSelected ? theme.selection : .clear))
+        // The inset is for the colour only: the text keeps the column's left edge.
+        .padding(.horizontal, -theme.space(6))
         .accessibilityElement(children: .contain)
     }
 
+    @ViewBuilder
     private var lineText: some View {
-        Text(text)
-            .wFont(.reading)
-            .foregroundStyle(ink)
-            .strikethrough(kind == .check && isChecked, color: ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(isAI ? strings.whimbrelWrote(text) : text)
+        if kind == .paragraph, WNoteMarkdown.looksLikeMarkdown(text) {
+            markdownText
+        } else {
+            Text(text)
+                .wNoteBody()
+                .foregroundStyle(theme.textPrimary)
+                .strikethrough(kind == .check && isChecked, color: theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(isAI ? strings.whimbrelWrote(text) : text)
+        }
+    }
+
+    /// A paragraph that has Markdown in it, drawn as the headings, bullets and paragraphs it says.
+    private var markdownText: some View {
+        VStack(alignment: .leading, spacing: theme.space(8)) {
+            ForEach(Array(WNoteMarkdown.blocks(text).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .heading(let level, let t):
+                    Text(WNoteMarkdown.attributed(t)).wNoteBody().fontWeight(.semibold).foregroundStyle(theme.textPrimary)
+                        .padding(.top, level <= 2 ? theme.space(4) : 0)
+                        .accessibilityAddTraits(.isHeader)
+                case .paragraph(let t):
+                    Text(WNoteMarkdown.attributed(t)).wNoteBody().foregroundStyle(theme.textPrimary)
+                case .bullet(let t, let depth):
+                    HStack(alignment: .firstTextBaseline, spacing: theme.space(8)) {
+                        Text(depth == 0 ? "\u{2022}" : "\u{25E6}").accessibilityHidden(true)
+                        Text(WNoteMarkdown.attributed(t))
+                    }
+                    .wNoteBody().foregroundStyle(theme.textPrimary)
+                    .padding(.leading, theme.space(18) * CGFloat(depth))
+                case .numbered(let n, let t):
+                    HStack(alignment: .firstTextBaseline, spacing: theme.space(8)) {
+                        Text("\(n).").accessibilityHidden(true)
+                        Text(WNoteMarkdown.attributed(t))
+                    }
+                    .wNoteBody().foregroundStyle(theme.textPrimary)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(isAI ? strings.whimbrelWrote(text) : text)
     }
 }
 
@@ -268,7 +307,7 @@ public struct WSourceCard: View {
 // MARK: Action item
 
 /// A checkbox and its text, then the owner, the due date and a source only when there are any. On the finished
-/// note the source is a numbered mark and the line is Whimbrel's (AI ink, left rule) until the person edits it.
+/// note the source is a numbered mark and the line is Whimbrel's until the person edits it; it is in the text colour either way.
 public struct WActionItemRow: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k
@@ -310,14 +349,15 @@ public struct WActionItemRow: View {
         self.onSourceTap = onSourceTap
     }
 
-    private var ink: Color { isDone ? theme.textSecondary : (isAI ? theme.aiInk : theme.textPrimary) }
+    /// Whimbrel's action items are in the text colour, like the person's; a finished one is quieter.
+    private var ink: Color { isDone ? theme.textSecondary : theme.textPrimary }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: theme.space(6)) {
             HStack(alignment: .firstTextBaseline, spacing: theme.space(8)) {
                 Toggle(isOn: Binding(get: { isDone }, set: onToggle)) {
                     Text(text)
-                        .wFont(isAI ? .reading : .body).fontWeight(isAI ? .regular : .medium)
+                        .wNoteBody()
                         .foregroundStyle(ink)
                         .strikethrough(isDone, color: theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -362,12 +402,8 @@ public struct WActionItemRow: View {
                 .padding(.leading, theme.space(22))
             }
         }
-        .padding(.vertical, isAI ? theme.space(4) : 0)
-        .padding(.leading, isAI ? theme.space(12) : 0)
+        .padding(.vertical, theme.space(3))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            if isAI { Rectangle().fill(theme.aiInk).frame(width: theme.isHighContrast ? 3 : 2) }
-        }
         .accessibilityElement(children: .contain)
     }
 }

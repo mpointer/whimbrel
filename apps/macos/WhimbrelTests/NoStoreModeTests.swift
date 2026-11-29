@@ -145,9 +145,9 @@ final class NoStoreModeTests: XCTestCase {
         }.joined(separator: "\n")
         func count(_ s: String) -> Int { code.components(separatedBy: s).count - 1 }
         XCTAssertEqual(count("audio.start()"), 2, "startManualMeeting's and startCapture's own audio starts")
-        XCTAssertEqual(count("meetingHeuristicDetector.start()"), 1)
+        XCTAssertEqual(count("meetingHeuristicDetector.start()"), 2, "the setting sink and the resume after an idle Mac, both gated")
         XCTAssertEqual(count("meetingTrigger.start("), 1)
-        XCTAssertEqual(count("screenText.start()"), 2)
+        XCTAssertEqual(count("screenText.start()"), 3, "two starts plus the resume after an idle Mac, which re-checks the gate")
         XCTAssertEqual(count("observeSyncState()"), 2)
     }
 

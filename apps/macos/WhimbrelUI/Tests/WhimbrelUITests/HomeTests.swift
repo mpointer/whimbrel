@@ -78,9 +78,10 @@ import Testing
         // Later meetings come before the hero, furthest ahead first.
         #expect(ids.firstIndex(of: "mm-hiring")! < ids.firstIndex(of: "mm-design")!)
         #expect(ids.firstIndex(of: "mm-design")! < ids.firstIndex(of: "hero")!)
-        #expect(m.thread(todayTitle: "Today", nowTime: "9:52 AM").map(\.id) == ["today", "yesterday", "lastWeek"])
+        // The days come from Recent now (P1); the line has no Yesterday or Earlier rows.
+        #expect(m.thread(todayTitle: "Today", nowTime: "9:52 AM").map(\.id) == ["today", "day-yesterday", "day-mon"])
         var none = m
-        none.timeline = none.timeline.filter { if case .history = $0 { return false } else { return true } }
+        none.sections = []
         #expect(none.thread(todayTitle: "Today", nowTime: "9:52 AM").map(\.id) == ["today"])
         none.hero = .none
         #expect(!WHomeLineRow.rows(none).contains { $0.id == "hero" })

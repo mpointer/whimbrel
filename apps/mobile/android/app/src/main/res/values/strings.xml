@@ -162,11 +162,21 @@
     <!-- Sync line (X6, Task 11): another of the user's devices has not announced client deletes yet. English only: not translated yet; translation waits on Mike. -->
     <string name="sync_update_needed">Update needed on another of your devices before it applies deletes.</string>
     <string name="update_available">Whimbrel %1$s is available</string>
-    <string name="update_available_detail">This phone has an older version. Download the new one from the release page and install it over this one; your meetings and sign-in stay.</string>
-    <string name="update_download">Download</string>
+    <string name="update_available_detail">This phone has an older version. Install the new one over it; your meetings and sign-in stay.</string>
+    <string name="update_install">Install</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_downloading_percent">Downloading the update… %1$d%%</string>
+    <string name="update_needs_permission">Android asks you to allow Whimbrel to install apps. Turn on \"Allow from this source\", then come back.</string>
+    <string name="update_allow">Allow</string>
+    <string name="update_ready">Android\'s installer is open. If you closed it, tap Install again.</string>
+    <string name="update_failed">The update couldn\'t be downloaded or wasn\'t the expected file.</string>
+    <string name="update_try_again">Try again</string>
+    <string name="update_browser">Download in browser</string>
+    <string name="update_check_now">Check now</string>
+    <string name="update_checking">Checking…</string>
     <string name="update_not_now">Not now</string>
     <string name="update_channel_name">App updates</string>
-    <string name="update_notification_text">Open Whimbrel to download it.</string>
+    <string name="update_notification_text">Open Whimbrel to install it.</string>
     <!-- Settings: the last update check. English only: not translated yet; translation waits on Mike. -->
     <string name="update_status_never">Update check: not checked yet</string>
     <string name="update_status_up_to_date">Update check: up to date (checked %1$s)</string>

@@ -26,13 +26,19 @@ object ReminderRequestCodes {
  * alarms but not the memory of them, and a stale id only cancels an alarm that is not there.
  */
 class AlarmReminderScheduler(private val prefs: SharedPreferences, private val alarms: AlarmBackend) : ReminderScheduling {
+    @Volatile
+    override var lastReplaceFailed = false
+        private set
+
     @Synchronized
     override fun replaceAll(reminders: List<PlannedReminder>) {
         scheduledIds().forEach { runCatching { alarms.cancel(it) } }
         val set = mutableSetOf<String>()
+        var failed = false
         for (reminder in reminders) {
-            if (runCatching { alarms.set(reminder) }.isSuccess) set += reminder.id
+            if (runCatching { alarms.set(reminder) }.isSuccess) set += reminder.id else failed = true
         }
+        lastReplaceFailed = failed
         prefs.edit().putStringSet(IDS, set).commit()
     }
 

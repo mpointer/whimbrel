@@ -4100,19 +4100,32 @@
     "LiveTranscriptView": {
       "description": "The live transcript pane: off (the setting), or the lines heard so far.",
       "properties": {
+        "delta": {
+          "description": "True when `lines` holds only what is new since `afterId`; false when it is the whole transcript.",
+          "type": "boolean"
+        },
         "enabled": {
           "type": "boolean"
         },
         "lines": {
+          "description": "The whole transcript, or, when `delta` is true, only the lines after the cursor the caller passed.",
           "items": {
             "$ref": "#/definitions/LiveTranscriptLine"
           },
           "type": "array"
+        },
+        "total": {
+          "description": "How many lines the whole transcript holds now. A caller whose own count plus a delta does not add up\nto this missed a change (a trim, a clear) and asks again without a cursor.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "enabled",
-        "lines"
+        "lines",
+        "delta",
+        "total"
       ],
       "type": "object"
     },
@@ -9627,6 +9640,19 @@
         },
         "summaryIsEdited": {
           "type": "boolean"
+        },
+        "summaryModel": {
+          "description": "The model that wrote the summary on screen and where it ran, as stored on the meeting.\nThe note's feedback answer is logged with them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summaryProvider": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "transcription": {
           "anyOf": [

@@ -22,9 +22,10 @@ import { LibraryMissingBanner } from "./settings/LibraryMissingBanner";
 import { RedesignedShell } from "./shell/redesign/RedesignedShell";
 import { FindLibrary } from "./library/redesign/FindLibrary";
 import { ConversationsView } from "./conversations/ConversationsView";
+import { headerState } from "./library/redesign/findStore";
 import { askTarget } from "./conversations/model";
+import { IntegrationsView } from "./integrations/IntegrationsView";
 import { startConversation, topicShownNow, useConversationNav } from "./conversations/nav";
-import { askOnToday } from "./conversations/todayStore";
 import type { RoutePreviewView } from "./generated/types";
 import "./decoration.css";
 
@@ -144,6 +145,8 @@ export function App() {
         <ConversationsView />
       ) : tab.id === "automations" ? (
         <AutomationsView onWaiting={setWaiting} />
+      ) : tab.id === "integrations" ? (
+        <IntegrationsView onOpenSettings={openSettings} />
       ) : (
         <div className="card empty-state">
           {tab.comingIn ? t("Coming in {milestone}.", { milestone: tab.comingIn }) : t("Nothing here yet — this tab fills in during M3.2.")}
@@ -152,14 +155,12 @@ export function App() {
     </>
   );
 
-  /** The shell's Ask control, screen 6 (the Mac's `WhimbrelTab.askTarget`): on Today the answer shows under the bar; on Conversations or on a topic's
-   *  page a new conversation asks about everything or that topic; anywhere else the Find page's own Ask, as before (false). Enter always searches. */
+  /** The shell's Ask control, screen 6 (the Mac's `WhimbrelTab.askTarget`). P1, one main Ask: always a new conversation in Conversations,
+   *  about the topic shown on a topic page and about everything anywhere else, asked under the chips that are showing. Enter always searches. */
   const askFromHeader = (query: string, shown: RoutePreviewView | null, filtered: boolean): boolean => {
     const topic = topicShownNow();
     const target = askTarget(tab.id, topic?.id ?? null, filtered);
-    if (target.kind === "library") return false;
-    if (target.kind === "today") void askOnToday(query, shown);
-    else startConversation(target.scope, query, target.scope.kind === "topic" ? (topic?.name ?? null) : null, shown);
+    startConversation(target.scope, query, target.scope.kind === "topic" ? (topic?.name ?? null) : null, shown, filtered ? headerState().filter : null);
     return true;
   };
 

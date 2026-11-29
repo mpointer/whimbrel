@@ -4,6 +4,7 @@ import {
   ASK_PRESETS,
   applyMeetingEvent,
   disabledReason,
+  hasWrittenNotes,
   historyOf,
   matchingPreset,
   newExchange,
@@ -66,6 +67,26 @@ describe("disabledReason", () => {
     expect(disabledReason({ ...after, processing: true })).toMatch(/^Transcribing/);
     expect(disabledReason({ ...after, hasTranscript: false })).toMatch(/no transcript/);
     expect(disabledReason(after)).toBeNull();
+  });
+});
+
+describe("asking a meeting that has no transcript", () => {
+  const none = { recording: false, liveLines: 0, processing: false, hasTranscript: false };
+  const empty = { summary: null, decisions: [], openQuestions: [], actionItems: [], notes: "" };
+  it("is allowed when the meeting has a summary, decisions, open questions, action items or notes", () => {
+    for (const written of [{ summary: "We shipped." }, { decisions: ["Ship it"] }, { openQuestions: ["When?"] }, { actionItems: [{ text: "Send the deck" }] }, { notes: "my notes" }]) {
+      expect(hasWrittenNotes({ ...empty, ...written })).toBe(true);
+      expect(disabledReason({ ...none, hasWrittenNotes: hasWrittenNotes({ ...empty, ...written }) })).toBeNull();
+    }
+  });
+  it("says there is nothing to ask about only when there is nothing at all", () => {
+    expect(hasWrittenNotes({ ...empty, summary: "  ", decisions: [" "], actionItems: [{ text: "" }], notes: "\n" })).toBe(false);
+    expect(disabledReason({ ...none, hasWrittenNotes: false })).toMatch(/no transcript/);
+    expect(disabledReason(none)).toMatch(/no transcript/);
+  });
+  it("still waits for transcription and for the first live lines", () => {
+    expect(disabledReason({ ...none, processing: true, hasWrittenNotes: true })).toMatch(/^Transcribing/);
+    expect(disabledReason({ ...none, recording: true, hasWrittenNotes: true })).toMatch(/^Listening/);
   });
 });
 

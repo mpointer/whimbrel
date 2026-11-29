@@ -324,8 +324,12 @@ final class AskRunner: ObservableObject {
         // account's is then not worked out at all (that reads the Keychain on this thread).
         let window = options.route == nil ? appState.windowAskRouting() : nil
         let defaults = appState.routing.defaultSelection()
-        let routing = options.route?.config ?? window?.config ?? appState.routing.routingConfig(
+        var routing = options.route?.config ?? window?.config ?? appState.routing.routingConfig(
             preferredProvider: defaults.provider, preferredModel: defaults.provider == .ollama ? defaults.ollamaModel : defaults.hostedModel)
+        // A schedule question ("what do I have tomorrow?") is answered from the calendar Today already holds:
+        // every Ask carries it (main Ask, the Today box, a conversation, Find), read from memory, not fetched.
+        // Core uses it only when the question is about the schedule, and not for a meeting's own Ask.
+        routing.calendar = appState.askCalendarSnapshot()
         let route = options.route.map(\.stream) ?? window?.stream
         let model = options.route?.model ?? routing.preferredModel
         let ollamaModel = options.route?.ollamaModel ?? defaults.ollamaModel

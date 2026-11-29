@@ -715,6 +715,7 @@ mod tests {
                      CREATE TRIGGER topic_source_items_ad AFTER DELETE ON items BEGIN SELECT 1; END;",
                 )
                 .unwrap();
+            s.conn.pragma_update(None, "user_version", 0).unwrap();
         }
         let s = Store::open(&p, dir.path()).unwrap();
         let sql: String = s

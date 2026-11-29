@@ -21,6 +21,7 @@ pub mod mcp;
 pub mod meeting_ask;
 pub mod meetings;
 pub mod models;
+pub mod note_feedback;
 pub mod prep;
 pub mod recap;
 pub mod profile;

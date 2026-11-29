@@ -33,10 +33,32 @@ protocol MeetingSyncStore: AnyObject {
     /// Other devices that have not announced client deletes yet (`whimbrel_client_pending_devices_json`,
     /// stored by the pull-only round); nil when not measured yet.
     func devicesStillToUpdate() -> Int?
+    /// The core's per-peer stats for the last pull, as JSON (`whimbrel_sync_content_last_pull_stats`); nil when unknown.
+    func lastPullStats() -> String?
 }
 
 extension MeetingSyncStore {
     func devicesStillToUpdate() -> Int? { nil }
+    /// The core's per-peer stats for the last pull, as JSON (`whimbrel_sync_content_last_pull_stats`); nil when unknown.
+    func lastPullStats() -> String? { nil }
+}
+
+/// Reads the last pull's stats to tell a pull that changed rows from a no-op.
+enum PullChange {
+    /// False only when every peer fetched nothing, applied nothing, touched no gap and left its pending count
+    /// alone. Anything unreadable counts as changed: a format change costs a reload, never a stale screen.
+    static func mayHaveChanged(stats: String?) -> Bool {
+        guard let stats, !stats.isEmpty, let data = stats.data(using: .utf8),
+              let peers = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return true }
+        for entry in peers {
+            guard let peer = entry as? [String: Any], let fetched = peer["fetched"] as? Int else { return true }
+            if fetched > 0 { return true }
+            if (peer["applied"] as? Int ?? 0) > 0 || (peer["gap_fetched"] as? Int ?? 0) > 0 { return true }
+            if peer["gap_opened"] as? Bool == true || peer["gap_closed_peer_gone"] as? Bool == true { return true }
+            if peer["pending_before"] as? Int != peer["pending_after"] as? Int { return true }
+        }
+        return false
+    }
 }
 
 extension CoreMemoryStore: MeetingSyncStore {
@@ -52,6 +74,11 @@ extension CoreMemoryStore: MeetingSyncStore {
     func olderHistoryLoading() -> Bool { whimbrel_sync_content_older_history_loading(handle) }
     func lastSyncError() -> String? { Self.lastSyncContentError() }
     func devicesStillToUpdate() -> Int? { clientPendingDevices() }
+    func lastPullStats() -> String? {
+        guard let stats = whimbrel_sync_content_last_pull_stats() else { return nil }
+        defer { whimbrel_core_free_string(stats) }
+        return String(cString: stats)
+    }
 }
 
 /// The core's settings calls. They use no store handle, so a round trip never holds the
@@ -107,6 +134,10 @@ final class SyncModel: ObservableObject {
     /// The last good round left rows behind: the next comes after the catch-up gap, not a minute.
     /// The background refresh reads it to pull again (#572).
     private(set) var moreToPull = false
+    /// The local day of the last revision bump after a pull; a new day bumps once even if the pull applied nothing.
+    private var revisionDay: Date?
+    /// The clock, settable so tests can cross midnight.
+    var now: () -> Date = Date.init
     /// Run once the round in flight ends (`holdForRoundInFlight`).
     private var roundEndHandlers: [() -> Void] = []
     /// The running cadence loop, if any. Exposed so tests can await it.
@@ -220,12 +251,22 @@ final class SyncModel: ObservableObject {
         let ok = await run(store) { $0.pullOnly(current, captureWindowDays: Self.captureWindowDays) }
         moreToPull = ok ? await run(store) { $0.moreToPull() } : false
         // Read after a failed round too: the open gap is kept in the store, so it is still loading.
-        olderHistoryLoading = await run(store) { $0.olderHistoryLoading() }
+        let olderNow = await run(store) { $0.olderHistoryLoading() }
+        let olderChanged = olderNow != olderHistoryLoading
+        olderHistoryLoading = olderNow
         if ok {
             consecutiveFailures = 0
             lastError = nil
-            lastSyncedAt = Date()
-            readRevision += 1
+            let stamp = now()
+            lastSyncedAt = stamp
+            // Screens reload only when the pull may have changed what they read (or the day rolled over, which
+            // moves "today"); a pull that fetched nothing leaves them, and the reminder plan, alone.
+            let stats = await run(store) { $0.lastPullStats() }
+            let day = Calendar.current.startOfDay(for: stamp)
+            if PullChange.mayHaveChanged(stats: stats) || olderChanged || day != revisionDay {
+                revisionDay = day
+                readRevision += 1
+            }
             meetingCount = await run(store) { $0.groupedMeetingCount() } ?? meetingCount
             devicesStillToUpdate = await run(store) { $0.devicesStillToUpdate() }
             // Keys and routing for Ask: off the store queue and the main actor (a network round

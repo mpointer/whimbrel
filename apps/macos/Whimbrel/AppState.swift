@@ -208,6 +208,16 @@ final class AppState: ObservableObject {
         let scope: CoreConversationScope
         /// Asked as soon as the page is ready; nil for an empty page.
         let question: String?
+        /// The People, Apps and Dates chips that were showing where it was asked (P1: they carry into the conversation). The
+        /// first question obeys all three; Dates and Apps are kept with the conversation for its follow-ups, as Find kept them.
+        var filter: WHomeFilter? = nil
+
+        /// A trimmed question (nil when blank), and the chips only for a question about everything (a topic or meeting has its own scope).
+        static func make(scope: CoreConversationScope, question: String?, filter: WHomeFilter?) -> ConversationDraft {
+            let text = question?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let kept = scope == .everything && filter?.isEmpty == false ? filter : nil
+            return ConversationDraft(scope: scope, question: text?.isEmpty == false ? text : nil, filter: kept)
+        }
     }
 
     /// The unsaved conversation the Conversations tab shows; it wins over `selectedConversationId`.
@@ -223,9 +233,11 @@ final class AppState: ObservableObject {
 
     /// Opens a new conversation asking about `scope`, asking `question` first when there is one.
     /// Nothing is stored until an answer is in.
-    func startConversation(scope: CoreConversationScope, question: String?) {
-        let text = question?.trimmingCharacters(in: .whitespacesAndNewlines)
-        conversationDraft = ConversationDraft(scope: scope, question: text?.isEmpty == false ? text : nil)
+    /// Bumped by Command K on Today: the keyboard goes to the Ask bar pinned at Home's foot.
+    @Published var homeAskFocus = 0
+
+        func startConversation(scope: CoreConversationScope, question: String?, filter: WHomeFilter? = nil) {
+        conversationDraft = ConversationDraft.make(scope: scope, question: question, filter: filter)
         selectedTab = .conversations
         openTimeline?()
     }
@@ -414,11 +426,18 @@ final class AppState: ObservableObject {
         requestLibrarySearch()
     }
 
-    func requestNewConversation(prompt: String? = nil) {
-        openTimeline?()
-        selectedTab = .library
-        pendingAskPrompt = prompt
-        pendingNewConversation = true
+    /// Command N, and an Ask from a section that has no conversation of its own: a new conversation about everything in Conversations,
+    /// the one chat view (P1). Library is search only now.
+    func requestNewConversation(prompt: String? = nil, filter: WHomeFilter? = nil) {
+        guard let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            // Command N: the one chat view's top, with the keyboard in its Ask field.
+            conversationDraft = nil
+            selectedConversationId = nil
+            selectedTab = .conversations
+            openTimeline?()
+            return
+        }
+        startConversation(scope: .everything, question: prompt, filter: filter)
     }
 
     let permissions = PermissionsManager()
@@ -456,6 +475,43 @@ final class AppState: ObservableObject {
     /// The meeting trigger and the other consumers keep reading `allUpcomingMeetings`.
     var todayPanelMeetings: [QualifyingMeeting] {
         Self.todaysMeetings(eventKit: calendar.upcomingMeetings, oauth: googleCalendarPolling.oauthMeetings, now: Date(), forPanel: true, synced: syncedMeetings)
+    }
+
+    /// The calendar one Ask carries so core can answer "what meetings do I have tomorrow?" from it: what
+    /// Today shows (`todayPanelMeetings` and the 7-day `upcomingWeekMeetings`: EventKit and the Google
+    /// connector merged and deduped, declined and all-day left out), read from memory, no new fetch. Covers
+    /// from a little before now to the end of the week window. `connected` is calendar access with a good
+    /// read, or a Google account whose grant works; without either, core answers that no calendar is
+    /// connected. Nil (the plain memory Ask) while calendar access is granted but the first read has not
+    /// finished: the empty lists would read as a free week.
+    func askCalendarSnapshot(now: Date = Date()) -> CoreAskCalendar? {
+        let eventKitReady = PermissionsManager.calendarAccessible
+        if eventKitReady && calendar.fetchGeneration == 0 { return nil }
+        let google = calendarConnectorState
+        let googleWorks = google.accounts.contains { !google.needsReconnect.contains($0.email) && google.accessIssues[$0.email] == nil }
+        let connected = (eventKitReady && calendar.lastFetchSucceeded) || googleWorks
+        // Every EventKit event (solo appointments and all-day events too); the Google connector and the events
+        // synced from other devices only hold meetings, so with either in play the answer says "meetings".
+        return Self.askCalendar(
+            eventKit: eventKitReady ? calendar.scheduleEvents : [],
+            others: googleCalendarPolling.oauthMeetings + syncedMeetings,
+            connected: connected, meetingsOnly: googleWorks || !eventKitReady || !syncedMeetings.isEmpty, now: now,
+            connectHint: String(localized: "Connect one in Settings, under Connectors, or allow Calendar access in System Settings.")
+        )
+    }
+
+    /// `askCalendarSnapshot`'s pure part: the events from the 15 minutes before `now` (a meeting in progress
+    /// stays) through the end of the 7-day week window. `others` (Google, synced) join `eventKit` unless it
+    /// already holds the same event (same id, or same start and title), and the ones the user declined are left out.
+    nonisolated static func askCalendar(eventKit: [QualifyingMeeting], others: [QualifyingMeeting], connected: Bool, meetingsOnly: Bool, now: Date, connectHint: String) -> CoreAskCalendar {
+        let from = now.addingTimeInterval(-15 * 60), until = CalendarService.weekWindow(now: now).upperBound
+        func slot(_ m: QualifyingMeeting) -> String { "\(Int(m.startDate.timeIntervalSince1970))#\(m.title.lowercased())" }
+        let ids = Set(eventKit.map(\.id)), slots = Set(eventKit.map(slot))
+        let extra = others.filter { $0.selfResponse != .declined && !ids.contains($0.id) && !slots.contains(slot($0)) }
+        return CoreAskCalendar.make(
+            meetings: (eventKit + extra).filter { $0.endDate > from && $0.startDate < until }.sorted { $0.startDate < $1.startDate },
+            connected: connected, meetingsOnly: meetingsOnly, from: from, until: until, connectHint: connectHint
+        )
     }
 
     /// Calendar events other devices sent through sync (this Mac's own rows, removed ones and
@@ -683,6 +739,13 @@ final class AppState: ObservableObject {
     /// The quiet clock's start as last logged, so a reset is logged once (`CheckInLog`).
     private var loggedQuietSince: Date?
     private var wakeObserver: NSObjectProtocol?
+    /// Sleep, screen lock and the screen saver: background work waits while the Mac is not in use.
+    private let systemActivity = SystemActivityMonitor()
+    private var systemPaused = false
+    /// Job loops wait only for real sleep: after a lock or the screen saver on AC they still run (PowerIdleGate decides).
+    private var loopsParked = false
+    private var parkedLoops = ParkedWork()
+    private var screenTextPausedBySystem = false
     /// "Whimbrel isn't hearing anything": silence on every track while recording, fed by the
     /// same 5 s poll. `silenceWarning` is the inline banner's text; nil while sound is arriving.
     private var silenceWatch: SilenceWatch?
@@ -1157,6 +1220,8 @@ final class AppState: ObservableObject {
                 self?.applyCapturePause(.wokeFromSleep)
             }
         }
+        systemActivity.onChange = { [weak self] in self?.applySystemPause() }
+        systemActivity.start()
         routineScheduler.start(
             store: coreStore, slowStore: backgroundModelLane?.store, modelQueue: backgroundModelLane?.queue ?? CoreMemoryStore.slowLaneQueue, meetingsProvider: { [weak self] in self?.allUpcomingMeetings ?? [] },
             prepMeetingsProvider: { [weak self] in self?.allMeetingsWithSynced ?? [] }, routing: routing,
@@ -1407,7 +1472,7 @@ final class AppState: ObservableObject {
                                             source: prompt.source, inCall: CallAutoStart.isInCall())
         self.showMeetingAlert(for: prompt, autoStart: decision.autoStart)
         guard decision.waitForCall else { return }
-        self.callWaitTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] timer in
+        self.callWaitTimer = Timer.scheduledCoalescedTimer(withTimeInterval: 5, repeats: true) { [weak self] timer in
             Task { @MainActor in
                 guard let self, self.meetingTrigger.pendingPrompt?.id == prompt.id else {
                     timer.invalidate()
@@ -1940,7 +2005,7 @@ final class AppState: ObservableObject {
             return
         }
         refreshMenuBarElapsed()
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+        let timer = Timer.coalescedTimer(timeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshMenuBarElapsed() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -1992,7 +2057,7 @@ final class AppState: ObservableObject {
         activeCheckIn = recordingCheckInSettings.makeCheckIn(startedAt: startedAt)
         _ = audio.micPeak.take(); _ = audio.systemPeak.take()   // drop stale peaks
         silenceWatch = SilenceWatch()
-        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+        let timer = Timer.coalescedTimer(timeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.pollCheckIn() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -3024,6 +3089,9 @@ final class AppState: ObservableObject {
     /// every stop. Core's flag is a lease, so while recording a timer renews it; if this app
     /// died mid-meeting the lease would lapse on its own.
     private func syncRecordingGate() {
+        // A meeting that starts while the Mac counts as idle keeps everything running; one that
+        // ends while it is still idle lets the pause begin.
+        applySystemPause()
         let recording = PowerIdleGate.isRecording(activeMeetingId: activeMeetingId, isStartingMeeting: isStartingMeeting)
         whimbrel_set_recording_active(recording)
         guard recording else {
@@ -3032,9 +3100,59 @@ final class AppState: ObservableObject {
             return
         }
         guard recordingGateTimer == nil else { return }
-        recordingGateTimer = Timer.scheduledTimer(withTimeInterval: PowerIdleGate.recordingRenewSeconds, repeats: true) { [weak self] _ in
+        recordingGateTimer = Timer.scheduledCoalescedTimer(withTimeInterval: PowerIdleGate.recordingRenewSeconds, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.syncRecordingGate() }
         }
+    }
+
+    // MARK: Pause while the Mac is not in use
+
+    /// Pauses or resumes background work to match `systemActivity`. Never pauses during a recording
+    /// (or an Away Mode join, which holds the mic before its capture starts).
+    private func applySystemPause() {
+        let recording = PowerIdleGate.isRecording(activeMeetingId: activeMeetingId, isStartingMeeting: isStartingMeeting)
+            || awayCoordinator.isRunning
+        let park = SystemPausePolicy.shouldParkLoops(asleep: systemActivity.state.asleep, recording: recording)
+        if park != loopsParked {
+            loopsParked = park
+            if !park { for resume in parkedLoops.takeAll() { resume() } }
+        }
+        let pause = SystemPausePolicy.shouldPause(idle: systemActivity.state.isIdle, recording: recording)
+        guard pause != systemPaused else { return }
+        systemPaused = pause
+        if pause { pauseForIdleSystem() } else { resumeFromIdleSystem() }
+    }
+
+    /// Stops the pollers and ambient capture (job loops park separately, only for sleep). The
+    /// meeting trigger keeps its 15 s check (memory only), so a scheduled meeting still prompts.
+    private func pauseForIdleSystem() {
+        calendar.stop()
+        googleCalendarPolling.stop()
+        meetingHeuristicDetector.stop()
+        screenTextPausedBySystem = screenText.isRunning
+        screenText.stop()
+    }
+
+    private func resumeFromIdleSystem() {
+        calendar.start()
+        googleCalendarPolling.start(calendarConnectorState: calendarConnectorState, coreStore: coreStore)
+        if meetingTrigger.heuristicDetectionEnabled, recordingGate.allowsMeetingDetection { meetingHeuristicDetector.start() }
+        if screenTextPausedBySystem {
+            screenTextPausedBySystem = false
+            if activityCaptureEnabled, recordingGate.allowsBackgroundCapture, permissions.accessibilityGranted, !screenText.isRunning,
+               CapturePauseModel.state(captureOn: activityCaptureEnabled, resumeAt: captureResumeAt) == .on {
+                screenText.start()
+            }
+        }
+        // The content sync loop keeps its own cadence and its own wake handling.
+    }
+
+    /// For a job loop at the top of its turn: while paused, remember how to resume and stop here,
+    /// so a locked or sleeping Mac has no timer ticking for it.
+    private func parkLoopIfSystemPaused(_ name: String, _ resume: @escaping () -> Void) -> Bool {
+        guard loopsParked else { return false }
+        parkedLoops.park(name, resume)
+        return true
     }
 
     /// Where background maintenance runs: the background store on `backgroundQueue`; the main store on
@@ -3055,6 +3173,7 @@ final class AppState: ObservableObject {
     }
 
     private func scheduleJobsBatchStep() {
+        if parkLoopIfSystemPaused("jobs", { [weak self] in self?.scheduleJobsBatchStep() }) { return }
         guard let lane = backgroundLane else { return }
         let store = lane.store
         // Read on the main thread and capture -- `routing`/`promptLibrary` (@Published)
@@ -3112,6 +3231,7 @@ final class AppState: ObservableObject {
     /// runs on the background model lane (`backgroundModelLane`), where it can't hold up UI reads
     /// or a question the user types, and it starts only while no user request is queued.
     private func scheduleEpisodeSegmentStep() {
+        if parkLoopIfSystemPaused("episodes", { [weak self] in self?.scheduleEpisodeSegmentStep() }) { return }
         guard let lane = backgroundLane else { return }
         let store = lane.store
         let ollamaModel = routing.ollamaDefaultModel
@@ -3155,6 +3275,7 @@ final class AppState: ObservableObject {
     /// effect on the very next call. Nothing on main waits on a model lane (never call
     /// `.sync` on one from main), so this `main.sync` cannot deadlock.
     private func scheduleReplyPriorityStep() {
+        if parkLoopIfSystemPaused("replyPriority", { [weak self] in self?.scheduleReplyPriorityStep() }) { return }
         guard let (slow, modelQueue) = backgroundModelLane else { return }
         modelQueue.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             let key: String? = DispatchQueue.main.sync { [weak self] in
@@ -3179,6 +3300,7 @@ final class AppState: ObservableObject {
     /// it only when the switch is on and Start was pressed. Same background model lane and main.sync
     /// key read as `scheduleReplyPriorityStep`.
     private func scheduleTopicsStep() {
+        if parkLoopIfSystemPaused("topics", { [weak self] in self?.scheduleTopicsStep() }) { return }
         guard let (slow, modelQueue) = backgroundModelLane else { return }
         modelQueue.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             let more = slow.runTopicsBatch()
@@ -3221,6 +3343,7 @@ final class AppState: ObservableObject {
     /// waits for the next tick. The vault settings live in UserDefaults (see `VaultSettings`),
     /// so the slow lane reads them directly.
     private func scheduleTopicVaultStep(after delay: Double = 300) {
+        if parkLoopIfSystemPaused("vault", { [weak self] in self?.scheduleTopicVaultStep(after: 5) }) { return }
         guard let (slow, modelQueue) = backgroundModelLane else { return }
         modelQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             // A computer that was off publishes only after it has pulled what the others did
@@ -3254,6 +3377,7 @@ final class AppState: ObservableObject {
     /// and Local-only mode is off; until then nothing runs, so the queue the estimate covers
     /// is left for TypeSafe. Inputs are read in one `main.sync`, as in `scheduleTopicsStep`.
     private func scheduleTopicStepsStep(after delay: Double = 0.1) {
+        if parkLoopIfSystemPaused("topicSteps", { [weak self] in self?.scheduleTopicStepsStep() }) { return }
         guard let (slow, modelQueue) = backgroundModelLane else { return }
         modelQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard PowerIdleGate.isEligibleForBackgroundWork() else {
@@ -3315,6 +3439,7 @@ final class AppState: ObservableObject {
     private static let topicNamingBatchLimit = 3
 
     private func scheduleTopicNamingStep(after delay: Double = 120) {
+        if parkLoopIfSystemPaused("topicNaming", { [weak self] in self?.scheduleTopicNamingStep(after: 5) }) { return }
         guard let (slow, modelQueue) = backgroundModelLane else { return }
         modelQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard PowerIdleGate.isEligibleForBackgroundWork() else {
@@ -3353,6 +3478,7 @@ final class AppState: ObservableObject {
     /// database at all, silently, indefinitely (confirmed: three weeks of a real user's
     /// capture_item rows with zero ingested past the last manual/Timeline trigger).
     private func scheduleScreenTextIngestStep() {
+        if parkLoopIfSystemPaused("screenTextIngest", { [weak self] in self?.scheduleScreenTextIngestStep() }) { return }
         guard let lane = backgroundLane else { return }
         let store = lane.store
         let deviceId = deviceId
@@ -4117,7 +4243,7 @@ extension AppState {
             }
         }
         check()
-        lowDiskTimer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { _ in check() }
+        lowDiskTimer = Timer.scheduledCoalescedTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { _ in check() }
     }
 
     fileprivate static let lowDiskLog = Logger(subsystem: "com.mpointer.kestrel", category: "storage")

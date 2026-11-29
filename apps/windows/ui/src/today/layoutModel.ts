@@ -92,8 +92,8 @@ export function recapModel(overview: Pick<TodayOverview, "briefRecap">, recap: T
   return writing ? { kind: "writing" } : null;
 }
 
-/** How many meetings from earlier days Today lists. */
-export const EARLIER_LIMIT = 5;
+/** How many meetings from earlier days Today lists (Home's Recent section, by day). */
+export const EARLIER_LIMIT = 20;
 
 /** The meetings from before today (the local day), newest first, as many as Today lists. */
 export function earlierMeetings(rows: MeetingRow[], now: number): MeetingRow[] {

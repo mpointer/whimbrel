@@ -275,9 +275,12 @@ public struct WHomeRow: Identifiable, Equatable, Sendable {
     public var actionName: String?
     /// A heading drawn before this row (a day in this week's list).
     public var heading: String?
+    /// Where the sidebar's Thread list scrolls to for this row's day ("day-2026-11-25"); nil for a row no entry points at.
+    public var anchor: String?
 
-    public init(id: String, time: String? = nil, title: String, detail: String? = nil, actionTitle: String? = nil, actionName: String? = nil, heading: String? = nil) {
+    public init(id: String, time: String? = nil, title: String, detail: String? = nil, actionTitle: String? = nil, actionName: String? = nil, heading: String? = nil, anchor: String? = nil) {
         self.heading = heading
+        self.anchor = anchor
         self.id = id
         self.time = time
         self.title = title
@@ -288,16 +291,21 @@ public struct WHomeRow: Identifiable, Equatable, Sendable {
 }
 
 public struct WHomeSection: Identifiable, Equatable, Sendable {
-    public enum Kind: String, Equatable, Sendable { case approvals, followups, threads, recap, week }
+    /// `week` is "Coming up" (the next days' meetings); `recent` is the meetings before today, by day, newest first.
+    public enum Kind: String, Equatable, Sendable { case approvals, followups, threads, recap, week, recent }
     public var id: String { kind.rawValue }
     public var kind: Kind
     public var title: String
     public var rows: [WHomeRow]
+    /// When set, the section starts as this one line ("6 meetings in the next 4 days") with a chevron that opens the rows. The app
+    /// sets it on a busy day so Today's own meetings keep the space; nothing is hidden, one click shows every row.
+    public var summary: String?
 
-    public init(kind: Kind, title: String, rows: [WHomeRow]) {
+    public init(kind: Kind, title: String, rows: [WHomeRow], summary: String? = nil) {
         self.kind = kind
         self.title = title
         self.rows = rows
+        self.summary = summary
     }
 }
 
@@ -338,14 +346,24 @@ public struct WHomeModel: Equatable, Sendable {
     public var emptyHelp: String?
     public var sections: [WHomeSection] = []
     public var elements = WHomeElements()
+    /// The Ask bar pinned at the foot of Home: a field when Ask can run, a button into setup when it cannot, nil for none.
+    public var pinnedAsk: WHomeAsk?
 
     public init() {}
 
-    /// The sidebar's Thread list: Today first, then each of Yesterday and Last week that has meetings.
+    /// The most days of Recent the sidebar's Thread list names.
+    public static let threadDays = 5
+
+    /// The sidebar's Thread list: Today first, then each Yesterday or Last week row of the line, then the first days of Recent.
     public func thread(todayTitle: String, nowTime: String) -> [WHomeThreadEntry] {
-        [WHomeThreadEntry(id: "today", title: todayTitle, detail: nowTime)] + timeline.compactMap {
+        let history: [WHomeThreadEntry] = timeline.compactMap {
             if case .history(let h) = $0 { return WHomeThreadEntry(id: h.id, title: h.title, detail: h.dateText) } else { return nil }
         }
+        let days: [WHomeThreadEntry] = sections.filter { $0.kind == .recent }.flatMap(\.rows).compactMap { row in
+            guard let anchor = row.anchor, let heading = row.heading else { return nil }
+            return WHomeThreadEntry(id: anchor, title: heading, detail: "")
+        }
+        return [WHomeThreadEntry(id: "today", title: todayTitle, detail: nowTime)] + history + days.prefix(Self.threadDays)
     }
 
     /// The meetings of the time line, in order, never including the hero's meeting.
@@ -379,6 +397,9 @@ public struct WHomeActions {
     public var openBlock: (String) -> Void = { _ in }
     /// A row's action in a section below the line.
     public var rowAction: (WHomeSection.Kind, String) -> Void = { _, _ in }
+    /// The pinned Ask bar's question (never empty), and its setup button when Ask cannot run yet.
+    public var ask: (String) -> Void = { _ in }
+    public var setUpAsk: () -> Void = {}
     public var retry: () -> Void = {}
 
     public init() {}

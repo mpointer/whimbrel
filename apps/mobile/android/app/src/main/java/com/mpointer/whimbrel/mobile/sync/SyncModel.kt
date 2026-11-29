@@ -6,6 +6,9 @@ import com.mpointer.whimbrel.mobile.BuildConfig
 import com.mpointer.whimbrel.mobile.R
 import com.mpointer.whimbrel.mobile.core.MeetingSyncStore
 import com.mpointer.whimbrel.mobile.read.PhoneReadStore
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +23,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /** Why the last round failed; the UI shows [resId]. The core's own cause is never shown. */
 enum class SyncError(@StringRes val resId: Int) {
@@ -60,6 +69,9 @@ class SyncModel(
     private val _lastError = MutableStateFlow<SyncError?>(null)
     val lastError: StateFlow<SyncError?> = _lastError.asStateFlow()
     private val _readRevision = MutableStateFlow(0)
+
+    /** The local day of the last revision bump after a pull; a new day bumps once even if the pull applied nothing. */
+    private var revisionDay: LocalDate? = null
     private val _catchingUp = MutableStateFlow(false)
 
     /** The last round succeeded and left rows on the relay: the phone is behind and pulling at the catch-up pace. */
@@ -75,7 +87,7 @@ class SyncModel(
      *  unknown shows nothing). The phone never starts a delete; the sync line only says so. */
     val updateNeeded: StateFlow<Boolean> = _updateNeeded.asStateFlow()
 
-    /** Bumped when the store opens, after every successful pull and on reset, so screens reload what they read. */
+    /** Bumped when the store opens, after a successful pull that may have changed rows (or on a new day) and on reset, so screens reload what they read. */
     val readRevision: StateFlow<Int> = _readRevision.asStateFlow()
 
     companion object {
@@ -219,14 +231,22 @@ class SyncModel(
         // Read after a failed round too: the open gap is kept in the store, so it is still loading.
         val older = onStore { store.olderHistoryLoading() }
         if (pendingReset != null) return
+        val olderChanged = older != _olderHistoryLoading.value
         _olderHistoryLoading.value = older
         if (ok) {
             consecutiveFailures = 0
             moreToPull = onStore { store.moreToPull() }
             if (pendingReset != null) return
             _lastError.value = null
-            _lastSyncedAtMs.value = clock()
-            _readRevision.value += 1
+            val now = clock()
+            _lastSyncedAtMs.value = now
+            // Screens reload only when the pull may have changed what they read (or the day rolled over, which
+            // moves "today"); a pull that fetched nothing leaves them, and the reminder plan, alone.
+            val day = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+            if (PullChange.mayHaveChanged(stats) || olderChanged || day != revisionDay) {
+                revisionDay = day
+                _readRevision.value += 1
+            }
             val count = onStore { store.groupedMeetingCount() }
             if (pendingReset != null) return
             _meetingCount.value = count ?: _meetingCount.value
@@ -271,3 +291,29 @@ class SyncModel(
 internal fun redactForLog(message: String): String =
     message.replace(Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://\S+"""), "<url>")
         .replace(Regex("""[A-Za-z0-9_\-.]{32,}"""), "<redacted>")
+
+/** Reads the core's last pull stats (one JSON entry per peer) to tell a pull that changed rows from a no-op. */
+object PullChange {
+    /**
+     * False only when the stats show every peer fetched nothing, applied nothing, touched no gap and left the
+     * pending count alone. Anything unreadable counts as changed, so a format change costs a reload, never a stale screen.
+     */
+    fun mayHaveChanged(stats: String?): Boolean {
+        if (stats.isNullOrBlank()) return true
+        val peers = try {
+            Json.parseToJsonElement(stats).jsonArray
+        } catch (_: Exception) {
+            return true
+        }
+        return peers.any { entry ->
+            val o = entry as? JsonObject ?: return true
+            val fetched = o["fetched"]?.jsonPrimitive?.longOrNull ?: return true
+            fetched > 0 ||
+                (o["applied"]?.jsonPrimitive?.longOrNull ?: 0L) > 0 ||
+                (o["gap_fetched"]?.jsonPrimitive?.longOrNull ?: 0L) > 0 ||
+                o["gap_opened"]?.jsonPrimitive?.booleanOrNull == true ||
+                o["gap_closed_peer_gone"]?.jsonPrimitive?.booleanOrNull == true ||
+                o["pending_before"]?.jsonPrimitive?.longOrNull != o["pending_after"]?.jsonPrimitive?.longOrNull
+        }
+    }
+}

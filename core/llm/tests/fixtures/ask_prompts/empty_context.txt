@@ -1,4 +1,4 @@
-Answer the question using ONLY the numbered context items below. Cite the item numbers you relied on in brackets, like [1] or [2][3]. If the context doesn't contain the answer, say so plainly.
+No saved item matched this question, so there is nothing to cite. Do not answer from general knowledge. Reply in two or three plain sentences: say you couldn't find anything, say what Whimbrel searched (saved screen text, meeting transcripts and notes, routine results and conversation threads), and suggest one next step, such as a different name or wording, or a wider date range. Never begin with "The provided context" or "The context".
 
 
 Question: Anything?

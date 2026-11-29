@@ -9,7 +9,7 @@ import { earlierMeetings } from "./layoutModel";
 import { useSchedule } from "./useSchedule";
 import { RedesignedHome, type HomeSection } from "./redesign/HomeView";
 import { LiveOrHome } from "../meetings/redesign/LiveGate";
-import { TodayAnswer } from "../conversations/TodayAnswer";
+import { TodayAskBar } from "./redesign/TodayAskBar";
 import { recapFor, shouldGenerate } from "./todayModel";
 
 function message(e: unknown): string {
@@ -92,8 +92,6 @@ export function TodayView({
   if (selected) return <Detail selection={selected} onBack={() => setSelected(null)} />;
   return (
     <>
-      {/* Ask on Today (screen 6): the answer shows under the shell's bar, above Home. */}
-      <TodayAnswer onOpen={(open) => setSelected({ kind: open.kind, id: open.id, line: open.line })} />
       <LiveOrHome
         onOpenSettings={onOpenSettings}
         home={
@@ -113,6 +111,7 @@ export function TodayView({
             onOpenPrep={setPrepKey}
             prep={prepKey ? <PrepBriefPanel prepKey={prepKey} onClose={() => setPrepKey(null)} onOpenMeeting={(id) => setSelected({ kind: "meeting", id })} /> : null}
             onOpenSection={(target) => onOpenSection?.(target)}
+            askBar={<TodayAskBar />}
           />
         }
       />

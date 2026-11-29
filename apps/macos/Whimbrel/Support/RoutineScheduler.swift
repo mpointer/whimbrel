@@ -66,7 +66,7 @@ final class RoutineScheduler: ObservableObject {
         self.calendarConnectorState = calendarConnectorState
         self.gmailConnectorState = gmailConnectorState
         stop()
-        timer = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick(store: store, slowStore: slowStore, modelQueue: modelQueue, meetingsProvider: meetingsProvider, prepMeetingsProvider: prepMeetingsProvider, routing: routing, promptLibrary: promptLibrary, leadMinutes: meetingPrepLeadMinutes(), profile: profile, profileSuggestions: profileSuggestions, gate: gate(), cloud: cloudPolicy()) }
         }
     }

@@ -65,6 +65,37 @@ class TodayModelTest {
     }
 
     @Test
+    fun theNextMeetingTakesOverAsTheClockMovesWithNoReload() = runTest {
+        val store = ScriptedStore().apply {
+            events = listOf(
+                PhoneCalendarEvent("first", "google_calendar", "First", now + 600_000, emptyList()),
+                PhoneCalendarEvent("second", "google_calendar", "Second", now + 3_600_000, emptyList()),
+            )
+            preps["second"] = PhoneMeetingPrep("second", "Second", 1, "{}")
+        }
+        val model = TodayModel()
+        model.reload(syncWith(store, backgroundScope), now, zone)
+        assertEquals("first", model.upNext.value?.externalId)
+        model.advance(now + 600_000 + 14 * 60_000) // 14 minutes into the first: still next
+        assertEquals("first", model.upNext.value?.externalId)
+        store.events = emptyList() // nothing is re-read: the loaded list is used
+        model.advance(now + 600_000 + 16 * 60_000)
+        assertEquals("second", model.upNext.value?.externalId)
+        assertEquals("second", model.prep.value?.eventId)
+        model.advance(now + 3_600_000 + 16 * 60_000)
+        assertNull(model.upNext.value)
+        assertNull(model.prep.value)
+    }
+
+    @Test
+    fun theClockTicksAtLeastEveryMinuteAndAtTheNextExpiry() {
+        assertEquals(60_000L, TodayModel.tickMs(null, now))
+        assertEquals(60_000L, TodayModel.tickMs(now + 3_600_000, now))
+        assertEquals("a meeting that started 14.5 min ago expires in 30 s", 30_000L, TodayModel.tickMs(now - 14 * 60_000 - 30_000, now))
+        assertEquals("never a busy loop", 1_000L, TodayModel.tickMs(now - 20 * 60_000, now))
+    }
+
+    @Test
     fun reloadWithNoStoreLeavesEverythingEmpty() = runTest {
         val model = TodayModel()
         model.reload(syncWith(null, backgroundScope), now, zone)

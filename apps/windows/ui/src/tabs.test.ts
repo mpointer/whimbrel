@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_TAB, shownTab, tabs } from "./tabs";
 
 describe("tabs", () => {
-  it("lists the sections in order, with Conversations after Topics", () => {
-    expect(tabs().map((tab) => tab.id)).toEqual(["today", "meetings", "library", "topics", "conversations", "automations", "settings"]);
-    expect(tabs().map((tab) => tab.label)).toEqual(["Today", "Meetings", "Library", "Topics", "Conversations", "Automations", "Settings"]);
+  it("lists the sections in order, with Conversations after Topics and Integrations after Automations", () => {
+    expect(tabs().map((tab) => tab.id)).toEqual(["today", "meetings", "library", "topics", "conversations", "automations", "integrations", "settings"]);
+    expect(tabs().map((tab) => tab.label)).toEqual(["Today", "Meetings", "Library", "Topics", "Conversations", "Automations", "Integrations", "Settings"]);
   });
 
   it("shows the default tab when the active one is not in the list", () => {

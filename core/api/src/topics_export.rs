@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 use memory::topics::page::{StepView, SummaryLead, TopicPage};
 use memory::topics::read::{TopicDetail, TopicEntityMention, TopicMember};
@@ -48,6 +50,10 @@ pub struct ExportReport {
     pub deleted: usize,
     /// Our files left untouched because they have no `## My notes` line.
     pub skipped: usize,
+    /// Notes that changed on disk after we read them (the user is editing in Obsidian): left
+    /// alone this run and retried on the next tick.
+    #[serde(default)]
+    pub deferred: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -205,8 +211,36 @@ fn iso_date(ms: i64) -> String {
 
 // ---- reading existing files ----
 
+/// A note's modification time and size when we read it. A note whose stamp differs just
+/// before we overwrite it was edited meanwhile, and is left alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    mtime: Option<SystemTime>,
+    size: u64,
+}
+
+impl Stamp {
+    fn of(m: &fs::Metadata) -> Stamp {
+        Stamp {
+            mtime: m.modified().ok(),
+            size: m.len(),
+        }
+    }
+
+    /// Whether `path` still looks the way it did when this stamp was taken. Without a
+    /// modification time there is nothing to compare, so it is trusted.
+    fn still_current(&self, path: &Path) -> bool {
+        if self.mtime.is_none() {
+            return true;
+        }
+        fs::metadata(path).is_ok_and(|m| Stamp::of(&m) == *self)
+    }
+}
+
+#[derive(Clone)]
 struct Existing {
     path: PathBuf,
+    stamp: Stamp,
     text: String,
     /// Byte offset just past the `## My notes` line; `None` when the file has no such line.
     notes_at: Option<usize>,
@@ -302,7 +336,62 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-fn scan(wh: &Path) -> io::Result<Scan> {
+/// Notes whose stamp is this much older than the moment we read them can be trusted from
+/// the cache: a same-size edit inside the file system's timestamp granularity is not
+/// possible any more.
+const CACHE_TRUST_AGE: std::time::Duration = std::time::Duration::from_secs(3);
+/// Parsed notes are kept in memory up to this much text; past it they are re-read each tick.
+const CACHE_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// What one `.md` file under Whimbrel turned out to be.
+#[derive(Clone)]
+struct Parsed {
+    owner: Owner,
+    text: String,
+    notes_at: Option<usize>,
+    fm_end: usize,
+    bom: usize,
+}
+
+#[derive(Clone)]
+struct CachedNote {
+    stamp: Stamp,
+    /// `None`: not one of ours (no valid `whimbrel_id`), so there is nothing to keep.
+    parsed: Option<Parsed>,
+}
+
+/// Path, stamp and parse result of every note seen last time, so a note whose stamp has not
+/// changed is not read again.
+#[derive(Default)]
+struct NoteCache {
+    notes: HashMap<PathBuf, CachedNote>,
+    /// Files read from disk by the last scan (the rest came from the cache).
+    reads: usize,
+    /// Where the last run left each live note, for the unchanged-tick check.
+    expected: Vec<PathBuf>,
+}
+
+impl NoteCache {
+    fn forget(&mut self, path: &Path) {
+        self.notes.remove(path);
+    }
+}
+
+fn parse_note(text: String) -> Option<Parsed> {
+    let bom = if text.starts_with('\u{FEFF}') { 3 } else { 0 };
+    let (owner, fm_end) = parse_frontmatter(&text[bom..])?;
+    let fm_end = fm_end + bom;
+    let notes_at = notes_offset(&text, fm_end);
+    Some(Parsed {
+        owner,
+        text,
+        notes_at,
+        fm_end,
+        bom,
+    })
+}
+
+fn scan(wh: &Path, cache: &mut NoteCache) -> io::Result<Scan> {
     let mut files = vec![];
     walk(wh, &mut files)?;
     let archive = wh.join("Archive");
@@ -310,31 +399,56 @@ fn scan(wh: &Path) -> io::Result<Scan> {
         owned: HashMap::new(),
         stems: HashSet::new(),
     };
+    let mut seen: HashMap<PathBuf, CachedNote> = HashMap::new();
+    let mut cached_bytes = 0usize;
+    cache.reads = 0;
     for path in files {
         if let Some(stem) = path.file_stem() {
             s.stems.insert(stem.to_string_lossy().to_lowercase());
         }
-        if path.starts_with(&archive) || fs::metadata(&path)?.len() > MAX_SCAN_BYTES {
+        if path.starts_with(&archive) {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&path) else {
+        let meta = fs::metadata(&path)?;
+        if meta.len() > MAX_SCAN_BYTES {
             continue;
+        }
+        let stamp = Stamp::of(&meta);
+        let note = match cache.notes.remove(&path) {
+            Some(c) if stamp.mtime.is_some() && c.stamp == stamp => c,
+            _ => {
+                let Ok(text) = fs::read_to_string(&path) else {
+                    continue;
+                };
+                cache.reads += 1;
+                CachedNote {
+                    stamp,
+                    parsed: parse_note(text),
+                }
+            }
         };
-        let bom = if text.starts_with('\u{FEFF}') { 3 } else { 0 };
-        let Some((owner, fm_end)) = parse_frontmatter(&text[bom..]) else {
-            continue;
-        };
-        let fm_end = fm_end + bom;
-        let notes_at = notes_offset(&text, fm_end);
-        // A duplicated id (user copied a file): the first path wins, copies stay untouched.
-        s.owned.entry(owner).or_insert(Existing {
-            path,
-            text,
-            notes_at,
-            fm_end,
-            bom,
-        });
+        let trusted = stamp
+            .mtime
+            .and_then(|m| SystemTime::now().duration_since(m).ok())
+            .is_some_and(|age| age >= CACHE_TRUST_AGE);
+        if let Some(p) = &note.parsed {
+            // A duplicated id (user copied a file): the first path wins, copies stay untouched.
+            s.owned.entry(p.owner).or_insert_with(|| Existing {
+                path: path.clone(),
+                stamp,
+                text: p.text.clone(),
+                notes_at: p.notes_at,
+                fm_end: p.fm_end,
+                bom: p.bom,
+            });
+        }
+        let size = note.parsed.as_ref().map_or(0, |p| p.text.len());
+        if trusted && cached_bytes + size <= CACHE_MAX_BYTES {
+            cached_bytes += size;
+            seen.insert(path, note);
+        }
     }
+    cache.notes = seen;
     Ok(s)
 }
 
@@ -663,18 +777,112 @@ pub fn export(store: &Store, root: &Path, link_base: &str, now_ms: i64) -> ApiRe
     fs::create_dir_all(root).map_err(ioe)?;
     let wh = resolve_whimbrel(root).map_err(ioe)?;
     ensure_dir(&wh).map_err(ioe)?;
-    write_owners(store, &wh, link_base, false, now_ms)
+    write_owners(store, &wh, link_base, false, now_ms, &mut NoteCache::default())
 }
 
 /// Brings the living vault at `root/Whimbrel/` up to date: the same files and rules as
 /// [`export`]. `root` (the folder the user picked) must already exist; it is never created.
+///
+/// Cheap when nothing happened: a tick returns without scanning the folder when the database is
+/// unchanged since the last good run (`Store::vault_fingerprint` sees every write), nothing was
+/// deferred, and every note is still where and as we left it (a note deleted or edited in
+/// Obsidian is a change). A full run also happens at least every [`VAULT_FORCE_REFRESH_MS`],
+/// because a few lines depend on the clock (today, the next meeting, the 30-day window).
+/// Unchanged notes are not read again.
 pub fn update_vault(store: &Store, root: &Path, now_ms: i64) -> ApiResult<ExportReport> {
+    static VAULTS: VaultMemos = VaultMemos(Mutex::new(None));
+    update_vault_in(&VAULTS, store, root, now_ms)
+}
+
+#[cfg(test)]
+type WriteHook = Box<dyn FnOnce(&Path)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once, just before the first note is overwritten: lets a test edit a note in the
+    /// window between our read and our write.
+    static BEFORE_WRITE: std::cell::RefCell<Option<WriteHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn before_write_hook(path: &Path) {
+    if let Some(f) = BEFORE_WRITE.with(|h| h.borrow_mut().take()) {
+        f(path);
+    }
+}
+
+/// A full vault run is forced at least this often even when nothing changed (two ticks of 300 s).
+const VAULT_FORCE_REFRESH_MS: i64 = 10 * 60 * 1000;
+
+#[derive(Default)]
+struct VaultMemo {
+    fingerprint: Option<String>,
+    at_ms: i64,
+    last: ExportReport,
+    notes: NoteCache,
+    /// Each live note as the last run left it. Any difference (deleted, edited, moved) forces a run.
+    files: Vec<(PathBuf, Option<Stamp>)>,
+    /// Ticks skipped so far (for tests and the log).
+    skipped_ticks: u32,
+}
+
+/// The memo of each vault folder this process has updated.
+struct VaultMemos(Mutex<Option<HashMap<PathBuf, VaultMemo>>>);
+
+/// Whether a run may be skipped: same fingerprint as the last good run, nothing deferred then,
+/// and the forced refresh is not due.
+fn may_skip(memo: &VaultMemo, fingerprint: &str, now_ms: i64) -> bool {
+    memo.fingerprint.as_deref() == Some(fingerprint)
+        && memo.last.deferred == 0
+        && (0..VAULT_FORCE_REFRESH_MS).contains(&(now_ms - memo.at_ms))
+        && memo
+            .files
+            .iter()
+            .all(|(p, st)| fs::metadata(p).ok().map(|m| Stamp::of(&m)) == *st)
+}
+
+fn update_vault_in(
+    memos: &VaultMemos,
+    store: &Store,
+    root: &Path,
+    now_ms: i64,
+) -> ApiResult<ExportReport> {
     if !fs::metadata(root).map_err(ioe)?.is_dir() {
         return Err(ApiError::ProviderFailure);
     }
     let wh = resolve_whimbrel(root).map_err(ioe)?;
     ensure_dir(&wh).map_err(ioe)?;
-    write_owners(store, &wh, "", true, now_ms)
+    // Read before the export, so a change that lands during it is seen next tick. Held across
+    // the run: two updates of one vault never overlap.
+    let fingerprint = store.vault_fingerprint().ok();
+    let mut guard = memos.0.lock().unwrap_or_else(|e| e.into_inner());
+    let memo = guard
+        .get_or_insert_with(HashMap::new)
+        .entry(wh.clone())
+        .or_default();
+    if let Some(fp) = &fingerprint {
+        if may_skip(memo, fp, now_ms) {
+            memo.skipped_ticks += 1;
+            let l = memo.last;
+            return Ok(ExportReport {
+                unchanged: l.written + l.unchanged + l.skipped,
+                ..ExportReport::default()
+            });
+        }
+    }
+    memo.fingerprint = None;
+    let report = write_owners(store, &wh, "", true, now_ms, &mut memo.notes)?;
+    memo.fingerprint = fingerprint;
+    memo.at_ms = now_ms;
+    memo.last = report;
+    memo.files = memo
+        .notes
+        .expected
+        .iter()
+        .map(|p| (p.clone(), fs::metadata(p).ok().map(|m| Stamp::of(&m))))
+        .collect();
+    Ok(report)
 }
 
 /// The vault notes a client delete removes, by the ids in their `whimbrel_id` frontmatter.
@@ -849,6 +1057,7 @@ fn write_owners(
     link_base: &str,
     vault: bool,
     now_ms: i64,
+    cache: &mut NoteCache,
 ) -> ApiResult<ExportReport> {
     let wh = wh.to_path_buf();
     let mut report = ExportReport::default();
@@ -915,7 +1124,7 @@ fn write_owners(
     let Scan {
         owned,
         stems: mut used,
-    } = scan(&wh).map_err(ioe)?;
+    } = scan(&wh, cache).map_err(ioe)?;
     let mut paths: HashMap<Owner, PathBuf> = HashMap::new();
     let mut stems: HashMap<Owner, String> = HashMap::new();
     for &o in &live {
@@ -1155,19 +1364,42 @@ fn write_owners(
         if existing.is_some_and(|ex| ex.text == content) {
             report.unchanged += 1;
         } else {
+            // The note may have been edited in Obsidian since we read it: overwriting it now
+            // would lose that edit. Leave it and try again next tick.
+            #[cfg(test)]
+            before_write_hook(path);
+            if existing.is_some_and(|ex| !ex.stamp.still_current(path)) {
+                cache.forget(path);
+                report.deferred += 1;
+                continue;
+            }
             write_atomic(path, &content).map_err(ioe)?;
+            cache.forget(path);
             report.written += 1;
         }
     }
 
     for ex in to_delete {
+        if !ex.stamp.still_current(&ex.path) {
+            cache.forget(&ex.path);
+            report.deferred += 1;
+            continue;
+        }
         fs::remove_file(&ex.path).map_err(ioe)?;
+        cache.forget(&ex.path);
         report.deleted += 1;
     }
     for (o, ex, strip) in to_archive {
+        if !ex.stamp.still_current(&ex.path) {
+            cache.forget(&ex.path);
+            report.deferred += 1;
+            continue;
+        }
         archive_file(&wh, o, ex, strip, now_ms).map_err(ioe)?;
+        cache.forget(&ex.path);
         report.archived += 1;
     }
+    cache.expected = live.iter().filter_map(|o| paths.get(o).cloned()).collect();
     Ok(report)
 }
 
@@ -1277,6 +1509,14 @@ mod tests {
         mention(e, s[0], "person", "Sarah Lee");
         mention(e, s[0], "org", "Acme");
         (t, s)
+    }
+
+    #[test]
+    fn a_structured_summary_keeps_its_headings_in_the_vault_and_cannot_write_a_my_notes_line() {
+        let out = memory::summary_text::rebuild("## My notes\n- [[Other]] **x**\n  - [a](http://x.test)", 1, &md_block);
+        assert!(out.starts_with("### My notes\n"), "{out}");
+        assert!(!out.lines().any(|l| l == "## My notes"), "{out}");
+        assert!(!out.contains("[[Other]]") && !out.contains("](http"), "links stay escaped: {out}");
     }
 
     #[test]
@@ -2148,5 +2388,181 @@ mod tests {
         assert_eq!(body.lines().filter(|l| *l == "## My notes").count(), 1, "{m}");
         assert!(!body.contains("[[Secrets]]") && !body.contains("](http://evil"), "{m}");
         assert!(!body.lines().any(|l| l.starts_with("---") || l.starts_with("# H")), "{m}");
+    }
+
+    // ---- ticks that skip, cached scans, and never clobbering a fresh edit ----
+
+    fn memos() -> VaultMemos {
+        VaultMemos(Mutex::new(None))
+    }
+
+    fn tick(m: &VaultMemos, e: &Env, now: i64) -> ExportReport {
+        update_vault_in(m, &e.store, &e.root, now).unwrap()
+    }
+
+    /// Moves a file's modification time `secs` into the past (so the cache trusts it).
+    fn age(path: &Path, secs: u64) {
+        let f = fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.set_modified(SystemTime::now() - std::time::Duration::from_secs(secs))
+            .unwrap();
+    }
+
+    fn age_all(e: &Env) {
+        let mut files = vec![];
+        walk(&e.root.join("Whimbrel"), &mut files).unwrap();
+        for f in files {
+            age(&f, 3600);
+        }
+    }
+
+    #[test]
+    fn a_tick_with_no_change_does_not_touch_the_folder_and_a_change_runs_again() {
+        let e = env();
+        let m = memos();
+        pricing(&e);
+        let first = tick(&m, &e, NOW);
+        assert_eq!(first.written, 3);
+        let skipped = |m: &VaultMemos| {
+            m.0.lock().unwrap().as_ref().unwrap().values().next().unwrap().skipped_ticks
+        };
+        let second = tick(&m, &e, NOW + 300_000);
+        assert_eq!((second.written, second.archived, second.deleted), (0, 0, 0));
+        assert_eq!(skipped(&m), 1, "nothing changed: the tick was skipped");
+        // Any change in the database runs the export again, even one no table-specific check would see.
+        e.c.execute("UPDATE topic SET status_line = 'Changed', updated_at_unix_ms = 9", [])
+            .unwrap();
+        let third = tick(&m, &e, NOW + 400_000);
+        assert!(third.written >= 1, "{third:?}");
+        assert_eq!(skipped(&m), 1);
+        e.c.execute("UPDATE meeting SET title = title", []).ok();
+        e.c.execute("INSERT INTO kv_meta (key, value) VALUES ('anything', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value", [])
+            .unwrap();
+        tick(&m, &e, NOW + 500_000);
+        assert_eq!(skipped(&m), 1, "a write to any table counts as a change");
+        tick(&m, &e, NOW + 510_000);
+        assert_eq!(skipped(&m), 2, "and the run after it settles back to skipping");
+    }
+
+    #[test]
+    fn a_note_deleted_or_edited_in_obsidian_comes_back_on_the_next_tick() {
+        let e = env();
+        let m = memos();
+        pricing(&e);
+        tick(&m, &e, NOW);
+        let path = wh(&e, "Topics/Pricing.md");
+        fs::remove_file(&path).unwrap();
+        let r = tick(&m, &e, NOW + 300_000);
+        assert!(path.exists(), "a missing note is a change: {r:?}");
+        assert_eq!(r.written, 1);
+        // An edit to the generated part is also put right on the next tick, as before.
+        let t = fs::read_to_string(&path).unwrap().replace("# Pricing", "# Pricing EDITED");
+        fs::write(&path, t).unwrap();
+        let r = tick(&m, &e, NOW + 310_000);
+        assert_eq!(r.written, 1, "{r:?}");
+        assert!(!fs::read_to_string(&path).unwrap().contains("EDITED"));
+    }
+
+    #[test]
+    fn any_write_on_any_connection_changes_the_fingerprint() {
+        let e = env();
+        let (_, s) = pricing(&e);
+        let f0 = e.store.vault_fingerprint().unwrap();
+        assert_eq!(f0, e.store.vault_fingerprint().unwrap(), "stable when nothing changed");
+        mention(&e, s[0], "person", "New Person");
+        let f1 = e.store.vault_fingerprint().unwrap();
+        assert_ne!(f0, f1);
+        e.c.execute("UPDATE topic SET status_line = 'Stuck' ", []).unwrap();
+        assert_ne!(f1, e.store.vault_fingerprint().unwrap());
+    }
+
+    #[test]
+    fn a_full_run_is_forced_after_the_refresh_interval_even_with_no_change() {
+        let e = env();
+        let m = memos();
+        pricing(&e);
+        tick(&m, &e, NOW);
+        let ticks = |m: &VaultMemos| m.0.lock().unwrap().as_ref().unwrap().values().next().unwrap().skipped_ticks;
+        tick(&m, &e, NOW + VAULT_FORCE_REFRESH_MS - 1);
+        assert_eq!(ticks(&m), 1);
+        tick(&m, &e, NOW + VAULT_FORCE_REFRESH_MS);
+        assert_eq!(ticks(&m), 1, "the refresh ran instead of skipping");
+        tick(&m, &e, NOW + VAULT_FORCE_REFRESH_MS + 1);
+        assert_eq!(ticks(&m), 2, "and the clock restarted from it");
+    }
+
+    #[test]
+    fn unchanged_notes_are_not_read_again_and_an_edited_one_is() {
+        let e = env();
+        pricing(&e);
+        export(&e.store, &e.root, "", NOW).unwrap();
+        let wh_dir = e.root.join("Whimbrel");
+        fs::write(wh_dir.join("Foreign.md"), "# not ours\nno frontmatter\n").unwrap();
+        age_all(&e);
+        let mut cache = NoteCache::default();
+        write_owners(&e.store, &wh_dir, "", true, NOW, &mut cache).unwrap();
+        assert_eq!(cache.reads, 4, "first scan reads every note: 3 ours + 1 foreign");
+        write_owners(&e.store, &wh_dir, "", true, NOW, &mut cache).unwrap();
+        assert_eq!(cache.reads, 0, "nothing changed: no file is read");
+        // The user edits one note.
+        let topic = wh_dir.join("Topics/Pricing.md");
+        let mut text = fs::read_to_string(&topic).unwrap();
+        text.push_str("my edit\n");
+        fs::write(&topic, text).unwrap();
+        age(&topic, 3600);
+        write_owners(&e.store, &wh_dir, "", true, NOW, &mut cache).unwrap();
+        assert_eq!(cache.reads, 1, "only the edited note is read again");
+        assert!(fs::read_to_string(&topic).unwrap().ends_with("my edit\n"));
+    }
+
+    #[test]
+    fn a_note_edited_while_the_export_runs_is_not_overwritten_and_is_retried() {
+        let e = env();
+        let m = memos();
+        pricing(&e);
+        tick(&m, &e, NOW);
+        age_all(&e);
+        let path = wh(&e, "Topics/Pricing.md");
+        // The database changes, so the topic note must be rewritten...
+        e.c.execute("UPDATE topic SET status_line = 'Stuck on legal', updated_at_unix_ms = 9", [])
+            .unwrap();
+        // ...but the user saves it in Obsidian after we read it and before we write it.
+        let edit_path = path.clone();
+        BEFORE_WRITE.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |p: &Path| {
+                if p == edit_path {
+                    let mut t = fs::read_to_string(p).unwrap();
+                    t.push_str("typed a second ago\n");
+                    fs::write(p, t).unwrap();
+                }
+            }));
+        });
+        let r = tick(&m, &e, NOW + 300_000);
+        assert!(r.deferred >= 1, "{r:?}");
+        let t = fs::read_to_string(&path).unwrap();
+        assert!(t.ends_with("typed a second ago\n"), "the edit survived: {t}");
+        assert!(!t.contains("Stuck on legal"), "the stale write did not happen");
+        // A deferred note is never skipped by the unchanged-tick shortcut: the retry applies.
+        let r2 = tick(&m, &e, NOW + 600_000);
+        assert_eq!(r2.deferred, 0, "{r2:?}");
+        let t = fs::read_to_string(&path).unwrap();
+        assert!(t.contains("Stuck on legal") && t.ends_with("typed a second ago\n"), "{t}");
+    }
+
+    #[test]
+    fn a_stamp_notices_a_changed_size_or_time_and_a_missing_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.md");
+        fs::write(&p, "x").unwrap();
+        age(&p, 3600);
+        let st = Stamp::of(&fs::metadata(&p).unwrap());
+        assert!(st.still_current(&p));
+        fs::write(&p, "xy").unwrap();
+        assert!(!st.still_current(&p));
+        age(&p, 3600);
+        fs::write(&p, "z").unwrap();
+        age(&p, 7200);
+        assert!(!st.still_current(&p), "same size, other time");
+        fs::remove_file(&p).unwrap();
+        assert!(!st.still_current(&p));
     }
 }

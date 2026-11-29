@@ -71,7 +71,10 @@ const MAX_DIARIZE_THREADS: usize = 8;
 #[cfg(feature = "diarize")]
 pub(crate) fn diarize_threads() -> i32 {
     let cores = performance_cores().unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get() / 2));
-    cores.clamp(1, MAX_DIARIZE_THREADS) as i32
+    let threads = cores.clamp(1, MAX_DIARIZE_THREADS);
+    // Called at utility priority or lower (the Mac's batch pass on battery): half, for battery (perf review item 43).
+    let threads = if crate::background_qos::on_background_qos() { (threads / 2).max(1) } else { threads };
+    threads as i32
 }
 
 /// Physical performance cores (`hw.perflevel0.physicalcpu`, Apple silicon), or `None` where the

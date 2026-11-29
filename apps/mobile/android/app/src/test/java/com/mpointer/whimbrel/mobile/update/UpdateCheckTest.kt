@@ -259,4 +259,36 @@ class UpdateCheckTest {
         assertEquals(LastCheck(5_000L, CheckOutcome.CHECKED_EARLIER), UpdateModel.lastCheck(prefs))
         assertNull(UpdateModel.lastCheck(FakePrefs()))
     }
+
+    @Test fun checkNowSkipsTheSixHourWait() = runTest {
+        val prefs = FakePrefs()
+        var fetches = 0
+        val model = UpdateModel(prefs, "0.9.59", { 1_000L }) { fetches++; ok(release) }
+        model.checkIfDue()
+        model.checkIfDue()
+        assertEquals(1, fetches)
+        model.checkNow()
+        assertEquals(2, fetches)
+        assertEquals("0.9.60", model.available.value?.version)
+    }
+
+    @Test fun checkNowForgetsNotNow() = runTest {
+        val prefs = FakePrefs()
+        val model = UpdateModel(prefs, "0.9.59", { 1_000L }) { ok(release) }
+        model.checkIfDue()
+        model.dismiss()
+        assertNull(model.available.value)
+        model.checkNow()
+        assertEquals("0.9.60", model.available.value?.version)
+    }
+
+    @Test fun onlyThisRepositorysReleaseApksAreAllowed() {
+        assertTrue(UpdateCheck.isAllowedApkUrl(apkUrl("0.9.86")))
+        assertFalse(UpdateCheck.isAllowedApkUrl(apkUrl("0.9.86").replace("https:", "http:")))
+        assertFalse(UpdateCheck.isAllowedApkUrl("https://example.com/mpointer/whimbrel/releases/download/v1/W.apk"))
+        assertFalse(UpdateCheck.isAllowedApkUrl("https://github.com/someone/else/releases/download/v1/W.apk"))
+        assertFalse(UpdateCheck.isAllowedApkUrl("https://github.com/mpointer/whimbrel/releases/download/v1/W.zip"))
+        assertFalse(UpdateCheck.isAllowedApkUrl("https://github.com/mpointer/whimbrel/releases/download/../../x/W.apk"))
+        assertFalse(UpdateCheck.isAllowedApkUrl("not a url"))
+    }
 }

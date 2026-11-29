@@ -1380,6 +1380,22 @@ fn meeting_ask_and_titles_never_send_excluded_text() {
     assert_eq!(hosted_log.count(), 1);
     assert_clean(&hosted_log);
 
+    // A meeting with no transcript is asked against its summary and notes, and the exclusion holds the same: the
+    // routing is decided from the meeting, not from its transcript.
+    let now = crate::util::now_unix_ms();
+    let bare_acme = meeting(&fx.s, "Quarterly sync", &["Bob <bob@example.com>"], now - 1_800_000, &[], &format!("Agreed the {CANARY} pricing."));
+    file(&fx.c, fx.acme_topic, "meeting", bare_acme);
+    let bare_other = meeting(&fx.s, "Team standup", &["Carol <carol@example.com>"], now - 900_000, &[], &format!("{OTHER} pricing review next week."));
+    let (bh, bl) = (Log::default(), Log::default());
+    let local_only = crate::ask::answer_meeting_with(&fx.s, bare_acme, "what was agreed?", &[], &RoutingConfig::default(), || vec![hosted(&fx.s, &bh, "Hosted.")], || vec![local(&bl, "Local.")]).unwrap();
+    assert_eq!(local_only.text, "Local.");
+    assert_eq!((bh.count(), bl.count()), (0, 1), "a transcript-less excluded meeting is answered on this computer only");
+    assert!(crate::ask::answer_meeting_with(&fx.s, bare_acme, "what was agreed?", &[], &RoutingConfig::default(), || vec![hosted(&fx.s, &bh, "Hosted.")], Vec::new).is_err());
+    assert!(crate::ask::prepare_meeting_ask(&fx.s, bare_acme, "what was agreed?", &[], &hosted_routing()).is_err());
+    crate::ask::answer_meeting_with(&fx.s, bare_other, "what was agreed?", &[], &RoutingConfig::default(), || vec![hosted(&fx.s, &bh, "Hosted.")], Vec::new).unwrap();
+    assert_eq!(bh.count(), 1);
+    assert_clean(&bh);
+
     // Conversation titles: a first exchange naming the client is titled locally.
     let (h, l) = (Log::default(), Log::default());
     crate::ask::generate_conversation_title_with(&fx.s, "What did Acme decide?", "They agreed.", &RoutingConfig::default(), || vec![hosted(&fx.s, &h, "Title")], || vec![local(&l, "Title")]).unwrap();
@@ -2997,7 +3013,7 @@ fn the_daily_briefs_events_are_matched_by_calendar_id() {
 
 /// Calls that build or send a prompt a hosted model can receive, or that feed retrieval into
 /// one. Each site below names the test that proves it keeps an excluded client's material out.
-const CALLERS: [&str; 41] = [
+const CALLERS: [&str; 42] = [
     "build_chain_for(",
     "build_chain(",
     "build_chain_for_routine(",
@@ -3007,6 +3023,8 @@ const CALLERS: [&str; 41] = [
     "GuardedClient::new(",
     "gather_and_assemble_context(",
     "gather_and_assemble_context_for_window(",
+    // The recap and weekly digest's whole-window retrieval: every item through `ContextFilter::keeps`.
+    "gather_recap_context(",
     // A topic Ask's retrieval, scoped to the topic's items.
     "gather_and_assemble_context_in_scope(",
     "gather_and_assemble_context_for_window_in_scope(",
@@ -3102,7 +3120,8 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     ("core/api/src/routine_runs.rs", "routines::run_daily_brief_with(", 1, "routines_never_send_excluded_text"),
     ("core/api/src/routine_runs.rs", "routines::run_eod_recap_with(", 1, "routines_never_send_excluded_text"),
     ("core/api/src/routine_runs.rs", "routines::run_weekly_digest_with(", 1, "routines_never_send_excluded_text"),
-    ("core/routines/src/lib.rs", "gather_and_assemble_context_for_window(", 3, "routines_never_send_excluded_text"),
+    ("core/routines/src/lib.rs", "gather_and_assemble_context_for_window(", 1, "routines_never_send_excluded_text"),
+    ("core/routines/src/lib.rs", "gather_recap_context(", 2, "routines_never_send_excluded_text"),
     ("core/api/src/profile_suggest.rs", "build_chain_for(", 1, "profile_suggest_never_sends_excluded_text"),
     // Meetings.
     ("core/api/src/summary.rs", "build_chain_for(", 1, "summary_never_sends_excluded_text"),

@@ -3,7 +3,7 @@
 
 import { t } from "./l10n";
 
-export type TabId = "today" | "meetings" | "library" | "topics" | "conversations" | "automations" | "settings";
+export type TabId = "today" | "meetings" | "library" | "topics" | "conversations" | "automations" | "integrations" | "settings";
 
 export interface Tab {
   id: TabId;
@@ -22,6 +22,8 @@ export function tabs(): readonly Tab[] {
     { id: "topics", label: t("Topics") },
     { id: "conversations", label: t("Conversations") },
     { id: "automations", label: t("Automations") },
+    // P2: Integrations, after Automations (Ctrl+8), as on the Mac.
+    { id: "integrations", label: t("Integrations") },
     { id: "settings", label: t("Settings") },
   ];
 }

@@ -49,3 +49,24 @@ final class MeetingHeuristicDetectorTests: XCTestCase {
         XCTAssertNil(provider("https://docs.google.com/document/d/abc"))
     }
 }
+
+/// Perf review item 8: the browser's Accessibility read runs only while some process has the mic.
+@MainActor
+final class MeetingHeuristicDetectorPollTests: XCTestCase {
+    func testTheBrowserIsReadOnlyWhileTheMicIsInUse() {
+        let detector = MeetingHeuristicDetector()
+        var reads = 0
+        detector.frontmostBrowserMeeting = { reads += 1; return nil }
+        detector.isBidirectionalAudioActive = { false }
+
+        detector.isMicInUse = { false }
+        detector.poll()
+        detector.poll()
+        XCTAssertEqual(reads, 0, "no mic, no browser read")
+
+        detector.isMicInUse = { true }
+        detector.poll()
+        XCTAssertEqual(reads, 1)
+        detector.stop()
+    }
+}

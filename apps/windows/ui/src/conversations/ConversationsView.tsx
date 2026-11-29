@@ -9,9 +9,10 @@ import type { ConversationListRow } from "../generated/types";
 import { t, useL10n } from "../l10n";
 import { useAsk } from "../library/redesign/askStore";
 import { WButton, WIcon, WIconButton, WNotice } from "../system";
+import { ChatStart } from "./ChatStart";
 import { ConversationPage } from "./ConversationPage";
 import { filterRows, sortRows, updatedLabel } from "./model";
-import { conversationsChanged, openConversation, showConversationList, startConversation, takeListReturn, useConversationNav } from "./nav";
+import { conversationsChanged, openConversation, showConversationList, takeListReturn, useConversationNav } from "./nav";
 import { messageOf } from "./runTurn";
 import "./conversations.css";
 
@@ -24,7 +25,7 @@ export function ConversationsView() {
     <ConversationPage
       key={`draft-${view.key}`}
       conversationId={null}
-      draft={{ scope: view.scope, name: view.name, question: view.question, shown: view.shown }}
+      draft={{ scope: view.scope, name: view.name, question: view.question, shown: view.shown, filter: view.filter }}
       onBack={() => showConversationList(null)}
       version={nav.version}
     />
@@ -92,12 +93,13 @@ function ConversationsList({ version }: { version: number }) {
 
   return (
     <div className="th-cv-list" ref={root}>
-      <div className="th-cv-list-head">
-        <WButton variant="primary" data-conv-new="" onClick={() => startConversation({ kind: "everything" }, null)}>
-          {t("New conversation")}
-        </WButton>
-        {rows.length > 0 ? <input type="search" className="th-cv-search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search")} placeholder={t("Search")} /> : null}
-      </div>
+      {/* The one chat view's top (P1): greeting, Ask and presets. The rows below are the recent conversations. */}
+      <ChatStart />
+      {rows.length > 5 ? (
+        <div className="th-cv-list-head">
+          <input type="search" className="th-cv-search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search")} placeholder={t("Search")} />
+        </div>
+      ) : null}
       {note ? <WNotice tone="error">{note}</WNotice> : null}
       {read.kind === "failed" ? (
         <div className="th-cv-empty" role="alert">
@@ -109,7 +111,7 @@ function ConversationsList({ version }: { version: number }) {
           {t("Loading…")}
         </p>
       ) : rows.length === 0 ? (
-        <p className="th-cv-empty">{t("Questions you continue from Today show up here.")}</p>
+        <p className="th-cv-empty">{t("Your questions and their answers show up here.")}</p>
       ) : shown.length === 0 ? (
         <p className="th-cv-empty" role="status">
           {t("No matches")}

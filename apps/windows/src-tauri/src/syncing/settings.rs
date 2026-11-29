@@ -1052,6 +1052,7 @@ mod tests {
             keys::MEETING_BAR_POSITION,
             keys::APP_LANGUAGE,
             keys::OPENROUTER_PRICES,
+            keys::NOTE_FEEDBACK_LOG,
             keys::RETENTION_CONVERSATION_DAYS,
             keys::RETENTION_CONVERSATION_FOREVER,
             keys::RETENTION_ACKNOWLEDGED,

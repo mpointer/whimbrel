@@ -118,7 +118,12 @@ impl Transcriber {
 
     /// A WAV file in `lang` (see [`Self::transcribe`]).
     pub fn transcribe_wav_lang(&self, wav_path: &Path, lang: Lang) -> Result<Transcription, TranscribeError> {
-        self.run_whisper(&read_wav(wav_path)?, None, lang)
+        self.transcribe_wav_lang_threads(wav_path, None, lang)
+    }
+
+    /// [`Self::transcribe_wav_lang`] with a thread count (`None`: whisper's default).
+    pub fn transcribe_wav_lang_threads(&self, wav_path: &Path, threads: Option<i32>, lang: Lang) -> Result<Transcription, TranscribeError> {
+        self.run_whisper(&read_wav(wav_path)?, threads, lang)
     }
 
     /// 16 kHz mono samples in `lang`. `Detect` reads back the language whisper found.

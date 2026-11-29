@@ -43,6 +43,32 @@ enum PowerIdleGate {
         whimbrel_background_work_allowed(currentIsOnACPower(), currentIdleSeconds(), false)
     }
 
+    /// The priority of the after-meeting transcription pass: as before on power, utility on battery. Core gives a
+    /// utility-priority pass fewer whisper and diarization threads, so on battery the transcript takes longer and
+    /// costs less (perf review item 43).
+    static func batchTranscriptionQoS(isOnACPower: Bool) -> DispatchQoS.QoSClass {
+        isOnACPower ? .userInitiated : .utility
+    }
+
+    static func batchTranscriptionQoS() -> DispatchQoS.QoSClass {
+        batchTranscriptionQoS(isOnACPower: currentIsOnACPower())
+    }
+
+    /// Whether sync may run at its quiet pace (perf review item 41): idle or on battery, and not recording.
+    static func syncIsQuiet() -> Bool {
+        SyncTiming.isQuiet(onBattery: currentIsOnBatteryPower(), idleSeconds: currentIdleSeconds(), recording: whimbrel_is_recording_active())
+    }
+
+    /// True only when macOS says the battery is the power source; unknown counts as mains
+    /// (the opposite of `currentIsOnACPower`, which fails safe for heavy work).
+    private static func currentIsOnBatteryPower() -> Bool {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let providingType = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() as String? else {
+            return false
+        }
+        return providingType == (kIOPMBatteryPowerKey as String)
+    }
+
     private static func currentIsOnACPower() -> Bool {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
             return false

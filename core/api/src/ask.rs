@@ -405,6 +405,102 @@ pub(crate) fn plan_blocking(
     Ok(BlockingPlan { chain: apply_budgets(store, links, false, now_unix_ms())?, rerouted: false })
 }
 
+/// The schedule question this Ask is: `Some` only when the shell sent a calendar with this call's
+/// routing and the question is about the schedule (`llm::calendar_ask`). Resolved in the user's local
+/// time zone, the one the date-scope helpers use.
+pub(crate) fn schedule_question(routing: &RoutingConfig, query: &str) -> Option<llm::calendar_ask::ScheduleQuestion> {
+    llm::calendar_ask::ScheduleQuestion::new(query, routing.calendar.as_ref(), now_unix_ms(), &chrono::Local)
+}
+
+/// Whether `event` may be part of a prompt that leaves this computer while `filter` excludes clients:
+/// not when its title, an attendee or its place names an excluded client, it is filed under one, or an
+/// attendee's address is one's. A closed filter (the setting cannot be read) keeps nothing.
+pub(crate) fn event_may_go_hosted(filter: &llm::ContextFilter, event: &llm::calendar_ask::CalendarEvent) -> bool {
+    !(filter.excludes_event(&event.id, &event.title, event.start_unix_ms)
+        || filter.addresses_client(&event.attendees)
+        || event.attendees.iter().any(|a| filter.names_client(a))
+        || filter.names_client(&event.location))
+}
+
+/// What a schedule Ask puts in the prompt for one link, from what that link may receive. `Err` (the
+/// link may not receive Google Calendar text and the window holds some) falls through to the next
+/// link of the chain, as every Limited Use refusal does.
+pub(crate) fn calendar_part_for_link(
+    q: &llm::calendar_ask::ScheduleQuestion,
+    may_receive_google: bool,
+    hosted: bool,
+    filter: &llm::ContextFilter,
+) -> Result<llm::calendar_ask::CalendarPart, llm::LlmError> {
+    if q.has_google() && !may_receive_google {
+        return Err(llm::limited_use::withheld_from_link());
+    }
+    Ok(q.part(|e| !hosted || event_may_go_hosted(filter, e)))
+}
+
+/// Whether a prompt built for an on-device link names an event of an excluded client, so the answer is
+/// the client's as far as any later hosted call goes.
+pub(crate) fn calendar_holds_excluded(q: Option<&llm::calendar_ask::ScheduleQuestion>, filter: &llm::ContextFilter) -> bool {
+    filter.is_active() && q.is_some_and(|q| q.events().any(|e| !event_may_go_hosted(filter, e)))
+}
+
+/// One link's answer: the plain cited answer, or for a schedule question the answer from the calendar
+/// section this link may receive. The flag says the answer was built from Google Calendar text.
+#[allow(clippy::too_many_arguments)]
+fn link_answer(
+    entry: &llm::ChainLink,
+    history: &[llm::ChatTurn],
+    query: &str,
+    context: &[llm::ContextItem],
+    instructions: &str,
+    label: Option<&str>,
+    cal: Option<&llm::calendar_ask::ScheduleQuestion>,
+    may_receive_google: bool,
+    hosted: bool,
+    filter: &llm::ContextFilter,
+) -> Result<(llm::ChatAnswer, bool), llm::LlmError> {
+    match cal {
+        None => Ok((llm::answer_with_citations(entry.client.as_ref(), history, query, context, instructions, label)?, false)),
+        Some(q) => {
+            let part = calendar_part_for_link(q, may_receive_google, hosted, filter)?;
+            let answer = llm::answer_with_calendar(entry.client.as_ref(), history, query, context, instructions, label, &part)?;
+            Ok((answer, part.google))
+        }
+    }
+}
+
+/// The words memory is searched with: the question, plus, for a schedule question that also wants memory
+/// ("prep me for tomorrow's meetings"), the titles and attendees of the events it is about.
+fn retrieval_query_for(query: &str, cal: Option<&llm::calendar_ask::ScheduleQuestion>) -> String {
+    match cal {
+        Some(q) if q.wants_memory() => format!("{query} {}", q.retrieval_hint()),
+        _ => query.to_string(),
+    }
+}
+
+/// A schedule question whose window holds Google Calendar events, asked when no link of the chain may
+/// receive them: the first link that answers is given a prompt with no event text, which has it say, in the
+/// user's language and in one sentence, that the calendar can't be shared with this provider. The answer holds
+/// no Google data, so it is not recorded as Google.
+fn calendar_withheld_answer<'a>(
+    store: &memory::Store,
+    chain: &'a [llm::ChainLink],
+    q: &llm::calendar_ask::ScheduleQuestion,
+    history: &[llm::ChatTurn],
+    query: &str,
+    instructions: &str,
+) -> ApiResult<(llm::ChatAnswer, &'a llm::ChainLink)> {
+    let part = q.withheld_part();
+    let (answer, entry) = llm::try_chain_with_failures(chain, |entry| {
+        let (history, _) = history_for_link(store, history, false);
+        let answer = llm::answer_with_calendar(entry.client.as_ref(), &history, query, &[], instructions, None, &part)?;
+        record_answer_provenance(store, &answer.text, false);
+        Ok(answer)
+    })
+    .map_err(crate::chain_failed)?;
+    crate::util::log_link_usage(store, entry, "ask", answer.token_usage);
+    Ok((answer, entry))
+}
+
 /// [`answer_with_filter_by`] bounded by `scope`, and it also returns the references of the items in the
 /// context of the link that answered, in prompt order: number `n` is `refs[n - 1]`, and the date range
 /// the retrieval used.
@@ -429,17 +525,36 @@ pub(crate) fn answer_scoped_by(
 
     let instructions = llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
     let policy = routing.google_data_policy();
+    // A schedule question is answered from the calendar the shell sent; an Ask bounded by a person, app
+    // or date filter is the user's own narrowing, so it stays a memory Ask.
+    let cal = schedule_question(routing, query).filter(|_| bound.is_empty());
+    let skip_memory = cal.as_ref().is_some_and(|q| !q.wants_memory());
+    let retrieval_query = retrieval_query_for(query, cal.as_ref());
+    let assemble = |f: &llm::ContextFilter| -> ApiResult<(Vec<llm::ContextItem>, Option<String>, Option<UsedRange>)> {
+        if skip_memory {
+            Ok((Vec::new(), None, None))
+        } else {
+            assemble_ask_context_scoped(store, &retrieval_query, context_limit, f, &bound)
+        }
+    };
     if plan.rerouted {
         let chain = plan.chain;
         let open = llm::ContextFilter::none();
-        let (context, label, range) = assemble_ask_context_scoped(store, query, context_limit, &open, &bound)?;
+        if let Some(q) = cal.as_ref().filter(|q| q.has_google()) {
+            if !chain.iter().any(|l| llm::limited_use::link_may_receive_google_data(l, policy)) {
+                let (answer, entry) = calendar_withheld_answer(store, &chain, q, history, query, &instructions)?;
+                mark_local_only(store, &answer.text);
+                return Ok((answer, ExclusionOutcome::LocalOnly, AnsweredBy::of(entry), Vec::new(), None));
+            }
+        }
+        let (context, label, range) = assemble(&open)?;
         let ((answer, refs), entry) = llm::try_chain_with_failures(&chain, |entry| {
             // Limited Use applies on this computer too (an Ollama host off loopback).
             let may_receive = llm::limited_use::link_may_receive_google_data(entry, policy);
             let context = llm::limited_use::filter_context_in(store, &context, may_receive);
             let (history, history_google) = history_for_link(store, history, may_receive);
-            let answer = llm::answer_with_citations(entry.client.as_ref(), &history, query, &context, &instructions, label.as_deref())?;
-            record_answer_provenance(store, &answer.text, history_google || context.iter().any(|c| c.is_google_user_data()));
+            let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), cal.as_ref(), may_receive, false, &open)?;
+            record_answer_provenance(store, &answer.text, history_google || cal_google || context.iter().any(|c| c.is_google_user_data()));
             Ok((answer, context.iter().map(llm::ContextItem::citation_ref).collect::<Vec<_>>()))
         })
         .map_err(crate::chain_failed)?;
@@ -449,18 +564,25 @@ pub(crate) fn answer_scoped_by(
     }
 
     let chain = plan.chain;
+    if let Some(q) = cal.as_ref().filter(|q| q.has_google()) {
+        if !chain.iter().any(|l| llm::limited_use::link_may_receive_google_data(l, policy)) {
+            let (answer, entry) = calendar_withheld_answer(store, &chain, q, history, query, &instructions)?;
+            return Ok((answer, ExclusionOutcome::Allowed, AnsweredBy::of(entry), Vec::new(), None));
+        }
+    }
     let hosted = crate::exclusion::chain_is_hosted(&chain);
     // Hosted links answer from memory without excluded material; on-device links from all of it.
     let open = llm::ContextFilter::none();
-    let (hosted_context, label, range) = assemble_ask_context_scoped(store, query, context_limit, if hosted { &filter } else { &open }, &bound)?;
-    let local_context = if hosted && filter.is_active() && chain.iter().any(|l| !llm::is_hosted(l.provider, &l.model)) {
-        Some(assemble_ask_context_scoped(store, query, context_limit, &open, &bound)?.0)
+    let (hosted_context, label, range) = assemble(if hosted { &filter } else { &open })?;
+    let local_context = if hosted && filter.is_active() && !skip_memory && chain.iter().any(|l| !llm::is_hosted(l.provider, &l.model)) {
+        Some(assemble(&open)?.0)
     } else {
         None
     };
     let ((answer, refs), entry) = llm::try_chain_with_failures(&chain, |entry| {
+        let link_hosted = llm::is_hosted(entry.provider, &entry.model);
         let context = match &local_context {
-            Some(local) if !llm::is_hosted(entry.provider, &entry.model) => local,
+            Some(local) if !link_hosted => local,
             _ => &hosted_context,
         };
         // Limited Use: each link also gets only the Google user data it may receive, and its
@@ -468,9 +590,9 @@ pub(crate) fn answer_scoped_by(
         let may_receive = llm::limited_use::link_may_receive_google_data(entry, policy);
         let context = llm::limited_use::filter_context_in(store, context, may_receive);
         let (history, history_google) = history_for_link(store, history, may_receive);
-        let answer = llm::answer_with_citations(entry.client.as_ref(), &history, query, &context, &instructions, label.as_deref())?;
+        let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), cal.as_ref(), may_receive, link_hosted, &filter)?;
         // The answer inherits the taint of the context and the turns this link received.
-        record_answer_provenance(store, &answer.text, history_google || context.iter().any(|c| c.is_google_user_data()));
+        record_answer_provenance(store, &answer.text, history_google || cal_google || context.iter().any(|c| c.is_google_user_data()));
         Ok((answer, context.iter().map(llm::ContextItem::citation_ref).collect::<Vec<_>>()))
     })
     .map_err(crate::chain_failed)?;
@@ -479,11 +601,13 @@ pub(crate) fn answer_scoped_by(
     // An on-device link answered from a context holding excluded material: the answer is
     // the client's as far as any later hosted call goes, and the outcome says so.
     let used = local_context.as_ref().filter(|_| !answered_hosted).unwrap_or(&hosted_context);
-    if !answered_hosted && filter.is_active() && (filter.is_closed() || used.iter().any(|i| !filter.keeps(i))) {
+    let calendar_excluded = !answered_hosted && calendar_holds_excluded(cal.as_ref(), &filter);
+    if !answered_hosted && filter.is_active() && (filter.is_closed() || calendar_excluded || used.iter().any(|i| !filter.keeps(i))) {
         mark_local_only(store, &answer.text);
         return Ok((answer, ExclusionOutcome::LocalOnly, AnsweredBy::of(entry), refs, range));
     }
-    mark_clean(store, clean_stamp(&filter, store, used, [], &[query], history), &answer.text);
+    let cal_text = cal.as_ref().map(|q| q.part(|e| event_may_go_hosted(&filter, e)).text).unwrap_or_default();
+    mark_clean(store, clean_stamp(&filter, store, used, [], &[query, cal_text.as_str()], history), &answer.text);
     let outcome = ExclusionOutcome::after_hosted(answered_hosted, &filter);
     Ok((answer, outcome, AnsweredBy::of(entry), refs, range))
 }
@@ -954,10 +1078,15 @@ fn prepare_ask_scoped_in(
     };
     let open = llm::ContextFilter::none();
     let retrieval_filter = if hosted { &filter } else { &open };
+    // A schedule question (the shell sent a calendar and the question is about the schedule) reads the
+    // calendar, not memory, unless it also asks for what memory holds. Not for a topic Ask or one bounded
+    // by a person, app or date filter: those are the user's own narrowing.
+    let cal = schedule_question(routing, query).filter(|_| keep.is_none() && scope.filter == FindFilter::default());
     let (context, date_scope_label, range) = match keep {
+        None if cal.as_ref().is_some_and(|q| !q.wants_memory()) => (Vec::new(), None, None),
         None => {
             let bound = store.scope_ctx(&scope.filter).map_err(read_failed)?;
-            assemble_ask_context_scoped(store, query, context_limit, retrieval_filter, &bound)?
+            assemble_ask_context_scoped(store, &retrieval_query_for(query, cal.as_ref()), context_limit, retrieval_filter, &bound)?
         }
         Some(keep) => {
             let (items, label) = assemble_ask_context_in_scope(store, query, context_limit, retrieval_filter, keep);
@@ -984,26 +1113,38 @@ fn prepare_ask_scoped_in(
     // Earlier answers built from Google data follow the same rule.
     let (history, history_google) = history_for_link(store, history, may_receive_google);
 
-    let prompt = llm::build_ask_prompt(
-        &history,
-        query,
-        &context,
-        &llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language),
-        date_scope_label.as_deref(),
-    );
+    let instructions = llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
+    // The calendar section for this one provider: the events it may receive, or (Google events it may
+    // not) a prompt that holds no event text and says so.
+    let calendar_part = cal.as_ref().map(|q| {
+        if q.has_google() && !may_receive_google {
+            q.withheld_part()
+        } else {
+            q.part(|e| !hosted || event_may_go_hosted(&filter, e))
+        }
+    });
+    let prompt = match &calendar_part {
+        Some(part) => llm::build_ask_prompt_with_calendar(&history, query, &context, &instructions, date_scope_label.as_deref(), part),
+        None => llm::build_ask_prompt(&history, query, &context, &instructions, date_scope_label.as_deref()),
+    };
     // The shell streams this prompt to `provider`: a hosted one that must not see it is refused here.
     crate::exclusion::check_stream(store, provider, &prompt)?;
+    let calendar_excluded = !hosted && calendar_part.as_ref().is_some_and(|p| p.listed > 0) && calendar_holds_excluded(cal.as_ref(), &filter);
     let exclusion = if hosted {
         ExclusionOutcome::after_hosted(true, &filter)
+    } else if calendar_excluded {
+        crate::exclusion::mark_local_only(&prompt);
+        ExclusionOutcome::LocalOnly
     } else {
         note_local_stream(&filter, carries, &context, &prompt)
     };
     let prepare_id = llm::streaming::new_run_id();
-    let clean_keys = clean_keys_for(store, &filter, exclusion, &context, [], &[query], &history);
+    let cal_text = calendar_part.as_ref().map(|p| p.text.as_str()).unwrap_or_default();
+    let clean_keys = clean_keys_for(store, &filter, exclusion, &context, [], &[query, cal_text], &history);
     let refs: Vec<llm::ContextItemRef> = context.iter().map(llm::ContextItem::citation_ref).collect();
     stash_prepared(
         prepare_id.clone(),
-        PreparedAsk { context, provider, exclusion, clean_keys, history_google: Some(history_google) },
+        PreparedAsk { context, provider, exclusion, clean_keys, history_google: Some(history_google || calendar_part.as_ref().is_some_and(|p| p.google)) },
     );
     Ok(PreparedScoped { data: PreparedAskData { prepare_id, prompt, exclusion, scope_empty: false }, refs, provider, local: !hosted, range })
 }
@@ -1327,7 +1468,8 @@ fn meeting_ask_prompt(
         .transcript_for_meeting(meeting_id)
         .map_err(|_| MeetingAskError::NoTranscript)?;
     if segments.is_empty() {
-        return Err(MeetingAskError::NoTranscript);
+        // No transcript (not kept, or not made): ask against what the meeting has written down, if anything.
+        return meeting_notes_ask_prompt(store, &meeting, query, history, routing, may_receive_google);
     }
     // "Speaker N" becomes its name, a guess marked, as in the summary's transcript.
     let calendar_text = store.meeting_may_hold_google_calendar_data(meeting_id);
@@ -1403,6 +1545,64 @@ fn meeting_ask_prompt(
         narrowed: context.narrowed,
         google: history_google || (calendar_text && may_receive_google),
         map_parts,
+    })
+}
+
+/// A meeting with no transcript: the prompt is built from its summary, decisions, open questions, action items and
+/// the person's notes, none of it citable. `NoTranscript` only when the meeting has none of those, so "nothing to
+/// ask about" is shown only when there is nothing at all. Same exclusion and Limited Use handling as the transcript
+/// prompt: the caller has already decided the routing from the meeting's id, and the calendar-derived title and
+/// summary-side text are withheld from a link that may not receive Google data.
+fn meeting_notes_ask_prompt(
+    store: &memory::Store,
+    meeting: &memory::Meeting,
+    query: &str,
+    history: &[llm::ChatTurn],
+    routing: &RoutingConfig,
+    may_receive_google: bool,
+) -> Result<MeetingAskPrompt, MeetingAskError> {
+    let calendar_text = store.meeting_may_hold_google_calendar_data(meeting.id);
+    let withhold_calendar_text = calendar_text && !may_receive_google;
+    let draft = store.get_meeting_note_draft(meeting.id).ok().flatten();
+    let some = |s: String| Some(s).filter(|s| !s.trim().is_empty());
+    let (summary, decisions, open_questions, action_items) = if withhold_calendar_text {
+        (None, Vec::new(), Vec::new(), Vec::new())
+    } else {
+        let summary = draft.as_ref().and_then(|d| d.summary_edited.clone()).or_else(|| meeting.summary_tldr.clone()).and_then(some);
+        let decisions = draft.as_ref().and_then(|d| d.decisions_edited.clone()).unwrap_or_else(|| meeting.summary_decisions.clone());
+        let open_questions = draft.as_ref().and_then(|d| d.open_questions_edited.clone()).unwrap_or_else(|| meeting.summary_open_questions.clone());
+        let rows = store.list_meeting_action_items(meeting.id).unwrap_or_default();
+        let action_items = if rows.is_empty() { meeting.summary_action_items.clone() } else { rows.into_iter().map(|r| r.text).collect() };
+        (summary, decisions, open_questions, action_items)
+    };
+    let notes = draft.as_ref().and_then(|d| d.personal_notes.clone()).or_else(|| meeting.notes.clone()).and_then(some);
+    let blank = |v: Vec<String>| -> Vec<String> { v.into_iter().filter(|s| !s.trim().is_empty()).collect() };
+    let (decisions, open_questions, action_items) = (blank(decisions), blank(open_questions), blank(action_items));
+    if summary.is_none() && notes.is_none() && decisions.is_empty() && open_questions.is_empty() && action_items.is_empty() {
+        return Err(MeetingAskError::NoTranscript);
+    }
+    let (history, history_google) = history_for_link(store, history, may_receive_google);
+    let title = if withhold_calendar_text { llm::limited_use::WITHHELD_TITLE } else { meeting.title.as_str() };
+    let instructions = llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
+    let prompt = llm::meeting_ask::build_meeting_notes_ask_prompt(
+        &history,
+        query,
+        &instructions,
+        title,
+        &llm::meeting_ask::MeetingNotes {
+            summary: summary.as_deref().unwrap_or(""),
+            decisions: &decisions,
+            open_questions: &open_questions,
+            action_items: &action_items,
+            notes: notes.as_deref().unwrap_or(""),
+        },
+    );
+    Ok(MeetingAskPrompt {
+        context: Vec::new(),
+        prompt,
+        narrowed: false,
+        google: history_google || (calendar_text && may_receive_google),
+        map_parts: None,
     })
 }
 
@@ -2170,6 +2370,35 @@ mod tests {
     }
 
     #[test]
+    fn a_meeting_with_no_transcript_but_notes_is_asked_against_the_notes() {
+        let _serial = serialize_prepared_asks();
+        let store = memory::Store::open_in_memory().unwrap();
+        let id = meeting_with_transcript(&store, &[]);
+        store.save_meeting_note_overrides(id, Some("The team agreed to ship on Friday."), Some(&["Ship on Friday".to_string()]), None, 1).unwrap();
+        store.save_meeting_personal_notes(id, "remember the demo", 2).unwrap();
+        let data = prepare_meeting_ask(&store, id, "what was decided?", &[], &RoutingConfig::default()).unwrap();
+        assert!(data.prompt.contains("The team agreed to ship on Friday."), "{}", data.prompt);
+        assert!(data.prompt.contains("- Ship on Friday"), "{}", data.prompt);
+        assert!(data.prompt.contains("remember the demo"), "{}", data.prompt);
+        assert!(data.prompt.contains("no transcript"), "{}", data.prompt);
+        assert!(!data.narrowed);
+        // Nothing is numbered, so nothing is citable.
+        let finalized = finalize_ask(&store, &data.prepare_id, "Friday [1].", "m", llm::TokenUsage::default());
+        assert!(finalized.citations.is_empty());
+    }
+
+    #[test]
+    fn the_notes_prompt_redacts_secrets() {
+        let _serial = serialize_prepared_asks();
+        let store = memory::Store::open_in_memory().unwrap();
+        let github = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123";
+        let id = meeting_with_transcript(&store, &[]);
+        store.save_meeting_note_overrides(id, Some(&format!("summary {github}")), None, None, 1).unwrap();
+        let data = prepare_meeting_ask(&store, id, "q", &[], &RoutingConfig::default()).unwrap();
+        assert!(!data.prompt.contains(github), "{}", data.prompt);
+    }
+
+    #[test]
     fn a_transcript_whose_every_segment_exceeds_the_budget_is_treated_as_no_transcript() {
         let _serial = serialize_prepared_asks();
         let store = memory::Store::open_in_memory().unwrap();
@@ -2699,7 +2928,7 @@ mod tests {
     }
 
     #[test]
-    fn a_title_link_that_may_not_receive_google_data_gets_the_question_only() {
+    fn a_title_is_made_from_the_question_only_whatever_the_link() {
         let store = memory::Store::open_in_memory().unwrap();
         store.record_answer_provenance(GMAIL_ANSWER, true, 1).unwrap();
         store.record_answer_provenance(CLEAN_ANSWER, false, 1).unwrap();
@@ -2713,13 +2942,11 @@ mod tests {
             let prompts = seen.lock().unwrap().clone();
             prompts
         };
-        for answer in [GMAIL_ANSWER, UNKNOWN_ANSWER] {
+        // A title is made from the question alone, so no answer reaches any link, Google data or not.
+        for answer in [GMAIL_ANSWER, UNKNOWN_ANSWER, CLEAN_ANSWER] {
             let p = titles(answer);
-            assert!(!p[0].contains(answer) && p[0].contains("QTITLE"), "{answer} reached OpenRouter");
-            assert!(p[1].contains(answer));
+            assert!(p.iter().all(|prompt| !prompt.contains(answer) && prompt.contains("QTITLE")), "{answer} reached a link");
         }
-        let p = titles(CLEAN_ANSWER);
-        assert!(p[0].contains(CLEAN_ANSWER) && p[1].contains(CLEAN_ANSWER));
     }
 
     // --- Limited Use: meeting Ask ---
@@ -4094,5 +4321,259 @@ mod sourced_tests {
         let cloud = RoutingConfig { ollama_model: "gpt-oss:120b-cloud".into(), ..RoutingConfig::default() };
         let p = preview(&fx, "pricing", &cloud, &AskScope::default(), RouteMode::Stream);
         assert_eq!((p.destination, p.provider.as_deref()), ("hosted", Some("ollama")));
+    }
+}
+
+/// Ask answers a schedule question from the calendar the shell sends (`llm::calendar_ask`).
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+    use chrono::{Datelike, Duration, Local, TimeZone};
+    use std::sync::{Arc, Mutex};
+
+    const TOMORROW_TITLE: &str = "Zebra planning sync";
+
+    /// Records each prompt it is sent and answers with `reply`.
+    struct Say(Arc<Mutex<Vec<String>>>, &'static str);
+    impl llm::LlmClient for Say {
+        fn complete(&self, prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+            self.0.lock().unwrap().push(prompt.to_string());
+            Ok(llm::Completion { text: self.1.into(), token_usage: llm::TokenUsage::default() })
+        }
+    }
+
+    fn link(provider: llm::Provider, seen: &Arc<Mutex<Vec<String>>>) -> llm::ChainLink {
+        say(provider, seen, "9:00 AM Zebra planning sync")
+    }
+
+    fn say(provider: llm::Provider, seen: &Arc<Mutex<Vec<String>>>, reply: &'static str) -> llm::ChainLink {
+        llm::ChainLink { provider, model: "m".into(), client: Box::new(Say(seen.clone(), reply)) }
+    }
+
+    /// Local time `days` from today at `hour`:00, as UTC ms.
+    fn local_ms(days: i64, hour: u32) -> i64 {
+        let day = Local::now().date_naive() + Duration::days(days);
+        Local.from_local_datetime(&day.and_hms_opt(hour, 0, 0).unwrap()).earliest().unwrap().timestamp_millis()
+    }
+
+    /// A routing config whose JSON carries a calendar covering today through a week, with one event
+    /// tomorrow at 9:00 from `source`.
+    fn routing_with_event(source: &str, provider: &str) -> RoutingConfig {
+        let json = serde_json::json!({
+            "preferred_provider": provider,
+            "anthropic_key": "k", "openai_key": "k", "openrouter_key": "k", "openrouter_model": "vendor/m",
+            "calendar": {
+                "connected": true,
+                "from_unix_ms": local_ms(0, 0),
+                "until_unix_ms": local_ms(7, 0),
+                "events": [
+                    {"title": TOMORROW_TITLE, "start_unix_ms": local_ms(1, 9), "end_unix_ms": local_ms(1, 10),
+                     "attendees": ["Ann Lee"], "source": source},
+                    {"title": "Far away offsite", "start_unix_ms": local_ms(4, 9), "end_unix_ms": local_ms(4, 10), "source": "eventkit"},
+                    {"title": 7, "start_unix_ms": "bad"}
+                ]
+            }
+        });
+        RoutingConfig::from_json(Some(&json.to_string()))
+    }
+
+    fn blocking(store: &memory::Store, chain: Vec<llm::ChainLink>, query: &str, routing: &RoutingConfig) -> (llm::ChatAnswer, AnsweredBy) {
+        let (answer, _, by, _, _) = answer_scoped_by(
+            store,
+            crate::exclusion::context_filter(store),
+            query,
+            &RequestOrigin::AskBar,
+            10,
+            &[],
+            routing,
+            || chain,
+            Vec::new,
+            &AskScope::default(),
+        )
+        .unwrap();
+        (answer, by)
+    }
+
+    fn with_capture() -> memory::Store {
+        let store = memory::Store::open_in_memory().unwrap();
+        store
+            .insert_capture_item(&memory::NewCaptureItem {
+                device_id: "d".into(),
+                ts_unix_ms: now_unix_ms(),
+                app_bundle_id: "com.apple.Notes".into(),
+                window_title: "Notes".into(),
+                url: None,
+                text: "Zebra planning notes: ship the beta".into(),
+                hash: 1,
+                source: "ax".into(),
+            })
+            .unwrap();
+        store
+    }
+
+    #[test]
+    fn the_routing_json_carries_the_calendar_and_skips_events_that_do_not_parse() {
+        let routing = routing_with_event("google", "anthropic");
+        let cal = routing.calendar.as_ref().unwrap();
+        assert!(cal.connected);
+        assert_eq!(cal.events.len(), 2, "the malformed event is dropped, not the calendar");
+        assert!(cal.events[0].is_google());
+        assert!(RoutingConfig::from_json(Some("{}")).calendar.is_none());
+        let wrong = RoutingConfig::from_json(Some(r#"{"calendar": 4}"#));
+        assert!(wrong.calendar.is_none());
+        let off = RoutingConfig::from_json(Some(r#"{"calendar": {"connected": "yes"}}"#));
+        assert!(!off.calendar.unwrap().connected);
+        assert!(!format!("{routing:?}").contains(TOMORROW_TITLE), "the calendar is never logged");
+    }
+
+    #[test]
+    fn a_schedule_question_is_answered_from_the_calendar_alone() {
+        let store = with_capture();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let routing = routing_with_event("eventkit", "anthropic");
+        let (answer, _) = blocking(&store, vec![link(llm::Provider::Anthropic, &seen)], "what meetings do I have tomorrow?", &routing);
+        assert_eq!(answer.text, "9:00 AM Zebra planning sync");
+        let prompts = seen.lock().unwrap().clone();
+        assert_eq!(prompts.len(), 1);
+        let p = &prompts[0];
+        assert!(p.contains("YOUR CALENDAR") && p.contains(TOMORROW_TITLE) && p.contains("Ann Lee"), "{p}");
+        assert!(!p.contains("Far away offsite"), "only tomorrow's events");
+        assert!(!p.contains("Zebra planning notes") && !p.contains("No saved item matched"), "memory is not searched: {p}");
+        assert!(p.contains("directly and briefly"));
+        assert!(!store.answer_may_hold_google_data(&answer.text), "an EventKit calendar is not Google data");
+    }
+
+    #[test]
+    fn an_empty_tomorrow_is_told_in_one_line() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let routing = routing_with_event("eventkit", "anthropic");
+        // Day after tomorrow has nothing.
+        let _ = blocking(&store, vec![link(llm::Provider::Anthropic, &seen)], "what's on my calendar this week", &routing);
+        let _ = (); // the list has events
+        let json = serde_json::json!({"preferred_provider": "anthropic", "anthropic_key": "k",
+            "calendar": {"connected": true, "from_unix_ms": local_ms(0, 0), "until_unix_ms": local_ms(7, 0), "events": []}});
+        let routing = RoutingConfig::from_json(Some(&json.to_string()));
+        let _ = blocking(&store, vec![link(llm::Provider::Anthropic, &seen)], "what meetings do I have tomorrow", &routing);
+        let prompts = seen.lock().unwrap().clone();
+        assert!(prompts[1].contains("(no events)") && prompts[1].contains("Nothing on your calendar tomorrow."), "{}", prompts[1]);
+    }
+
+    #[test]
+    fn no_calendar_connected_gets_a_short_instruction_and_no_memory_search() {
+        let store = with_capture();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let json = serde_json::json!({"preferred_provider": "anthropic", "anthropic_key": "k",
+            "calendar": {"connected": false, "connect_hint": "Open Settings and choose Calendar."}});
+        let routing = RoutingConfig::from_json(Some(&json.to_string()));
+        let _ = blocking(&store, vec![link(llm::Provider::Anthropic, &seen)], "what meetings do I have tomorrow", &routing);
+        let p = seen.lock().unwrap()[0].clone();
+        assert!(p.contains("no calendar is connected") && p.contains("one or two plain sentences") && p.contains("Open Settings and choose Calendar."), "{p}");
+        assert!(!p.contains("Zebra planning notes"));
+    }
+
+    #[test]
+    fn other_questions_and_apps_that_send_no_calendar_are_untouched() {
+        let store = with_capture();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let routing = routing_with_event("eventkit", "anthropic");
+        let _ = blocking(&store, vec![link(llm::Provider::Anthropic, &seen)], "what did I note about the Zebra beta", &routing);
+        let _ = blocking(&store, vec![link(llm::Provider::Anthropic, &seen)], "what meetings do I have tomorrow", &RoutingConfig { calendar: None, ..routing.clone() });
+        let prompts = seen.lock().unwrap().clone();
+        for p in &prompts {
+            assert!(!p.contains("YOUR CALENDAR"), "{p}");
+        }
+        assert!(prompts[0].contains("Zebra planning notes"), "memory is still searched");
+    }
+
+    #[test]
+    fn a_prep_question_adds_memory_to_the_calendar() {
+        let store = with_capture();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let routing = routing_with_event("eventkit", "anthropic");
+        let _ = blocking(&store, vec![link(llm::Provider::Anthropic, &seen)], "prep me for tomorrow's meetings: Zebra planning", &routing);
+        let p = seen.lock().unwrap()[0].clone();
+        assert!(p.contains("[1] (") && p.contains("Zebra planning notes"), "{p}");
+        assert!(p.contains("YOUR CALENDAR") && p.contains(TOMORROW_TITLE));
+        assert!(p.find("YOUR CALENDAR").unwrap() < p.find("Question:").unwrap());
+        assert!(p.contains("saved memory"));
+    }
+
+    #[test]
+    fn a_google_event_is_withheld_from_a_link_that_may_not_receive_it_and_the_answer_is_marked_google() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let routing = routing_with_event("google", "anthropic");
+        // OpenRouter first, Anthropic second: the restricted link is skipped, never given the text.
+        let (restricted, allowed) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+        let chain = vec![link(llm::Provider::OpenRouter, &restricted), link(llm::Provider::Anthropic, &allowed)];
+        let (answer, by) = blocking(&store, chain, "what meetings do I have tomorrow", &routing);
+        assert!(restricted.lock().unwrap().is_empty(), "OpenRouter got nothing");
+        assert_eq!(by.provider, "anthropic");
+        assert!(allowed.lock().unwrap()[0].contains(TOMORROW_TITLE));
+        assert!(store.answer_may_hold_google_data(&answer.text), "the answer is Google-derived");
+
+        // No link may receive it: the link is told, with no event text, to say the calendar can't be shared;
+        // the answer is not marked Google.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (answer, _) = blocking(&store, vec![say(llm::Provider::OpenRouter, &seen, "Your Google Calendar can't be shared with this provider")], "what meetings do I have tomorrow", &routing);
+        let prompts = seen.lock().unwrap().clone();
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].contains("can't be shared") && !prompts[0].contains(TOMORROW_TITLE) && !prompts[0].contains("Ann Lee"), "{}", prompts[0]);
+        assert!(!store.answer_may_hold_google_data(&answer.text));
+
+        // A non-Google event goes to the same restricted link.
+        let routing = routing_with_event("eventkit", "openrouter");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (answer, _) = blocking(&store, vec![say(llm::Provider::OpenRouter, &seen, "Nine, with Ann")], "what meetings do I have tomorrow", &routing);
+        assert!(seen.lock().unwrap()[0].contains(TOMORROW_TITLE));
+        assert!(!store.answer_may_hold_google_data(&answer.text));
+    }
+
+    #[test]
+    fn a_streamed_schedule_ask_follows_the_same_limited_use_rule() {
+        let store = memory::Store::open_in_memory().unwrap();
+        // Anthropic may receive Google text: the prompt lists the event, and finalizing marks it Google.
+        let routing = routing_with_event("google", "anthropic");
+        let data = prepare_ask(&store, "what meetings do I have tomorrow", 10, &[], &routing).unwrap();
+        assert!(data.prompt.contains(TOMORROW_TITLE) && data.prompt.contains("YOUR CALENDAR"), "{}", data.prompt);
+        finalize_ask(&store, &data.prepare_id, "STREAMED CAL ANSWER one", "claude", llm::TokenUsage::default());
+        assert!(store.answer_may_hold_google_data("STREAMED CAL ANSWER one"));
+
+        // OpenRouter may not: no event text in the prompt, and the answer is not Google.
+        let routing = routing_with_event("google", "openrouter");
+        let data = prepare_ask(&store, "what meetings do I have tomorrow", 10, &[], &routing).unwrap();
+        assert!(!data.prompt.contains(TOMORROW_TITLE) && !data.prompt.contains("Ann Lee"), "{}", data.prompt);
+        assert!(data.prompt.contains("can't be shared"));
+        finalize_ask(&store, &data.prepare_id, "STREAMED CAL ANSWER two", "m", llm::TokenUsage::default());
+        assert!(!store.answer_may_hold_google_data("STREAMED CAL ANSWER two"));
+
+        // The same provider with a non-Google calendar lists the event.
+        let routing = routing_with_event("eventkit", "openrouter");
+        let data = prepare_ask(&store, "what meetings do I have tomorrow", 10, &[], &routing).unwrap();
+        assert!(data.prompt.contains(TOMORROW_TITLE));
+        discard_ask(&data.prepare_id);
+    }
+
+    #[test]
+    fn a_follow_up_to_a_google_calendar_answer_is_held_back_from_a_restricted_link() {
+        let store = memory::Store::open_in_memory().unwrap();
+        store.record_answer_provenance("CALANSWER Zebra planning sync at 9", true, 1).unwrap();
+        let history = [
+            llm::ChatTurn { role: llm::ChatRole::User, text: "what meetings do I have tomorrow".into() },
+            llm::ChatTurn { role: llm::ChatRole::Assistant, text: "CALANSWER Zebra planning sync at 9".into() },
+        ];
+        let routing = routing_with_event("eventkit", "openrouter");
+        let data = prepare_ask(&store, "who is in the next one", 10, &history, &routing).unwrap();
+        assert!(!data.prompt.contains("CALANSWER"));
+        discard_ask(&data.prepare_id);
+    }
+
+    #[test]
+    fn today_is_resolved_in_local_time() {
+        // A sanity check that the question's window is the local day the clock is in.
+        let q = schedule_question(&routing_with_event("eventkit", "anthropic"), "what do I have today").unwrap();
+        let today = Local::now().date_naive();
+        assert!(q.window.label.contains(&today.year().to_string()));
+        assert_eq!(q.window.start_unix_ms, local_ms(0, 0));
     }
 }

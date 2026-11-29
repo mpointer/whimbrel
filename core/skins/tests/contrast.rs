@@ -884,3 +884,56 @@ fn all_redesign_pairs_is_all_pairs_plus_each_element_pair_once() {
     assert!(names.iter().any(|n| n == "textOnAccent on accentPrimary"));
     assert!(names.iter().any(|n| n == "link on backgroundPage"));
 }
+
+// --- body text on the page (the note's text colour)
+
+/// The smallest ratio of `textPrimary` on the page, the card and a selected line, and where.
+fn body_text_min(v: &Variant) -> (f64, &'static str) {
+    [Token::BackgroundPage, Token::BackgroundCard, Token::Selection]
+        .into_iter()
+        .map(|bg| (ratio(v.get(Token::TextPrimary).unwrap(), v.get(bg).unwrap()), bg.name()))
+        .fold((f64::MAX, ""), |m, r| if r.0 < m.0 { r } else { m })
+}
+
+/// The note's body text is `textPrimary`. It reads at 4.5 to 1 on the page, the card and a selected line on every bundled
+/// palette (light and dark) as it ships, after the repair every skin applies to its archetype, and on the skin maker's path:
+/// a palette a person made with the text colour at or near the page's is repaired before it is drawn. Run with
+/// `--nocapture` for the table.
+#[test]
+fn body_text_reads_on_every_bundled_palette_and_the_skin_maker_path() {
+    let mut rows: Vec<(String, f64, &str)> = Vec::new();
+    for p in bundled_palettes() {
+        for (name, v) in [("light", &p.light), ("dark", &p.dark)] {
+            let (min, on) = body_text_min(v);
+            assert!(min >= MIN_RATIO, "{} {name}: textPrimary on {on} is {min:.2}", p.id);
+            rows.push((format!("{} {name} as bundled", p.id), min, on));
+        }
+        for archetype in Archetype::ALL {
+            let (fixed, _) = repair(&p, &archetype_pairs(archetype));
+            for (name, v) in [("light", &fixed.light), ("dark", &fixed.dark)] {
+                let (min, on) = body_text_min(v);
+                assert!(min >= MIN_RATIO, "{} {name} {archetype:?} repaired: textPrimary on {on} is {min:.2}", p.id);
+            }
+        }
+    }
+    // The skin maker's path: whatever colours a person (or a model) picks, the saved palette is repaired.
+    let base = default_palette();
+    for (label, text) in [("text equals page", None), ("mid grey text", Some(0x808080)), ("near page", Some(0xF4F4F4)), ("black", Some(0x000000))] {
+        for page in [0xFFFFFF_u32, 0x000000, 0x808080, 0x1A1A2E, 0xF5E6C8] {
+            let mut p = base.clone();
+            for v in [&mut p.light, &mut p.dark] {
+                v.set(Token::BackgroundPage, page);
+                v.set(Token::BackgroundCard, page);
+                v.set(Token::TextPrimary, text.unwrap_or(page));
+            }
+            let (fixed, _) = repair(&p, &all_pairs());
+            for (name, v) in [("light", &fixed.light), ("dark", &fixed.dark)] {
+                let (min, on) = body_text_min(v);
+                assert!(min >= MIN_RATIO, "{label} on page {page:06x} {name}: textPrimary on {on} is {min:.2}");
+            }
+        }
+    }
+    for (label, min, on) in rows {
+        println!("CONTRAST {label}: min {min:.2} (on {on})");
+    }
+}

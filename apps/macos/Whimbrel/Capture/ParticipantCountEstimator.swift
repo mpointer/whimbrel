@@ -76,7 +76,7 @@ final class ParticipantCountEstimator {
     func start() {
         guard reader != nil else { return }  // no reader for this app — nothing to poll
         pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
     }

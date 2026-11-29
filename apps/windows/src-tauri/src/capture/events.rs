@@ -58,6 +58,12 @@ fn suspending() {
 }
 
 fn emit(event: SystemEvent) {
+    // The other background loops hold while the PC sleeps or is locked (`crate::away`), like capture does.
+    match event {
+        SystemEvent::SessionLocked(locked) => crate::away::note_locked(locked),
+        SystemEvent::Suspending(suspending) => crate::away::note_suspended(suspending),
+        SystemEvent::Focus | SystemEvent::DisplayOn(_) => {}
+    }
     if let Some(sink) = SINK.get() {
         sink(event);
     }

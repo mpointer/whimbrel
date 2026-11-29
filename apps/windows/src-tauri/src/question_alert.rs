@@ -19,18 +19,24 @@ pub const QUESTION_ALERT: &str = "question-alert";
 pub const OPEN_MEETING_EVENT: &str = "open-meeting";
 const SIZE: (f64, f64) = (380.0, 210.0);
 const MARGIN: f64 = 12.0;
-/// How often the watcher looks for queued notices: sync rounds are a minute apart.
+/// How often the watcher looks again while notices are queued and the popup is not up (it was closed
+/// without answering, or could not open): the popup stays until answered.
 const POLL: Duration = Duration::from_secs(2);
+/// With nothing queued the watcher waits for a notice to arrive; this only bounds the wait.
+const IDLE_WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// Opens the popup whenever notices are queued and it isn't up.
 pub fn watch(app: AppHandle, alerts: Arc<QuestionAlerts>) {
     let spawned = std::thread::Builder::new().name("whimbrel-question-alerts".into()).spawn(move || loop {
-        std::thread::sleep(POLL);
-        if !alerts.is_empty() && app.get_webview_window(QUESTION_ALERT).is_none() {
+        // Read before looking, so a notice queued meanwhile wakes the wait below instead of being slept through.
+        let seen = alerts.notices_seen();
+        let queued = !alerts.is_empty();
+        if queued && app.get_webview_window(QUESTION_ALERT).is_none() {
             if let Err(e) = open(&app) {
                 tracing::error!(error = %e, "could not open the question alert");
             }
         }
+        alerts.wait_for_notice(seen, if queued { POLL } else { IDLE_WAIT });
     });
     if let Err(e) = spawned {
         tracing::error!(error = %e, "could not start the question alert watcher");

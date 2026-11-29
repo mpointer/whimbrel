@@ -75,7 +75,7 @@ final class MeetingEndDetector {
         self.browserMeetingWindow = browserMeetingWindow
         self.isAudioActive = isAudioActive
         self.onEnded = onEnded
-        pollTimer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
     }

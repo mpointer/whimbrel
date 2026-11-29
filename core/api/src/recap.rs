@@ -42,7 +42,7 @@ pub struct RecapLabels {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecapFormat {
-    /// What Copy gives today: the TL;DR, then "Heading:" blocks of "• " bullets.
+    /// What Copy gives today: the summary (a structured one as plain lines), then "Heading:" blocks of "• " bullets.
     Plain,
     Markdown,
     Slack,
@@ -77,8 +77,9 @@ pub fn render(summary: &RecapSummary, labels: &RecapLabels, format: RecapFormat)
     let mut parts: Vec<String> = Vec::new();
     match format {
         RecapFormat::Plain | RecapFormat::Email => {
+            // A summary with headings and bullets reads as plain lines here; a plain paragraph is as it was.
             if !tldr.is_empty() {
-                parts.push(tldr.to_string());
+                parts.push(memory::summary_text::plain(tldr));
             }
             for (heading, items) in &sections {
                 if !items.is_empty() {
@@ -91,8 +92,9 @@ pub fn render(summary: &RecapSummary, labels: &RecapLabels, format: RecapFormat)
             if !title.is_empty() {
                 parts.push(format!("## {title}"));
             }
+            // The summary's own headings sit one level under the recap's title.
             if !tldr.is_empty() {
-                parts.push(tldr.to_string());
+                parts.push(memory::summary_text::demote_headings(tldr, 1));
             }
             for (heading, items) in &sections {
                 if !items.is_empty() {
@@ -106,7 +108,7 @@ pub fn render(summary: &RecapSummary, labels: &RecapLabels, format: RecapFormat)
                 parts.push(format!("*{}*", slack_escape(title)));
             }
             if !tldr.is_empty() {
-                parts.push(slack_escape(tldr));
+                parts.push(memory::summary_text::slack(tldr, &slack_escape));
             }
             for (heading, items) in &sections {
                 if !items.is_empty() {
@@ -238,6 +240,23 @@ mod tests {
     fn slack_bolds_headings_and_escapes_its_control_characters() {
         let s = RecapSummary { title: "R&D".into(), tldr: "a <b> c".into(), decisions: vec!["x & y".into()], ..Default::default() };
         assert_eq!(render(&s, &labels(), RecapFormat::Slack), "*R&amp;D*\n\na &lt;b&gt; c\n\n*Decisions*\n• x &amp; y");
+    }
+
+    const STRUCTURED: &str = "## Pricing\n- Up to **$12** a seat\n  - From March\n\n### Hiring\n- Two engineers";
+
+    #[test]
+    fn a_summary_with_headings_and_bullets_reads_well_in_every_format() {
+        let s = RecapSummary { title: "Q3 planning".into(), tldr: STRUCTURED.into(), decisions: vec!["Ship on the 20th".into()], ..Default::default() };
+        let plain = "Pricing\n\u{2022} Up to $12 a seat\n  \u{2022} From March\n\nHiring\n\u{2022} Two engineers";
+        assert_eq!(render(&s, &labels(), RecapFormat::Plain), format!("{plain}\n\nDecisions:\n\u{2022} Ship on the 20th"));
+        let email = render(&s, &labels(), RecapFormat::Email);
+        assert!(email.starts_with(plain) && !email.contains('#') && !email.contains("**"), "{email}");
+        assert_eq!(
+            render(&s, &labels(), RecapFormat::Slack),
+            "*Q3 planning*\n\n*Pricing*\n\u{2022} Up to $12 a seat\n  \u{2022} From March\n\n*Hiring*\n\u{2022} Two engineers\n\n*Decisions*\n\u{2022} Ship on the 20th"
+        );
+        let md = render(&s, &labels(), RecapFormat::Markdown);
+        assert!(md.starts_with("## Q3 planning\n\n### Pricing\n- Up to **$12** a seat\n  - From March\n\n#### Hiring\n"), "{md}");
     }
 
     #[test]

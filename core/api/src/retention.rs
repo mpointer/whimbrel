@@ -50,6 +50,10 @@ pub fn apply_within(
     // The weekly keep-for-N-months check (spec 5): raises a count-only "ready to review" flag, never
     // deletes. Its failure never fails the sweep; the flag is simply not raised this time.
     let _ = crate::client_retention::refresh_review_flag(store, now_unix_ms);
+    // Delivered meeting and transcript rows' payloads (perf review item 36); a failure keeps them till next time.
+    let _ = store.drop_delivered_outbox_payloads();
+    // Planner statistics, at most daily; a failure here never fails the sweep.
+    let _ = store.optimize_if_due(now_unix_ms);
     Ok(result)
 }
 

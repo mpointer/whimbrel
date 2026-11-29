@@ -43,8 +43,9 @@ struct EnrollmentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.theme(.backgroundPage))
         .task { await model.resume() }
-        .task(id: sync.readRevision) {
-            // Each sync: a fresh set of pending reminders, and the permission ask if it is still owed.
+        .task(id: ReminderTrigger(revision: sync.readRevision, syncedAt: sync.lastSyncedAt)) {
+            // Each sync round and reload: the plan is re-read (a meeting entering the 48 hours, a day rolling over) but
+            // only handed to the system when it differs. And the permission ask, if it is still owed.
             await coordinator.reschedule()
             await coordinator.askPermissionIfNeeded()
         }

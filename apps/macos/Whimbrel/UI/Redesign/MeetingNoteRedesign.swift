@@ -354,6 +354,13 @@ extension MeetingDetailContentView {
         }
     }
 
+    /// Something written down to answer from when there is no transcript: a summary, decisions, open questions, action items or notes.
+    private var hasWrittenNotes: Bool {
+        func filled(_ text: String?) -> Bool { !(text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return filled(summaryDraftText) || decisionsDraftItems.contains { filled($0) } || openQuestionsDraftItems.contains { filled($0) }
+            || actionItems.contains { filled($0.text) } || filled(meeting.notes)
+    }
+
     var noteViewModel: WNoteModel {
         let sources = noteSources ?? CoreNoteSources()
         let names = speakerNames
@@ -399,7 +406,7 @@ extension MeetingDetailContentView {
             turns = noteTurns
             message = noteTranscriptMessage
         }
-        return WNoteModel(
+        var model = WNoteModel(
             mode: mode, backTitle: onBack == nil ? nil : String(localized: "Meetings"), title: MeetingDetailLogic.displayTitle(meeting.title),
             eyebrow: Self.formattedMeetingTime(startUnixMs: meeting.startUnixMs, endUnixMs: meeting.endUnixMs),
             attendees: meeting.attendees.joined(separator: ", "), yourNotes: meeting.notes ?? "",
@@ -417,6 +424,24 @@ extension MeetingDetailContentView {
             highlightedSegmentId: highlightedSegmentId.map { String($0) },
             canCopyTranscript: MeetingNoteAdapter.hasTranscriptToCopy(fileText: transcriptText, segmentCount: segments.count),
             laneGroups: groups)
+        if let log = noteFeedbackLog {
+            model.feedback = WNoteFeedbackLog.shown(
+                meetingId: meeting.id, log: log, justAnswered: noteFeedbackJustAnswered, mode: model.mode, state: model.state,
+                hasAILines: model.hasAILines, isEditing: model.isEditing)
+        }
+        return model
+    }
+
+    /// Logs the answer on this Mac with the model that wrote the summary on screen, then thanks the person.
+    func rateNote(_ rating: WNoteRating) {
+        NoteFeedbackStore.record(meetingId: meeting.id, rating: rating, summaryModel: currentModel, summaryProvider: currentProvider)
+        noteFeedbackLog = NoteFeedbackStore.load()
+        noteFeedbackJustAnswered = true
+    }
+
+    func hideNoteFeedback() {
+        NoteFeedbackStore.hide(meetingId: meeting.id)
+        noteFeedbackLog = NoteFeedbackStore.load()
     }
 
     var noteActions: WNoteActions {
@@ -438,7 +463,9 @@ extension MeetingDetailContentView {
             openMark: { id in
                 if let markerId = Int64(id), let marker = markers.first(where: { $0.id == markerId }) { openTranscript(atCs: marker.atCs) }
             },
-            removeMark: { removeMarker($0) })
+            removeMark: { removeMarker($0) },
+            rateNote: { rateNote($0) },
+            hideFeedback: { hideNoteFeedback() })
     }
 
     @ViewBuilder
@@ -501,7 +528,7 @@ extension MeetingDetailContentView {
             },
             extras: { noteExtras },
             ask: {
-                MeetingAskBar(session: askSession, meeting: meeting, segmentCount: segments.count) { segmentId in
+                MeetingAskBar(session: askSession, meeting: meeting, segmentCount: segments.count, hasWrittenNotes: hasWrittenNotes) { segmentId in
                     highlightSegment(segmentId)
                 }
                 .onDisappear { askSession.teardown() }
@@ -517,6 +544,10 @@ extension MeetingDetailContentView {
             })
             .redesignThemed()
             .task { loadMarkers() }
+            .task(id: meeting.id) {
+                noteFeedbackJustAnswered = false
+                noteFeedbackLog = NoteFeedbackStore.load()
+            }
             .task(id: noteSourcesKey) { loadNoteSources() }
             .onChange(of: appState.processingMeetingId == meeting.id ? appState.processingStage : nil) { _, stage in
                 if let stage { AccessibilityNotification.Announcement(stage).post() }

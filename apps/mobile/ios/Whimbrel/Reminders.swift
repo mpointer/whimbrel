@@ -61,6 +61,12 @@ protocol ReminderScheduling: AnyObject {
     func requestPermissionIfNeeded() async -> Bool
 }
 
+/// What makes the app look at the reminder plan again: a screen reload, or a sync round (even one that changed nothing).
+struct ReminderTrigger: Equatable {
+    let revision: Int
+    let syncedAt: Date?
+}
+
 @MainActor
 final class ReminderCoordinator: ObservableObject {
     /// What one read of the replica returns.
@@ -91,6 +97,9 @@ final class ReminderCoordinator: ObservableObject {
     private let readReplica: (Int64, Int64) async -> ReplicaRead?
     /// Bumped by every `reschedule()`; a run that finds it changed after its awaits is stale.
     private var generation = 0
+    /// What the scheduler was last handed (nil: nothing yet this launch, so the first plan is always applied). An
+    /// identical plan is not handed over again: removing and re-adding ~200 notifications for nothing is the cost this avoids.
+    private var lastApplied: [PlannedReminder]?
 
     /// `isApproved` and `readReplica` default to the enrollment model and the sync replica; tests inject fakes.
     init(sync: SyncModel, enrollment: EnrollmentModel, scheduler: ReminderScheduling, settings: ReminderSettingsStore,
@@ -117,7 +126,8 @@ final class ReminderCoordinator: ObservableObject {
 
     /// Plans from the replica's next 48 hours and replaces every pending reminder. On a phone that
     /// is not approved it plans nothing (a wipe clears the pending set). With the store not open
-    /// it leaves the pending set as it is. Overlapping runs: only the newest may replace.
+    /// it leaves the pending set as it is. Overlapping runs: only the newest may replace. A plan equal to the one
+    /// last applied (same ids, fire times and text) leaves the pending notifications alone.
     func reschedule() async {
         guard isEnabled, isApproved() else { return }
         generation += 1
@@ -129,7 +139,16 @@ final class ReminderCoordinator: ObservableObject {
         let planned = ReminderPlanner.plan(events: read.events, snapshots: read.snapshots, settings: settings.settings,
                                            now: from, calendar: .current)
         guard Self.mayReplace(mine: mine, current: generation, isApproved: isApproved()) else { return }
+        if planned == lastApplied { return }
         await scheduler.replaceAll(planned)
+        lastApplied = planned
+    }
+
+    /// The pending set was cleared behind the coordinator's back (a wipe): the next plan must be applied even if equal.
+    /// Also stops a run in flight from landing.
+    func forgetApplied() {
+        generation += 1
+        lastApplied = nil
     }
 
     /// The generation guard: a run may replace only if no newer run started and the phone is still approved.

@@ -525,6 +525,9 @@ pub fn run() {
             commands::recap::recap_mailto,
             commands::recap::recap_open_mail,
             commands::recap::recap_sent,
+            commands::note_feedback::note_feedback_settled,
+            commands::note_feedback::note_feedback_record,
+            commands::note_feedback::note_feedback_hide,
             commands::workspace::meeting_resummarize_whimbrel,
             commands::connectors::google_removal_revokes,
             update::update_ready,
@@ -560,6 +563,11 @@ pub fn run() {
         // The main window closing (to the tray) while "Use Whimbrel AI?" is up is Not now.
         RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed, .. } if label == MAIN_WINDOW => {
             crate::plus_prompt::window_closed();
+        }
+        // The user came back to the main window (focus, or restored from the tray): a content sync
+        // round now, not up to a minute later.
+        RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == MAIN_WINDOW => {
+            crate::syncing::content::nudge_activation();
         }
         // Tauri ends the process with 0 whatever code was asked for, but the supervisor
         // needs `RESTART_REQUESTED` to relaunch. Tauri's own cleanup (the tray icon, …)

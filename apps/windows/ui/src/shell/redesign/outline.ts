@@ -3,7 +3,8 @@
 
 import { useSyncExternalStore } from "react";
 
-export type ThreadPartId = "today" | "yesterday" | "lastWeek";
+/** Today, and (P1) each day of Home's Recent section, `day-YYYY-MM-DD`. Yesterday and Last week are kept for the old rows. */
+export type ThreadPartId = "today" | "yesterday" | "lastWeek" | `day-${string}`;
 
 export interface ThreadPart {
   id: ThreadPartId;

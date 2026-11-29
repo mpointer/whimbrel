@@ -1370,6 +1370,10 @@ char *whimbrel_transcribe_wav(const char *model_path, const char *wav_path);
 /* whimbrel_transcribe_wav in `language` (a whisper code; NULL detects). Returns
  * {"segments":[...],"language":"es"|null}, or NULL as whimbrel_transcribe_wav does. */
 char *whimbrel_transcribe_wav_lang(const char *model_path, const char *wav_path, const char *language);
+/* whimbrel_transcribe_wav_lang on a model already loaded by whimbrel_live_transcriber_new,
+ * so one meeting loads the model once. The handle's own language is neither used nor
+ * changed. NULL on a NULL handle or path, or as whimbrel_transcribe_wav does. */
+char *whimbrel_transcriber_transcribe_wav_lang(LiveTranscriberHandle *handle, const char *wav_path, const char *language);
 
 /* whimbrel_diarize_wav and whimbrel_label_speakers exist only when core/ffi is built
  * with the `diarize` cargo feature (default on; off for iOS/Android).
@@ -2369,7 +2373,12 @@ bool whimbrel_model_unavailable_clear(StoreHandle *handle, const char *provider)
  * whimbrel_core_free_string. NULL on a NULL handle or a database error. */
 char *whimbrel_store_space_json(StoreHandle *handle);
 
-/* Compacts the database (VACUUM) when it frees at least a quarter of the file and 256 MB, or
+/* Whether the database has enough free pages to be worth compacting: at least a tenth of the file and
+ * 256 MB. Cheap (two pragmas, no rewrite); the hourly idle check asks this before queueing a compaction.
+ * false on a NULL handle or a database error. */
+bool whimbrel_store_worth_compacting(StoreHandle *handle);
+
+/* Compacts the database (VACUUM) when it frees at least a tenth of the file and 256 MB, or
  * whenever `forced` (the user's "Compact now"), and never when volume_free_bytes (free space on
  * the database's volume) is under twice the file's size. Holds the store for the whole rewrite: call on
  * the store queue. Needs twice the file's size free (WAL mode). {"ran":bool,

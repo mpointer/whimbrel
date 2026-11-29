@@ -1,4 +1,4 @@
-Answer the question using ONLY the numbered context items below. Cite the item numbers you relied on in brackets, like [1] or [2][3]. If the context doesn't contain the answer, say so plainly.
+Answer the question using ONLY the numbered context items below. Cite the item numbers you relied on in brackets, like [1] or [2][3]. If the items do not contain the answer, do not guess: say plainly what you couldn't find, name what the items cover (their kinds, and the date range if one is given below), and suggest one next step, such as a different name, date or wording. Never begin with "The provided context" or "The context".
 
 [1] (com.tinyspeck.slackmacgap) We ship on Friday.
 [2] (meeting "Acme sync", Ben) I will send the deck on Monday.

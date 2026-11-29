@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsSheet(
     sync: SyncModel, reminders: ReminderCoordinator, themes: ThemeStore, phoneName: String, enrollment: EnrollmentModel,
-    onDismiss: () -> Unit, startOnDevices: Boolean = false,
+    onDismiss: () -> Unit, startOnDevices: Boolean = false, updates: UpdateModel? = null,
 ) {
     var devicesOpen by rememberSaveable { mutableStateOf(startOnDevices) }
     val pendingCount by enrollment.pendingDeviceCount.collectAsState()
@@ -147,15 +147,17 @@ fun SettingsSheet(
                 stringResource(R.string.version_label, BuildConfig.VERSION_NAME), style = WTokens.TypeScale.secondary.style(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = WTokens.Space.sm),
             )
-            UpdateStatusLines()
+            UpdateStatusLines(updates)
         }
     }
 }
 
 /** The last update check (time and result) and, when the phone won't show them, a note that update notifications are off. */
 @Composable
-private fun UpdateStatusLines() {
+private fun UpdateStatusLines(updates: UpdateModel?) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences(UpdateModel.PREFS, Context.MODE_PRIVATE) }
     val strings = remember { ResourceUpdateStatusStrings(context) }
     val formats = remember { PhoneTimeFormats(context) }
@@ -176,6 +178,14 @@ private fun UpdateStatusLines() {
         onDispose { owner.lifecycle.removeObserver(observer); prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Text(UpdateStatus.line(last, System.currentTimeMillis(), strings, formats), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (updates != null) {
+        // Asks GitHub now, past the 6-hour limit; a newer version shows on Today's banner, and the line above updates.
+        WButton(
+            stringResource(if (checking) R.string.update_checking else R.string.update_check_now),
+            { scope.launch { checking = true; try { updates.checkNow() } finally { checking = false } } },
+            kind = WButtonKind.Secondary, enabled = !checking,
+        )
+    }
     if (!enabled) Text(stringResource(R.string.update_notifications_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

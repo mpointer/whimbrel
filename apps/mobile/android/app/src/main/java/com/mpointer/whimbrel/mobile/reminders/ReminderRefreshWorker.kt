@@ -35,12 +35,26 @@ class ReminderRefreshWorker(context: Context, params: WorkerParameters) : Corout
     companion object {
         const val PERIODIC_NAME = "reminders-refresh"
         const val ONCE_NAME = "reminders-refresh-once"
-        private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        /**
+         * How often the refresh runs, in minutes. Hourly, not every 30 minutes (perf review item 42): reminders
+         * already on this phone fire from their alarms whatever this does; this only picks up meetings added on
+         * another device while the app is closed, and opening the app refreshes at once.
+         */
+        const val INTERVAL_MINUTES = 60L
 
-        /** Every 30 minutes with a network (WorkManager's minimum is 15); KEEP leaves a running schedule alone. */
+        /** A network, and not while the battery is low: a refresh then waits until it isn't. */
+        val constraints: Constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiresBatteryNotLow(true)
+            .build()
+
+        /**
+         * Every [INTERVAL_MINUTES] under [constraints]. UPDATE (not KEEP): a phone already on the earlier 30-minute
+         * schedule takes the new interval and constraints, keeping its place in the period.
+         */
         fun enqueuePeriodic(context: Context) {
-            val request = PeriodicWorkRequestBuilder<ReminderRefreshWorker>(30, TimeUnit.MINUTES).setConstraints(network).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            val request = PeriodicWorkRequestBuilder<ReminderRefreshWorker>(INTERVAL_MINUTES, TimeUnit.MINUTES).setConstraints(constraints).build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
         /** After a reboot or an update: one run now (alarms are gone), without waiting for the periodic one. */

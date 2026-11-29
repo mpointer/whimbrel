@@ -6,6 +6,7 @@
 #![cfg(windows)]
 
 pub mod alert;
+pub mod away;
 pub mod app;
 pub mod capture;
 pub mod chat;
@@ -16,6 +17,7 @@ pub mod device_labels;
 pub mod diagnostics;
 pub mod error;
 pub mod feedback;
+pub mod note_feedback;
 pub mod gpu;
 pub mod hotkey_panel;
 pub mod identity;
@@ -52,6 +54,7 @@ pub mod delete_everything;
 pub mod launch;
 pub mod db_open;
 pub mod settings;
+pub mod signal;
 pub mod skin_maker;
 pub mod skin_sync;
 pub mod state;

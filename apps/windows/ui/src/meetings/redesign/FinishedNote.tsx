@@ -5,7 +5,7 @@
 // keyboard; a narrow window folds the cards away and shows the selected one under its line.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { meetingUpdateActionItem, recapDraft, recapSent, recapText, type RecapFormat } from "../../api";
+import { meetingUpdateActionItem, noteFeedbackHide, noteFeedbackRecord, noteFeedbackSettled, recapDraft, recapSent, recapText, type RecapFormat } from "../../api";
 import { describeError, isCommandError } from "../../errors";
 import type { RecapDraft, RecapSentView, TopicRefView } from "../../generated/types";
 import { useL10n } from "../../l10n";
@@ -17,7 +17,7 @@ import { TopicChip, useTopicLookup } from "../../topics/TopicChip";
 import { ActionItems } from "../ActionItems";
 import { LiveAlertsSection } from "../LiveAlertsSection";
 import { MeetingAskBar } from "../MeetingAskBar";
-import { disabledReason } from "../meetingAskModel";
+import { disabledReason, hasWrittenNotes } from "../meetingAskModel";
 import { RecapSheet } from "../RecapActions";
 import { recapInput, recapSentLine } from "../recapModel";
 import { meetingTitleLabel } from "../sentinels";
@@ -26,8 +26,11 @@ import { SlidesStrip } from "../SlidesStrip";
 import { TrimSheet } from "../TrimSheet";
 import { FallbackNotice } from "../Workspace";
 import { displayOrder, transcriptionNoticeText, transcriptLanguageOptions } from "../workspaceModel";
+import { NoteFeedback } from "./NoteFeedback";
+import { noteFeedbackShown, type NoteRating } from "./noteFeedbackModel";
 import { NoteMenu, type NoteMenuItem } from "./NoteMenu";
-import { buildNote, hasWhimbrelLines, holdMargin, marginShown, noteState, offerSources, offsetClock, sourceName, sourceSpeaker, type LineTarget, type NoteMode } from "./noteModel";
+import { SummaryMarkdown } from "./SummaryMarkdown";
+import { buildNote, hasWhimbrelLines, holdMargin, marginShown, noteState, offerSources, offsetClock, sourceName, sourceSpeaker, summaryIsStructured, type LineTarget, type NoteMode } from "./noteModel";
 import { NoteTranscript, type TranscriptOpen } from "./NoteTranscript";
 import { useNoteData } from "./useNoteData";
 import "./finishedNote.css";
@@ -104,6 +107,19 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
   const returnFocus = useRef(false);
   // The margin's answer, taken when Edit began (see holdMargin).
   const marginHeld = useRef<boolean | null>(null);
+
+  // "How are these notes?": null until this PC says whether the meeting is settled, so nothing is asked twice.
+  const [feedbackSettled, setFeedbackSettled] = useState<boolean | null>(null);
+  const [feedbackJustAnswered, setFeedbackJustAnswered] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setFeedbackSettled(null);
+    setFeedbackJustAnswered(false);
+    noteFeedbackSettled(meetingId).then((s) => alive && setFeedbackSettled(s), () => {});
+    return () => {
+      alive = false;
+    };
+  }, [meetingId]);
 
   useEffect(() => {
     let alive = true;
@@ -202,6 +218,17 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
   marginHeld.current = margin.held;
   // "Written by Whimbrel" is said once with a section's heading. A section that mixes authors (action items) says it on each of Whimbrel's rows.
   const allActionsAi = model.actions.length > 0 && model.actions.every((a) => a.ai);
+  const feedback = noteFeedbackShown({ settled: feedbackSettled, justAnswered: feedbackJustAnswered, mode, state, aiWrote, editing });
+  // Logged on this PC with the model that wrote the summary on screen; the question is settled either way.
+  const rateNote = (rating: NoteRating) => {
+    setFeedbackJustAnswered(true);
+    setFeedbackSettled(true);
+    noteFeedbackRecord(meetingId, rating, view.summaryModel ?? null, view.summaryProvider ?? null).catch(() => {});
+  };
+  const hideFeedback = () => {
+    setFeedbackSettled(true);
+    noteFeedbackHide(meetingId).catch(() => {});
+  };
 
   const copy = (format: RecapFormat) => {
     setShareError(null);
@@ -356,7 +383,12 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
         {aiWrote ? (
           <aside className="th-fin-intro" aria-label={t("About the numbers")}>
             <p>{t("Whimbrel wrote the marked lines. Each number points to the moment in the transcript it came from.")}</p>
-            {offerSources(model, canRegenerate, hasLines) ? <p>{t("Regenerate the summary to add sources.")}</p> : null}
+            {/* Only as a button that does it, and only where the note can be regenerated: never a bare instruction. */}
+            {offerSources(model, canRegenerate, hasLines) ? (
+              <WButton variant="quiet" disabled={data.busy || processing} onClick={() => data.askThenRegenerate()}>
+                {t("Regenerate the summary to add sources.")}
+              </WButton>
+            ) : null}
           </aside>
         ) : null}
       </div>
@@ -397,7 +429,11 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
               ) : null}
             </>
           ) : summaryText.trim() ? (
-            <WNoteBlock kind="paragraph" author={summaryMine ? "you" : "whimbrel"} text={summaryText} />
+            summaryIsStructured(summaryText) ? (
+              <SummaryMarkdown text={summaryText} ai={!summaryMine} />
+            ) : (
+              <WNoteBlock kind="paragraph" author={summaryMine ? "you" : "whimbrel"} text={summaryText} />
+            )
           ) : null}
         </section>
       </div>
@@ -507,11 +543,18 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
               {summaryMine || view.decisionsAreEdited || view.openQuestionsAreEdited ? t("Edited by you") : view.summaryFallback ? null : t("Written by Whimbrel")}
             </p>
           ) : null}
+          <NoteFeedback shown={feedback} onRate={rateNote} onHide={hideFeedback} />
           <MeetingAskBar
             key={`after-${meetingId}`}
             meetingId={meetingId}
             live={false}
-            disabledReason={disabledReason({ recording: false, liveLines: 0, processing, hasTranscript: view.hasTranscript })}
+            disabledReason={disabledReason({
+              recording: false,
+              liveLines: 0,
+              processing,
+              hasTranscript: view.hasTranscript,
+              hasWrittenNotes: hasWrittenNotes({ summary: summaryText, decisions: view.decisions, openQuestions: view.openQuestions, actionItems: items, notes: data.notes }),
+            })}
             onCite={(id) => showTranscript({ kind: "line", id }, true)}
             continuable
           />

@@ -1,5 +1,7 @@
-//! The meeting summary requests with sources not asked for, pinned to files captured from the
-//! code before sources existed. A change that alters one byte of any of these requests fails here.
+//! The meeting summary requests with sources not asked for, pinned to files. A change that alters one
+//! byte of any of these requests fails here. The files were captured before sources existed; the one
+//! deliberate change since is the Markdown ask for `tldr` in the whole-meeting and reduce requests
+//! (headings and bullets, 2026-11-27), which the part (chunk) requests do not carry.
 //! To accept a deliberate change, run with `UPDATE_GOLDEN=1` and read the diff.
 
 use std::cell::RefCell;

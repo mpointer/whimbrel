@@ -307,7 +307,12 @@ impl Live {
         let (flag, shared) = (stop.clone(), state.clone());
         if let Err(e) = std::thread::Builder::new()
             .name("whimbrel-live-transcribe".into())
-            .spawn(move || run(system, mic, config, flag, shared))
+            .spawn(move || {
+                // Live whisper has a latency budget; the process-wide throttling opt-out is counted, so it
+                // overlaps safely with a pipeline run for the previous meeting.
+                let _full_speed = super::perf::FullSpeed::acquire();
+                run(system, mic, config, flag, shared)
+            })
         {
             tracing::error!(error = %e, "could not start live transcription");
         }

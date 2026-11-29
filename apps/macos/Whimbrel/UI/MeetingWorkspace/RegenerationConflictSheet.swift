@@ -1,4 +1,5 @@
 import SwiftUI
+import WhimbrelUI
 
 enum RegenerationConflictChoice {
     case replace
@@ -60,11 +61,11 @@ struct RegenerationConflictSheet: View {
         HStack(alignment: .top, spacing: Spacing.lg) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 WhimbrelSectionLabel(text: String(localized: "Your edited version"))
-                Text(previousSummary ?? "—").font(.whimbrelBody(.caption))
+                Text(previousSummary.map(WNoteMarkdown.plainText) ?? "—").font(.whimbrelBody(.caption))
             }
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 WhimbrelSectionLabel(text: String(localized: "New generated version"))
-                Text(newSummary ?? "—").font(.whimbrelBody(.caption))
+                Text(newSummary.map(WNoteMarkdown.plainText) ?? "—").font(.whimbrelBody(.caption))
             }
         }
         .padding(Spacing.md)

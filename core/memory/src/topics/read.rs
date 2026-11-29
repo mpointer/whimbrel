@@ -591,6 +591,16 @@ impl Store {
         summaries(&self.conn, None, 2, since, limit)
     }
 
+    /// Changes whenever anything in the database changes, on any connection: SQLite's
+    /// `data_version` (commits by other connections) with this connection's own `total_changes`.
+    /// The Markdown vault export reads from many tables (topics, members, mentions, steps,
+    /// roles, seeds, items, threads, meetings and their notes), so no per-table fingerprint can
+    /// promise to see every input; this one cannot miss a write. It is two integer reads.
+    pub fn vault_fingerprint(&self) -> rusqlite::Result<String> {
+        let version = self.data_version()?;
+        Ok(format!("{version}:{}", self.conn.total_changes()))
+    }
+
     /// Person/org mentions on the topic's non-removed members (for the Markdown export).
     pub fn topic_entity_mentions(&self, id: i64) -> rusqlite::Result<Vec<TopicEntityMention>> {
         let mut stmt = self.conn.prepare(

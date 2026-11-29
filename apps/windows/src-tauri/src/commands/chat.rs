@@ -89,6 +89,10 @@ struct Ask {
     /// The slow lane, for the calls that hold a store across a provider call (the
     /// blocking answer and the title). Everything else uses the main store.
     slow: StoreHandle,
+    /// The calendar Today holds, read when the question is asked: core answers a schedule question
+    /// ("what meetings do I have tomorrow?") from it. `None` when it could not be read (the Ask is then
+    /// the plain memory Ask).
+    calendar: Option<llm::calendar_ask::CalendarSnapshot>,
 }
 
 /// Starts answering `query` and returns at once; the answer arrives on `on_event`.
@@ -104,8 +108,9 @@ pub fn chat_ask(state: State<'_, AppState>, query: String, conversation_id: Opti
         let s = state.settings.lock().unwrap();
         (s.routing(), s.instructions(PromptSurface::Ask))
     };
-    let mut ask = Ask { query, conversation_id, settings, keys: ApiKeys::load(&*state.secrets)?, instructions, slow };
+    let mut ask = Ask { query, conversation_id, settings, keys: ApiKeys::load(&*state.secrets)?, instructions, slow, calendar: None };
     let sync = state.sync.clone();
+    let calendar = state.calendar.clone();
     // Background model requests hold back from now until the answer ends (PR 874).
     let gate = crate::user_model_gate::enter();
     std::thread::Builder::new()
@@ -113,6 +118,8 @@ pub fn chat_ask(state: State<'_, AppState>, query: String, conversation_id: Opti
         .spawn(move || {
             let _gate = gate;
             crate::chat::freshen_whimbrel(sync.as_deref(), &ask.settings, &mut ask.keys);
+            // Today's events, from the service's own state: nothing is fetched for the question.
+            ask.calendar = chat::calendar::for_ask(&store, calendar);
             // A closed window drops the UI's end of the channel. The answer is still
             // finished and persisted, so a failed send is ignored.
             let send = |event: ChatEvent| {
@@ -144,7 +151,8 @@ fn run(store: &StoreHandle, ask: &Ask, send: &(dyn Fn(ChatEvent) + Sync)) {
         time_critical = api::prompts::is_time_critical(&ask.query),
         "answering a question"
     );
-    let routing = effective.routing_config(&ask.keys, &ask.instructions);
+    let mut routing = effective.routing_config(&ask.keys, &ask.instructions);
+    routing.calendar = ask.calendar.clone();
     let (query, conversation_id, streams) = (ask.query.clone(), ask.conversation_id, route.is_some());
     // One store call: history, the citation context, and (to stream) the prompt.
     let gathered = store.call_blocking(move |s| {
@@ -309,7 +317,8 @@ fn stream(
 
 fn blocking(store: &StoreHandle, ask: &Ask, effective: &RoutingSettings, history: Vec<llm::ChatTurn>, context: &[ContextEntry], send: &dyn Fn(ChatEvent)) {
     let (_, model) = chat::answering(effective);
-    let routing = effective.routing_config(&ask.keys, &ask.instructions);
+    let mut routing = effective.routing_config(&ask.keys, &ask.instructions);
+    routing.calendar = ask.calendar.clone();
     let (query, ollama_model) = (ask.query.clone(), effective.ollama_model.clone());
     // The error is converted on the slow lane's thread, where core left the refusal's reason (take-once), so
     // an excluded client's refusal shows "Not sent…", not the generic provider failure.

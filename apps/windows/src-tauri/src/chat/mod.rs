@@ -4,6 +4,8 @@
 //! citations resolve against, and the loop that drains a run's events.
 //! `commands/chat.rs` wires them to `api::ask`, `api::inference` and a Tauri `Channel`.
 
+pub mod calendar;
+
 use std::time::Duration;
 
 use llm::streaming::{InferenceEvent, InferenceFailureClass, InferenceRunState, TerminalOutcome};

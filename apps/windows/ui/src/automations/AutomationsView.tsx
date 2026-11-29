@@ -46,6 +46,8 @@ import {
   routinesIntro,
   runHeading,
   scheduleChanged,
+  starterRoutines,
+  starterWhen,
   unavailableNote,
 } from "./automationsModel";
 import {
@@ -193,6 +195,7 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
   };
 
   const alertLine = (text: string) => <WNoticeBox tone="error">{text}</WNoticeBox>;
+  const starters = starterRoutines(routines ?? []);
   return (
     <div className="stack rt">
       <section className="card about" aria-labelledby="approvals-heading">
@@ -210,6 +213,29 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
         )}
         {notice && <WNoticeBox tone="info" live>{notice}</WNoticeBox>}
       </section>
+
+      {starters.length > 0 ? (
+        <section className="card about" aria-labelledby="starters-heading">
+          <h2 id="starters-heading" className="section-label">
+            {t("Start a routine")}
+          </h2>
+          <p className="muted small">{t("Turn one on here. You can change its time and model below.")}</p>
+          <ul className="starter-list">
+            {starters.map((r) => (
+              <li key={r.id} className="starter-row">
+                <div className="starter-text">
+                  <b>{r.name}</b>
+                  <span className="muted small">{starterWhen(r, locale)}</span>
+                  <span className="small">{description(r.kind)}</span>
+                </div>
+                <WButton variant="secondary" aria-label={t("Turn on {name}", { name: r.name })} onClick={() => void change(routineSetEnabled(r.id, true))}>
+                  {t("Turn on")}
+                </WButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="card about" aria-labelledby="routines-heading">
         <h2 id="routines-heading" className="section-label">

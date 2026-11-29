@@ -12,6 +12,39 @@ struct PhoneMeetingCopy: Decodable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey { case id, deviceId = "device_id", title }
 }
 
+/// A summary written as headings and bullets (Markdown), read as plain lines for a screen that draws one paragraph of
+/// text. A heading is its own line with a blank line before it, a bullet starts with a bullet sign and nests two spaces a
+/// level, and bold and code marks are dropped. A summary with none of these comes out as it went in.
+enum PhoneSummaryText {
+    static func plain(_ text: String) -> String {
+        var out: [String] = []
+        func marks(_ t: String) -> String {
+            t.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "").replacingOccurrences(of: "`", with: "")
+        }
+        for raw in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) {
+            let expanded = raw.replacingOccurrences(of: "\t", with: "  ")
+            let indent = expanded.prefix { $0 == " " }.count
+            let body = expanded.trimmingCharacters(in: .whitespaces)
+            if body.isEmpty {
+                if let last = out.last, !last.isEmpty { out.append("") }
+                continue
+            }
+            let hashes = body.prefix { $0 == "#" }.count
+            if (1...6).contains(hashes), body.dropFirst(hashes).first == " ", !body.dropFirst(hashes).trimmingCharacters(in: .whitespaces).isEmpty {
+                if let last = out.last, !last.isEmpty { out.append("") }
+                out.append(marks(body.dropFirst(hashes).trimmingCharacters(in: .whitespaces)))
+            } else if let first = body.first, "-*\u{2022}".contains(first), body.dropFirst().first == " ",
+                      !body.dropFirst(2).trimmingCharacters(in: .whitespaces).isEmpty {
+                out.append(String(repeating: "  ", count: min(indent / 2, 4)) + "\u{2022} " + marks(body.dropFirst(2).trimmingCharacters(in: .whitespaces)))
+            } else {
+                out.append(marks(body))
+            }
+        }
+        while out.last == "" { out.removeLast() }
+        return out.joined(separator: "\n")
+    }
+}
+
 struct PhoneMeeting: Decodable, Identifiable, Equatable {
     let id: Int64
     let deviceId: String

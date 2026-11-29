@@ -63,6 +63,9 @@ class ReminderStateStore(private val prefs: SharedPreferences) {
 interface ReminderScheduling {
     /** Makes exactly [reminders] the pending set (an empty list clears it). Safe to call from any thread. */
     fun replaceAll(reminders: List<PlannedReminder>)
+
+    /** True when the last [replaceAll] could not set every alarm: the next planning pass applies the plan again, even if unchanged. */
+    val lastReplaceFailed: Boolean get() = false
 }
 
 /**
@@ -111,6 +114,13 @@ class ReminderCoordinator(
     private var generation = 0
 
     /**
+     * What the scheduler was last handed (null: nothing yet this process, so the first plan is always applied; a
+     * reboot or update restarts the process, which is also when the system drops every alarm). An identical plan
+     * is not handed over again: cancelling and re-setting ~200 alarms for nothing is the battery cost this avoids.
+     */
+    private var lastApplied: List<PlannedReminder>? = null
+
+    /**
      * Once ever, in the foreground, on an approved phone. Called on each return to the foreground and after
      * each sync, so a phone approved while the app is open is asked too.
      */
@@ -122,7 +132,8 @@ class ReminderCoordinator(
     /**
      * Plans from the replica's next 48 hours and replaces every pending reminder. On a phone that is not
      * approved it plans nothing (a wipe clears the pending set). With the store not open it leaves the pending
-     * set as it is. Overlapping runs: only the newest may replace.
+     * set as it is. Overlapping runs: only the newest may replace. A plan equal to the one last applied (same ids,
+     * fire times and text) leaves the alarms alone.
      */
     suspend fun reschedule() {
         if (!isEnabled || !isApproved()) return
@@ -132,13 +143,16 @@ class ReminderCoordinator(
         val read = readReplica(from, from + HORIZON_MS) ?: return
         val planned = ReminderPlanner.plan(read.events, read.snapshots, settings.settings, nowMs = from, zone = zone(), text = text)
         if (!mayReplace(mine, generation, isApproved())) return
+        if (planned == lastApplied && !scheduler.lastReplaceFailed) return
         scheduler.replaceAll(planned)
+        lastApplied = planned
     }
 
     /** The phone was wiped or unenrolled: nothing stays pending and no run in flight may land. */
     fun clearOnWipe() {
         generation += 1
         scheduler.replaceAll(emptyList())
+        lastApplied = emptyList()
     }
 
     companion object {

@@ -237,6 +237,9 @@ impl AppState {
                     tracing::warn!(error = %e, "could not purge stale live transcript rows");
                 }
                 let controller = Arc::new(controller);
+                // Lock, sleep and the screen saver hold the polling loops (`away`), but never a recording.
+                let recording = controller.clone();
+                crate::away::set_recording_probe(move || recording.is_starting_or_recording());
                 // A PC going to sleep ends its recording there (Mike, 2026-11-05): nothing is heard
                 // while it sleeps, and a recording left running counted hours of sleep as meeting.
                 let sleeping = controller.clone();

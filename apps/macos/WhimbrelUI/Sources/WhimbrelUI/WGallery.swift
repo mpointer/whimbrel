@@ -899,26 +899,95 @@ public enum WHomeGallery {
 
     static func sections() -> [WHomeSection] {
         [
+            WHomeSection(kind: .week, title: "Coming up", rows: [
+                WHomeRow(id: "w1", time: "9:00 AM", title: "Quarterly planning", detail: "4 invited", heading: "Tomorrow"),
+                WHomeRow(id: "w2", time: "2:00 PM", title: "Northwind check-in", detail: "2 invited"),
+                WHomeRow(id: "w3", time: "11:00 AM", title: "Roadmap review", detail: "5 invited", heading: "Thu, Nov 19"),
+            ]),
             WHomeSection(kind: .approvals, title: "Needs your decision", rows: [WHomeRow(id: "a", title: "2 pending approvals", actionTitle: "Review")]),
             WHomeSection(kind: .followups, title: "Follow-ups", rows: [
                 WHomeRow(id: "f1", title: "Send Priya the revised pricing sheet", actionTitle: "Done", actionName: "Done, Send Priya the revised pricing sheet"),
                 WHomeRow(id: "f2", title: "Ask Sam about the Northwind renewal date", actionTitle: "Done", actionName: "Done, Ask Sam about the Northwind renewal date"),
             ]),
             WHomeSection(kind: .recap, title: "Daily recap", rows: [WHomeRow(id: "r", title: "Yesterday you met twice. The Northwind renewal moved to next quarter and Sam owns the follow-up.")]),
-            WHomeSection(kind: .week, title: "This week", rows: [
-                WHomeRow(id: "w1", time: "9:00 AM", title: "Quarterly planning", detail: "4 invited", heading: "Tomorrow"),
-                WHomeRow(id: "w2", time: "2:00 PM", title: "Northwind check-in", detail: "2 invited"),
-                WHomeRow(id: "w3", time: "11:00 AM", title: "Roadmap review", detail: "5 invited", heading: "Thu, Nov 19"),
-            ]),
+            WHomeSection(kind: .recent, title: "Recent", rows: recentRows()),
         ]
+    }
+
+    /// Made-up meetings before today, by day, as the app's Recent section lists them.
+    static func recentRows() -> [WHomeRow] {
+        [
+            WHomeRow(id: "held-11", time: "4:00 PM", title: "Pricing review", detail: "Annual plans stay at 15% off; Priya checks churn on Starter first.",
+                     actionTitle: "Open", actionName: "Open Pricing review", heading: "Yesterday", anchor: "day-yesterday"),
+            WHomeRow(id: "held-10", time: "10:00 AM", title: "Design sync", detail: "The new note layout ships behind the summary change.", actionTitle: "Open",
+                     actionName: "Open Design sync"),
+            WHomeRow(id: "held-9", time: "1:30 PM", title: "Acme onboarding", detail: "Acme starts with 12 seats; Dana sends the SSO guide.", actionTitle: "Open",
+                     actionName: "Open Acme onboarding", heading: "Mon, Nov 16", anchor: "day-mon"),
+        ]
+    }
+
+    static let integrationsModel = WIntegrationsModel(
+        labels: WIntegrationsLabels(
+            title: "Integrations", intro: "Connect the tools Whimbrel reads from and works with. Each one shows whether it is connected.",
+            search: "Search integrations", all: "All", connected: "Connected", available: "Available", comingSoon: "Coming soon",
+            manage: "Manage", connecting: "Connecting", noMatches: "No integration matches.", on: "On"),
+        integrations: [
+            WIntegration(id: "gmail", name: "Gmail", detail: "Sends the emails your routines draft, such as the end-of-day recap.", glyph: "envelope",
+                         state: .connected(detail: "alex.rivera@contoso.example.test"), connectTitle: "Connect"),
+            WIntegration(id: "googleCalendar", name: "Google Calendar", detail: "Your meetings on Today, and briefs before them.", glyph: "calendar",
+                         state: .connected(detail: "alex.rivera@contoso.example.test"), connectTitle: "Connect"),
+            WIntegration(id: "appleCalendar", name: "Apple Calendar", detail: "The calendars on this Mac, on Today.", glyph: "calendar.badge.clock",
+                         state: .connected(detail: nil), connectTitle: "Connect"),
+            WIntegration(id: "outlook", name: "Outlook 365", detail: "Your Microsoft calendar and mail.", glyph: "envelope.badge",
+                         state: .available, connectTitle: "Connect"),
+            WIntegration(id: "mcp", name: "AI apps (MCP)", detail: "Let Claude and other AI apps ask your work memory, with the access you choose.", glyph: "point.3.connected.trianglepath.dotted",
+                         state: .on, connectTitle: "Set up"),
+            WIntegration(id: "obsidian", name: "Obsidian", detail: "Writes your meeting notes into a folder in your vault.", glyph: "books.vertical",
+                         state: .available, connectTitle: "Set up"),
+            WIntegration(id: "slack", name: "Slack", detail: "", glyph: "number", state: .comingSoon, connectTitle: "Connect"),
+            WIntegration(id: "notion", name: "Notion", detail: "", glyph: "doc.text", state: .comingSoon, connectTitle: "Connect"),
+            WIntegration(id: "zoom", name: "Zoom", detail: "", glyph: "video", state: .comingSoon, connectTitle: "Connect"),
+            WIntegration(id: "teams", name: "Microsoft Teams", detail: "", glyph: "person.2", state: .comingSoon, connectTitle: "Connect"),
+        ])
+
+    static func integrationsScreen(height: CGFloat) -> AnyView {
+        AnyView(
+            WShell(
+                items: items + [WShellItem(id: "integrations", glyph: "puzzlepiece.extension", title: "Integrations", shortcut: "\u{2318}8")],
+                selection: "integrations", onSelect: { _ in },
+                header: WShellHeader(title: "Integrations", ask: .available(placeholder: "Search your work memory")),
+                onSubmit: { _, _ in }, memory: .on, onWhatIsCaptured: {}, recording: nil,
+                pauseChoices: { WPauseChoices(isPaused: false, onPause: { _ in }, onResume: {}) },
+                footer: { Text("This Mac").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10) },
+                banner: { EmptyView() },
+                content: { WIntegrationsView(model: integrationsModel, actions: WIntegrationsActions()) }
+            )
+            .frame(height: height)
+        )
+    }
+
+    static let starterModel = WStarterRoutinesModel(
+        title: "Start a routine", intro: "Turn one on here. You can change its time and model in Settings.", turnOnTitle: "Turn on",
+        turnOnName: { "Turn on \($0)" }, manageTitle: "All routines and settings",
+        routines: [
+            WStarterRoutine(id: "3", name: "EOD Recap", when: "Every day at 5:30 PM",
+                            detail: "Emails you a recap of your day. It reads your captures and meeting summaries. Nothing is sent until you approve it. Uses the AI you chose in Settings, so a hosted model sees it unless Local-only is on."),
+            WStarterRoutine(id: "5", name: "Reply Priorities", when: "Every day at 8:00 AM", detail: "Ranks the email threads that are waiting for a reply from you."),
+            WStarterRoutine(id: "6", name: "Meeting Prep", when: "Before each calendar meeting", detail: "A short brief shortly before each calendar meeting."),
+        ])
+
+    static func starters() -> some View {
+        WStarterRoutines(model: starterModel, turnOn: { _ in }, manage: {}).frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     static func model(_ elements: WHomeElements = WHomeElements(), paused: Bool = false, sections withSections: Bool = true) -> WHomeModel {
         var m = WHomeModel()
         m.hero = .next(meetingNext())
-        m.timeline = stops(paused: paused)
+        // The app's line no longer has Yesterday and Earlier rows: Recent lists those days (P1).
+        m.timeline = stops(paused: paused).filter { if case .history = $0 { return false } else { return true } }
         m.sections = withSections ? sections() : []
         m.elements = elements
+        m.pinnedAsk = .available(placeholder: "Ask anything about your meetings")
         return m
     }
 
@@ -955,7 +1024,9 @@ public enum WHomeGallery {
                     .padding(.horizontal, 10)
                 },
                 banner: { EmptyView() },
-                content: { WHomeView(model: model, actions: WHomeActions()) { live }.environment(\.wScrollsContent, true) }
+                content: { WHomeView(model: model, actions: WHomeActions()) { live }.environment(\.wScrollsContent, true) },
+                // As the app does on Today: Command K goes to the pinned Ask bar, so the header field has no keycap.
+                onCommandK: model.pinnedAsk == nil ? nil : {}
             )
             .frame(height: height)
         )
@@ -1000,7 +1071,27 @@ public enum WHomeGallery {
         var empty = WHomeModel()
         empty.hero = .noCalendar(title: "Nothing on today yet.", help: "Connect a calendar to see upcoming meetings here.", actionTitle: "Connect Calendar")
         empty.timeline = [.now(time: "9:52 AM", label: "Memory on")]
+        empty.pinnedAsk = .available(placeholder: "Ask anything about your meetings")
         add("home-empty", shell(empty, height: 700), height: 700)
+        // Nothing on today, with meetings coming up and recent ones: the one-line state, then Coming up and Recent, never a blank card.
+        var quietDay = WHomeModel()
+        quietDay.hero = .noMeetings(title: "Nothing on today yet.", help: "Start a manual note to begin.", actionTitle: "Start note")
+        quietDay.timeline = [.now(time: "9:52 AM", label: "Memory on")]
+        quietDay.sections = sections().filter { $0.kind == .week || $0.kind == .recent }
+        quietDay.pinnedAsk = .available(placeholder: "Ask anything about your meetings")
+        add("home-quiet-day", shell(quietDay, height: 900), height: 900)
+        // The window size of the comparison screenshots.
+        add("home-900x652", shell(base, height: 652), width: 900, height: 652)
+        add("home-quiet-day-900x652", shell(quietDay, height: 652), width: 900, height: 652)
+        // A busy day: Coming up is one line that opens, so today's meetings keep the space.
+        var busyDay = base
+        busyDay.sections = busyDay.sections.map { s in
+            var s = s
+            if s.kind == .week { s.summary = "\(s.rows.count) meetings in the next 4 days" }
+            return s
+        }
+        add("home-busy-day", shell(busyDay, height: 1500), height: 1500)
+        add("home-busy-day-dark", shell(busyDay, height: 1500), mode: .dark, height: 1500)
         var loading = model(sections: false)
         loading.load = .loading
         add("home-loading", shell(loading, height: 800), height: 800)
@@ -1019,6 +1110,13 @@ public enum WHomeGallery {
             ])
         ), height: 1100), height: 1100)
         add("shell-other-section-recording", otherSection(), height: 560)
+        // P2 item 7: the Integrations section, made up (Gmail connected, as the brief asks).
+        add("integrations-light", integrationsScreen(height: 1000), height: 1000)
+        add("integrations-dark", integrationsScreen(height: 1000), mode: .dark, height: 1000)
+        add("integrations-900x652", integrationsScreen(height: 652), width: 900, height: 652)
+        // P2 item 8: the starter routines at the top of Automations, made up.
+        add("automations-starters-light", AnyView(starters().padding(28).frame(width: 760)), width: 820, height: 620)
+        add("automations-starters-dark", AnyView(starters().padding(28).frame(width: 760)), mode: .dark, width: 820, height: 620)
         return out
     }
 }
@@ -1244,10 +1342,25 @@ public enum WNoteGallery {
     static let action2 = "Answer the open items on the questionnaire."
     static let action3 = "Check that 55 seats still fits the current price."
 
+    /// A summary as new meetings write it: a heading per topic, bullets and nested bullets, numbers inline.
+    static let headedSummary = """
+    ## Renewal
+    - Two years, if the price stays the same
+    - Seats grow from 40 to 55 in Q2
+      - Dana will confirm the start date
+
+    ## Risk
+    - The security questionnaire still has open items
+    """
+
+    /// A summary written before headings and bullets: one paragraph. Stored summaries look like this until they are regenerated.
+    static let plainSummary = "Northwind will renew for two years if the price stays the same, with seats growing from 40 to 55 in Q2. The security questionnaire is the open risk."
+
     static func model(
-        mode: WNoteMode = .note, sources withSources: Bool = true, selected: Int? = 3, state: WNoteState = .ready,
+        mode: WNoteMode = .note, sources withSources: Bool = true, selected: Int? = 3, state: WNoteState = .ready, plainSummary plain: Bool = false,
         highlighted: String? = nil, continued: Bool = false, back: String? = "Meetings", editing: Bool = false,
-        readingScale: CGFloat = 1, marks marked: [WNoteMark]? = nil, segments overrideSegments: [WNoteSegment]? = nil
+        readingScale: CGFloat = 1, marks marked: [WNoteMark]? = nil, segments overrideSegments: [WNoteSegment]? = nil,
+        feedback: WNoteFeedback? = nil
     ) -> WNoteModel {
         func src(_ number: Int, _ id: String, _ line: String) -> WNoteSource? { withSources ? source(number, id, line: line) : nil }
         let all = [src(1, "s3", decision1), src(2, "s5", decision2), src(3, "s8", question1), src(4, "s12", action1), src(5, "s13", action2), src(6, "s14", action3)]
@@ -1256,7 +1369,7 @@ public enum WNoteGallery {
             attendees: "Sam Okafor, Dana Whitfield, Jo (Northwind), you",
             yourNotes: "jo ok with 2 yr term if price holds\nsecurity questionnaire?? who owns it\nseats 40 to 55 in Q2",
             state: state, canEdit: true, isEditing: editing,
-            summary: WNoteLine(id: "summary", text: "Northwind will renew for two years if the price stays the same, with seats growing from 40 to 55 in Q2. The security questionnaire is the open risk."),
+            summary: WNoteLine(id: "summary", text: plain ? plainSummary : headedSummary),
             decisions: [
                 WNoteLine(id: "d1", text: decision1, source: all[0]),
                 WNoteLine(id: "d2", text: decision2, source: all[1]),
@@ -1269,7 +1382,7 @@ public enum WNoteGallery {
                 WNoteActionItem(id: "a2", line: WNoteLine(id: "a2", text: action2, source: all[4]), owner: dana, due: "Fri, Nov 20"),
                 WNoteActionItem(id: "a3", line: WNoteLine(id: "a3", text: action3, source: all[5]), owner: alex, due: "Tue, Nov 24"),
             ],
-            marks: marked ?? marks, provenance: ["Generated by gpt-5 (hosted)"],
+            marks: marked ?? marks, provenance: ["Generated by gpt-5 (hosted)"], feedback: feedback,
             selectedSource: withSources ? selected.flatMap { n in all.compactMap { $0 }.first { $0.number == n }?.id } : nil,
             readingScale: readingScale, segments: overrideSegments ?? (continued ? continuedSegments : segments), highlightedSegmentId: highlighted)
         if case .processing = state {
@@ -1371,11 +1484,14 @@ public enum WNoteGallery {
         }
         both("note-sources", screen(model(), height: 1250), height: 1250)
         both("note-no-sources", screen(model(sources: false)))
+        both("note-summary-plain", screen(model(plainSummary: true), height: 1250), height: 1250)
         both("note-narrow", AnyView(page(model(selected: 3, back: nil)).frame(height: 1500)), width: 600, height: 1500)
         both("note-processing", screen(model(state: .processing(stage: "Transcribing"))))
         both("note-regenerating", screen(model(state: .processing(stage: "Regenerating\u{2026}"))))
         both("note-other-device", screen(model(selected: nil), device: "Dana's MacBook", height: 1250), height: 1250)
         both("note-editing", screen(model(editing: true), height: 1250), height: 1250)
+        both("note-feedback", screen(model(feedback: .ask), height: 1420), height: 1420)
+        add("note-feedback-thanks-light", screen(model(feedback: .thanks), height: 1420), height: 1420)
         both("transcript-lanes", screen(model(mode: .transcript, highlighted: "s8"), height: 1250), height: 1250)
         add("note-failed-light", screen(model(state: .failed("Whimbrel could not write the summary. Check your connection and try again."))))
         add("note-sources-light-2.0", screen(model(), height: 2400), scale: 2, width: 1500, height: 2400)
@@ -1662,6 +1778,10 @@ public enum WFindGallery {
         let others = [run, episode, excel, slack, email, transcript, slide].sorted { ($0.timeMs ?? 0) > ($1.timeMs ?? 0) }
         both("empty", shell(page(model(stage: .empty)), query: "", height: 820), height: 820)
         both("results", shell(page(model(results: others, count: nil), selected: nil), count: "Results: 7", height: 2000), height: 2000)
+        // P1, one main Ask: Library as the app draws it now, search only (the Ask row, the panel and the follow-up field are not drawn).
+        var searchOnly = model(results: others, count: nil)
+        searchOnly.asksHere = false
+        both("search-only", shell(page(searchOnly, selected: nil), count: "Results: 7", height: 1400), height: 1400)
         both("answered", shell(page(model(results: others, exchanges: [exchange()], filterLines: [weekLine], count: nil), selected: 2), filter: weekFilter, count: "3 sources found", height: 2500), height: 2500)
         both("route-hosted", shell(page(model(results: [transcript, slack, excel], route: streamedHosted), selected: nil), count: "Results: 3", height: 1500), height: 1500)
         both("route-named", shell(page(model(results: [transcript, slack, excel], route: namedHosted), selected: nil), count: "Results: 3", height: 1500), height: 1500)
@@ -1736,7 +1856,72 @@ public enum WConversationGallery {
         both("find-kept-filters", AnyView(page(title: "What did Sam say about pricing?", topic: nil, scopeLine: keptLine, note: nil)))
         both("find-people-not-kept", AnyView(page(title: "What did Sam say about pricing?", topic: nil, scopeLine: keptLine, note: WFindGallery.peopleNotKept)))
         both("topic", AnyView(page(title: "Usage tier rate", topic: "Pricing", scopeLine: topicLine, note: nil)))
+        // P1 item 4: the one chat view's top, with made-up recent conversations.
+        for mode in [WGalleryMode.light, .dark] {
+            out.append(WHomeGalleryCase(id: "chat-start-\(mode == .light ? "light" : "dark")", mode: mode, textScale: 1, width: 1100, height: 900, view: chatStart(height: 900)))
+        }
+        out.append(WHomeGalleryCase(id: "chat-start-900x652", mode: .light, textScale: 1, width: 900, height: 652, view: chatStart(height: 652)))
         return out
+    }
+
+    static let chatStartModel = WChatStartModel(
+        greeting: "Good morning", ask: .available(placeholder: "Ask anything about your meetings"), askTitle: "Ask",
+        presetsTitle: "Try asking",
+        presets: [
+            WChatPreset(id: "quietly-slipping", title: "What's quietly slipping?", question: "What's quietly slipping?"),
+            WChatPreset(id: "todays-digest", title: "Summarize today", question: "Summarize today."),
+            WChatPreset(id: "open-action-items", title: "My open action items", question: "What are my open action items?"),
+            WChatPreset(id: "decisions-made", title: "Decisions this week", question: "What did we decide this week?"),
+        ],
+        recentsTitle: "Recent conversations")
+
+    /// Made-up recent conversations, named by the question asked (P0), as the app's list draws them.
+    static let recentTitles: [(String, String)] = [
+        ("Where did the Northwind renewal land?", "Today"),
+        ("What did Sam say about usage tiers?", "Yesterday"),
+        ("Who owns the security questionnaire?", "Mon, Nov 16"),
+        ("What changed in the pricing sheet?", "Fri, Nov 13"),
+    ]
+
+    static func chatStart(height: CGFloat) -> AnyView {
+        AnyView(
+            WShell(
+                items: WHomeGallery.items + [WShellItem(id: "conversations", glyph: "bubble.left.and.bubble.right", title: "Conversations", shortcut: "\u{2318}7")],
+                selection: "conversations", onSelect: { _ in },
+                header: WShellHeader(title: "Conversations", ask: .available(placeholder: "Search your work memory")),
+                onSubmit: { _, _ in }, memory: .on, onWhatIsCaptured: {}, recording: nil,
+                pauseChoices: { WPauseChoices(isPaused: false, onPause: { _ in }, onResume: {}) },
+                footer: { Text("This Mac").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10) },
+                banner: { EmptyView() },
+                content: {
+                    ScrollView {
+                        WChatStart(model: chatStartModel, actions: WChatStartActions()) { SampleRecents() }
+                            .frame(maxWidth: 760, alignment: .leading)
+                            .padding(.horizontal, 28).padding(.vertical, 16)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            )
+            .frame(height: height)
+        )
+    }
+
+    /// The app's conversation rows, drawn plainly: title and when.
+    struct SampleRecents: View {
+        @Environment(\.wTheme) private var theme
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(WConversationGallery.recentTitles, id: \.0) { title, when in
+                    HStack {
+                        Text(title).wFont(.body).foregroundStyle(theme.textPrimary)
+                        Spacer()
+                        Text(when).wFont(.secondary).foregroundStyle(theme.textSecondary)
+                    }
+                    .padding(.vertical, 10)
+                    Divider()
+                }
+            }
+        }
     }
 }
 

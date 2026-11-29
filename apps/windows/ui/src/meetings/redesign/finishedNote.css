@@ -166,21 +166,49 @@
 .th-fin-row .w-note-heading {
   margin-top: var(--w-space-lg);
 }
-/* A heading is a label, not a line Whimbrel wrote: it keeps the AI ink but not the left rule (the Mac page has none either). The
-   rule stays on the lines under it, and on the design-system gallery's own uses, which this does not reach. */
-.th-fin .w-note-heading.w-note-ai {
-  border-left: 0;
-  padding-left: var(--w-space-sm);
-}
-/* The reading serif on a person's own action items and on the editor of any item, as on the lines Whimbrel wrote. */
+/* The note's body face on a person's own action items and on the editor of any item, as on the lines Whimbrel wrote: sans, 15 px
+   on a 24 px line, regular. */
 .th-fin .w-action-text,
 .th-fin .action-item-text {
-  font-family: var(--sx-font-reading);
-  font-size: var(--w-text-reading-size);
-  line-height: var(--w-text-reading-line);
+  font-family: var(--w-font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  font-weight: 400;
 }
 .th-fin .w-note-text {
   white-space: pre-line;
+}
+/* A summary written as headings and bullets (SummaryMarkdown): the note's body face, a topic heading in semibold at the same size,
+   bullets that nest. Nothing here is tinted or ruled. */
+.th-fin-md-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.th-fin-md-body > :first-child {
+  margin-top: 0;
+}
+.th-fin-md-body p,
+.th-fin-md-body ul,
+.th-fin-md-body ol {
+  margin: 0 0 var(--w-space-xs);
+}
+.th-fin-md-body ul,
+.th-fin-md-body ol {
+  padding-left: 1.25rem;
+}
+.th-fin-md-body ul ul,
+.th-fin-md-body ol ul {
+  margin: 0;
+  list-style: circle;
+}
+.th-fin-topic {
+  margin: var(--w-space-sm) 0 var(--w-space-xxs);
+  font-family: var(--w-font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 .th-fin-head {
   padding-left: var(--w-space-sm);
@@ -254,9 +282,10 @@
   border-radius: var(--sx-radius-control);
   background: transparent;
   color: var(--color-text-primary);
-  font-family: var(--sx-font-reading);
-  font-size: var(--w-text-reading-size);
-  line-height: var(--w-text-reading-line);
+  font-family: var(--w-font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  font-weight: 400;
 }
 .th-fin-edit {
   border-color: var(--color-border);
@@ -698,4 +727,13 @@ li.th-fin-row {
 }
 .th-fin-solo > .meeting-list {
   display: none;
+}
+
+/* "How are these notes?" with its answers, on one line that wraps when the window is narrow. */
+.th-fin-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
 }

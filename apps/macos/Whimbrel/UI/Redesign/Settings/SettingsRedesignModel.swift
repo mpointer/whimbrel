@@ -73,8 +73,8 @@ enum SettingsRedesign {
         case .topics: return SettingsAnchorID.topics.all
         case .devices: return SettingsAnchorID.sync.all
         case .connectors: return SettingsAnchorID.connectors.all
-        // Routines have no search entries, so there is nothing to declare.
-        case .automations: return []
+        // Routines have no search entries, so there is nothing to declare; nor has Overview (its rows open other sections).
+        case .automations, .overview: return []
         default: return nil
         }
     }

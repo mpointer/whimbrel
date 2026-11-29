@@ -867,6 +867,7 @@ impl SyncController {
         std::thread::Builder::new()
             .name("whimbrel-sync".into())
             .spawn(move || {
+                crate::meetings::perf::background_thread();
                 if matches!(me.load_tokens(), Ok(Some(_))) {
                     me.auth_loop(me.generation.load(Ordering::SeqCst));
                 }

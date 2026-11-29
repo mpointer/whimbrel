@@ -201,6 +201,8 @@ pub struct QuestionAlerts {
     /// A meeting the main window should open when it next asks: `Some(None)` opens Meetings
     /// with nothing selected (the peer's meeting hasn't synced here yet).
     pending_open: Mutex<Option<Option<i64>>>,
+    /// Raised when a notice is queued, so the watcher thread waits for it instead of looking every 2 s.
+    queued: crate::signal::Signal,
 }
 
 impl QuestionAlerts {
@@ -231,6 +233,18 @@ impl QuestionAlerts {
             queue.retain(|n| n.id != notice.id);
             queue.insert(0, notice);
         }
+        drop(queue);
+        self.queued.notify();
+    }
+
+    /// For the watcher: read before checking the queue, then give to [`QuestionAlerts::wait_for_notice`].
+    pub fn notices_seen(&self) -> u64 {
+        self.queued.generation()
+    }
+
+    /// Waits until a notice is queued after `seen` (from [`QuestionAlerts::notices_seen`]) or `timeout` passes.
+    pub fn wait_for_notice(&self, seen: u64, timeout: std::time::Duration) -> bool {
+        self.queued.wait(seen, timeout)
     }
 
     /// Updates a queued notice in place (a draft arrived) and reports whether it was there. A

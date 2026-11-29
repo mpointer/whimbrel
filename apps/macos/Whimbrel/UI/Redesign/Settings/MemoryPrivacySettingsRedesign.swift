@@ -128,7 +128,7 @@ enum MemoryPrivacyAdapter {
         l.memoryHeading = String(localized: "Memory", comment: "Label next to a time range on a block that lists what Whimbrel saw in that time.")
         l.memoryExplainer = String(localized: "Memory saves the text of the window you are working in, with its title, its app and, in a browser, the page address, so you can search for it and ask about it later. If a window gives almost no text, Whimbrel tries to read it from a picture of the window and keeps only the text. It saves nothing from apps you list under Never captured, or from listed sites in browsers that show Whimbrel the page address.", comment: "Settings: one sentence saying what Memory saves.")
         l.pause = String(localized: "Pause", comment: "Button on the recording bar that pauses a recording.")
-        l.turnOn = String(localized: "Turn on", comment: "Button in Settings that turns Memory on.")
+        l.turnOn = String(localized: "Turn on", comment: "Button that turns something on: Memory in Settings, or a starter routine on Automations.")
         l.turnOff = String(localized: "Turn off", comment: "Button in Settings that turns Memory off.")
         l.pausedHint = String(localized: "Choose Resume now in the Pause menu to start saving again.", comment: "Shown in Settings while Memory is paused for a while.")
         l.showScreenCaptures = String(localized: "Show screen captures in Library")

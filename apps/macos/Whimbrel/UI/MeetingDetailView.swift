@@ -1,4 +1,5 @@
 import SwiftUI
+import WhimbrelUI
 
 enum MeetingPageTab: String, CaseIterable, Identifiable {
     case notes = "Notes"
@@ -239,6 +240,10 @@ struct MeetingDetailContentView: View {
     @State var markers: [CoreMeetingMarker] = []
     /// The `id` of the selected source, which stays put when the numbers shift after an edit or a Regenerate.
     @State var noteSelectedSource: String?
+    /// The note feedback log, read once when the page opens (nil until then: no question is drawn).
+    @State var noteFeedbackLog: WNoteFeedbackLog?
+    /// The person answered on this page just now: the thanks shows until the page is opened again.
+    @State var noteFeedbackJustAnswered = false
     /// What the redesigned page keeps between passes of its body (see `NoteTranscriptCache`).
     @State var noteCache = NoteTranscriptCache()
     @State var isEditing = false

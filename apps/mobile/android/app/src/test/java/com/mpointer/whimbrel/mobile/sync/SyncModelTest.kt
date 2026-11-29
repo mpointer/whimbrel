@@ -71,7 +71,9 @@ private class FakeStore : MeetingSyncStore {
     override fun olderHistoryLoading(): Boolean =
         synchronized(older) { olderReads += 1; if (older.size > 1) older.removeAt(0) else older[0] }.also { note() }
     override fun lastSyncError(): String = "connect failed: secret detail"
-    override fun lastPullStats(): String = """[{"peer":"abc123","fetched":5}]"""
+    /** What the core's last pull stats read: by default a pull that fetched rows. */
+    @Volatile var pullStats: String = """[{"peer":"abc123","fetched":5}]"""
+    override fun lastPullStats(): String = pullStats
     /** The core's count of other devices without the client-controls marker (null: not measured). */
     @Volatile var toUpdate: Int? = null
     override fun devicesStillToUpdate(): Int? = toUpdate.also { note() }
@@ -168,6 +170,35 @@ class SyncModelTest {
         model.syncNow()
         model.syncNow()
         assertEquals(2, logged.count { it == """pull stats: [{"peer":"abc123","fetched":5}]""" })
+    }
+
+    private val noOpStats = """[{"peer":"abc123","fetched":0,"applied":0,"already_applied":0,"pending_before":0,"pending_after":0,"gap_fetched":0,"gap_opened":false}]"""
+
+    @Test
+    fun aPullThatAppliedNothingDoesNotBumpTheReadRevision() = runTest {
+        val model = model()
+        model.syncNow() // opens (+1) and pulls rows (+1)
+        val after = model.readRevision.value
+        store.pullStats = noOpStats
+        model.syncNow()
+        model.syncNow()
+        assertEquals("a no-op pull leaves screens and reminders alone", after, model.readRevision.value)
+        assertNotNull("a no-op pull still counts as synced", model.lastSyncedAtMs.value)
+        store.pullStats = """[{"peer":"abc123","fetched":0,"applied":0,"pending_before":0,"pending_after":0},{"peer":"def456","fetched":2,"applied":2}]"""
+        model.syncNow()
+        assertEquals("a pull that applied rows bumps", after + 1, model.readRevision.value)
+    }
+
+    @Test
+    fun pullChangeReadsTheStats() {
+        assertFalse(PullChange.mayHaveChanged("""[]"""))
+        assertFalse(PullChange.mayHaveChanged(noOpStats))
+        assertTrue(PullChange.mayHaveChanged(null))
+        assertTrue(PullChange.mayHaveChanged(""))
+        assertTrue(PullChange.mayHaveChanged("not json"))
+        assertTrue(PullChange.mayHaveChanged("""[{"peer":"a","fetched":0,"gap_closed_peer_gone":true}]"""))
+        assertTrue(PullChange.mayHaveChanged("""[{"peer":"a","fetched":0,"pending_before":2,"pending_after":0}]"""))
+        assertTrue(PullChange.mayHaveChanged("""[{"peer":"a"}]"""))
     }
 
     @Test

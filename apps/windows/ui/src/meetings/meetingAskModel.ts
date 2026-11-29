@@ -78,11 +78,20 @@ export function transcriptCitationIds(citations: ContextItemRef[]): number[] {
   return out;
 }
 
-/** Why the bar can't take a question yet, or null (the Mac's `MeetingAskAvailability`). */
-export function disabledReason(state: { recording: boolean; liveLines: number; processing: boolean; hasTranscript: boolean }): string | null {
+/** Whether a finished meeting has something written down to answer from when it has no transcript: a summary, a decision, an open
+ *  question, an action item or the person's notes. The core answers from those (a notes-only prompt, no citations). */
+export function hasWrittenNotes(m: { summary?: string | null; decisions: readonly string[]; openQuestions: readonly string[]; actionItems: readonly { text: string }[]; notes?: string | null }): boolean {
+  const filled = (text: string | null | undefined) => (text ?? "").trim() !== "";
+  return filled(m.summary) || m.decisions.some(filled) || m.openQuestions.some(filled) || m.actionItems.some((i) => filled(i.text)) || filled(m.notes);
+}
+
+/** Why the bar can't take a question yet, or null (the Mac's `MeetingAskAvailability`). `hasWrittenNotes`: a meeting with no
+ *  transcript can still be asked about when it has something written (see `hasWrittenNotes`); only a meeting with neither says there
+ *  is nothing to ask about. */
+export function disabledReason(state: { recording: boolean; liveLines: number; processing: boolean; hasTranscript: boolean; hasWrittenNotes?: boolean }): string | null {
   if (state.recording) return state.liveLines > 0 ? null : t("Listening. The transcript starts appearing after the first minute.");
   if (state.processing) return t("Transcribing — Ask will be available shortly.");
-  if (!state.hasTranscript) return t("There is no transcript for this meeting to ask about.");
+  if (!state.hasTranscript && !state.hasWrittenNotes) return t("There is no transcript for this meeting to ask about.");
   return null;
 }
 

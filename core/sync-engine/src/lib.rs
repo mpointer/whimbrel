@@ -191,8 +191,12 @@ pub async fn sync_settings_with_connection(
     local_fields: &HashMap<String, SettingsField>,
 ) -> Result<HashMap<String, SettingsField>, SyncEngineError> {
     ensure_schema(conn).await?;
-    push_fields(conn, group_key, local_fields).await?;
-    pull_delta(conn, group_key, local_fields).await
+    // One read compares every field (perf review item 9): it returns the relay's newer rows, and says
+    // which local fields the relay is missing or holds older. Only those are pushed, in one batch. A
+    // field already on the relay is not sent again, and a relay that lost a field gets it back this round.
+    let (delta, to_push) = pull_delta(conn, group_key, local_fields).await?;
+    push_fields(conn, group_key, local_fields, &to_push).await?;
+    Ok(delta)
 }
 
 /// Connects to the account's Turso data-plane database over the network
@@ -999,27 +1003,48 @@ async fn ensure_schema(conn: &Connection) -> Result<(), SyncEngineError> {
     Ok(())
 }
 
+/// Most fields in one push INSERT.
+const PUSH_FIELDS_PER_INSERT: usize = 100;
+
+/// Pushes the fields named in `keys`, in multi-row compare-and-set upserts: a stored value
+/// that is as new or newer stays.
 async fn push_fields(
     conn: &Connection,
     group_key: &GroupKey,
     local_fields: &HashMap<String, SettingsField>,
+    keys: &[String],
 ) -> Result<(), SyncEngineError> {
-    for (field_key, local_field) in local_fields {
-        let ciphertext_base64 = encrypt_field(group_key, field_key, local_field)?;
+    for chunk in keys.chunks(PUSH_FIELDS_PER_INSERT) {
+        let mut values: Vec<libsql::Value> = Vec::with_capacity(chunk.len() * 4);
+        let mut placeholders = Vec::with_capacity(chunk.len());
+        for (i, field_key) in chunk.iter().enumerate() {
+            let Some(local_field) = local_fields.get(field_key) else { continue };
+            let ciphertext_base64 = encrypt_field(group_key, field_key, local_field)?;
+            let p = i * 4;
+            placeholders.push(format!("(?{}, ?{}, ?{}, ?{})", p + 1, p + 2, p + 3, p + 4));
+            values.extend([
+                libsql::Value::Text(field_key.clone()),
+                libsql::Value::Text(ciphertext_base64),
+                libsql::Value::Integer(local_field.updated_at_unix_ms),
+                libsql::Value::Integer(local_field.is_deleted as i64),
+            ]);
+        }
+        if placeholders.len() != chunk.len() {
+            // Every key comes from `local_fields`; numbering above assumes none was skipped.
+            return Err(SyncEngineError::Query("push key missing from local fields".into()));
+        }
         conn.execute(
-            "INSERT INTO settings_field (field_key, ciphertext, updated_at_unix_ms, is_deleted)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(field_key) DO UPDATE SET
-                ciphertext = excluded.ciphertext,
-                updated_at_unix_ms = excluded.updated_at_unix_ms,
-                is_deleted = excluded.is_deleted
-             WHERE excluded.updated_at_unix_ms > settings_field.updated_at_unix_ms",
-            params![
-                field_key.as_str(),
-                ciphertext_base64.as_str(),
-                local_field.updated_at_unix_ms,
-                local_field.is_deleted as i64
-            ],
+            &format!(
+                "INSERT INTO settings_field (field_key, ciphertext, updated_at_unix_ms, is_deleted)
+                 VALUES {}
+                 ON CONFLICT(field_key) DO UPDATE SET
+                    ciphertext = excluded.ciphertext,
+                    updated_at_unix_ms = excluded.updated_at_unix_ms,
+                    is_deleted = excluded.is_deleted
+                 WHERE excluded.updated_at_unix_ms > settings_field.updated_at_unix_ms",
+                placeholders.join(", ")
+            ),
+            libsql::params::Params::Positional(values),
         )
         .await
         .map_err(|e| SyncEngineError::Query(e.to_string()))?;
@@ -1027,21 +1052,33 @@ async fn push_fields(
     Ok(())
 }
 
+/// One read of the relay against `local_fields`: the rows newer than this device's copy, decrypted
+/// (the delta to apply), and the local fields to push (missing on the relay, or older there). Only
+/// the newer rows' ciphertexts come back; for the rest, the key and timestamp.
 async fn pull_delta(
     conn: &Connection,
     group_key: &GroupKey,
     local_fields: &HashMap<String, SettingsField>,
-) -> Result<HashMap<String, SettingsField>, SyncEngineError> {
+) -> Result<(HashMap<String, SettingsField>, Vec<String>), SyncEngineError> {
+    let local_ts: serde_json::Map<String, serde_json::Value> = local_fields
+        .iter()
+        .map(|(k, f)| (k.clone(), serde_json::Value::from(f.updated_at_unix_ms)))
+        .collect();
+    let local_ts = serde_json::Value::Object(local_ts).to_string();
     let mut rows = conn
         .query(
-            "SELECT field_key, ciphertext, updated_at_unix_ms, is_deleted FROM settings_field",
-            (),
+            "SELECT s.field_key, \
+                    CASE WHEN s.updated_at_unix_ms > COALESCE(l.value, 0) THEN s.ciphertext END, \
+                    s.updated_at_unix_ms, s.is_deleted \
+             FROM settings_field s LEFT JOIN json_each(?1) l ON l.key = s.field_key",
+            params![local_ts],
         )
         .await
         .map_err(|e| SyncEngineError::Query(e.to_string()))?;
 
     let now_ms = now_unix_ms();
     let mut delta = HashMap::new();
+    let mut remote_ts: HashMap<String, i64> = HashMap::new();
     while let Some(row) = rows
         .next()
         .await
@@ -1050,7 +1087,7 @@ async fn pull_delta(
         let field_key: String = row
             .get(0)
             .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-        let ciphertext_base64: String = row
+        let ciphertext_base64: Option<String> = row
             .get(1)
             .map_err(|e| SyncEngineError::Query(e.to_string()))?;
         let updated_at_unix_ms: i64 = row
@@ -1060,11 +1097,13 @@ async fn pull_delta(
             .get(3)
             .map_err(|e| SyncEngineError::Query(e.to_string()))?;
         let is_deleted = is_deleted_int != 0;
+        remote_ts.insert(field_key.clone(), updated_at_unix_ms);
 
         let local_ts = local_fields
             .get(&field_key)
             .map(|f| f.updated_at_unix_ms)
             .unwrap_or(0);
+        let Some(ciphertext_base64) = ciphertext_base64 else { continue };
         if updated_at_unix_ms <= local_ts {
             continue;
         }
@@ -1106,7 +1145,14 @@ async fn pull_delta(
             },
         );
     }
-    Ok(delta)
+    // Sorted, so a push's statements are the same for the same fields.
+    let mut to_push: Vec<String> = local_fields
+        .iter()
+        .filter(|(k, f)| remote_ts.get(*k).is_none_or(|ts| *ts < f.updated_at_unix_ms))
+        .map(|(k, _)| k.clone())
+        .collect();
+    to_push.sort();
+    Ok((delta, to_push))
 }
 
 /// Canonical, unambiguous AAD binding a field's ciphertext to its own
@@ -1281,6 +1327,50 @@ mod tests {
         let result: Result<i32, SyncEngineError> =
             with_timeout(Duration::from_secs(30), "test sync", async { Ok(42) }).await;
         assert_eq!(result.unwrap(), 42);
+    }
+
+    /// Perf review item 9: a round pushes only the fields the relay lacks or holds older, so an
+    /// idle device sends none, and a field the relay lost goes back up on the next round.
+    #[tokio::test]
+    async fn a_round_pushes_only_what_the_relay_lacks_or_holds_older() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("shared.db")).await;
+        let group_key = GroupKey::generate();
+        let mut fields = HashMap::new();
+        fields.insert("a".to_string(), field("1", 1_000));
+        fields.insert("b".to_string(), field("2", 1_000));
+        fields.insert("c".to_string(), field("3", 1_000));
+        sync_settings_with_connection(&conn, &group_key, &fields).await.unwrap();
+
+        let (_, to_push) = pull_delta(&conn, &group_key, &fields).await.unwrap();
+        assert!(to_push.is_empty(), "an idle round pushes nothing: {to_push:?}");
+
+        fields.insert("b".to_string(), field("2b", 2_000));
+        conn.execute("DELETE FROM settings_field WHERE field_key = 'c'", ()).await.unwrap();
+        let (delta, to_push) = pull_delta(&conn, &group_key, &fields).await.unwrap();
+        assert!(delta.is_empty());
+        assert_eq!(to_push, vec!["b".to_string(), "c".to_string()]);
+
+        sync_settings_with_connection(&conn, &group_key, &fields).await.unwrap();
+        let fresh = HashMap::new();
+        let (all, _) = pull_delta(&conn, &group_key, &fresh).await.unwrap();
+        assert_eq!(all["b"].value, "2b");
+        assert_eq!(all["c"].value, "3", "the lost field is back");
+        assert_eq!(all.len(), 3);
+    }
+
+    /// Many fields go up in more than one INSERT and all arrive.
+    #[tokio::test]
+    async fn more_fields_than_one_insert_holds_all_arrive() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("shared.db")).await;
+        let group_key = GroupKey::generate();
+        let fields: HashMap<String, SettingsField> = (0..PUSH_FIELDS_PER_INSERT * 2 + 5)
+            .map(|i| (format!("f{i}"), field(&i.to_string(), 1_000 + i as i64)))
+            .collect();
+        sync_settings_with_connection(&conn, &group_key, &fields).await.unwrap();
+        let (all, _) = pull_delta(&conn, &group_key, &HashMap::new()).await.unwrap();
+        assert_eq!(all, fields);
     }
 
     #[tokio::test]

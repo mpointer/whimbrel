@@ -15,6 +15,11 @@ import { MeetingBarView } from "./meetingBar/MeetingBarView";
 import { HotkeyPanel } from "./hotkeyPanel/HotkeyPanel";
 import { RedesignedPopup } from "./popup/RedesignedPopup";
 import { startSkin } from "./skin";
+import { installVisibleIntervals } from "./visibleIntervals";
+
+// A hidden window stops its polls (the tray keeps them all hidden most of the day) and refreshes once on showing.
+// First, so the skin revision poll below is covered too.
+installVisibleIntervals();
 
 // Before the first render, so no window paints in the wrong skin. Every window runs it: the
 // popup and the alert share this bundle, and hear about a change through storage.

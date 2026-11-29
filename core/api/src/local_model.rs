@@ -95,6 +95,11 @@ fn watch_idle() {
         if s.running.as_ref().is_some_and(|r| r.last_used.elapsed() >= IDLE_LIMIT) {
             kill(&mut s);
         }
+        if s.running.is_none() {
+            // Nothing left to watch: no wakeups while the model is off. The next start respawns it.
+            s.watching = false;
+            return;
+        }
     }
 }
 

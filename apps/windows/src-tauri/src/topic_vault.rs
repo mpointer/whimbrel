@@ -77,6 +77,7 @@ pub fn tick(store: &StoreHandle, settings: &Mutex<SettingsFile>, content_last_sy
 /// Starts the loop for the life of the process.
 pub fn start(store: StoreHandle, settings: Arc<Mutex<SettingsFile>>, sync: Option<Arc<SyncController>>) {
     let spawned = std::thread::Builder::new().name("whimbrel-topic-vault".into()).spawn(move || {
+        crate::meetings::perf::background_thread();
         std::thread::sleep(FIRST);
         let built_by = crate::syncing::controller::computer_name();
         loop {

@@ -45,6 +45,14 @@ struct TodayView: View {
         .navigationDestination(for: Int64.self) { MeetingDetailView(meetingId: $0, sync: sync, labels: labels) }
         .navigationDestination(for: TopicRoute.self) { TopicPageView(key: $0.key, sync: sync) }
         .task(id: sync.readRevision) { await model.reload(sync: sync, now: Date(), calendar: .current) }
+        // The clock moves "up next" along (no store read, no sync needed): at least once a minute, sooner when the shown meeting expires.
+        .task {
+            while !Task.isCancelled {
+                model.advance(now: Date())
+                let wait = TodayModel.tickSeconds(upNextStartMs: model.upNext?.startUnixMs, now: Date())
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            }
+        }
         .refreshable { await sync.syncNow(manual: true) }
         .sheet(isPresented: $showPrep) { PrepSheet(prep: model.prep) }
     }

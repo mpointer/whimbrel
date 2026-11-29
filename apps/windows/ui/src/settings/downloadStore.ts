@@ -7,6 +7,7 @@ import { modelDownloadCancel, modelDownloadPoll } from "../api";
 import { describeError, isCommandError } from "../errors";
 import type { DownloadView } from "../generated/types";
 import { t } from "../l10n";
+import { setAlwaysInterval } from "../visibleIntervals";
 
 export interface DownloadState<S> {
   /** Null until the first status read. */
@@ -63,7 +64,7 @@ export function downloadStore<S>(readStatus: () => Promise<S>, startJob: () => P
   const poll = (jobId: string) => {
     stopPolling();
     // 200 ms, the Mac shim's cadence.
-    timer = setInterval(() => {
+    timer = setAlwaysInterval(() => {
       modelDownloadPoll(jobId)
         .then((view) => {
           set({ job: view });

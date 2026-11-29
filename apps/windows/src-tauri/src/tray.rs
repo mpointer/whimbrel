@@ -784,7 +784,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     refresh(app);
     let handle = app.clone();
     std::thread::Builder::new().name("whimbrel-tray".into()).spawn(move || loop {
-        std::thread::sleep(REFRESH_EVERY);
+        // Held while the PC is locked, asleep or on the screen saver (`away`); it refreshes as the person returns.
+        crate::away::sleep(REFRESH_EVERY);
         refresh(&handle);
     })?;
     Ok(())

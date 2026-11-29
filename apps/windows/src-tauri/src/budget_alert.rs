@@ -89,10 +89,14 @@ pub fn check(store: &StoreHandle) {
 /// Pushes the budgets once, then looks for notices every [`POLL`] and opens the popup when any are queued.
 pub fn watch(app: AppHandle, store: StoreHandle, settings: Arc<Mutex<SettingsFile>>) {
     push(&store, &settings);
-    let spawned = std::thread::Builder::new().name("whimbrel-budget-alerts".into()).spawn(move || loop {
-        check(&store);
-        show_if_queued(&app);
-        std::thread::sleep(POLL);
+    let spawned = std::thread::Builder::new().name("whimbrel-budget-alerts".into()).spawn(move || {
+        crate::meetings::perf::background_thread();
+        loop {
+            check(&store);
+            show_if_queued(&app);
+            // Held while the PC is locked, asleep or on the screen saver (`away`): nobody would see the popup.
+            crate::away::sleep(POLL);
+        }
     });
     if let Err(e) = spawned {
         tracing::error!(error = %e, "could not start the budget alert watcher");

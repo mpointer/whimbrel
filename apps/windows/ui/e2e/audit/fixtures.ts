@@ -353,6 +353,10 @@ export const answers = (now: number): Record<string, unknown> => {
     meeting_live_alerts: [],
     meeting_live_transcript: { enabled: true, lines: [] },
     meeting_regeneration_conflict: false,
+    // "How are these notes?" not yet answered on this PC, so the finished note shows the question.
+    note_feedback_settled: false,
+    note_feedback_record: null,
+    note_feedback_hide: null,
     recording_notice_settings: { enabled: true, text: "" },
     meeting_settings: { autoStart: false, hasNames: true, heuristicDetection: true, leadMinutes: 1, liveQuestionAlerts: true, liveTranscript: true, otherNames: "Alexandra, Lex", prepLeadMinutes: 10, rememberVoices: true },
     voice_people: [

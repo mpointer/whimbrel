@@ -477,6 +477,11 @@ export const recapSend = (meetingId: number, to: string[], subject: string, body
 export const recapMailto = (to: string[], subject: string, body: string) => invoke<RecapMailto>("recap_mailto", { to, subject, body });
 export const recapOpenMail = (url: string) => invoke<void>("recap_open_mail", { url });
 export const recapSent = (meetingId: number) => invoke<RecapSentView | null>("recap_sent", { meetingId });
+/** "How are these notes?": whether this meeting's question is answered or hidden on this PC, and the two ways to settle it. Kept on this PC only. */
+export const noteFeedbackSettled = (meetingId: number) => invoke<boolean>("note_feedback_settled", { meetingId });
+export const noteFeedbackRecord = (meetingId: number, rating: "good" | "notGood", summaryModel: string | null, summaryProvider: string | null) =>
+  invoke<void>("note_feedback_record", { meetingId, rating, summaryModel, summaryProvider });
+export const noteFeedbackHide = (meetingId: number) => invoke<void>("note_feedback_hide", { meetingId });
 export const meetingTranscript = (id: number) => invoke<TranscriptView>("meeting_transcript", { id });
 /** The stored transcript lines with ids and numeric times, a page at a time, unmerged (finished note, redesign only). */
 export const meetingTranscriptLines = (id: number, offset: number, limit: number) => invoke<TranscriptLinesView>("meeting_transcript_lines", { id, offset, limit });
@@ -564,7 +569,9 @@ export const popupOpenTopic = (topicId: number) => invoke<void>("popup_open_topi
 export const takePendingOpenTopic = () => invoke<number | null>("take_pending_open_topic");
 export const takePendingOpenMeeting = () => invoke<OpenMeetingRequest | null>("take_pending_open_meeting");
 export const meetingLiveAlerts = (id: number) => invoke<LiveAlertView[]>("meeting_live_alerts", { id });
-export const meetingLiveTranscript = (id: number) => invoke<LiveTranscriptView>("meeting_live_transcript", { id });
+/** The live transcript; with `afterId` (see `liveCursor`) only the lines after it come back (`delta: true`). */
+export const meetingLiveTranscript = (id: number, afterId?: number) =>
+  invoke<LiveTranscriptView>("meeting_live_transcript", afterId === undefined ? { id } : { id, afterId });
 
 export const calendarAccounts = () => invoke<CalendarAccounts>("calendar_accounts");
 export const calendarConnect = () => invoke<CalendarAccounts>("calendar_connect");

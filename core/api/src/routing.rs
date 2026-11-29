@@ -61,6 +61,10 @@ pub struct RoutingConfig {
     /// value is `None`, the effect `#[serde(default)]` would have.)
     pub whimbrel_id_token: Option<String>,
     pub whimbrel_device_key: Option<String>,
+    /// The calendar the shell holds, for a schedule question ("what do I have tomorrow?"). `None`
+    /// when the shell sends none (the Ask is then exactly what it was). Read from the `calendar`
+    /// object of this call's routing JSON; see [`llm::calendar_ask::CalendarSnapshot`]. Never logged.
+    pub calendar: Option<llm::calendar_ask::CalendarSnapshot>,
 }
 
 /// Prints `Some("<redacted>")` for a set secret, so a log still shows which are set.
@@ -93,6 +97,7 @@ impl std::fmt::Debug for RoutingConfig {
             .field("ollama_model", &self.ollama_model)
             .field("whimbrel_id_token", &redacted(&self.whimbrel_id_token))
             .field("whimbrel_device_key", &redacted(&self.whimbrel_device_key))
+            .field("calendar", &self.calendar.as_ref().map(|c| (c.connected, c.events.len())))
             .finish()
     }
 }
@@ -124,6 +129,7 @@ impl Default for RoutingConfig {
             ollama_model: String::new(),
             whimbrel_id_token: None,
             whimbrel_device_key: None,
+            calendar: None,
         }
     }
 }
@@ -268,6 +274,7 @@ impl RoutingConfig {
                 .map(str::trim)
                 .filter(|k| !k.is_empty())
                 .map(String::from),
+            calendar: v.get("calendar").and_then(parse_calendar),
         }
     }
 
@@ -289,6 +296,27 @@ impl RoutingConfig {
             global_daily_cents: self.global_daily_cap_cents,
         }
     }
+}
+
+/// The routing JSON's `calendar` object: `{"connected", "from_unix_ms", "until_unix_ms", "connect_hint",
+/// "events": [{"id", "title", "start_unix_ms", "end_unix_ms", "all_day", "attendees", "location", "link",
+/// "source"}]}`. A wrong-typed top-level field degrades to its default (so `connected` is false and the
+/// question gets the short "connect a calendar" answer); an event that does not parse is skipped.
+fn parse_calendar(v: &serde_json::Value) -> Option<llm::calendar_ask::CalendarSnapshot> {
+    let o = v.as_object()?;
+    let ms = |k: &str| o.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+    Some(llm::calendar_ask::CalendarSnapshot {
+        connected: o.get("connected").and_then(|x| x.as_bool()).unwrap_or(false),
+        from_unix_ms: ms("from_unix_ms"),
+        until_unix_ms: ms("until_unix_ms"),
+        events: o
+            .get("events")
+            .and_then(|x| x.as_array())
+            .map(|a| a.iter().filter_map(|e| serde_json::from_value(e.clone()).ok()).collect())
+            .unwrap_or_default(),
+        connect_hint: o.get("connect_hint").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+        meetings_only: o.get("meetings_only").and_then(|x| x.as_bool()).unwrap_or(false),
+    })
 }
 
 /// Google "Limited Use" settings (`llm::limited_use`). Not fields of [`RoutingConfig`]:
@@ -1340,6 +1368,7 @@ mod tests {
             ollama_model: String::new(),
             whimbrel_id_token: None,
             whimbrel_device_key: None,
+            calendar: None,
         }
     }
 

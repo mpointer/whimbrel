@@ -40,11 +40,12 @@ export function useUpcoming(): UpcomingView | null {
 /** Whether Upcoming has anything to say: meetings, or why there may be none. */
 export const upcomingShows = (view: UpcomingView | null | undefined): boolean => !!view && (view.days.length > 0 || !!view.syncError);
 
-/** The days and rows, for a layout to put in its own frame. */
-export function UpcomingBody({ view }: { view: UpcomingView }) {
+/** The days and rows, for a layout to put in its own frame. `all`: every day, with no "Show the rest" toggle (Home's Coming up, already
+ *  cut to a few days). */
+export function UpcomingBody({ view, all = false }: { view: UpcomingView; all?: boolean }) {
   const { t, locale } = useL10n();
   const [expanded, setExpanded] = useState(readExpanded);
-  const { shown, more } = visibleDays(view.days, expanded);
+  const { shown, more } = all ? { shown: view.days, more: false } : visibleDays(view.days, expanded);
   const events = shown.flatMap((d) => d.events);
   const topics = useTopicLookup(events.map((e): TopicLookup => ({ kind: "event", id: e.eventId, title: e.title })));
   const toggle = () => {

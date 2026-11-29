@@ -146,6 +146,7 @@ export function WNoteBlock(p: WNoteBlockProps) {
   if (p.kind === "heading") {
     return (
       <h3 className={cls}>
+        {ai ? <WIcon name="spark" size={14} className="w-note-spark" /> : null}
         <span className="w-note-text">{p.text}</span>
         {say ? <span className="w-visually-hidden">{". "}{t("Written by Whimbrel")}</span> : null}
       </h3>

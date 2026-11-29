@@ -42,11 +42,22 @@ final class MediaSettings: ObservableObject {
     @Published var shrinkImagesAfterDays: Int { didSet { defaults.set(shrinkImagesAfterDays, forKey: Self.shrinkKey); storePolicy() } }
     @Published var keepFullImagesForever: Bool { didSet { defaults.set(keepFullImagesForever, forKey: Self.keepFullImagesKey); storePolicy() } }
 
-    init(defaults: UserDefaults = .standard) {
+    /// Compress audio after this many days on a new install (perf review item 45): raw audio is about 230 MB an
+    /// hour, AAC about 29.
+    static let newInstallCompressAfterDays = 7
+    /// The default a Mac had before: kept for one that never changed it, since shortening the period is asked first.
+    static let earlierCompressAfterDays = 30
+
+    /// `existingInstall`: this Mac already has a database (`AppState` makes this before it opens the store).
+    init(defaults: UserDefaults = .standard, existingInstall: Bool = FileManager.default.fileExists(atPath: SpikePaths.database.path)) {
         self.defaults = defaults
         func int(_ key: String, _ fallback: Int) -> Int { defaults.object(forKey: key) == nil ? fallback : defaults.integer(forKey: key) }
         folderPath = defaults.string(forKey: Self.folderKey)
-        compressAfterDays = int(Self.compressKey, 30)
+        if defaults.object(forKey: Self.compressKey) == nil {
+            // Written once, so the choice holds after this install gets a database.
+            defaults.set(existingInstall ? Self.earlierCompressAfterDays : Self.newInstallCompressAfterDays, forKey: Self.compressKey)
+        }
+        compressAfterDays = int(Self.compressKey, Self.newInstallCompressAfterDays)
         keepFullAudioForever = defaults.bool(forKey: Self.keepFullAudioKey)
         deleteAudioAfterDays = int(Self.deleteAudioKey, 90)
         // Off until the user turns it on in Settings → Retention, new install or upgrade.

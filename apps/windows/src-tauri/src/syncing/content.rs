@@ -8,10 +8,14 @@
 //! (plan Decision 1), never in an async task.
 //!
 //! A round runs when enrollment turns Ready, then every 60 s (the Mac's
-//! `ContentSyncCoordinator` cadence), and right after the PC wakes from sleep.
+//! `ContentSyncCoordinator` cadence, with the same +/-10% jitter), and right after the PC wakes
+//! from sleep. It also runs when the main window gets focus or the app is shown again, and a few
+//! seconds after a local write. Failed rounds back off 2, 4, 8 and 15 minutes (reset by a good
+//! round), as on the Mac.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::live_alerts::QuestionAlerts;
@@ -27,6 +31,76 @@ pub const INTERVAL: Duration = Duration::from_secs(60);
 /// backlog drains in about an hour rather than a page a minute. Back to `INTERVAL` once caught up.
 pub const CATCH_UP_INTERVAL: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_secs(5);
+/// A failed round's wait doubles per failure in a row, up to this (the Mac's `SyncTiming.maxBackoffSeconds`).
+pub const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
+/// Spread of the wait between rounds: +/-10%.
+const JITTER_FRACTION: f64 = 0.1;
+/// Coming back to the app starts a round at once, but not within this long of the last one.
+const ACTIVATION_MIN_GAP: Duration = Duration::from_secs(20);
+/// While rounds are failing, coming back may retry earlier than the backoff, at most this often.
+const ACTIVATION_RETRY_GAP: Duration = Duration::from_secs(120);
+/// A local write starts a round this long after the first unsent one; writes in between join it.
+const WRITE_DEBOUNCE: Duration = Duration::from_secs(3);
+/// Rounds a local write starts are at least this far apart.
+const WRITE_MIN_GAP: Duration = Duration::from_secs(10);
+
+/// Perf review item 41: the interval while the PC is idle or on battery (the Mac's
+/// `SyncTiming.quietIntervalSeconds`). Coming back to the app and a local write still start a round at once.
+pub const QUIET_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// No keyboard or mouse input for this long counts as idle.
+const QUIET_AFTER_IDLE: Duration = Duration::from_secs(5 * 60);
+
+/// Idle or on battery, and not recording (a meeting can run with no input).
+fn is_quiet(on_ac_power: bool, idle: Duration, recording: bool) -> bool {
+    !recording && (!on_ac_power || idle >= QUIET_AFTER_IDLE)
+}
+
+/// This PC's state now; unknown power reads as mains (`jobs::on_ac_power`).
+fn quiet_now() -> bool {
+    is_quiet(crate::jobs::on_ac_power(), crate::capture::session_gate::idle_duration(), memory::background_gate::is_recording_active())
+}
+
+/// The wait after `failures` failed rounds in a row: 60 s, then 2, 4, 8 and 15 minutes.
+pub fn backoff(failures: u32) -> Duration {
+    (INTERVAL * (1u32 << failures.min(4))).min(MAX_BACKOFF)
+}
+
+/// `base` spread by +/-10%: `unit` is a random number in 0..1 (clamped).
+pub fn jittered(base: Duration, unit: f64) -> Duration {
+    let factor = 1.0 - JITTER_FRACTION + 2.0 * JITTER_FRACTION * unit.clamp(0.0, 1.0);
+    base.mul_f64(factor).max(Duration::from_secs(1))
+}
+
+/// A random number in 0..1 without a dependency: the clock's sub-second part, run through a
+/// multiplicative hash, so devices that started together still drift apart.
+fn random_unit() -> f64 {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0) as u64;
+    let mixed = nanos.wrapping_add(std::process::id() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    (mixed >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// What wakes the loop before its tick ends: the main window got focus, or a local write was queued.
+static ACTIVATED: AtomicBool = AtomicBool::new(false);
+static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn wake() {
+    *WAKE.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    WAKE.1.notify_all();
+}
+
+/// The main window got focus or was shown again: sync now (if it has been a while).
+pub fn nudge_activation() {
+    ACTIVATED.store(true, Ordering::Relaxed);
+    wake();
+}
+
+/// Sleeps up to `timeout`, less when `nudge_activation` fires.
+fn wait_for_tick(timeout: Duration) {
+    let (lock, cv) = &WAKE;
+    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut guard, _) = cv.wait_timeout_while(guard, timeout, |woken| !*woken).unwrap_or_else(|e| e.into_inner());
+    *guard = false;
+}
 /// A wall-clock gap this much longer than a tick means the PC was asleep.
 const SLEEP_GAP: Duration = Duration::from_secs(30);
 /// How often an unknown peer may trigger a device-list refresh.
@@ -48,6 +122,10 @@ pub enum Trigger {
     Resumed,
     /// The last round left rows to pull.
     CatchUp,
+    /// The user came back to the app.
+    Activated,
+    /// A local write is waiting to be sent.
+    LocalWrite,
 }
 
 /// When the next round is due. Pure over its inputs, so the cadence is tested.
@@ -58,12 +136,77 @@ pub struct Schedule {
     last_tick_wall: Option<SystemTime>,
     /// The last round left rows to pull (`sync_engine::more_to_pull`).
     catching_up: bool,
+    /// Rounds that have failed in a row.
+    failures: u32,
+    /// The wait before the next regular round (jittered; longer while failing). `None`: `INTERVAL`.
+    wait: Option<Duration>,
+    activation_pending: bool,
+    /// When the first local write not yet sent was seen.
+    write_pending_since: Option<Instant>,
+    /// The outbox count last seen, to notice a new local write.
+    seen_writes: Option<u64>,
+    /// Idle or on battery: regular rounds wait at least `QUIET_INTERVAL`.
+    quiet: bool,
+    /// The jitter's random number from the last round, so the quiet wait is spread too.
+    unit: f64,
 }
 
 impl Schedule {
     /// Whether the last good round left rows to pull; the next comes after `CATCH_UP_INTERVAL`.
     pub fn set_catching_up(&mut self, on: bool) {
         self.catching_up = on;
+    }
+
+    /// How a round ended: a good one resets the backoff, a failed one lengthens it. `unit` is a random
+    /// number in 0..1 for the jitter. A failed round never also reads as "rows left to pull".
+    pub fn record_outcome(&mut self, ok: bool, unit: f64) {
+        self.failures = if ok { 0 } else { self.failures.saturating_add(1) };
+        self.wait = Some(jittered(backoff(self.failures), unit));
+        self.unit = unit;
+        if !ok {
+            self.catching_up = false;
+        }
+    }
+
+    /// Idle or on battery now (read every tick, so coming back to the keyboard restores the normal pace).
+    pub fn set_quiet(&mut self, quiet: bool) {
+        self.quiet = quiet;
+    }
+
+    /// The wait before the next regular round: never shorter than a backoff, and at least the
+    /// quiet interval while quiet.
+    fn regular_wait(&self) -> Duration {
+        let wait = self.wait.unwrap_or(INTERVAL);
+        if self.quiet { wait.max(jittered(QUIET_INTERVAL, self.unit)) } else { wait }
+    }
+
+    pub fn failures(&self) -> u32 {
+        self.failures
+    }
+
+    /// The app was brought back: a round soon, subject to `ACTIVATION_MIN_GAP`.
+    pub fn note_activation(&mut self) {
+        self.activation_pending = true;
+    }
+
+    /// `writes` is the process's running count of queued local writes (`memory::local_write_count`):
+    /// a higher number than last time starts the debounce.
+    pub fn note_writes(&mut self, writes: u64, now: Instant) {
+        if self.seen_writes.is_some_and(|seen| writes > seen) && self.write_pending_since.is_none() {
+            self.write_pending_since = Some(now);
+        }
+        self.seen_writes = Some(writes);
+    }
+
+    /// How long the loop may sleep: a tick, or less when a local write's wait ends sooner.
+    pub fn next_wait(&self, now: Instant) -> Duration {
+        match self.write_pending_since {
+            Some(since) => {
+                let due = since + WRITE_DEBOUNCE;
+                TICK.min(due.saturating_duration_since(now)).max(Duration::from_millis(250))
+            }
+            None => TICK,
+        }
     }
 
     pub fn decide(&mut self, ready: bool, now: Instant, wall: SystemTime) -> Option<Trigger> {
@@ -76,15 +219,34 @@ impl Schedule {
         self.last_tick_wall = Some(wall);
         if !ready {
             self.was_ready = false;
+            self.activation_pending = false;
+            self.write_pending_since = None;
             return None;
         }
+        let since_last = self.last_attempt.map(|t| now.saturating_duration_since(t));
+        let activated = std::mem::take(&mut self.activation_pending)
+            && since_last.is_none_or(|gap| gap >= if self.failures == 0 { ACTIVATION_MIN_GAP } else { ACTIVATION_RETRY_GAP });
+        // A write waits out its debounce and the gap since the last round. While rounds fail the backoff
+        // owns the retry, so it is dropped.
+        let write_due = match self.write_pending_since {
+            Some(_) if self.failures > 0 => {
+                self.write_pending_since = None;
+                false
+            }
+            Some(since) => now.saturating_duration_since(since) >= WRITE_DEBOUNCE && since_last.is_none_or(|gap| gap >= WRITE_MIN_GAP),
+            None => false,
+        };
         let trigger = if !self.was_ready {
             Some(Trigger::BecameReady)
         } else if resumed {
             Some(Trigger::Resumed)
-        } else if self.catching_up && self.last_attempt.is_none_or(|t| now.saturating_duration_since(t) >= CATCH_UP_INTERVAL) {
+        } else if activated {
+            Some(Trigger::Activated)
+        } else if write_due {
+            Some(Trigger::LocalWrite)
+        } else if self.catching_up && since_last.is_none_or(|gap| gap >= CATCH_UP_INTERVAL) {
             Some(Trigger::CatchUp)
-        } else if self.last_attempt.is_none_or(|t| now.saturating_duration_since(t) >= INTERVAL) {
+        } else if since_last.is_none_or(|gap| gap >= self.regular_wait()) {
             Some(Trigger::Interval)
         } else {
             None
@@ -92,6 +254,8 @@ impl Schedule {
         self.was_ready = true;
         if trigger.is_some() {
             self.last_attempt = Some(now);
+            // Whatever started this round also sends what was waiting.
+            self.write_pending_since = None;
         }
         trigger
     }
@@ -121,6 +285,8 @@ where
             let key = keys::load_group_key(&*secrets)
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| tr("This PC doesn't hold the account key yet.", &[]))?;
+            // Rows applied from other devices queue outbox work on this thread: they are not local writes.
+            let _paused = memory::LocalWriteCountPaused::new();
             sync(&key, s, &device_id)
         })
         .map_err(|e| e.to_string())?
@@ -231,6 +397,7 @@ pub fn start(
     recordings: PathBuf,
 ) {
     let spawned = std::thread::Builder::new().name("whimbrel-content-sync".into()).spawn(move || {
+        crate::meetings::perf::background_thread();
         let purged = crate::skin_sync::purge_deleted(&skins_root);
         if purged > 0 {
             tracing::info!(purged, "dropped skins deleted over 30 days ago");
@@ -242,7 +409,14 @@ pub fn start(
         let mark = |step: &'static str| heartbeat.lock().unwrap().mark(step, Instant::now());
         let mut was_ready = false;
         loop {
-            std::thread::sleep(TICK);
+            // Not held when the PC is locked: a meeting just stopped may have notes waiting to leave. After sleep
+            // the wall-clock gap in `Schedule::decide` already asks for a round at once.
+            wait_for_tick(schedule.next_wait(Instant::now()));
+            if ACTIVATED.swap(false, Ordering::Relaxed) {
+                schedule.note_activation();
+            }
+            schedule.note_writes(memory::local_write_count(), Instant::now());
+            schedule.set_quiet(quiet_now());
             let credentials = controller.ready_credentials();
             // Said once each way, so a long pause shows in the log (issue 590).
             if credentials.is_some() != was_ready {
@@ -308,6 +482,10 @@ pub fn start(
                 }
             }
             schedule.set_catching_up(ok && sync_engine::more_to_pull());
+            schedule.record_outcome(ok, random_unit());
+            if !ok {
+                tracing::info!(failures = schedule.failures(), "content sync backs off");
+            }
             controller.record_content_result(result.map(|()| now_ms()));
             // The one-time history indexing runs inside the round; Settings shows how far it has got.
             let indexing = store.call_blocking(sync_engine::kind_backfill_percent).ok().flatten();
@@ -406,6 +584,168 @@ mod tests {
         assert_eq!(s.decide(true, t0 + ten + ten, w0 + ten + ten), None);
         // (The wall clock moves a tick, not 50 s, which would read as a wake from sleep.)
         assert_eq!(s.decide(true, t0 + ten + INTERVAL, w0 + ten + ten + TICK), Some(Trigger::Interval));
+    }
+
+    fn started() -> (Schedule, Instant, SystemTime) {
+        let (t0, w0) = (Instant::now(), SystemTime::now());
+        let mut s = Schedule::default();
+        assert_eq!(s.decide(true, t0, w0), Some(Trigger::BecameReady));
+        s.note_writes(5, t0);
+        (s, t0, w0)
+    }
+
+    #[test]
+    fn failed_rounds_back_off_two_four_eight_then_fifteen_minutes_and_a_good_round_resets() {
+        let secs: Vec<u64> = (0..7).map(|f| backoff(f).as_secs()).collect();
+        assert_eq!(secs, [60, 120, 240, 480, 900, 900, 900]);
+        let (mut s, t0, w0) = started();
+        s.record_outcome(false, 0.5);
+        s.record_outcome(false, 0.5);
+        assert_eq!(s.failures(), 2);
+        // Two failures: 240 s. Not due at 200 s, due at 240 s.
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(200), w0 + TICK), None);
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(240), w0 + TICK * 2), Some(Trigger::Interval));
+        s.record_outcome(true, 0.5);
+        assert_eq!(s.failures(), 0);
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(240) + INTERVAL, w0 + TICK * 3), Some(Trigger::Interval));
+    }
+
+    #[test]
+    fn a_failed_round_never_reads_as_catching_up() {
+        let (mut s, t0, w0) = started();
+        s.set_catching_up(true);
+        s.record_outcome(false, 0.5);
+        assert_eq!(s.decide(true, t0 + CATCH_UP_INTERVAL, w0 + TICK), None, "backing off, not catching up");
+    }
+
+    #[test]
+    fn quiet_means_idle_five_minutes_or_on_battery_but_never_while_recording() {
+        assert!(!is_quiet(true, Duration::from_secs(299), false));
+        assert!(is_quiet(true, QUIET_AFTER_IDLE, false));
+        assert!(is_quiet(false, Duration::ZERO, false));
+        assert!(!is_quiet(false, Duration::from_secs(3600), true), "a meeting can record with no input");
+    }
+
+    #[test]
+    fn a_quiet_pc_syncs_every_five_minutes_and_coming_back_restores_the_minute() {
+        let (mut s, t0, w0) = started();
+        s.record_outcome(true, 0.5);
+        s.set_quiet(true);
+        assert_eq!(s.decide(true, t0 + INTERVAL, w0 + TICK), None, "not after a minute while quiet");
+        assert_eq!(s.decide(true, t0 + QUIET_INTERVAL, w0 + TICK * 2), Some(Trigger::Interval));
+        // Back at the keyboard two minutes after that round: due on the next tick.
+        s.set_quiet(false);
+        let back = t0 + QUIET_INTERVAL + Duration::from_secs(120);
+        assert_eq!(s.decide(true, back, w0 + TICK * 3), Some(Trigger::Interval));
+    }
+
+    #[test]
+    fn quiet_never_shortens_a_backoff_or_slows_a_catch_up_write_or_activation() {
+        let (mut s, t0, w0) = started();
+        for _ in 0..4 {
+            s.record_outcome(false, 0.5);
+        }
+        s.set_quiet(true);
+        assert_eq!(s.decide(true, t0 + QUIET_INTERVAL, w0 + TICK), None, "a 15-minute backoff stays 15 minutes");
+        let (mut s, t0, w0) = started();
+        s.record_outcome(true, 0.5);
+        s.set_quiet(true);
+        s.set_catching_up(true);
+        assert_eq!(s.decide(true, t0 + CATCH_UP_INTERVAL, w0 + TICK), Some(Trigger::CatchUp));
+        s.set_catching_up(false);
+        let t1 = t0 + CATCH_UP_INTERVAL;
+        s.note_activation();
+        assert_eq!(s.decide(true, t1 + ACTIVATION_MIN_GAP, w0 + TICK * 2), Some(Trigger::Activated));
+        let t2 = t1 + ACTIVATION_MIN_GAP;
+        s.note_writes(6, t2);
+        assert_eq!(s.decide(true, t2 + WRITE_MIN_GAP, w0 + TICK * 3), Some(Trigger::LocalWrite));
+    }
+
+    #[test]
+    fn jitter_is_ten_percent_either_way_and_never_zero() {
+        assert_eq!(jittered(Duration::from_secs(60), 0.0), Duration::from_secs(54));
+        assert_eq!(jittered(Duration::from_secs(60), 0.5), Duration::from_secs(60));
+        assert_eq!(jittered(Duration::from_secs(60), 1.0), Duration::from_secs(66));
+        assert_eq!(jittered(Duration::from_secs(60), 9.0), Duration::from_secs(66), "clamped");
+        assert_eq!(jittered(Duration::ZERO, 0.0), Duration::from_secs(1));
+        for _ in 0..50 {
+            let u = random_unit();
+            assert!((0.0..1.0).contains(&u), "{u}");
+        }
+    }
+
+    #[test]
+    fn the_jittered_wait_sets_when_the_next_round_is_due() {
+        let (mut s, t0, w0) = started();
+        s.record_outcome(true, 0.0); // 54 s
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(53), w0 + TICK), None);
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(54), w0 + TICK * 2), Some(Trigger::Interval));
+    }
+
+    #[test]
+    fn coming_back_to_the_app_syncs_at_once_but_not_twice_in_quick_succession() {
+        let (mut s, t0, w0) = started();
+        s.note_activation();
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(10), w0 + TICK), None, "a round ended 10 s ago");
+        let later = t0 + Duration::from_secs(25);
+        s.note_activation();
+        assert_eq!(s.decide(true, later, w0 + TICK * 2), Some(Trigger::Activated));
+        s.note_activation();
+        assert_eq!(s.decide(true, later + Duration::from_secs(1), w0 + TICK * 3), None);
+    }
+
+    #[test]
+    fn while_rounds_fail_activation_retries_no_more_than_every_two_minutes() {
+        let (mut s, t0, w0) = started();
+        s.record_outcome(false, 0.5);
+        s.note_activation();
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(60), w0 + TICK), None);
+        s.note_activation();
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(121), w0 + TICK * 2), Some(Trigger::Activated));
+    }
+
+    #[test]
+    fn activation_before_sync_is_ready_does_nothing_later() {
+        let (t0, w0) = (Instant::now(), SystemTime::now());
+        let mut s = Schedule::default();
+        s.note_activation();
+        assert_eq!(s.decide(false, t0, w0), None);
+        assert_eq!(s.decide(true, t0 + TICK, w0 + TICK), Some(Trigger::BecameReady), "the ready round is the first");
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(30), w0 + TICK * 2), None, "the old activation is gone");
+    }
+
+    #[test]
+    fn a_local_write_starts_a_round_after_the_debounce_and_writes_in_between_join_it() {
+        let (mut s, t0, w0) = started();
+        let t = t0 + Duration::from_secs(30);
+        s.note_writes(6, t);
+        s.note_writes(7, t + Duration::from_secs(1));
+        assert_eq!(s.next_wait(t + Duration::from_secs(1)), Duration::from_secs(2));
+        assert_eq!(s.decide(true, t + Duration::from_secs(2), w0 + TICK), None);
+        assert_eq!(s.decide(true, t + WRITE_DEBOUNCE, w0 + TICK * 2), Some(Trigger::LocalWrite));
+        assert_eq!(s.next_wait(t + WRITE_DEBOUNCE), TICK, "nothing left waiting");
+        assert_eq!(s.decide(true, t + WRITE_DEBOUNCE + Duration::from_secs(5), w0 + TICK * 3), None, "one round sent both writes");
+    }
+
+    #[test]
+    fn writes_are_not_sent_more_than_every_ten_seconds() {
+        let (mut s, t0, w0) = started();
+        s.note_writes(6, t0 + Duration::from_secs(1));
+        // Debounce is over at 4 s but the BecameReady round was 4 s ago: wait until 10 s.
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(4), w0 + TICK), None);
+        assert_eq!(s.decide(true, t0 + WRITE_MIN_GAP, w0 + TICK * 2), Some(Trigger::LocalWrite));
+    }
+
+    #[test]
+    fn a_write_does_not_cut_into_the_failure_backoff_and_no_write_means_no_round() {
+        let (mut s, t0, w0) = started();
+        s.note_writes(5, t0 + Duration::from_secs(1));
+        assert_eq!(s.next_wait(t0 + Duration::from_secs(1)), TICK, "the count did not move");
+        s.record_outcome(false, 0.5);
+        s.note_writes(6, t0 + Duration::from_secs(2));
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(20), w0 + TICK), None);
+        s.record_outcome(true, 0.5);
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(25), w0 + TICK * 2), None, "the dropped write is not sent early");
     }
 
     #[test]

@@ -28,8 +28,103 @@ final class ContentSyncBackoffTests: XCTestCase {
         XCTAssertEqual(SyncTiming.nextDelaySeconds(consecutiveFailures: 0, moreToPull: true), 10)
     }
 
+    func testJitterStaysWithinTenPercentAndNeverReachesZero() {
+        XCTAssertEqual(SyncTiming.jittered(60, unit: 0), 54)
+        XCTAssertEqual(SyncTiming.jittered(60, unit: 0.5), 60)
+        XCTAssertEqual(SyncTiming.jittered(60, unit: 1), 66)
+        XCTAssertEqual(SyncTiming.jittered(60, unit: 7), 66, "an out-of-range random number is clamped")
+        XCTAssertEqual(SyncTiming.jittered(900, unit: 1), 990)
+        XCTAssertEqual(SyncTiming.jittered(0, unit: 0), 1)
+    }
+
+    func testComingBackToTheAppSyncsAtOnceButNotTwiceInQuickSuccession() {
+        let now = Date()
+        XCTAssertTrue(SyncTiming.activationRoundAllowed(now: now, lastRoundFinishedAt: nil, consecutiveFailures: 0))
+        XCTAssertTrue(SyncTiming.activationRoundAllowed(now: now, lastRoundFinishedAt: now.addingTimeInterval(-30), consecutiveFailures: 0))
+        XCTAssertFalse(SyncTiming.activationRoundAllowed(now: now, lastRoundFinishedAt: now.addingTimeInterval(-5), consecutiveFailures: 0))
+        XCTAssertTrue(SyncTiming.activationRoundAllowed(now: now, lastRoundFinishedAt: now.addingTimeInterval(60), consecutiveFailures: 0), "a clock set back allows it")
+    }
+
+    func testWhileRoundsFailActivationRetriesNoMoreThanEveryTwoMinutes() {
+        let now = Date()
+        XCTAssertFalse(SyncTiming.activationRoundAllowed(now: now, lastRoundFinishedAt: now.addingTimeInterval(-60), consecutiveFailures: 2))
+        XCTAssertTrue(SyncTiming.activationRoundAllowed(now: now, lastRoundFinishedAt: now.addingTimeInterval(-121), consecutiveFailures: 2))
+    }
+
+    func testALocalWriteStartsARoundAfterTheDebounceAndRoundsStayTenSecondsApart() {
+        let now = Date()
+        XCTAssertEqual(SyncTiming.writeRoundDelay(now: now, lastRoundFinishedAt: now.addingTimeInterval(-300), consecutiveFailures: 0), 3)
+        XCTAssertEqual(SyncTiming.writeRoundDelay(now: now, lastRoundFinishedAt: nil, consecutiveFailures: 0), 3)
+        XCTAssertEqual(SyncTiming.writeRoundDelay(now: now, lastRoundFinishedAt: now.addingTimeInterval(-2), consecutiveFailures: 0), 8)
+    }
+
+    func testALocalWriteDoesNotCutIntoTheFailureBackoff() {
+        XCTAssertNil(SyncTiming.writeRoundDelay(now: Date(), lastRoundFinishedAt: nil, consecutiveFailures: 1))
+    }
+
     func testFailuresBeatCatchingUp() {
         XCTAssertEqual(SyncTiming.nextDelaySeconds(consecutiveFailures: 2, moreToPull: true), 240)
+    }
+
+    // MARK: Perf review item 41: a slower pace while idle or on battery
+
+    func testAQuietMacSyncsEveryFiveMinutes() {
+        XCTAssertEqual(SyncTiming.nextDelaySeconds(consecutiveFailures: 0, quiet: true), 300)
+    }
+
+    func testQuietNeverShortensABackoffOrSlowsACatchUp() {
+        XCTAssertEqual(SyncTiming.nextDelaySeconds(consecutiveFailures: 1, quiet: true), 300)
+        XCTAssertEqual(SyncTiming.nextDelaySeconds(consecutiveFailures: 3, quiet: true), 480)
+        XCTAssertEqual(SyncTiming.nextDelaySeconds(consecutiveFailures: 6, quiet: true), 900)
+        XCTAssertEqual(SyncTiming.nextDelaySeconds(consecutiveFailures: 0, moreToPull: true, quiet: true), 10)
+    }
+
+    func testQuietMeansIdleFiveMinutesOrOnBatteryButNeverWhileRecording() {
+        XCTAssertFalse(SyncTiming.isQuiet(onBattery: false, idleSeconds: 299, recording: false))
+        XCTAssertTrue(SyncTiming.isQuiet(onBattery: false, idleSeconds: 300, recording: false))
+        XCTAssertTrue(SyncTiming.isQuiet(onBattery: true, idleSeconds: 0, recording: false))
+        XCTAssertFalse(SyncTiming.isQuiet(onBattery: true, idleSeconds: 3600, recording: true), "a meeting can record with no input")
+    }
+
+    func testTheWatchdogDoesNotRestartAHealthyQuietLoop() {
+        let now = Date()
+        let longestQuietWait = TimeInterval(SyncTiming.jittered(SyncTiming.quietIntervalSeconds, unit: 1))
+        XCTAssertFalse(SyncTiming.roundIsOverdue(now: now, since: now.addingTimeInterval(-longestQuietWait - 60), consecutiveFailures: 0))
+    }
+
+    func testAQuietWaitLooksAgainEveryMinuteAndAnActiveOneSleepsOnce() {
+        XCTAssertEqual(SyncTiming.nextWaitSlice(elapsed: 0, consecutiveFailures: 0, moreToPull: false, quiet: true, unit: 0.5), 60)
+        XCTAssertEqual(SyncTiming.nextWaitSlice(elapsed: 240, consecutiveFailures: 0, moreToPull: false, quiet: true, unit: 0.5), 60)
+        XCTAssertEqual(SyncTiming.nextWaitSlice(elapsed: 300, consecutiveFailures: 0, moreToPull: false, quiet: true, unit: 0.5), 0)
+        XCTAssertEqual(SyncTiming.nextWaitSlice(elapsed: 0, consecutiveFailures: 0, moreToPull: false, quiet: false, unit: 0.5), 60)
+        // Back at the keyboard two minutes into a quiet wait: due at once.
+        XCTAssertEqual(SyncTiming.nextWaitSlice(elapsed: 120, consecutiveFailures: 0, moreToPull: false, quiet: false, unit: 0.5), 0)
+    }
+
+    @MainActor
+    func testAQuietWaitRunsInMinuteSlicesUntilDue() async {
+        let c = ContentSyncCoordinator(coreStore: nil, syncState: SyncState(signIn: nil, worker: nil), deviceId: "mac")
+        var slept: [UInt64] = []
+        c.isQuiet = { true }
+        c.sleepSeconds = { slept.append($0); return true }
+        await c.waitForNextRound(unit: 0.5)
+        XCTAssertEqual(slept, [60, 60, 60, 60, 60])
+    }
+
+    /// Coming back to the app or a local write must end the whole quiet wait, not one slice of it.
+    @MainActor
+    func testANudgeEndsTheWholeQuietWait() async {
+        let c = ContentSyncCoordinator(coreStore: nil, syncState: SyncState(signIn: nil, worker: nil), deviceId: "mac")
+        var calls = 0
+        c.isQuiet = { true }
+        c.sleepSeconds = { [weak c] _ in
+            calls += 1
+            if calls == 2 { c?.nudge(afterLocalWrite: false) }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            return !Task.isCancelled
+        }
+        await c.waitForNextRound(unit: 0.5)
+        XCTAssertEqual(calls, 2)
     }
 
     private func stale(hours: Double, failures: Int = 0, roundMinutes: Double? = nil) -> Bool {

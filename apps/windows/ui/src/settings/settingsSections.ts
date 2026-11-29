@@ -15,7 +15,8 @@ export const DEFAULT_SECTION: SettingsSectionId = "status";
 export function sectionTitle(id: SettingsSectionId): string {
   switch (id) {
     case "status":
-      return t("Status");
+      // P2: the first section is Overview (the status cards and the version); its id stays "status" for every deep link.
+      return t("Overview");
     case "general":
       return t("General");
     case "profile":

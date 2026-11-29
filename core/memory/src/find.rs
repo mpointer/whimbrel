@@ -71,7 +71,7 @@ use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 
 use crate::cards::SourceCard;
-use crate::{embedding_to_json, fts5_all_words, sanitize_fts5_query, CaptureItem, Episode, MeetingSnapshotHit, MeetingTranscriptSegment, RoutineRunWithName, Store, Thread, ITEMS_VEC_MAX_K};
+use crate::{blob_to_embedding, embedding_to_blob, fts5_all_words, sanitize_fts5_query, CaptureItem, Episode, MeetingSnapshotHit, MeetingTranscriptSegment, RoutineRunWithName, Store, Thread, ITEMS_VEC_MAX_K};
 
 /// The error a find or scoped read returns, named so a crate without its own SQLite dependency can carry it.
 pub type ReadError = rusqlite::Error;
@@ -820,13 +820,13 @@ impl Store {
     // ---- one candidate list ---------------------------------------------------------------------
 
     /// The best `limit` candidates of `kind` for `query`, by keyword (`embedding` None) or meaning
-    /// (`embedding` the query's JSON), best first, with the filter's bounds in the SQL before the limit.
+    /// (`embedding` the query's f32 bytes), best first, with the filter's bounds in the SQL before the limit.
     /// The flag says the read hit its limit before de-duplication, so more rows may exist.
     fn leg(
         &self,
         kind: FindKind,
         query: &str,
-        embedding: Option<&str>,
+        embedding: Option<&[u8]>,
         f: &FindFilter,
         person: Option<&PersonCtx<'_>>,
         limit: usize,
@@ -907,7 +907,7 @@ impl Store {
         &self,
         kind: FindKind,
         query: &str,
-        embedding: Option<&str>,
+        embedding: Option<&[u8]>,
         limit: usize,
         b: &Binds,
         conds: &str,
@@ -929,8 +929,9 @@ impl Store {
                 )
             }
             Some(emb) => {
-                total_items = self.conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get::<_, i64>(0))?;
-                vals.push(Value::Text(emb.to_string()));
+                // Bounded: only `min(count, ITEMS_VEC_MAX_K)` and `count > ITEMS_VEC_MAX_K` are used.
+                total_items = crate::items_vec_k(&self.conn)?;
+                vals.push(Value::Blob(emb.to_vec()));
                 vals.push(Value::Integer(total_items.clamp(1, ITEMS_VEC_MAX_K)));
                 vals.push(Value::Integer(sql_limit(limit)));
                 format!(
@@ -973,7 +974,7 @@ impl Store {
     #[allow(clippy::too_many_arguments)]
     fn exact_semantic(
         &self,
-        emb: &str,
+        emb: &[u8],
         b: &Binds,
         conds: &str,
         select: &str,
@@ -997,7 +998,7 @@ impl Store {
         if selected as usize <= have || selected as usize > EXACT_SEMANTIC_MAX_ROWS {
             return Ok(None);
         }
-        let Ok(query_vec) = serde_json::from_str::<Vec<f32>>(emb) else { return Ok(None) };
+        let query_vec = blob_to_embedding(emb);
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {select}, v.embedding FROM items i JOIN items_vec v ON v.rowid = i.id {from_extra} WHERE i.kind = '{item_kind}'{conds}"
         ))?;
@@ -1286,7 +1287,7 @@ impl Store {
             }
             main.sort_by(|a, b| b.ts.cmp(&a.ts).then(a.kind.cmp(&b.kind)).then(b.id.cmp(&a.id)));
         } else {
-            let embedding = self.embed_query(query).ok().map(|e| embedding_to_json(&e));
+            let embedding = self.embed_query(query).ok().map(|e| embedding_to_blob(&e));
             page.semantic_available = embedding.is_some();
             page.semantic_used = embedding.is_some();
             page.meaning_catching_up = embedding.is_some() && self.embedding_sweep_pending()?;
@@ -1338,7 +1339,7 @@ impl Store {
             }
             // Odd words are always somewhat near something in a large library: a meaning hit must be close enough to count.
             let floor = meaning_floor_for(query);
-            let query_vec = embedding.as_deref().and_then(|e| serde_json::from_str::<Vec<f32>>(e).ok());
+            let query_vec = embedding.as_deref().map(blob_to_embedding);
             let mut near_lists = Vec::new();
             if let Some(q) = &query_vec {
                 for near in meaning {
@@ -1439,7 +1440,7 @@ impl Store {
         let conds = Self::capture_conds(&mut b, f, mention.as_deref());
         let embedding = if semantic {
             match self.embed_query(query) {
-                Ok(e) => Some(embedding_to_json(&e)),
+                Ok(e) => Some(embedding_to_blob(&e)),
                 Err(_) => return Ok(Vec::new()),
             }
         } else {
@@ -1457,7 +1458,7 @@ impl Store {
         }
         let embedding = if semantic {
             match self.embed_query(query) {
-                Ok(e) => Some(embedding_to_json(&e)),
+                Ok(e) => Some(embedding_to_blob(&e)),
                 Err(_) => return Ok(Vec::new()),
             }
         } else {
@@ -1475,7 +1476,7 @@ impl Store {
         }
         let embedding = if semantic {
             match self.embed_query(query) {
-                Ok(e) => Some(embedding_to_json(&e)),
+                Ok(e) => Some(embedding_to_blob(&e)),
                 Err(_) => return Ok(Vec::new()),
             }
         } else {
@@ -1515,7 +1516,7 @@ impl Store {
         }
         let embedding = if semantic {
             match self.embed_query(query) {
-                Ok(e) => Some(embedding_to_json(&e)),
+                Ok(e) => Some(embedding_to_blob(&e)),
                 Err(_) => return Ok(Vec::new()),
             }
         } else {

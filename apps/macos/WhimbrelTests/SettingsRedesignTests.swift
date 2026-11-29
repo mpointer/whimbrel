@@ -21,6 +21,17 @@ final class SettingsRedesignTests: XCTestCase {
         #endif
     }
 
+    func testOverviewIsFirstAndTheWindowOpensOnIt() throws {
+        // P2: the status rows (with each paid provider's spend this month) and the version come first.
+        XCTAssertEqual(SettingsSection.visibleCases.first, .overview)
+        XCTAssertEqual(SettingsSection.overview.title, "Overview")
+        XCTAssertEqual(SettingsRedesign.declaredAnchorIDs(for: .overview), [])
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let window = try String(contentsOf: root.appendingPathComponent("Whimbrel/UI/Redesign/Settings/SettingsRedesignView.swift"), encoding: .utf8)
+        XCTAssertTrue(window.contains("selection: SettingsSection? = .overview"))
+        XCTAssertTrue(window.contains("StatusOverviewView(inSettingsWindow: true)"))
+    }
+
     func testOnlyTheCaptureSectionIsRenamed() {
         let memory = String(localized: "Memory & Privacy", comment: "Name of the Settings section for what Whimbrel remembers and keeps private. Settings search still finds it by the word capture.")
         for section in SettingsSection.allCases {
@@ -109,7 +120,7 @@ final class SettingsRedesignTests: XCTestCase {
                 XCTAssertTrue(SettingsRedesign.hostsClassicPanes(section), "\(section)")
             }
         }
-        XCTAssertEqual(Set(SettingsSection.allCases.filter { SettingsRedesign.declaredAnchorIDs(for: $0) != nil }), [.general, .profile, .plan, .capture, .meetings, .ai, .topics, .devices, .connectors, .automations])
+        XCTAssertEqual(Set(SettingsSection.allCases.filter { SettingsRedesign.declaredAnchorIDs(for: $0) != nil }), [.general, .profile, .plan, .capture, .meetings, .ai, .topics, .devices, .connectors, .automations, .overview])
     }
 
     func testTheModelsCarryTheDeclaredAnchors() {

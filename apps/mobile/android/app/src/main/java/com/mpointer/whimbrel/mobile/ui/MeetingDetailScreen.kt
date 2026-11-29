@@ -77,6 +77,7 @@ import com.mpointer.whimbrel.mobile.read.MeetingDetailModel
 import com.mpointer.whimbrel.mobile.read.PhoneMeeting
 import com.mpointer.whimbrel.mobile.read.ReadLogic
 import com.mpointer.whimbrel.mobile.read.ResourceReadStrings
+import com.mpointer.whimbrel.mobile.read.plainSummary
 import com.mpointer.whimbrel.mobile.sync.DeviceLabels
 import com.mpointer.whimbrel.mobile.sync.SyncModel
 import kotlinx.coroutines.launch
@@ -210,7 +211,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summary(meeting: Phon
     }
     item(key = "legend") { WrittenByLegend() }
     meeting.summaryTldr?.let { tldr ->
-        item(key = "tldr") { Section(stringResource(R.string.detail_tldr)) { WNoteBlock(WNoteKind.Paragraph, WAuthor.Whimbrel, tldr) } }
+        item(key = "tldr") { Section(stringResource(R.string.detail_tldr)) { WNoteBlock(WNoteKind.Paragraph, WAuthor.Whimbrel, plainSummary(tldr)) } }
     }
     if (meeting.summaryDecisions.isNotEmpty()) item(key = "decisions") { Lines(stringResource(R.string.detail_decisions), meeting.summaryDecisions.map { it to null }) }
     if (actions.isNotEmpty()) item(key = "actions") { Lines(stringResource(R.string.detail_action_items), actions) }

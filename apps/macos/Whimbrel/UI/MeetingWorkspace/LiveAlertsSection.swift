@@ -27,7 +27,7 @@ struct LiveAlertsSection: View {
 
     // ponytail: polls instead of a change notification; while recording, new alerts, drafts and
     // email status show within 10 s (`shouldPoll`). Add a notification if that lag matters.
-    static let refresh = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+    static let refresh = Timer.publish(every: 10, tolerance: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         if !rows.isEmpty || paused != nil {

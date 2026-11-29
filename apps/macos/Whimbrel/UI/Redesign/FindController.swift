@@ -253,6 +253,8 @@ final class FindController: ObservableObject {
         m.notice = notice
         m.hasFilters = !bridge.filter.isEmpty
         m.showsConversations = showConversations
+        // P1, one main Ask: Library is search only; questions are asked in Conversations.
+        m.asksHere = false
         // An answer being written belongs to the open conversation: deleting it then would drop the answer, so Delete is off for it.
         let answerInFlight = isAsking || isSaving
         m.submitFollowUpToken = followUpSubmitToken

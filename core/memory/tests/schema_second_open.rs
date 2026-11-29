@@ -1,7 +1,7 @@
-//! Opening a database that is already migrated must not gain a write beyond what every open does
-//! today. SQLite's `schema_version` counts schema changes, so a second open moves it by a fixed
-//! amount (the open drops and recreates a trigger). New columns added with the ensure pattern are
-//! created on the first open only, so they never move the second open's count.
+//! Opening a database that is already migrated must not change its schema at all: the schema code
+//! is gated on `PRAGMA user_version`, so a current database takes no write lock on open. SQLite's
+//! `schema_version` counts schema changes. (Before the gate, every open dropped and recreated a
+//! trigger and moved it by 8.)
 
 use memory::Store;
 
@@ -10,9 +10,8 @@ fn schema_version(path: &std::path::Path) -> i64 {
     c.query_row("PRAGMA schema_version", [], |r| r.get(0)).unwrap()
 }
 
-/// What a second open of an already migrated database changes `schema_version` by, as measured on
-/// origin/main before the Ask columns existed.
-const SECOND_OPEN_DELTA: i64 = 8;
+/// What a second open of an already migrated database changes `schema_version` by.
+const SECOND_OPEN_DELTA: i64 = 0;
 
 #[test]
 fn a_second_open_moves_schema_version_by_the_amount_it_did_before_the_ask_columns() {

@@ -451,3 +451,44 @@ describe("the excluded-client line", () => {
     expect(turns.map((x) => x.answeredLocally)).toEqual([false, true, true]);
   });
 });
+
+describe("a new conversation asked under chips (P1, one main Ask)", () => {
+  const chips = { person: "Sam Okafor", app: "com.slack", dates: null };
+
+  it("asks its first question under all the chips, People included, and lets the shell save it with the filters kept", async () => {
+    const c = createPageController();
+    c.startDraft({ kind: "everything" }, null, "what did Sam say?", null, chips);
+    await settle();
+    expect(c.state().scopeLine).toMatch(/^Asking about People: Sam Okafor/);
+    expect(c.state().filterNote).toMatch(/People filter was not kept/);
+    expect(asked[0].kind).toBe("sourced");
+    expect(asked[0].args.slice(0, 2)).toEqual(["what did Sam say?", null]);
+    expect(asked[0].args[2]).toMatchObject({ app: "com.slack", person: "Sam Okafor" });
+    // `save` is left out: the shell makes the conversation and keeps its Dates and Apps, as it does for Find.
+    expect(asked[0].args[5]).toBeUndefined();
+    asked[0].send({ kind: "started", runId: "r1", provider: "ollama", model: "gemma", context: [] });
+    asked[0].send({ kind: "completed", answer: "He said yes.", citations: [], conversationId: 44, narrowed: false, leftOut: null });
+    await settle();
+    expect(kept).toHaveLength(0);
+    expect(navSnapshot().view).toEqual({ kind: "page", id: 44 });
+  });
+
+  it("asks a draft with no chips as before: the page saves its first answer", async () => {
+    const c = createPageController();
+    c.startDraft({ kind: "everything" }, null, "anything new?", null, null);
+    await settle();
+    expect(asked[0].args[2]).toMatchObject({ app: null, person: null });
+    expect(asked[0].args[5]).toBe(false);
+    finish(asked[0]);
+    await settle();
+    expect(kept).toHaveLength(1);
+  });
+
+  it("never asks a topic conversation under chips", async () => {
+    const c = createPageController();
+    c.startDraft({ kind: "topic", id: 2 }, "FUEL", "status?", null, chips);
+    await settle();
+    expect(asked[0].kind).toBe("topic");
+    expect(c.state().filterNote).toBeNull();
+  });
+});

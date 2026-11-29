@@ -16,12 +16,13 @@ import { ExchangeView } from "./ExchangeView";
 import { composerLabel, menuTopics } from "./model";
 import { createPageController, type PageController, type PageState } from "./pageController";
 import type { ConversationScopeView, RoutePreviewView, TopicRefView } from "../generated/types";
+import type { SearchFilter } from "../today/redesign/homeModel";
 import "./conversations.css";
 
 export interface ConversationPageProps {
   /** A stored conversation, or a new one (`draft`). */
   conversationId: number | null;
-  draft: { scope: ConversationScopeView; name: string | null; question: string | null; shown?: RoutePreviewView | null } | null;
+  draft: { scope: ConversationScopeView; name: string | null; question: string | null; shown?: RoutePreviewView | null; filter?: SearchFilter | null } | null;
   /** The way back to the list. */
   onBack: () => void;
   /** Bumped when stored data changed under the page (a generated title landed): it reads again when idle. */
@@ -42,7 +43,7 @@ export function ConversationPage({ conversationId, draft, onBack, version }: Con
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (draft) ctrl.startDraft(draft.scope, draft.name, draft.question, draft.shown ?? null);
+    if (draft) ctrl.startDraft(draft.scope, draft.name, draft.question, draft.shown ?? null, draft.filter ?? null);
     else if (conversationId !== null) void ctrl.open(conversationId);
     // A question in flight is stopped and late events dropped when the page goes.
     return () => ctrl.dispose();

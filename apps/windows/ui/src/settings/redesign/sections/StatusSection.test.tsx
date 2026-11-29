@@ -43,3 +43,12 @@ describe("the status rows, pressed", () => {
     expect(html).not.toMatch(/capture/i);
   });
 });
+
+describe("Overview (P2)", () => {
+  it("shows the version in plain words under the status card", () => {
+    const html = renderToStaticMarkup(<StatusRows rows={[]} version="0.9.85" onSection={() => {}} onOpenAutomations={() => {}} />);
+    expect(html).toContain("Whimbrel 0.9.85");
+    expect(html).toContain(">Status<");
+    expect(renderToStaticMarkup(<StatusRows rows={[]} onSection={() => {}} onOpenAutomations={() => {}} />)).not.toContain("rs-version");
+  });
+});

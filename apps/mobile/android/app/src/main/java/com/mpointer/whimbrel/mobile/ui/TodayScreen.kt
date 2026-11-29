@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mpointer.whimbrel.mobile.R
+import com.mpointer.whimbrel.mobile.update.InstallState
 import androidx.compose.ui.semantics.Role
 import com.mpointer.whimbrel.mobile.design.WButton
 import com.mpointer.whimbrel.mobile.design.WButtonKind
@@ -130,6 +132,10 @@ fun TodayScreen(
     startWithPrep: Boolean = false,
     update: com.mpointer.whimbrel.mobile.update.AvailableUpdate? = null,
     onDismissUpdate: () -> Unit = {},
+    /** The in-app install of [update]: where it stands, and the banner's Install and Allow. */
+    installState: com.mpointer.whimbrel.mobile.update.InstallState = com.mpointer.whimbrel.mobile.update.InstallState.Idle,
+    onInstallUpdate: () -> Unit = {},
+    onAllowInstall: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope() // Main: the models are main-thread only
@@ -149,7 +155,16 @@ fun TodayScreen(
     var refreshing by remember { mutableStateOf(false) }
     var briefExpanded by rememberSaveable { mutableStateOf(false) }
     var showPrep by rememberSaveable { mutableStateOf(startWithPrep) }
-    val now = System.currentTimeMillis()
+    // The clock moves "up next" and its relative time along (no store read, no sync needed): at least once a
+    // minute, sooner when the shown meeting stops counting as next.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            model.advance(now)
+            delay(TodayModel.tickMs(model.upNext.value?.startUnixMs, now))
+        }
+    }
     val hour = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour
     val greeting = when (ReadLogic.daypart(hour)) {
         "morning" -> R.string.greeting_morning
@@ -184,12 +199,29 @@ fun TodayScreen(
                     if (update != null) {
                         WCard(tint = LocalThemePalette.current.highlight) {
                             Text(stringResource(R.string.update_available, update.version), style = WTokens.TypeScale.subtitle.style())
-                            Muted(stringResource(R.string.update_available_detail))
-                            Row(horizontalArrangement = Arrangement.spacedBy(WTokens.Space.sm)) {
-                                WButton(stringResource(R.string.update_download), {
-                                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(update.apkUrl))) }
-                                }, kind = WButtonKind.Quiet)
-                                WButton(stringResource(R.string.update_not_now), onDismissUpdate, kind = WButtonKind.Quiet)
+                            val browser = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(update.apkUrl))) }; Unit }
+                            when (val st = installState) {
+                                is InstallState.Downloading -> Muted(
+                                    st.fraction?.let { stringResource(R.string.update_downloading_percent, (it * 100).toInt()) } ?: stringResource(R.string.update_downloading),
+                                )
+                                InstallState.NeedsPermission -> Muted(stringResource(R.string.update_needs_permission))
+                                InstallState.Ready -> Muted(stringResource(R.string.update_ready))
+                                InstallState.Failed -> Muted(stringResource(R.string.update_failed))
+                                InstallState.Idle -> Muted(stringResource(R.string.update_available_detail))
+                            }
+                            if (installState !is InstallState.Downloading) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(WTokens.Space.sm)) {
+                                    when (installState) {
+                                        InstallState.NeedsPermission -> WButton(stringResource(R.string.update_allow), onAllowInstall, kind = WButtonKind.Quiet)
+                                        InstallState.Failed -> WButton(stringResource(R.string.update_try_again), onInstallUpdate, kind = WButtonKind.Quiet)
+                                        else -> WButton(stringResource(R.string.update_install), onInstallUpdate, kind = WButtonKind.Quiet)
+                                    }
+                                    if (installState == InstallState.NeedsPermission || installState == InstallState.Failed) {
+                                        WButton(stringResource(R.string.update_browser), browser, kind = WButtonKind.Quiet)
+                                    } else {
+                                        WButton(stringResource(R.string.update_not_now), onDismissUpdate, kind = WButtonKind.Quiet)
+                                    }
+                                }
                             }
                         }
                     }

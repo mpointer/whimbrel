@@ -17,7 +17,8 @@ private struct SettingsRedesignHost: View {
     @EnvironmentObject var appState: AppState
     /// The Profile badge counts these.
     @ObservedObject var suggestions: ProfileSuggestionsModel
-    @State private var selection: SettingsSection? = .general
+    /// The window opens on Overview (P2): the status rows and the version first.
+    @State private var selection: SettingsSection? = .overview
     @State private var query = ""
     /// The row to scroll to once the chosen section's content is on screen.
     @State private var scrollTarget: String?
@@ -120,6 +121,9 @@ private struct SettingsRedesignHost: View {
     private var sections: some View {
         let highlighted = searchState.highlighted
         switch selection {
+        case .overview:
+            // The same page as the main window's Settings entry. Its rows set the pending section, which this window picks up.
+            StatusOverviewView(inSettingsWindow: true)
         case .general:
             GeneralSettingsRedesignView(openAISettings: { selection = .ai }, highlighted: highlighted)
         case .profile:

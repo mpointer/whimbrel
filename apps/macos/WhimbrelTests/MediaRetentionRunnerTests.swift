@@ -92,7 +92,7 @@ final class MediaRetentionRunnerTests: XCTestCase {
         tempDir = fm.temporaryDirectory.appendingPathComponent("MediaRetentionRunnerTests-\(UUID().uuidString)", isDirectory: true)
         media = tempDir.appendingPathComponent("media", isDirectory: true)
         try! fm.createDirectory(at: media, withIntermediateDirectories: true)
-        settings = MediaSettings(defaults: defaults)
+        settings = MediaSettings(defaults: defaults, existingInstall: true)
         settings.folderPath = media.path
         settings.neverDeleteAudio = false  // off by default; these tests exercise it on
         clock = Clock()
@@ -547,7 +547,9 @@ final class MediaRetentionRunnerTests: XCTestCase {
 
     /// Real ops, with an encoder stand-in that renames each `.caf` to `.m4a` and rewrites the paths.
     private func realRunner() -> MediaRetentionRunner {
-        var ops = MediaRetentionRunner.Ops.live(store)
+        // The delete is held to the app's folders; here those are this test's own.
+        let media = media!
+        var ops = MediaRetentionRunner.Ops.live(store, recordingsDir: recordings, mediaDir: { media })
         let store = store!
         ops.compress = { id, paths in
             var moves: [(old: String, new: String)] = []

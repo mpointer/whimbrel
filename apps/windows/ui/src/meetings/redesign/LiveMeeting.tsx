@@ -14,7 +14,7 @@ import { setLiveScreenShown, setLiveScreenTitle } from "../../shell/redesign/liv
 import { useRecording, type RecordingControls } from "../../shell/redesign/useRecording";
 import { WButton, WIcon, WLoadingState, WConsentBanner, WSpine, WSpineNow, WSpineStop, WTranscriptLine, WTranscriptView } from "../../system";
 import { LiveAlertsSection } from "../LiveAlertsSection";
-import { followsNewLines, liveClock, LIVE_POLL_MS } from "../liveTranscriptModel";
+import { followsNewLines, liveClock, LIVE_POLL_MS, pollLiveTranscript } from "../liveTranscriptModel";
 import { MeetingAskBar } from "../MeetingAskBar";
 import { disabledReason } from "../meetingAskModel";
 import { dismissNotice, liveNoticeShown, noticeText, useRecordingNotice } from "../recordingNotice";
@@ -103,11 +103,14 @@ export function LiveMeeting({ meetingId, readOnly: readOnlyGiven }: LiveMeetingP
   useEffect(() => {
     if (meetingId == null) return;
     let alive = true;
+    // What is shown, for the next poll to ask only for what is newer.
+    let held: LiveTranscriptView | null = null;
     const load = () =>
-      meetingLiveTranscript(meetingId).then(
+      pollLiveTranscript(meetingId, held, meetingLiveTranscript).then(
         (v) => {
-          if (!alive) return;
+          if (!alive || v === held) return;
           if (transcriptBox.current) follow.current = followsNewLines(transcriptBox.current);
+          held = v;
           setLive(v);
         },
         () => {},

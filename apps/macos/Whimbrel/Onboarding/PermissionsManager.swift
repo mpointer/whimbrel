@@ -27,6 +27,7 @@ final class PermissionsManager: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             self?.refresh()
+            self?.startPollingIfNeeded()
         }
         startPollingIfNeeded()
         refreshNotificationStatus()
@@ -64,14 +65,33 @@ final class PermissionsManager: ObservableObject {
     /// back doesn't always fire `didBecomeActiveNotification` promptly (seen in practice
     /// over remote-desktop sessions). Poll while anything is outstanding; stop once
     /// everything's granted so this doesn't cost anything at steady state (NFR-PRF-1).
-    private func startPollingIfNeeded() {
+    /// Every second for `fastPollWindow` after launch, a request or the app becoming active (when a
+    /// grant is likely), then every `slowPollInterval`: a permission someone chose not to grant no
+    /// longer wakes the main thread every second for the life of the app (perf review item 7).
+    func startPollingIfNeeded() {
         pollTimer?.invalidate()
+        pollTimer = nil
         guard !allGranted else { return }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        fastPollUntil = Date().addingTimeInterval(Self.fastPollWindow)
+        schedulePoll(every: Self.fastPollInterval)
+    }
+
+    static let fastPollInterval: TimeInterval = 1
+    static let fastPollWindow: TimeInterval = 120
+    static let slowPollInterval: TimeInterval = 30
+    private var fastPollUntil = Date.distantPast
+    private(set) var pollInterval: TimeInterval?
+
+    private func schedulePoll(every interval: TimeInterval) {
+        pollTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refresh()
             }
         }
+        timer.tolerance = interval / 10
+        pollTimer = timer
+        pollInterval = interval
     }
 
     var allGranted: Bool {
@@ -87,8 +107,11 @@ final class PermissionsManager: ObservableObject {
         if allGranted {
             pollTimer?.invalidate()
             pollTimer = nil
+            pollInterval = nil
         } else if pollTimer == nil {
             startPollingIfNeeded()
+        } else if pollInterval == Self.fastPollInterval, Date() >= fastPollUntil {
+            schedulePoll(every: Self.slowPollInterval)
         }
     }
 
@@ -112,6 +135,8 @@ final class PermissionsManager: ObservableObject {
     }
 
     func request(_ kind: PermissionKind) {
+        // A grant usually follows a request within the next minute or two.
+        startPollingIfNeeded()
         switch kind {
         case .screenRecording:
             _ = CGRequestScreenCaptureAccess()

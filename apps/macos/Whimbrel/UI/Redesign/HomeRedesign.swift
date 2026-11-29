@@ -197,7 +197,7 @@ enum HomeRedesignAdapter {
             meetings: meetings.map {
                 WHomeMeeting(
                     id: heldId($0.id), kind: .past, time: MeetingRowText.time($0.startUnixMs), title: $0.title, attendees: $0.attendees,
-                    gist: $0.summaryTldr?.split(separator: "\n").first.map(String.init), openTitle: String(localized: "Open"))
+                    gist: $0.summaryTldr.map { WNoteMarkdown.firstLine($0) }.flatMap { $0.isEmpty ? nil : $0 }, openTitle: String(localized: "Open"))
             })
     }
 
@@ -214,8 +214,11 @@ enum HomeRedesignAdapter {
         var heroEventId: String?
         // The meeting the live hero shows. The ruled time line skips it, so it is not listed twice (richer skins row 6).
         var heroHeldId: Int64?
+        // The live meeting, when the line still lists it (every skin but ruled): it is counted once, not as the hero too.
+        var liveId: Int64?
         switch content.hero {
         case .live(let id):
+            liveId = id
             if elements.timeline == .ruled { heroHeldId = id }
             m.hero = .live(title: content.recentMeetings.first { $0.id == id }?.title ?? "", elapsedSeconds: elapsedSeconds)
         case .upcoming:
@@ -251,6 +254,7 @@ enum HomeRedesignAdapter {
         // below the now marker, newest first.
         struct Item { let start: Date; let stop: WHomeStop }
         var later: [Item] = [], earlier: [Item] = []
+        var liveOnLine = false
         for entry in TodayRows.timeline(content, now: now) {
             switch entry.kind {
             case .event(let event):
@@ -263,8 +267,9 @@ enum HomeRedesignAdapter {
                     startTitle: content.activeMeetingId == nil ? String(localized: "Start") : nil))))
             case .held(let id):
                 if id == heroHeldId { continue }
+                if id == liveId { liveOnLine = true }
                 let meeting = content.recentMeetings.first { $0.id == id }
-                let gist = content.processingMeetingId == id ? String(localized: "Transcribing…") : meeting?.summaryTldr?.split(separator: "\n").first.map(String.init)
+                let gist = content.processingMeetingId == id ? String(localized: "Transcribing…") : meeting?.summaryTldr.map { WNoteMarkdown.firstLine($0) }.flatMap { $0.isEmpty ? nil : $0 }
                 earlier.append(Item(start: entry.start, stop: .meeting(WHomeMeeting(
                     id: heldId(id), kind: .past, time: entry.model.startText, timeRange: entry.model.timeRange, title: entry.model.title,
                     attendees: meeting?.attendees ?? [], gist: gist, openTitle: String(localized: "Open")))))
@@ -279,15 +284,17 @@ enum HomeRedesignAdapter {
         stops.append(.now(time: MeetingRowText.time(now), label: nowLabel(memory)))
         if let notice = notice(memory) { stops.append(.notice(notice)) }
         stops += earlier.map(\.stop)
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
-        let weekAgo = calendar.date(byAdding: .day, value: -7, to: today) ?? yesterday
-        if let h = history(id: "yesterday", title: String(localized: "Yesterday"), from: yesterday, to: today, content: content) { stops.append(.history(h)) }
-        if let h = history(id: "lastWeek", title: String(localized: "Earlier"), from: weekAgo, to: yesterday, content: content) { stops.append(.history(h)) }
         m.timeline = stops
 
-        // Below the line
+        // Below the line: Coming up first, so the next days are never pushed out of view; Recent, by day, last.
+        let comingUp = comingUpRows(content, now: now)
+        if !comingUp.isEmpty {
+            // Owner decision: on a busy day Coming up is one line that opens, so Today's own meetings keep the space.
+            let summary = todayMeetingCount(m, liveOnLine: liveOnLine) >= busyDayMeetings
+                ? String(localized: "\(comingUp.count) meetings in the next 4 days", comment: "One line on a busy Today for the collapsed Coming up section. The placeholder is the number of meetings.")
+                : nil
+            m.sections.append(WHomeSection(kind: .week, title: String(localized: "Coming up", comment: "Section on Today: the meetings of the next few days."), rows: comingUp, summary: summary))
+        }
         if content.pendingApprovalCount > 0 {
             m.sections.append(WHomeSection(kind: .approvals, title: String(localized: "Needs your decision"), rows: [
                 WHomeRow(id: "approvals", title: String(localized: "\(content.pendingApprovalCount) pending approvals"), actionTitle: String(localized: "Review"))]))
@@ -311,14 +318,66 @@ enum HomeRedesignAdapter {
                 WHomeRow(id: "recap", title: message, actionTitle: retry ? String(localized: "Try again") : nil)]))
         case .none: break
         }
-        var week: [WHomeRow] = []
-        for day in TodayRows.upcomingDays(content, expanded: true) {
+        let recent = recentRows(content, now: now)
+        if !recent.isEmpty {
+            m.sections.append(WHomeSection(kind: .recent, title: String(localized: "Recent"), rows: recent))
+        }
+        return m
+    }
+
+    /// How many days "Coming up" covers, today included: today's meetings are in the line, the next four here.
+    static let comingUpDays = 5
+
+    /// From this many meetings today, Coming up starts collapsed to one line.
+    static let busyDayMeetings = 4
+
+    /// Today's meetings on the page: the hero and the meetings on the line, each once. `liveOnLine`: the live hero's
+    /// meeting is also a stop on the line (skins other than ruled keep it there), so the hero adds nothing more.
+    static func todayMeetingCount(_ m: WHomeModel, liveOnLine: Bool = false) -> Int {
+        let onLine = m.timeline.filter { if case .meeting = $0 { return true } else { return false } }.count
+        switch m.hero {
+        case .next: return onLine + 1
+        case .live: return liveOnLine ? onLine : onLine + 1
+        default: return onLine
+        }
+    }
+
+    /// "Coming up": the meetings of the days after today within `comingUpDays`, each day under its heading.
+    static func comingUpRows(_ content: TodayContent, now: Date, calendar: Calendar = .current) -> [WHomeRow] {
+        let today = calendar.startOfDay(for: now)
+        guard let end = calendar.date(byAdding: .day, value: comingUpDays, to: today) else { return [] }
+        var rows: [WHomeRow] = []
+        for day in TodayRows.upcomingDays(content, expanded: true, calendar: calendar) where day.id > today && day.id < end {
             for (i, row) in day.rows.enumerated() {
-                week.append(WHomeRow(id: row.id, time: row.timeText, title: row.title, detail: row.invited.isEmpty ? nil : row.invited, heading: i == 0 ? day.heading : nil))
+                rows.append(WHomeRow(id: row.id, time: row.timeText, title: row.title, detail: row.invited.isEmpty ? nil : row.invited, heading: i == 0 ? day.heading : nil))
             }
         }
-        if !week.isEmpty { m.sections.append(WHomeSection(kind: .week, title: String(localized: "Upcoming"), rows: week)) }
-        return m
+        return rows
+    }
+
+    /// "Recent": the meetings before today, newest first, each day under its heading ("Yesterday", "Tue, Nov 24"), each with
+    /// its first summary line and Open. The first row of a day carries the anchor the sidebar's Thread list scrolls to.
+    static func recentRows(_ content: TodayContent, now: Date, calendar: Calendar = .current) -> [WHomeRow] {
+        let today = calendar.startOfDay(for: now)
+        let todayMs = Int64(today.timeIntervalSince1970 * 1000)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let past = content.recentMeetings.filter { $0.startUnixMs < todayMs }.sorted { $0.startUnixMs > $1.startUnixMs }
+        var rows: [WHomeRow] = []
+        var lastDay: Date?
+        for meeting in past {
+            let start = Date(timeIntervalSince1970: Double(meeting.startUnixMs) / 1000)
+            let day = calendar.startOfDay(for: start)
+            let first = day != lastDay
+            lastDay = day
+            let heading = day == yesterday ? String(localized: "Yesterday") : day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            let gist = meeting.summaryTldr.map { WNoteMarkdown.firstLine($0) }.flatMap { $0.isEmpty ? nil : $0 }
+            rows.append(WHomeRow(
+                id: heldId(meeting.id), time: MeetingRowText.time(meeting.startUnixMs), title: meeting.title, detail: gist,
+                actionTitle: String(localized: "Open"),
+                actionName: String(localized: "Open \(meeting.title)"),
+                heading: first ? heading : nil, anchor: first ? "day-\(Int64(day.timeIntervalSince1970))" : nil))
+        }
+        return rows
     }
 
     // MARK: Filter
@@ -350,6 +409,7 @@ struct TodayHomeRedesignView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.homeBridge) private var bridge
     @Environment(\.homeScroll) private var scroll
+    @Environment(\.findBridge) private var findBridge
     let content: TodayContent
     let actions: TodayActions
     let live: AnyView?
@@ -380,9 +440,8 @@ struct TodayHomeRedesignView: View {
             VStack(spacing: 0) {
                 // The skin's header image and badge (not while a meeting records: the live screen takes Home's place).
                 if live == nil { SkinHomeImagesView() }
-                // Ask on Today answers here, directly under the shell's Ask bar (`TodayAnswerArea`; empty until asked).
-                TodayAnswerArea(model: appState.todayAnswer)
-                if let live { live } else { WHomeView(model: model, actions: wiring(), scroll: scroll) { EmptyView() } }
+                // Ask on Today is the bar pinned at Home's foot: a question opens in Conversations.
+                if let live { live } else { WHomeView(model: withAsk(model), actions: wiring(), scroll: scroll, askFocus: appState.homeAskFocus) { EmptyView() } }
             }
                 .redesignThemed()
                 .onAppear {
@@ -393,8 +452,18 @@ struct TodayHomeRedesignView: View {
         }
     }
 
+    /// Home with its pinned Ask bar: a field when Ask can run, a button into setup when it cannot.
+    private func withAsk(_ model: WHomeModel) -> WHomeModel {
+        var m = model
+        m.pinnedAsk = HomeRedesignAdapter.ask(appState)
+        return m
+    }
+
     private func wiring() -> WHomeActions {
         var a = WHomeActions()
+        // The People, Apps and Dates chips showing above Home carry into the conversation, as the header's Ask does.
+        a.ask = { question in appState.startConversation(scope: .everything, question: question, filter: findBridge?.filter) }
+        a.setUpAsk = actions.openSettings
         a.startMeeting = { id in
             if let eventId = HomeRedesignAdapter.parseEvent(id), let event = content.upcoming.first(where: { $0.id == eventId }) { actions.startMeeting(event) }
         }
@@ -413,6 +482,7 @@ struct TodayHomeRedesignView: View {
             case .threads: if let n = Int64(id) { actions.openThread(n) }
             case .recap: actions.generateDigest()
             case .week: break
+            case .recent: if let held = HomeRedesignAdapter.parseHeld(id) { actions.openMeeting(held) }
             }
         }
         a.retry = {}

@@ -3,6 +3,8 @@ You are summarizing a meeting by blending the user's rough notes with the transc
 
 "title" names the meeting's main topic in 3 to 6 words, like a calendar event title (e.g. "Q3 roadmap review"), not a sentence.
 
+"tldr" is the summary, written as Markdown inside the JSON string, like a well-structured meeting note: a short "## " heading for each topic, then "- " bullets under it, with indented "  - " bullets for detail. Write each line break as \n. Keep numbers, names and dates inline in the bullets. Use no bold, tables or HTML. Do not repeat the decisions, action items or open questions in it. Keep it short, about one paragraph's worth (under 150 words), usually one to four topics.
+
 "action_items" lists EVERY commitment, request and follow-up that comes up, including small ones ("I'll send that over", "can you check on it", "let's circle back"). Each is an object: "owner" is who will do it, named as in the transcript's speaker labels (or its Invitees line, if there is one), or null when unclear; "task" is what is to be done; "due" is when, in the speakers' words, or null; "quote" is the short wording from the transcript that shows it. Do not invent owners or dates.
 
 User's notes:

@@ -13,7 +13,7 @@ use super::entities::{
 };
 use super::schema::PRUNE_DIRTY_KEY;
 use crate::calendar_flags::{calendar_not_removed, CALENDAR_NOT_REMOVED};
-use crate::{embedding_to_json, Store, EMBEDDING_DIM};
+use crate::{embedding_to_blob, Store, EMBEDDING_DIM};
 
 const TEXT_CHARS: usize = 2000;
 const VEC_SAMPLE: usize = 200; // ponytail: mean over first 200 member vectors; sample if too coarse
@@ -409,7 +409,7 @@ impl<'a> Ctx<'a> {
 fn put_vec(conn: &Connection, sid: i64, v: &[f32]) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO topic_source_vec (rowid, embedding) VALUES (?1, ?2)",
-        params![sid, embedding_to_json(v)],
+        params![sid, embedding_to_blob(v)],
     )?;
     Ok(())
 }

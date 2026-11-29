@@ -24,7 +24,8 @@ use crate::SyncEngineError;
 
 const CLAIM_BATCH: i64 = 100;
 /// ponytail: `sync_content` runs under the 30s `SYNC_TIMEOUT` on Swift's serial
-/// `accessQueue`, and every delivered row is one Turso round trip, so one pass is capped
+/// `accessQueue`, and every delivered row was one Turso round trip (now one per chunk of up to
+/// `WRITE_CHUNK_ROWS`, plus local work per row), so one pass is capped
 /// well inside that budget and any remainder drains on the next sync tick. Upgrade path:
 /// a dedicated background dispatcher off `accessQueue` if a backlog is ever seen to lag.
 const MAX_ROWS_PER_PASS: usize = 100;
@@ -146,6 +147,7 @@ pub(crate) async fn dispatch_outbox_until(
     let mut compaction = CompactionBudget::default();
     // ponytail: per-pass batching can leak one stale row per entity when SYNC_TIMEOUT hits mid-pass; upgrade path: delete before acknowledging
     let mut tags: Vec<String> = Vec::new();
+    let mut ready: Vec<Ready> = Vec::new();
 
     while processed < MAX_ROWS_PER_PASS && !past() {
         let batch = store
@@ -285,92 +287,217 @@ pub(crate) async fn dispatch_outbox_until(
             } else {
                 None
             };
-            match write_sync_row(
-                conn,
-                group_key,
-                &op,
-                tag.as_deref(),
-                kind.as_deref(),
-                slice.as_deref(),
-                now_unix_ms,
-            )
-            .await
-            {
-                Ok((receipt, tagged, kind_tagged, slice_tagged)) => {
-                    // The relay has no `kind_tag`: the rest of the pass goes without it.
-                    if kind.is_some() && !kind_tagged {
-                        kind_on = false;
-                    }
-                    // The relay has no `slice_tag`: the rest of the pass goes without it.
-                    if slice.is_some() && !slice_tagged {
-                        slice_on = false;
-                    }
-                    #[cfg(test)]
-                    if let Some(key) = FORGET_SEED_DURING_WRITE.with(|c| c.borrow_mut().take()) {
-                        store.forget_seed_topic(&key).map_err(query_error)?;
-                    }
-                    // Acknowledged before the batched DELETE (spec D8.2).
-                    store
-                        .acknowledge_outbox_operation(
-                            &op.operation_id,
-                            &worker_id,
-                            &receipt,
-                            now_unix_ms,
-                        )
-                        .map_err(query_error)?;
-                    summary.delivered += 1;
-                    // Forgotten while it was being written (past the cancel and the check above): its row goes too.
-                    // A local error here never stops the pass; the op stays delivered and the send-time check
-                    // still keeps later versions off the relay.
-                    if let Err(e) = store.take_delivery_if_forgotten(&op, now_unix_ms) {
-                        eprintln!("[sync] a row delivered after a client delete is not yet recorded for cleanup: {e}");
-                    }
-                    // So forgetting the meeting deletes this row, even when the forget came while it was
-                    // in flight (the recorder's cleanup finds it next round).
-                    if let Some(meeting_id) = op_meeting_id(&op) {
-                        store
-                            .record_pushed_meeting_row(meeting_id, op.local_seq, &op.row_type)
-                            .map_err(query_error)?;
-                    }
-                    match tag {
-                        Some(t) if tagged => {
-                            if !tags.contains(&t) {
-                                tags.push(t);
-                            }
-                            if tags.len() >= 50 {
-                                compaction.compact(conn, device_id, &tags).await;
-                                tags.clear();
-                            }
-                        }
-                        // The relay has no `entity_tag`: the rest of the pass goes untagged.
-                        Some(_) => epoch = None,
-                        None => {}
-                    }
-                }
-                Err(error) => {
-                    // ponytail: every relay error is retried with backoff — `SyncEngineError`
-                    // has no auth variant, so an expired Turso token backs off (max 1h)
-                    // instead of parking the row as `blocked`. Upgrade: map libsql's
-                    // 401/403 to `NeedsAuthentication` once its error type exposes status.
-                    let message = error.to_string();
-                    store
-                        .release_outbox_after_failure(
-                            &op.operation_id,
-                            &worker_id,
-                            DeliveryFailureClass::Retryable,
-                            "relay_write",
-                            &message[..message.len().min(200)],
-                            Some(now_unix_ms + backoff_ms(op.attempts)),
-                            now_unix_ms,
-                        )
-                        .map_err(query_error)?;
-                    summary.failed += 1;
-                }
-            }
+            ready.push(Ready { op, tag, kind, slice });
         }
+        // The batch's rows go to the relay together (perf review item 11), before the next claim.
+        let mut pass = Pass {
+            worker_id: &worker_id,
+            device_id,
+            now_unix_ms,
+            kind_on: &mut kind_on,
+            slice_on: &mut slice_on,
+            epoch: &mut epoch,
+            tags: &mut tags,
+            compaction: &mut compaction,
+            summary: &mut summary,
+        };
+        write_ready(conn, group_key, store, std::mem::take(&mut ready), &mut pass).await?;
     }
     compaction.compact(conn, device_id, &tags).await;
     Ok(summary)
+}
+
+/// Most rows in one relay INSERT, the same as the legacy push's chunks.
+const WRITE_CHUNK_ROWS: usize = 50;
+/// Most sealed bytes (about) in one relay INSERT; a larger row (an image chunk) goes alone.
+const WRITE_CHUNK_BYTES: usize = 1024 * 1024;
+
+/// A claimed op that passed every gate, with its tags, waiting for its relay write.
+struct Ready {
+    op: ClaimedOutboxOperation,
+    tag: Option<String>,
+    kind: Option<String>,
+    slice: Option<String>,
+}
+
+/// What a pass's writes update.
+struct Pass<'a> {
+    worker_id: &'a str,
+    device_id: &'a str,
+    now_unix_ms: i64,
+    kind_on: &'a mut bool,
+    slice_on: &'a mut bool,
+    epoch: &'a mut Option<String>,
+    tags: &'a mut Vec<String>,
+    compaction: &'a mut CompactionBudget,
+    summary: &'a mut OutboxDispatchSummary,
+}
+
+/// Writes `ready` in multi-row INSERTs of at most [`WRITE_CHUNK_ROWS`] rows and about
+/// [`WRITE_CHUNK_BYTES`]. A chunk the relay refuses is written again one row at a time, so one
+/// bad row fails only itself, as when every row was its own request.
+async fn write_ready(
+    conn: &Connection,
+    group_key: &GroupKey,
+    store: &Store,
+    ready: Vec<Ready>,
+    pass: &mut Pass<'_>,
+) -> Result<(), SyncEngineError> {
+    let mut chunk: Vec<Ready> = Vec::new();
+    let mut chunk_bytes = 0usize;
+    for r in ready {
+        let bytes = r.op.payload_json.len() * 4 / 3;
+        let other_device = chunk.first().is_some_and(|c| c.op.device_id != r.op.device_id);
+        if !chunk.is_empty()
+            && (chunk.len() >= WRITE_CHUNK_ROWS || chunk_bytes + bytes > WRITE_CHUNK_BYTES || other_device)
+        {
+            write_chunk(conn, group_key, store, std::mem::take(&mut chunk), pass).await?;
+            chunk_bytes = 0;
+        }
+        chunk_bytes += bytes;
+        chunk.push(r);
+    }
+    if !chunk.is_empty() {
+        write_chunk(conn, group_key, store, chunk, pass).await?;
+    }
+    Ok(())
+}
+
+/// One multi-row INSERT of `chunk` (all one device's), then each row's acknowledgement; on a refused
+/// INSERT of several rows, each row alone.
+async fn write_chunk(
+    conn: &Connection,
+    group_key: &GroupKey,
+    store: &Store,
+    chunk: Vec<Ready>,
+    pass: &mut Pass<'_>,
+) -> Result<(), SyncEngineError> {
+    if chunk.len() > 1 {
+        let rows: Vec<_> = chunk
+            .iter()
+            .map(|r| {
+                let aad = content_row_aad(&r.op.device_id, r.op.local_seq, &r.op.row_type);
+                let ciphertext = STANDARD.encode(sync::encrypt_payload(group_key, r.op.payload_json.as_bytes(), &aad));
+                (r.op.local_seq, r.op.row_type.as_str(), ciphertext, r.tag.clone(), r.kind.clone(), r.slice.clone())
+            })
+            .collect();
+        let (mut with_entity, mut with_kind, mut with_slice) = (
+            chunk.iter().any(|r| r.tag.is_some()),
+            chunk.iter().any(|r| r.kind.is_some()),
+            chunk.iter().any(|r| r.slice.is_some()),
+        );
+        let device_id = chunk[0].op.device_id.clone();
+        #[cfg(test)]
+        RELAY_INSERTS.with(|c| c.set(c.get() + 1));
+        let written = insert_with_tag_fallback(
+            conn,
+            &device_id,
+            pass.now_unix_ms,
+            &rows,
+            &mut with_entity,
+            &mut with_kind,
+            &mut with_slice,
+        )
+        .await;
+        if written.is_ok() {
+            for r in chunk {
+                let receipt = format!("sync_row:{}:{}:{}", r.op.device_id, r.op.local_seq, r.op.row_type);
+                let flags = (r.tag.is_some() && with_entity, r.kind.is_some() && with_kind, r.slice.is_some() && with_slice);
+                delivered(conn, store, r, receipt, flags, pass).await?;
+            }
+            return Ok(());
+        }
+    }
+    for r in chunk {
+        match write_sync_row(conn, group_key, &r.op, r.tag.as_deref(), r.kind.as_deref(), r.slice.as_deref(), pass.now_unix_ms).await {
+            Ok((receipt, tagged, kind_tagged, slice_tagged)) => {
+                delivered(conn, store, r, receipt, (tagged, kind_tagged, slice_tagged), pass).await?
+            }
+            Err(error) => {
+                // ponytail: every relay error is retried with backoff — `SyncEngineError`
+                // has no auth variant, so an expired Turso token backs off (max 1h)
+                // instead of parking the row as `blocked`. Upgrade: map libsql's
+                // 401/403 to `NeedsAuthentication` once its error type exposes status.
+                let message = error.to_string();
+                store
+                    .release_outbox_after_failure(
+                        &r.op.operation_id,
+                        pass.worker_id,
+                        DeliveryFailureClass::Retryable,
+                        "relay_write",
+                        &message[..message.len().min(200)],
+                        Some(pass.now_unix_ms + backoff_ms(r.op.attempts)),
+                        pass.now_unix_ms,
+                    )
+                    .map_err(query_error)?;
+                pass.summary.failed += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// After `r`'s row is on the relay: `(tagged, kind_tagged, slice_tagged)` say which tags went with it.
+async fn delivered(
+    conn: &Connection,
+    store: &Store,
+    r: Ready,
+    receipt: String,
+    (tagged, kind_tagged, slice_tagged): (bool, bool, bool),
+    pass: &mut Pass<'_>,
+) -> Result<(), SyncEngineError> {
+    let Ready { op, tag, kind, slice } = r;
+    // The relay has no `kind_tag`: the rest of the pass goes without it.
+    if kind.is_some() && !kind_tagged {
+        *pass.kind_on = false;
+    }
+    // The relay has no `slice_tag`: the rest of the pass goes without it.
+    if slice.is_some() && !slice_tagged {
+        *pass.slice_on = false;
+    }
+    #[cfg(test)]
+    if let Some(key) = FORGET_SEED_DURING_WRITE.with(|c| c.borrow_mut().take()) {
+        store.forget_seed_topic(&key).map_err(query_error)?;
+    }
+    // Acknowledged before the batched DELETE (spec D8.2).
+    store
+        .acknowledge_outbox_operation(&op.operation_id, pass.worker_id, &receipt, pass.now_unix_ms)
+        .map_err(query_error)?;
+    pass.summary.delivered += 1;
+    // Forgotten while it was being written (past the cancel and the check above): its row goes too.
+    // A local error here never stops the pass; the op stays delivered and the send-time check
+    // still keeps later versions off the relay.
+    if let Err(e) = store.take_delivery_if_forgotten(&op, pass.now_unix_ms) {
+        eprintln!("[sync] a row delivered after a client delete is not yet recorded for cleanup: {e}");
+    }
+    // So forgetting the meeting deletes this row, even when the forget came while it was
+    // in flight (the recorder's cleanup finds it next round).
+    if let Some(meeting_id) = op_meeting_id(&op) {
+        store
+            .record_pushed_meeting_row(meeting_id, op.local_seq, &op.row_type)
+            .map_err(query_error)?;
+    }
+    match tag {
+        Some(t) if tagged => {
+            if !pass.tags.contains(&t) {
+                pass.tags.push(t);
+            }
+            if pass.tags.len() >= 50 {
+                pass.compaction.compact(conn, pass.device_id, pass.tags).await;
+                pass.tags.clear();
+            }
+        }
+        // The relay has no `entity_tag`: the rest of the pass goes untagged.
+        Some(_) => *pass.epoch = None,
+        None => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: how many relay INSERT statements the outbox has sent on this thread.
+    static RELAY_INSERTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -487,6 +614,8 @@ async fn write_sync_row(
     )];
     let (mut with_entity, mut with_kind, mut with_slice) =
         (tag.is_some(), kind_tag.is_some(), slice_tag.is_some());
+    #[cfg(test)]
+    RELAY_INSERTS.with(|c| c.set(c.get() + 1));
     insert_with_tag_fallback(
         conn,
         &op.device_id,
@@ -1224,6 +1353,45 @@ mod tests {
     /// Two devices' edits a clock tick apart, so the later one is strictly newer.
     fn tick() {
         std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+
+    /// Perf review item 11: a pass's rows go to the relay in one INSERT, not one per row.
+    #[tokio::test]
+    async fn a_pass_writes_its_rows_in_one_insert() {
+        use crate::content::ROW_TYPE_PERSON;
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (store_a, _) = own_store("device-a");
+        for i in 0..5 {
+            store_a.upsert_person(&format!("p{i}@x.com"), &format!("P{i}"), None).unwrap();
+        }
+        RELAY_INSERTS.with(|c| c.set(0));
+        let summary = dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0()).await.unwrap();
+        assert_eq!(summary.failed, 0, "{summary:?}");
+        assert!(summary.delivered >= 5, "{summary:?}");
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_PERSON).await, 5);
+        assert_eq!(RELAY_INSERTS.with(|c| c.get()), 1, "one INSERT for {} rows", summary.delivered);
+    }
+
+    /// A chunk the relay refuses is written row by row: only the bad row fails, and it backs off.
+    #[tokio::test]
+    async fn a_refused_chunk_fails_only_its_bad_row() {
+        use crate::content::ROW_TYPE_PERSON;
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (store_a, _) = own_store("device-a");
+        for i in 0..4 {
+            store_a.upsert_person(&format!("p{i}@x.com"), &format!("P{i}"), None).unwrap();
+        }
+        store_a.upsert_person("big@x.com", &"B".repeat(4000), None).unwrap();
+        conn.execute(
+            "CREATE TRIGGER too_big BEFORE INSERT ON sync_row WHEN length(NEW.ciphertext) > 4000 \
+             BEGIN SELECT RAISE(ABORT, 'row too large'); END",
+            (),
+        )
+        .await
+        .unwrap();
+        let summary = dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0()).await.unwrap();
+        assert_eq!(summary.failed, 1, "{summary:?}");
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_PERSON).await, 4);
     }
 
     async fn relay_and_store() -> (tempfile::TempDir, Connection, GroupKey) {

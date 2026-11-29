@@ -25,6 +25,18 @@ pub extern "C" fn whimbrel_store_space_json(handle: *mut StoreHandle) -> *mut c_
     }
 }
 
+/// Whether the open database has enough free pages to be worth compacting (`api::storage::worth_compacting`),
+/// read without taking any lock beyond the store's own: the shells' hourly idle check asks this first, so a
+/// store with nothing to give back never queues a compaction. False on a null handle or a database error.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_store_worth_compacting(handle: *mut StoreHandle) -> bool {
+    if handle.is_null() {
+        return false;
+    }
+    let store = unsafe { &(*handle).0 };
+    store.db_space().is_ok_and(|s| api::storage::worth_compacting(&s))
+}
+
 /// Compacts the database when `api::storage::decide` says so. `volume_free_bytes` is the free
 /// space on the volume holding the database (the app measures it). `forced` is the user's
 /// "Compact now": it skips the worth-it rule, not the disk rule. Returns

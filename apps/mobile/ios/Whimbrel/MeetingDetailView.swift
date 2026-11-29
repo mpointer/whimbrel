@@ -107,7 +107,7 @@ struct MeetingDetailView: View {
             VStack(alignment: .leading, spacing: WTokens.Space.lg) {
                 legend
                 if let tldr = meeting.summaryTldr {
-                    section("TL;DR") { WNoteBlock(kind: .paragraph, author: .whimbrel, text: tldr) }
+                    section("TL;DR") { WNoteBlock(kind: .paragraph, author: .whimbrel, text: PhoneSummaryText.plain(tldr)) }
                 }
                 if !meeting.summaryDecisions.isEmpty { bullets(String(localized: "Decisions"), meeting.summaryDecisions) }
                 if !actions.isEmpty {

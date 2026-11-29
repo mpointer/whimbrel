@@ -65,6 +65,8 @@ final class SkinMatrixTests: XCTestCase {
     /// The full sweep (every palette at every width) only with WHIMBREL_FULL_MATRIX=1 (pass TEST_RUNNER_WHIMBREL_FULL_MATRIX=1).
     private var fullMatrix: Bool { ProcessInfo.processInfo.environment["WHIMBREL_FULL_MATRIX"] == "1" }
     private let contents = [TodayContent.sample, .worstCase, .empty]
+    /// The name of each of `contents`, for a failure message.
+    private let contentNames = ["sample", "worst case", "empty"]
 
     /// The real Home (`WHomeView`, the model the Home screen draws) for `content`, under the skin and palette in force.
     private func home(_ content: TodayContent) -> some View {
@@ -77,17 +79,20 @@ final class SkinMatrixTests: XCTestCase {
 
     private func renderedWidth<V: View>(_ view: V, proposing width: CGFloat, dark: Bool) -> CGFloat {
         let box = WidthBox()
-        let probe = view
-            .fixedSize(horizontal: false, vertical: true)
-            .background(GeometryReader { Color.clear.preference(key: WidthKey.self, value: $0.size.width) })
-            .frame(width: width, alignment: .leading)
-            .onPreferenceChange(WidthKey.self) { box.width = $0 }
-        let host = NSHostingView(rootView: probe)
-        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.frame = CGRect(x: 0, y: 0, width: width, height: 6000)
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        host.layoutSubtreeIfNeeded()
+        // Each probe's hosting view is released before the next: the matrix renders Home hundreds of times in one process.
+        autoreleasepool {
+            let probe = view
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { Color.clear.preference(key: WidthKey.self, value: $0.size.width) })
+                .frame(width: width, alignment: .leading)
+                .onPreferenceChange(WidthKey.self) { box.width = $0 }
+            let host = NSHostingView(rootView: probe)
+            host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            host.frame = CGRect(x: 0, y: 0, width: width, height: 6000)
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            host.layoutSubtreeIfNeeded()
+        }
         return box.width
     }
 
@@ -104,10 +109,10 @@ final class SkinMatrixTests: XCTestCase {
         var cells = 0
         func check(_ skin: Skin, _ palette: Theme, dark: Bool, width: CGFloat) {
             SkinStore.shared.withOverride(skin: skin, paletteId: palette.id) {
-                for content in contents {
+                for (n, content) in contents.enumerated() {
                     let measured = renderedWidth(home(content), proposing: width, dark: dark)
                     XCTAssertGreaterThan(measured, 0, "the probe measured nothing")
-                    XCTAssertLessThanOrEqual(measured, width + 0.5, "\(skin.id)/\(palette.id) \(dark ? "dark" : "light") at \(width)")
+                    XCTAssertLessThanOrEqual(measured, width + 0.5, "\(skin.id)/\(palette.id) \(dark ? "dark" : "light") at \(width) (\(contentNames[n]))")
                     cells += 1
                 }
             }
@@ -245,10 +250,10 @@ final class SkinMatrixTests: XCTestCase {
             let palette = try XCTUnwrap(all.first { $0.skin.id == skin.id }).palette
             SkinStore.shared.withOverride(skin: stressed, paletteId: palette.id) {
                 for width in widths {
-                    for content in contents {
+                    for (n, content) in contents.enumerated() {
                         let measured = renderedWidth(home(content), proposing: width, dark: false)
                         XCTAssertGreaterThan(measured, 0, "the probe measured nothing")
-                        XCTAssertLessThanOrEqual(measured, width + 0.5, "\(skin.id) with the longest voice at \(width)")
+                        XCTAssertLessThanOrEqual(measured, width + 0.5, "\(skin.id) with the longest voice at \(width) (\(contentNames[n]))")
                         cells += 1
                     }
                 }

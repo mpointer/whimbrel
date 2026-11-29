@@ -40,6 +40,8 @@ export interface HeaderRowProps {
   focusTick?: number;
   /** Screen 6: where an Ask from this section goes. True when the section answered it (on Today, in a conversation); false goes to the Find page. */
   onAsk?: (query: string, shown: RoutePreviewView | null, filtered: boolean) => boolean;
+  /** Home (P1): its pinned Ask bar is the one Ask, so the field drops its Ctrl+K keycap and the Ask control beside it. */
+  homeAsk?: boolean;
 }
 
 export function HeaderRow(p: HeaderRowProps) {
@@ -120,11 +122,12 @@ export function HeaderRow(p: HeaderRowProps) {
             inputRef={p.inputRef}
             label={t("Search your work memory")}
             placeholder={p.placeholder}
-            hint="Ctrl+K"
+            hint={p.homeAsk ? undefined : "Ctrl+K"}
             submitLabel={t("Search")}
             describedBy={filtered ? "th-filter-summary" : undefined}
             secondary={
-              header.findShown ? undefined : (
+              // The Find page asks no questions itself any more (P1): the header's Ask is the one Ask there too, except on Today.
+              p.homeAsk ? undefined : (
                 <span className="w-shell-ask">
                   <WButton
                     icon="spark"

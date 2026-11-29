@@ -31,7 +31,7 @@ final class RecordingCheckInPanelController: ObservableObject {
         self.onStop = onStop
         countdownTimer?.invalidate()
         // `.common` mode keeps the countdown ticking during menu tracking and drags.
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        let timer = Timer.coalescedTimer(timeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         RunLoop.main.add(timer, forMode: .common)

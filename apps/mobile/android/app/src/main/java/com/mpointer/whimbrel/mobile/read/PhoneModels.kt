@@ -20,6 +20,37 @@ data class PhoneMeetingCopy(
     val title: String,
 )
 
+/**
+ * A summary written as headings and bullets (Markdown), read as plain lines for a screen that draws one paragraph of
+ * text. A heading is its own line with a blank line before it, a bullet starts with a bullet sign and nests two spaces a
+ * level, and bold and code marks are dropped. A summary with none of these comes out as it went in.
+ */
+fun plainSummary(text: String): String {
+    val out = mutableListOf<String>()
+    fun marks(t: String) = t.replace("**", "").replace("__", "").replace("`", "")
+    for (raw in text.replace("\r\n", "\n").split("\n")) {
+        val expanded = raw.replace("\t", "  ")
+        val indent = expanded.takeWhile { it == ' ' }.length
+        val body = expanded.trim()
+        if (body.isEmpty()) {
+            if (out.isNotEmpty() && out.last().isNotEmpty()) out.add("")
+            continue
+        }
+        val hashes = body.takeWhile { it == '#' }.length
+        val afterHashes = body.drop(hashes)
+        if (hashes in 1..6 && afterHashes.startsWith(" ") && afterHashes.isNotBlank()) {
+            if (out.isNotEmpty() && out.last().isNotEmpty()) out.add("")
+            out.add(marks(afterHashes.trim()))
+        } else if (body.length > 2 && body[0] in "-*\u2022" && body[1] == ' ' && body.drop(2).isNotBlank()) {
+            out.add("  ".repeat(minOf(indent / 2, 4)) + "\u2022 " + marks(body.drop(2).trim()))
+        } else {
+            out.add(marks(body))
+        }
+    }
+    while (out.isNotEmpty() && out.last().isEmpty()) out.removeAt(out.size - 1)
+    return out.joinToString("\n")
+}
+
 @Serializable
 data class PhoneMeeting(
     val id: Long,

@@ -65,6 +65,60 @@ fn is_due_inner(
     now.hour() > hour || (now.hour() == hour && now.minute() >= minute)
 }
 
+/// The earliest local hour a catch-up recap for yesterday is made: a machine that wakes for a
+/// background task at 03:00 does not send a recap then.
+pub const EOD_CATCH_UP_EARLIEST_HOUR: u32 = 6;
+
+/// The local day an EOD Recap should be made up for now, if any: yesterday, when this routine is
+/// enabled, its scheduled time passed while no recap was made for that day (the Mac was asleep or the
+/// app was not running at 17:30), and today's own time has not come yet. `None` otherwise:
+///
+/// * only the most recent missed day, never an older one (a recap three days late is not sent);
+/// * never a day that already has a recap, from this device or another (`settled_on` answers true for
+///   a day with any run of the routine dated that local day, synced runs included, and for a day
+///   with nothing to recap);
+/// * not when today's scheduled time has passed: today's own recap is due then and is the most
+///   recent day;
+/// * not for a routine that has never run (a newly enabled routine has no missed day), and not before
+///   [`EOD_CATCH_UP_EARLIEST_HOUR`].
+///
+/// A same-day miss (the app starts at 18:10 for a 17:30 schedule) is [`is_due`]'s, not this function's.
+/// Pure: the caller supplies `has_run_before` and `settled_on`.
+pub fn eod_catch_up_day(
+    routine: &Routine,
+    now: DateTime<Local>,
+    has_run_before: bool,
+    settled_on: impl Fn(NaiveDate) -> bool,
+) -> Option<NaiveDate> {
+    if !routine.enabled || routine.template != memory::RoutineTemplate::EodRecap || !has_run_before {
+        return None;
+    }
+    let (hour, minute) = parse_hhmm(&routine.schedule_hhmm)?;
+    let today_due = now.hour() > hour || (now.hour() == hour && now.minute() >= minute);
+    if today_due || now.hour() < EOD_CATCH_UP_EARLIEST_HOUR {
+        return None;
+    }
+    let yesterday = now.date_naive().pred_opt()?;
+    (!settled_on(yesterday)).then_some(yesterday)
+}
+
+/// The UTC-millisecond instant of `day` at `schedule_hhmm` local time, `None` for a malformed
+/// schedule or a time that does not exist that day (a DST gap).
+pub fn scheduled_start_on_day_ms(day: NaiveDate, schedule_hhmm: &str, tz: &Local) -> Option<i64> {
+    use chrono::TimeZone;
+    let (hour, minute) = parse_hhmm(schedule_hhmm)?;
+    tz.from_local_datetime(&day.and_hms_opt(hour, minute, 0)?).earliest().map(|dt| dt.timestamp_millis())
+}
+
+/// The UTC-millisecond bounds of local calendar `day` (its midnight to the next midnight), or `None`
+/// when a midnight does not exist locally (a DST gap at 00:00). A day's recap reads exactly these.
+pub fn local_day_bounds_ms(day: NaiveDate, tz: &Local) -> Option<(i64, i64)> {
+    use chrono::TimeZone;
+    let start = tz.from_local_datetime(&day.and_hms_opt(0, 0, 0)?).earliest()?.timestamp_millis();
+    let end = tz.from_local_datetime(&day.succ_opt()?.and_hms_opt(0, 0, 0)?).earliest()?.timestamp_millis();
+    Some((start, end))
+}
+
 /// The UTC-millisecond instant of `now`'s own local calendar date at `schedule_hhmm`'s
 /// wall-clock time -- i.e. "when this routine was scheduled to run today", which is not
 /// the same as when the tick that noticed it actually fired.
@@ -398,12 +452,17 @@ pub fn run_eod_recap(
     custom_instructions: &str,
     lang: &str,
 ) -> Result<EodRecapOutcome, llm::LlmError> {
-    run_eod_recap_with(store, llm_client, filter, today_start_unix_ms, today_end_unix_ms, ran_at_unix_ms, gmail_connected, recipient_email, custom_instructions, lang, false)
+    run_eod_recap_with(store, llm_client, filter, today_start_unix_ms, today_end_unix_ms, ran_at_unix_ms, gmail_connected, recipient_email, custom_instructions, lang, false, llm::recap_context::RECAP_MAX_BUDGET_TOKENS)
 }
 
 /// [`run_eod_recap`] with Limited Use stated: `allow_google_data` is whether `llm_client`'s link
 /// may receive Gmail and Google Calendar text (`llm::limited_use`); when it may not, Gmail
-/// threads are left out of the context. [`run_eod_recap`] leaves them out.
+/// threads are left out of the context. [`run_eod_recap`] leaves them out. `budget_tokens` is how
+/// much input the recap may spend ([`llm::recap_context::recap_budget_tokens`] of the link that
+/// will write it).
+///
+/// The context is the whole window, not the newest items: every meeting first, then a sample of
+/// the screen spread over its hours ([`llm::recap_context`]).
 #[allow(clippy::too_many_arguments)]
 pub fn run_eod_recap_with(
     store: &memory::Store,
@@ -417,19 +476,12 @@ pub fn run_eod_recap_with(
     custom_instructions: &str,
     lang: &str,
     allow_google_data: bool,
+    budget_tokens: usize,
 ) -> Result<EodRecapOutcome, llm::LlmError> {
-    let items = llm::gather_and_assemble_context_for_window(
-        store,
-        "",
-        ran_at_unix_ms,
-        today_start_unix_ms,
-        today_end_unix_ms,
-        20,
-        true,
-        filter,
-    );
+    let plan = llm::recap_context::RecapPlan::day(today_start_unix_ms, today_end_unix_ms, budget_tokens);
+    let items = llm::recap_context::gather_recap_context(store, &plan, filter);
     let items = llm::limited_use::filter_context_in(store, &items, allow_google_data);
-    let digest = llm::generate_daily_digest_from_context_in(
+    let digest = llm::generate_eod_recap_from_context(
         llm_client,
         &items,
         custom_instructions,
@@ -450,7 +502,7 @@ pub fn run_eod_recap_with(
         (true, Some(email)) => {
             let action = agent::PendingWriteAction::send_email(
                 email,
-                "EOD Recap",
+                &eod_recap_subject(today_start_unix_ms, today_end_unix_ms, ran_at_unix_ms),
                 &recap_email_body(&digest),
             );
             Some(memory::NewPendingRoutineRun {
@@ -469,6 +521,19 @@ pub fn run_eod_recap_with(
         token_usage: digest.token_usage,
         email_draft,
     })
+}
+
+/// "EOD Recap", or "EOD Recap for Thursday, November 26" when the recap is for a day that had ended
+/// by the time it was made (a catch-up: the window runs to the end of its day, past `ran_at`).
+fn eod_recap_subject(window_start_unix_ms: i64, window_end_unix_ms: i64, ran_at_unix_ms: i64) -> String {
+    use chrono::TimeZone;
+    if window_end_unix_ms - ran_at_unix_ms <= 60_000 {
+        return "EOD Recap".to_string();
+    }
+    match Local.timestamp_millis_opt(window_start_unix_ms).single() {
+        Some(day) => format!("EOD Recap for {}", day.format("%A, %B %-d")),
+        None => "EOD Recap".to_string(),
+    }
 }
 
 /// Appends `digest.open_loops` (dropped otherwise -- `digest.summary` alone was the
@@ -506,12 +571,13 @@ pub fn run_weekly_digest(
     recipient_email: Option<&str>,
     custom_instructions: &str,
 ) -> Result<EodRecapOutcome, llm::LlmError> {
-    run_weekly_digest_with(store, llm_client, filter, week_start_unix_ms, week_end_unix_ms, ran_at_unix_ms, gmail_connected, recipient_email, custom_instructions, false)
+    run_weekly_digest_with(store, llm_client, filter, week_start_unix_ms, week_end_unix_ms, ran_at_unix_ms, gmail_connected, recipient_email, custom_instructions, false, llm::recap_context::RECAP_MAX_BUDGET_TOKENS)
 }
 
 /// [`run_weekly_digest`] with Limited Use stated: `allow_google_data` is whether `llm_client`'s link
 /// may receive Gmail and Google Calendar text (`llm::limited_use`); when it may not, Gmail
-/// threads are left out of the context. [`run_weekly_digest`] leaves them out.
+/// threads are left out of the context. [`run_weekly_digest`] leaves them out. `budget_tokens` is as
+/// for [`run_eod_recap_with`]; the week is sampled day by day, so no day is crowded out by a busier one.
 #[allow(clippy::too_many_arguments)]
 pub fn run_weekly_digest_with(
     store: &memory::Store,
@@ -524,17 +590,10 @@ pub fn run_weekly_digest_with(
     recipient_email: Option<&str>,
     custom_instructions: &str,
     allow_google_data: bool,
+    budget_tokens: usize,
 ) -> Result<EodRecapOutcome, llm::LlmError> {
-    let items = llm::gather_and_assemble_context_for_window(
-        store,
-        "",
-        ran_at_unix_ms,
-        week_start_unix_ms,
-        week_end_unix_ms,
-        60,
-        true,
-        filter,
-    );
+    let plan = llm::recap_context::RecapPlan::week(week_start_unix_ms, week_end_unix_ms, budget_tokens);
+    let items = llm::recap_context::gather_recap_context(store, &plan, filter);
     let items = llm::limited_use::filter_context_in(store, &items, allow_google_data);
     let digest = llm::generate_weekly_digest_from_context(
         llm_client,
@@ -1487,5 +1546,174 @@ mod tests {
         assert!(run.output_summary.contains("Nothing to rank yet"), "{}", run.output_summary);
         assert!(run.output_summary.contains("Rank email by reply priority"));
         assert_eq!(run.output_json, "{\"threads\":[]}");
+    }
+
+    // ---- catch-up of a missed EOD Recap ----------------------------------------------------
+
+    fn eod(hhmm: &str) -> Routine {
+        routine_for(memory::RoutineTemplate::EodRecap, hhmm)
+    }
+
+    fn day(d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, d).unwrap()
+    }
+
+    #[test]
+    fn a_recap_missed_yesterday_is_made_up_this_morning() {
+        // 17:30 on the 26th passed with the Mac asleep; it is 09:00 on the 27th and nothing recapped the 26th.
+        let got = eod_catch_up_day(&eod("17:30"), local(2026, 11, 27, 9, 0), true, |_| false);
+        assert_eq!(got, Some(day(26)));
+    }
+
+    #[test]
+    fn a_day_that_already_has_a_recap_is_not_made_up_again() {
+        // The routine's own run, or one pulled from another device, dated the 26th.
+        let got = eod_catch_up_day(&eod("17:30"), local(2026, 11, 27, 9, 0), true, |d| d == day(26));
+        assert_eq!(got, None);
+    }
+
+    #[test]
+    fn only_yesterday_is_ever_made_up_never_an_older_day() {
+        // Away since the 22nd, back on the 27th: the 23rd to the 25th are not recapped, only the 26th.
+        let asked = std::cell::RefCell::new(Vec::new());
+        let got = eod_catch_up_day(&eod("17:30"), local(2026, 11, 27, 9, 0), true, |d| {
+            asked.borrow_mut().push(d);
+            false
+        });
+        assert_eq!(got, Some(day(26)));
+        assert_eq!(*asked.borrow(), vec![day(26)], "no older day is even looked at");
+        // And when yesterday is done, an older gap does not matter.
+        assert_eq!(eod_catch_up_day(&eod("17:30"), local(2026, 11, 27, 9, 0), true, |d| d == day(26)), None);
+    }
+
+    #[test]
+    fn nothing_is_made_up_once_todays_own_time_has_come() {
+        // Today's recap is due at 17:30 and is the most recent day; yesterday is not sent as well.
+        assert_eq!(eod_catch_up_day(&eod("17:30"), local(2026, 11, 27, 17, 30), true, |_| false), None);
+        assert_eq!(eod_catch_up_day(&eod("17:30"), local(2026, 11, 27, 22, 0), true, |_| false), None);
+        assert_eq!(eod_catch_up_day(&eod("17:30"), local(2026, 11, 27, 17, 29), true, |_| false), Some(day(26)));
+    }
+
+    #[test]
+    fn a_catch_up_waits_for_the_morning() {
+        let early = local(2026, 11, 27, EOD_CATCH_UP_EARLIEST_HOUR - 1, 59);
+        assert_eq!(eod_catch_up_day(&eod("17:30"), early, true, |_| false), None);
+        let morning = local(2026, 11, 27, EOD_CATCH_UP_EARLIEST_HOUR, 0);
+        assert_eq!(eod_catch_up_day(&eod("17:30"), morning, true, |_| false), Some(day(26)));
+    }
+
+    #[test]
+    fn a_late_schedule_missed_across_midnight_is_still_yesterdays() {
+        // 23:50 schedule, the Mac woke at 07:00 the next day.
+        assert_eq!(eod_catch_up_day(&eod("23:50"), local(2026, 11, 27, 7, 0), true, |_| false), Some(day(26)));
+    }
+
+    #[test]
+    fn no_catch_up_for_a_disabled_routine_another_template_a_bad_schedule_or_a_first_run() {
+        let now = local(2026, 11, 27, 9, 0);
+        let mut off = eod("17:30");
+        off.enabled = false;
+        assert_eq!(eod_catch_up_day(&off, now, true, |_| false), None);
+        for t in [memory::RoutineTemplate::DailyBrief, memory::RoutineTemplate::WeeklyDigest, memory::RoutineTemplate::FocusTime] {
+            assert_eq!(eod_catch_up_day(&routine_for(t, "17:30"), now, true, |_| false), None);
+        }
+        assert_eq!(eod_catch_up_day(&eod("later"), now, true, |_| false), None);
+        // Just enabled: it has no history, so no day was missed.
+        assert_eq!(eod_catch_up_day(&eod("17:30"), now, false, |_| false), None);
+    }
+
+    #[test]
+    fn a_days_bounds_run_midnight_to_midnight_local() {
+        let (start, end) = local_day_bounds_ms(day(26), &Local).unwrap();
+        assert_eq!(start, local(2026, 11, 26, 0, 0).timestamp_millis());
+        assert_eq!(end, local(2026, 11, 27, 0, 0).timestamp_millis());
+        assert_eq!(
+            scheduled_start_on_day_ms(day(26), "17:30", &Local),
+            Some(local(2026, 11, 26, 17, 30).timestamp_millis())
+        );
+        assert_eq!(scheduled_start_on_day_ms(day(26), "nope", &Local), None);
+    }
+
+    #[test]
+    fn a_catch_up_email_names_its_day_and_a_normal_one_does_not() {
+        let start = local(2026, 11, 26, 0, 0).timestamp_millis();
+        let end = local(2026, 11, 27, 0, 0).timestamp_millis();
+        let at_schedule = local(2026, 11, 26, 17, 30).timestamp_millis();
+        assert_eq!(eod_recap_subject(start, end, at_schedule), "EOD Recap for Thursday, November 26");
+        let now = local(2026, 11, 26, 17, 30).timestamp_millis();
+        assert_eq!(eod_recap_subject(start, now, now), "EOD Recap");
+    }
+
+    #[test]
+    fn the_recap_reads_the_whole_day_not_just_its_newest_captures() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let morning = local(2026, 11, 26, 8, 15).timestamp_millis();
+        let id = store
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "d".to_string(),
+                start_unix_ms: morning,
+                end_unix_ms: None,
+                title: "Pricing review".to_string(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: None,
+                status: memory::MeetingStatus::Recording,
+            })
+            .unwrap();
+        store.complete_meeting(id, morning + 1_800_000, None).unwrap();
+        store
+            .update_meeting_summary(id, "Agreed the new pricing tiers.", &["Launch Pro tier in December".to_string()], &[], &[], "p", "m")
+            .unwrap();
+        for i in 0..300i64 {
+            store
+                .insert_capture_item(&memory::NewCaptureItem {
+                    device_id: "d".to_string(),
+                    ts_unix_ms: local(2026, 11, 26, 13, 0).timestamp_millis() + i * 10_000,
+                    app_bundle_id: "com.todesktop.230313mzl4w4u92".to_string(),
+                    window_title: "Cursor".to_string(),
+                    url: None,
+                    text: format!("late afternoon edit {i} {}", "word ".repeat(200)),
+                    hash: i,
+                    source: "ax".to_string(),
+                })
+                .unwrap();
+        }
+        let rec = PromptRecorder(std::cell::RefCell::new(Vec::new()));
+        let start = local(2026, 11, 26, 0, 0).timestamp_millis();
+        let at = local(2026, 11, 26, 17, 30).timestamp_millis();
+        run_eod_recap_with(&store, &rec, &llm::ContextFilter::none(), start, at, at, false, None, "", "", false, 24_000).unwrap();
+        let prompt = rec.0.borrow()[0].clone();
+        assert!(prompt.contains("Pricing review") && prompt.contains("Agreed the new pricing tiers."), "{prompt}");
+        assert!(prompt.contains("Launch Pro tier in December"));
+        assert!(prompt.contains("late afternoon edit"));
+        assert!(prompt.contains("second person throughout"));
+        assert!(prompt.contains("Thursday, November 26, 2026"));
+    }
+
+    #[test]
+    fn the_weekly_digest_reads_every_day_of_the_week() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let start = local(2026, 11, 16, 0, 0).timestamp_millis();
+        for d in 0..7i64 {
+            store
+                .insert_capture_item(&memory::NewCaptureItem {
+                    device_id: "d".to_string(),
+                    ts_unix_ms: start + d * 86_400_000 + 36_000_000,
+                    app_bundle_id: "com.apple.Xcode".to_string(),
+                    window_title: "App.swift".to_string(),
+                    url: None,
+                    text: format!("work on day {d} of the week"),
+                    hash: d,
+                    source: "ax".to_string(),
+                })
+                .unwrap();
+        }
+        let rec = PromptRecorder(std::cell::RefCell::new(Vec::new()));
+        let end = start + 7 * 86_400_000;
+        run_weekly_digest_with(&store, &rec, &llm::ContextFilter::none(), start, end, end, false, None, "", false, 24_000).unwrap();
+        let prompt = rec.0.borrow()[0].clone();
+        for d in 0..7 {
+            assert!(prompt.contains(&format!("work on day {d} of the week")), "day {d}: {prompt}");
+        }
     }
 }

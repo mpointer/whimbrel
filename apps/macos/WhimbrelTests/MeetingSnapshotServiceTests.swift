@@ -305,6 +305,21 @@ final class MeetingSnapshotServiceTests: XCTestCase {
         XCTAssertFalse(WindowFrameSource.browserShowsMeeting(url: nil))
     }
 
+    // MARK: - Capture size (perf review item 47)
+
+    func testAWindowNoWiderThanTheCapIsCapturedAtFullResolution() {
+        let size = WindowFrameSource.captureSize(points: CGSize(width: 1200, height: 800), scale: 2)
+        XCTAssertEqual(size.width, 2400)
+        XCTAssertEqual(size.height, 1600)
+    }
+
+    func testAWiderWindowIsCapturedAtTheCapWithItsAspectKept() {
+        // A full-screen window on a 6K display: 3008x1692 points at 2x.
+        let size = WindowFrameSource.captureSize(points: CGSize(width: 3008, height: 1692), scale: 2)
+        XCTAssertEqual(size.width, WindowFrameSource.maxCaptureWidth)
+        XCTAssertEqual(size.height, 1440)
+    }
+
     // MARK: - Native-app window choice (I5, R13)
 
     private func choose(_ bundleID: String, _ windows: [(String?, CGFloat)]) -> Int? {

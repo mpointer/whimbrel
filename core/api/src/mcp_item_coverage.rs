@@ -610,17 +610,13 @@ fn the_kind_scan_catches_an_unregistered_kind() {
 /// each may: `(file suffix, the start of the SQL literal, why)`. A new such site fails
 /// [`every_items_read_without_a_kind_is_allowed`] until it is listed here with its reason.
 const ALL_KINDS_READS: &[(&str, &str, &str)] = &[
+    ("core/memory/src/lib.rs", "SELECT COUNT(*) FROM items", "a count of every row, in the schema tests"),
     (
         "core/memory/src/lib.rs",
-        "SELECT COUNT(*) FROM items",
-        "a count of every row: sizes the vector search's k (each search then keeps its own kind), and the schema tests",
+        "SELECT COUNT(*) FROM (SELECT 1 FROM items LIMIT",
+        "a count of every row, stopped at the cap: sizes each vector search's k (each search then keeps its own kind)",
     ),
-    ("core/memory/src/find.rs", "SELECT COUNT(*) FROM items", "a count of every row: sizes Find's vector search k; the search keeps its kind"),
-    (
-        "core/memory/src/capture_search.rs",
-        "SELECT COUNT(*) FROM items",
-        "a count of every row: sizes the capture vector search k; the search keeps only captures",
-    ),
+    ("core/memory/src/find.rs", "SELECT COUNT(*) FROM items", "a count of every row: the corpus size for Find's word weights; the search keeps its kind"),
     (
         "core/memory/src/lib.rs",
         "SELECT i.id, i.body_text FROM items i WHERE i.id > ?1 AND NOT EXISTS (SELECT 1 FROM items_vec",

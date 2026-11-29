@@ -34,7 +34,11 @@ struct WhimbrelApp: App {
         let previousWipe = enrollment.onWipe
         enrollment.onWipe = {
             previousWipe?()
-            Task { await scheduler.replaceAll([]) }
+            Task { @MainActor in
+                // The wipe clears every pending notification: forget what was applied, so a re-enrolled phone plans afresh.
+                coordinator.forgetApplied()
+                await scheduler.replaceAll([])
+            }
         }
         _enrollment = StateObject(wrappedValue: enrollment)
         _sync = StateObject(wrappedValue: sync)

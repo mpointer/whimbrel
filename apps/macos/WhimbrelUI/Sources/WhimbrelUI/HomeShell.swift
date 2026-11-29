@@ -143,6 +143,8 @@ struct WShellHeaderRow<Choices: View>: View {
     let onAskButton: ((String, WHomeFilter) -> Void)?
     /// An answer is being written: the Ask button stays, switched off, and says why to assistive technology.
     let askBusy: Bool
+    /// The Command K keycap on the field: off where Command K goes somewhere else (Home's pinned Ask bar).
+    var showsShortcut = true
     @Environment(\.wStrings) private var strings
 
     var body: some View {
@@ -158,9 +160,9 @@ struct WShellHeaderRow<Choices: View>: View {
                 switch header.ask {
                 case .available(let placeholder):
                     if askStyle == .prompt {
-                        WPromptField(text: $query, placeholder: placeholder, focus: focus, onSubmit: submit)
+                        WPromptField(text: $query, placeholder: placeholder, focus: focus, showsKeycap: showsShortcut, onSubmit: submit)
                     } else {
-                        WSearchBar(text: $query, placeholder: placeholder, focus: focus, onSubmit: submit)
+                        WSearchBar(text: $query, placeholder: placeholder, shortcutHint: showsShortcut ? "\u{2318}K" : nil, focus: focus, onSubmit: submit)
                     }
                 case .needsSetup(let title):
                     WAction(title, glyph: "sparkles", kind: .secondary, action: onSetUpAsk)
@@ -236,6 +238,8 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
     let showsAskButton: Bool
     /// An answer is being written on Find: the Ask button beside the field is off, with the reason available to assistive technology.
     let askBusy: Bool
+    /// What Command K does instead of putting the keyboard in the header field: on Home, the pinned Ask bar. Nil: the field.
+    let onCommandK: (() -> Void)?
 
     public init(
         items: [WShellItem], selection: String, onSelect: @escaping (String) -> Void,
@@ -250,9 +254,10 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
         initialQuery: String = "", initialFilter: WHomeFilter = WHomeFilter(),
         onQueryChange: ((String) -> Void)? = nil, onFilterChange: ((WHomeFilter) -> Void)? = nil, push: WShellPush? = nil,
         onAsk: ((String, WHomeFilter) -> Void)? = nil, focusRequest: Int = 0, filterTrailing: String? = nil,
-        askKeyActive: Bool = false, showsAskButton: Bool = false, askBusy: Bool = false
+        askKeyActive: Bool = false, showsAskButton: Bool = false, askBusy: Bool = false, onCommandK: (() -> Void)? = nil
     ) {
         self.askBusy = askBusy
+        self.onCommandK = onCommandK
         self.askKeyActive = askKeyActive
         self.showsAskButton = showsAskButton
         self._ownQuery = State(initialValue: initialQuery)
@@ -326,7 +331,7 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
                     WShellHeaderRow(
                         header: header, askStyle: elements.ask, memory: memory, onWhatIsCaptured: onWhatIsCaptured,
                         onSetUpAsk: onSetUpAsk, onSubmit: onSubmit, query: query, filter: filter, focus: $fieldFocused, choices: choices,
-                        onAskButton: showsAskButton ? onAsk : nil, askBusy: askBusy)
+                        onAskButton: showsAskButton ? onAsk : nil, askBusy: askBusy, showsShortcut: onCommandK == nil)
                     if showsFilters && searchAvailable { WHomeFilterChips(people: people, apps: appChoices, filter: filter, trailing: filterTrailing) }
                 }
                 .padding(.horizontal, theme.space(20))
@@ -340,7 +345,9 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
         .background(theme.backgroundPage)
         .background {
             // Command K puts the keyboard in the field, as the keycap on it says. Command Return asks, where the app handles it.
-            Button("") { if searchAvailable { fieldFocused = true } }
+            Button("") {
+                if let onCommandK { onCommandK() } else if searchAvailable { fieldFocused = true }
+            }
                 .keyboardShortcut("k", modifiers: .command)
                 .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
             if let onAsk, fieldFocused || askKeyActive {

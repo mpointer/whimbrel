@@ -104,6 +104,25 @@ struct ConversationsListRedesign: View {
                comment: "The name of a conversation row's menu button (Star, Rename, Delete), read by VoiceOver; the argument is the conversation's title.")
     }
 
+    /// "Good morning", "Good afternoon" or "Good evening" by the clock. No name: the app does not guess one.
+    static func greeting(_ now: Date, calendar: Calendar = .current) -> String {
+        switch calendar.component(.hour, from: now) {
+        case 5..<12: return String(localized: "Good morning", comment: "Greeting at the top of the Conversations section before noon.")
+        case 12..<18: return String(localized: "Good afternoon", comment: "Greeting at the top of the Conversations section from noon to 6 PM.")
+        default: return String(localized: "Good evening", comment: "Greeting at the top of the Conversations section after 6 PM and at night.")
+        }
+    }
+
+    /// The top of the section (P1, one chat view): the greeting, the Ask field and the preset questions (core's starter prompts).
+    @MainActor
+    static func startModel(appState: AppState, now: Date = Date()) -> WChatStartModel {
+        WChatStartModel(
+            greeting: greeting(now), ask: HomeRedesignAdapter.ask(appState), askTitle: String(localized: "Ask"),
+            presetsTitle: String(localized: "Try asking", comment: "Label above the preset questions at the top of the Conversations section."),
+            presets: CoreMemoryStore.starterPrompts().map { WChatPreset(id: $0.id, title: $0.title, question: $0.query) },
+            recentsTitle: String(localized: "Recent conversations", comment: "Label above the list of conversations, under the Ask field."))
+    }
+
     /// The rows whose title holds `query`, ignoring case; every row for a blank query.
     static func filter(_ rows: [CoreMemoryStore.ConversationSummary], query: String) -> [CoreMemoryStore.ConversationSummary] {
         let wanted = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -127,15 +146,19 @@ struct ConversationsListRedesign: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: theme.space(16)) {
-                HStack(spacing: theme.space(12)) {
-                    WButton(String(localized: "New conversation", comment: "The Conversations list's button for an empty conversation about everything, and that page's title until its first answer is in."),
-                            glyph: "plus", kind: .primary) { appState.startConversation(scope: .everything, question: nil) }
-                    if !model.rows.isEmpty {
+            // The one chat view's top: ask here, or start from a preset; the conversations below are the recent ones.
+            WChatStart(
+                model: Self.startModel(appState: appState),
+                actions: WChatStartActions(
+                    ask: { appState.startConversation(scope: .everything, question: $0) },
+                    setUp: { appState.pendingSettingsSection = .ai; appState.openSettingsWindow?() })
+            ) {
+                VStack(alignment: .leading, spacing: theme.space(12)) {
+                    if model.rows.count > 5 {
                         WSearchBar(text: $query, placeholder: String(localized: "Search"), shortcutHint: nil)
                     }
+                    content
                 }
-                content
             }
             .frame(maxWidth: 760 * k, alignment: .leading)
             .padding(.horizontal, theme.space(28))
@@ -174,7 +197,7 @@ struct ConversationsListRedesign: View {
                                       comment: "The Conversations list when reading it failed; a Try again button follows."),
                         help: nil, onRetry: model.load)
         } else if model.loaded, model.rows.isEmpty {
-            Text(String(localized: "Questions you continue from Today show up here.",
+            Text(String(localized: "Your questions and their answers show up here.",
                         comment: "The Conversations list when there are none yet."))
                 .wFont(.body).foregroundStyle(theme.textSecondary)
         } else if model.loaded, shown.isEmpty {

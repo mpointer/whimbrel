@@ -58,7 +58,7 @@ final class MeetingAlertPanelController: ObservableObject {
             // RunLoop in `.common` mode so the countdown keeps ticking while a menu is
             // open or a window is being dragged — `.scheduledTimer` only runs in
             // `.default` mode, which stalls during menu tracking / drag loops.
-            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            let timer = Timer.coalescedTimer(timeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.tick() }
             }
             RunLoop.main.add(timer, forMode: .common)

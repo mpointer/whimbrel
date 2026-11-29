@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SECTION, sectionTitle, SETTINGS_SECTIONS, toSection } from "./settingsSections";
 
 describe("Settings sections", () => {
-  it("opens with Status, then the Mac's section names in its order", () => {
-    expect(SETTINGS_SECTIONS.map(sectionTitle)).toEqual(["Status", "General", "Profile", "Plan & billing", "Capture & Privacy", "Meetings", "AI", "Topics", "Sync & Devices", "Connectors"]);
+  it("opens with Overview (id status), then the Mac's section names in its order", () => {
+    expect(SETTINGS_SECTIONS.map(sectionTitle)).toEqual(["Overview", "General", "Profile", "Plan & billing", "Capture & Privacy", "Meetings", "AI", "Topics", "Sync & Devices", "Connectors"]);
     expect(DEFAULT_SECTION).toBe("status");
   });
 

@@ -1488,8 +1488,40 @@
         }
       }
     },
-    "%lld" : {
-      "shouldTranslate" : false
+    "%lld accounts" : {
+      "comment" : "Under a connected integration in Integrations: how many accounts are connected.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld Konten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld cuentas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld comptes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld comptes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld contas"
+          }
+        }
+      }
     },
     "%lld action items" : {
       "localizations" : {
@@ -2329,6 +2361,119 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "%lld reunião(ões) sem áudio encontrada(s)."
+          }
+        }
+      }
+    },
+    "%lld meetings in the next 4 days" : {
+      "comment" : "One line on a busy Today for the collapsed Coming up section. The placeholder is the number of meetings.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld Besprechung in den nächsten 4 Tagen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld Besprechungen in den nächsten 4 Tagen"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld meeting in the next 4 days"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld meetings in the next 4 days"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld reunión en los próximos 4 días"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld reuniones en los próximos 4 días"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld réunion dans les 4 prochains jours"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld réunions dans les 4 prochains jours"
+                }
+              }
+            }
+          }
+        },
+        "fr-CA" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld réunion dans les 4 prochains jours"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld réunions dans les 4 prochains jours"
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld reunião nos próximos 4 dias"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld reuniões nos próximos 4 dias"
+                }
+              }
+            }
           }
         }
       }
@@ -4313,9 +4458,6 @@
         }
       }
     },
-    ">" : {
-      "shouldTranslate" : false
-    },
     "A Gmail thread summary may keep text from mail in that thread that already expired from Whimbrel." : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -4592,6 +4734,41 @@
         }
       }
     },
+    "A morning summary of yesterday, and a look at today's calendar. It reads your captures and meeting summaries. Uses the AI you chose in Settings, so a hosted model sees it unless Local-only is on." : {
+      "comment" : "What the Daily Brief routine does, on a starter routine card in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eine Morgenzusammenfassung von gestern und ein Blick auf den heutigen Kalender. Sie liest Ihre Aufnahmen und Meeting-Zusammenfassungen. Nutzt die in den Einstellungen gewählte KI, sodass ein gehostetes Modell die Inhalte sieht, sofern „Nur lokal“ nicht aktiviert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un resumen matutino de ayer y un vistazo al calendario de hoy. Lee tus capturas y los resúmenes de tus reuniones. Usa la IA que elegiste en Ajustes, así que un modelo alojado lo verá a menos que el modo Solo local esté activado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un résumé matinal de la veille et un aperçu de l'agenda du jour. Il lit vos captures et résumés de réunion. Utilise l'IA choisie dans les paramètres : un modèle hébergé les voit donc, sauf si « Local uniquement » est activé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un résumé matinal de la veille et un aperçu du calendrier d'aujourd'hui. Il lit vos captures et vos résumés de réunion. Utilise l'IA choisie dans les paramètres : un modèle hébergé les voit donc, à moins que « Local uniquement » ne soit activé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um resumo matinal de ontem e uma visão da agenda de hoje. Ele lê suas capturas e resumos de reuniões. Usa a IA que você escolheu em Configurações, então um modelo hospedado a vê, a menos que o modo Somente local esteja ativado."
+          }
+        }
+      }
+    },
     "A qualifying calendar meeting has a conferencing link (Zoom/Meet/Teams/Webex) or at least one other attendee. Upcoming meetings and the recording prompt itself are shown in the main window, not here." : {
       "localizations" : {
         "de" : {
@@ -4690,6 +4867,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Um resultado de rotina"
+          }
+        }
+      }
+    },
+    "A short brief shortly before each calendar meeting." : {
+      "comment" : "What the Meeting Prep routine does, on a starter routine card in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eine kurze Übersicht kurz vor jedem Kalender-Meeting."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un breve resumen poco antes de cada reunión del calendario."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un court brief peu avant chaque réunion de l'agenda."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un court aperçu peu avant chaque réunion du calendrier."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um breve resumo pouco antes de cada reunião da agenda."
           }
         }
       }
@@ -4901,6 +5113,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "IA e roteamento"
+          }
+        }
+      }
+    },
+    "AI apps (MCP)" : {
+      "comment" : "Name of the Whimbrel MCP server in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "KI-Apps (MCP)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apps de IA (MCP)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apps d’IA (MCP)"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Applis d’IA (MCP)"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apps de IA (MCP)"
           }
         }
       }
@@ -6354,6 +6601,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apelidos, separados por vírgulas"
+          }
+        }
+      }
+    },
+    "All" : {
+      "comment" : "Filter chip in Integrations: every integration.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alle"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toutes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toutes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todas"
+          }
+        }
+      }
+    },
+    "All routines and settings" : {
+      "comment" : "Button under the starter routine cards: opens Settings, Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alle Routinen und Einstellungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todas las rutinas y ajustes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toutes les routines et réglages"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toutes les routines et réglages"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todas as rotinas e ajustes"
           }
         }
       }
@@ -8060,6 +8377,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aparência"
+          }
+        }
+      }
+    },
+    "Apple Calendar" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apple Calendar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apple Calendar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apple Calendar"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apple Calendar"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apple Calendar"
           }
         }
       }
@@ -9936,6 +10287,41 @@
         }
       }
     },
+    "Available" : {
+      "comment" : "Filter chip in Integrations: integrations that can be connected.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Disponibles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Disponibles"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Disponibles"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Disponíveis"
+          }
+        }
+      }
+    },
     "Away Mode" : {
       "shouldTranslate" : false
     },
@@ -10004,6 +10390,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Com base na transcrição até agora"
+          }
+        }
+      }
+    },
+    "Before each calendar meeting" : {
+      "comment" : "When Meeting Prep runs, on its starter routine card.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vor jedem Kalendertermin"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Antes de cada reunión del calendario"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avant chaque réunion du calendrier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avant chaque réunion du calendrier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Antes de cada reunião da agenda"
           }
         }
       }
@@ -12815,6 +13236,76 @@
         }
       }
     },
+    "Coming soon" : {
+      "comment" : "Filter chip and state in Integrations: integrations not built yet.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Demnächst"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próximamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bientôt"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bientôt"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Em breve"
+          }
+        }
+      }
+    },
+    "Coming up" : {
+      "comment" : "Section on Today: the meetings of the next few days.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Demnächst"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próximamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À venir"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À venir"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Em breve"
+          }
+        }
+      }
+    },
     "Compact" : {
       "localizations" : {
         "de" : {
@@ -13557,6 +14048,41 @@
         }
       }
     },
+    "Connect" : {
+      "comment" : "Button on an integration in Integrations: signs in to it.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connecter"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connecter"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectar"
+          }
+        }
+      }
+    },
     "Connect Calendar" : {
       "localizations" : {
         "de" : {
@@ -13693,6 +14219,110 @@
         }
       }
     },
+    "Connect one in Settings, under Connectors, or allow Calendar access in System Settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbinden Sie in den Einstellungen unter „Connectors“ einen Kalender oder erlauben Sie den Kalenderzugriff in den Systemeinstellungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conecta uno en Ajustes, en Conectores, o permite el acceso a Calendario en Ajustes del Sistema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectez-en un dans Paramètres, sous Connecteurs, ou autorisez l’accès à Calendrier dans Réglages Système."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectez-en un dans Réglages, sous Connecteurs, ou autorisez l’accès à Calendrier dans Réglages Système."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conecte um em Configurações, em Conectores, ou permita o acesso ao Calendário em Ajustes do Sistema."
+          }
+        }
+      }
+    },
+    "Connect the tools Whimbrel reads from and works with. Each one shows whether it is connected." : {
+      "comment" : "Line at the top of Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbinden Sie die Tools, aus denen Whimbrel liest und mit denen es arbeitet. Bei jedem sehen Sie, ob es verbunden ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conecta las herramientas que Whimbrel lee y con las que trabaja. Cada una indica si está conectada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectez les outils que Whimbrel lit et avec lesquels il travaille. Chacun indique s’il est connecté."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectez les outils que Whimbrel lit et avec lesquels il travaille. Chacun indique s’il est connecté."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conecte as ferramentas que o Whimbrel lê e com as quais trabalha. Cada uma mostra se está conectada."
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "comment" : "Filter chip and state in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbunden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectées"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectées"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectadas"
+          }
+        }
+      }
+    },
     "Connected." : {
       "localizations" : {
         "de" : {
@@ -13723,6 +14353,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conectado."
+          }
+        }
+      }
+    },
+    "Connecting" : {
+      "comment" : "State of an integration in Integrations while its sign-in is open.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbindung wird hergestellt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectando"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connexion en cours"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connexion en cours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectando"
           }
         }
       }
@@ -17318,9 +17983,6 @@
           }
         }
       }
-    },
-    "DELETE" : {
-      "shouldTranslate" : false
     },
     "Daily Digest" : {
       "localizations" : {
@@ -22015,6 +22677,76 @@
         }
       }
     },
+    "Emails you a digest of your week. Nothing is sent until you approve it. Uses the AI you chose in Settings, so a hosted model sees it unless Local-only is on." : {
+      "comment" : "What the Weekly Digest routine does, on a starter routine card in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sendet Ihnen eine Zusammenfassung Ihrer Woche per E-Mail. Nichts wird ohne Ihre Freigabe gesendet. Nutzt die KI aus den Einstellungen, daher sieht ein gehostetes Modell die Inhalte, sofern „Nur lokal“ nicht aktiv ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Te envía por correo un resumen de tu semana. No se envía nada hasta que lo apruebes. Usa la IA que elegiste en Ajustes, así que un modelo alojado lo verá a menos que el modo Solo local esté activado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous envoie par e-mail un condensé de votre semaine. Rien n'est envoyé avant votre approbation. Utilise l'IA choisie dans les paramètres : un modèle hébergé le voit donc, sauf si « Local uniquement » est activé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous envoie par courriel un condensé de votre semaine. Rien n'est envoyé avant votre approbation. Utilise l'IA choisie dans les paramètres : un modèle hébergé le voit donc, à moins que « Local uniquement » ne soit activé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envia por e-mail um resumo da sua semana. Nada é enviado até você aprovar. Usa a IA que você escolheu em Configurações, então um modelo hospedado a vê, a menos que o modo Somente local esteja ativado."
+          }
+        }
+      }
+    },
+    "Emails you a recap of your day. It reads your captures and meeting summaries. Nothing is sent until you approve it. Uses the AI you chose in Settings, so a hosted model sees it unless Local-only is on." : {
+      "comment" : "What the EOD Recap routine does, on a starter routine card in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sendet Ihnen per E-Mail einen Recap Ihres Tages. Sie liest Ihre Aufnahmen und Meeting-Zusammenfassungen. Es wird erst etwas gesendet, wenn Sie es genehmigen. Nutzt die in den Einstellungen gewählte KI, sodass ein gehostetes Modell die Inhalte sieht, sofern „Nur lokal“ nicht aktiviert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Te envía por correo un recap de tu día. Lee tus capturas y los resúmenes de tus reuniones. No se envía nada hasta que lo apruebes. Usa la IA que elegiste en Ajustes, así que un modelo alojado lo verá a menos que el modo Solo local esté activado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous envoie par e-mail un bilan de votre journée. Il lit vos captures et résumés de réunion. Rien n'est envoyé avant votre approbation. Utilise l'IA choisie dans les paramètres : un modèle hébergé les voit donc, sauf si « Local uniquement » est activé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous envoie par courriel un Recap de votre journée. Il lit vos captures et vos résumés de réunion. Rien n'est envoyé avant votre approbation. Utilise l'IA choisie dans les paramètres : un modèle hébergé les voit donc, à moins que « Local uniquement » ne soit activé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envia por e-mail um recap do seu dia. Ele lê suas capturas e resumos de reuniões. Nada é enviado até você aprovar. Usa a IA que você escolheu em Configurações, então um modelo hospedado a vê, a menos que o modo Somente local esteja ativado."
+          }
+        }
+      }
+    },
     "Enable MCP Server" : {
       "localizations" : {
         "de" : {
@@ -23247,6 +23979,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Episódios"
+          }
+        }
+      }
+    },
+    "Every day at %@" : {
+      "comment" : "When a daily routine runs, on its starter routine card. The placeholder is a time, for example 5:30 PM.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeden Tag um %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todos los días a las %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tous les jours à %@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tous les jours à %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todos os dias às %@"
           }
         }
       }
@@ -26191,6 +26958,76 @@
         }
       }
     },
+    "Good" : {
+      "comment" : "Answer to \"How are these notes?\" at the foot of a finished meeting note.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gut"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Están bien"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bien"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bien"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estão boas"
+          }
+        }
+      }
+    },
+    "Good afternoon" : {
+      "comment" : "Greeting at the top of the Conversations section from noon to 6 PM.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guten Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buenas tardes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bon après-midi"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bon après-midi"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Boa tarde"
+          }
+        }
+      }
+    },
     "Good afternoon, %@" : {
       "localizations" : {
         "de" : {
@@ -26259,6 +27096,41 @@
         }
       }
     },
+    "Good evening" : {
+      "comment" : "Greeting at the top of the Conversations section after 6 PM and at night.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guten Abend"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buenas noches"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bonsoir"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bonsoir"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Boa noite"
+          }
+        }
+      }
+    },
     "Good evening, %@" : {
       "localizations" : {
         "de" : {
@@ -26323,6 +27195,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Boa noite, {name}"
+          }
+        }
+      }
+    },
+    "Good morning" : {
+      "comment" : "Greeting at the top of the Conversations section before noon.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guten Morgen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buenos días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bonjour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bonjour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bom dia"
           }
         }
       }
@@ -26841,6 +27748,41 @@
         }
       }
     },
+    "Hide" : {
+      "comment" : "Button beside \"How are these notes?\" on a finished meeting note. It closes the question without an answer.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ocultar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Masquer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Masquer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ocultar"
+          }
+        }
+      }
+    },
     "Hide Conversations" : {
       "localizations" : {
         "de" : {
@@ -26973,6 +27915,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Painel do atalho"
+          }
+        }
+      }
+    },
+    "How are these notes?" : {
+      "comment" : "Question at the foot of a finished meeting note that Whimbrel wrote. Two buttons follow: Good and Not good.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wie sind diese Notizen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Qué tal estas notas?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Que pensez-vous de ces notes ?"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Que pensez-vous de ces notes ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O que achou destas notas?"
           }
         }
       }
@@ -28186,6 +29163,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Instale um modelo local"
+          }
+        }
+      }
+    },
+    "Integrations" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Integrationen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Integraciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Intégrations"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Intégrations"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Integrações"
           }
         }
       }
@@ -30417,6 +31428,41 @@
         }
       }
     },
+    "Let Claude and other AI apps ask your work memory, with the access you choose." : {
+      "comment" : "What the MCP server does, in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lassen Sie Claude und andere KI-Apps Ihr Arbeitsgedächtnis befragen, mit dem Zugriff, den Sie wählen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deja que Claude y otras apps de IA consulten tu memoria de trabajo, con el acceso que elijas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laissez Claude et d’autres apps d’IA interroger votre mémoire de travail, avec l’accès que vous choisissez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laissez Claude et d’autres applis d’IA interroger votre mémoire de travail, avec l’accès que vous choisissez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deixe o Claude e outros apps de IA consultarem sua memória de trabalho, com o acesso que você escolher."
+          }
+        }
+      }
+    },
     "Let a local MCP client — an AI assistant, for example — read your Whimbrel data through a scoped, revocable token. Each token is shown once, right after you create it, so save it somewhere safe." : {
       "localizations" : {
         "de" : {
@@ -32040,6 +33086,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Me faça parecer inteligente"
+          }
+        }
+      }
+    },
+    "Manage" : {
+      "comment" : "Button on a connected integration in Integrations: opens its settings.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verwalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gestionar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gérer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gérer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gerenciar"
           }
         }
       }
@@ -34247,6 +35328,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Somente microfone"
+          }
+        }
+      }
+    },
+    "Microsoft Teams" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Microsoft Teams"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Microsoft Teams"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Microsoft Teams"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Microsoft Teams"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Microsoft Teams"
           }
         }
       }
@@ -36663,6 +37778,41 @@
         }
       }
     },
+    "No integration matches." : {
+      "comment" : "Integrations when the search or chip leaves nothing.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keine Integration passt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ninguna integración coincide."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune intégration ne correspond."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune intégration ne correspond."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhuma integração corresponde."
+          }
+        }
+      }
+    },
     "No invitee has an email address. Add one below." : {
       "localizations" : {
         "de" : {
@@ -38620,6 +39770,41 @@
         }
       }
     },
+    "Not good" : {
+      "comment" : "Answer to \"How are these notes?\" at the foot of a finished meeting note.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht gut"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No están bien"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pas bien"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pas bien"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não estão boas"
+          }
+        }
+      }
+    },
     "Not known yet how many of your other devices still need to update to apply this delete. Sync works it out on a later round." : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -40118,6 +41303,40 @@
         }
       }
     },
+    "Notion" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notion"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notion"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notion"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notion"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notion"
+          }
+        }
+      }
+    },
     "Now" : {
       "localizations" : {
         "de" : {
@@ -40216,6 +41435,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
+          }
+        }
+      }
+    },
+    "Obsidian" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Obsidian"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Obsidian"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Obsidian"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Obsidian"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Obsidian"
           }
         }
       }
@@ -43012,6 +44265,40 @@
         }
       }
     },
+    "Overview" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Übersicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Resumen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vue d’ensemble"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vue d’ensemble"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visão geral"
+          }
+        }
+      }
+    },
     "Owed to you" : {
       "localizations" : {
         "de" : {
@@ -44711,6 +45998,41 @@
         }
       }
     },
+    "Proposes a block of focus time on your calendar. Nothing is added until you approve it." : {
+      "comment" : "What the Focus Time routine does, on a starter routine card in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schlägt einen Fokuszeitblock in Ihrem Kalender vor. Es wird nichts hinzugefügt, bis Sie zustimmen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Propone un bloque de tiempo de concentración en tu calendario. No se agrega nada hasta que lo apruebes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Propose un créneau de concentration dans votre calendrier. Rien n'est ajouté tant que vous ne l'avez pas approuvé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Propose un bloc de temps de concentration dans votre calendrier. Rien n’est ajouté tant que vous ne l’avez pas approuvé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Propõe um bloco de tempo de foco na sua agenda. Nada é adicionado até você aprovar."
+          }
+        }
+      }
+    },
     "Provider:" : {
       "localizations" : {
         "de" : {
@@ -45223,10 +46545,6 @@
         }
       }
     },
-    "Questions you continue from Today show up here." : {
-      "comment" : "The Conversations list when there are none yet.",
-      "shouldTranslate" : false
-    },
     "Quit" : {
       "localizations" : {
         "de" : {
@@ -45393,6 +46711,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Priorize e-mails a responder"
+          }
+        }
+      }
+    },
+    "Ranks the email threads that are waiting for a reply from you." : {
+      "comment" : "What the Reply Priorities routine does, on a starter routine card in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sortiert die E-Mail-Threads, die auf eine Antwort von Ihnen warten, nach Dringlichkeit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordena por prioridad los hilos de correo que esperan una respuesta tuya."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Classe les fils d'e-mails qui attendent une réponse de votre part."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Classe les fils de courriel qui attendent une réponse de votre part."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Classifica as conversas de e-mail que aguardam uma resposta sua."
           }
         }
       }
@@ -45779,6 +47132,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recentes"
+          }
+        }
+      }
+    },
+    "Recent conversations" : {
+      "comment" : "Label above the list of conversations, under the Ask field.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letzte Unterhaltungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversaciones recientes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversations récentes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversations récentes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversas recentes"
           }
         }
       }
@@ -51494,6 +52882,41 @@
         }
       }
     },
+    "Search integrations" : {
+      "comment" : "Placeholder of the search field in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Integrationen durchsuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buscar integraciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rechercher des intégrations"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rechercher des intégrations"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pesquisar integrações"
+          }
+        }
+      }
+    },
     "Search meetings" : {
       "localizations" : {
         "de" : {
@@ -52323,6 +53746,41 @@
         }
       }
     },
+    "Sends the emails your routines draft, such as the end-of-day recap." : {
+      "comment" : "What Gmail does, in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sendet die E-Mails, die Ihre Routinen entwerfen, etwa den Tagesrückblick."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envía los correos que redactan tus rutinas, como el resumen del día."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoie les e-mails que rédigent vos routines, comme le récapitulatif de fin de journée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoie les courriels que rédigent vos routines, comme le récapitulatif de fin de journée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envia os e-mails que suas rotinas redigem, como o resumo do fim do dia."
+          }
+        }
+      }
+    },
     "Sent the recap to %lld people" : {
       "localizations" : {
         "de" : {
@@ -52455,6 +53913,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Configurar modelos"
+          }
+        }
+      }
+    },
+    "Set up" : {
+      "comment" : "Button on an integration in Integrations that is set up in Settings.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einrichten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configurar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configurer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configurer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configurar"
           }
         }
       }
@@ -53807,6 +55300,41 @@
         }
       }
     },
+    "Sign in again" : {
+      "comment" : "State of an integration in Integrations: an account's sign-in has to be renewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Erneut anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vuelve a iniciar sesión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reconnectez-vous"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reconnectez-vous"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entre novamente"
+          }
+        }
+      }
+    },
     "Sign in to Whimbrel" : {
       "localizations" : {
         "de" : {
@@ -54194,6 +55722,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld gravadas aqui ignoradas."
+          }
+        }
+      }
+    },
+    "Slack" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slack"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slack"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slack"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slack"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slack"
           }
         }
       }
@@ -55872,6 +57434,41 @@
         }
       }
     },
+    "Start a routine" : {
+      "comment" : "Heading of the starter routine cards in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Routine starten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Empieza una rutina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancer une routine"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancer une routine"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comece uma rotina"
+          }
+        }
+      }
+    },
     "Start fresh" : {
       "localizations" : {
         "de" : {
@@ -56211,40 +57808,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Iniciando a gravação"
-          }
-        }
-      }
-    },
-    "Status" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Status"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Estado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "État"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "État"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Status"
           }
         }
       }
@@ -58787,6 +60350,41 @@
         }
       }
     },
+    "Thanks. Your answer stays on this Mac." : {
+      "comment" : "Shown in place of \"How are these notes?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Danke. Ihre Antwort bleibt auf diesem Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gracias. Tu respuesta se queda en este Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Merci. Votre réponse reste sur ce Mac."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Merci. Votre réponse reste sur ce Mac."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Obrigado. Sua resposta fica neste Mac."
+          }
+        }
+      }
+    },
     "That device can't take the place of this one." : {
       "localizations" : {
         "de" : {
@@ -59878,6 +61476,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O orçamento para encontrar passos acabou. Desligue e ligue a opção de novo para ver uma nova estimativa."
+          }
+        }
+      }
+    },
+    "The calendars on this Mac, on Today." : {
+      "comment" : "What Apple Calendar does, in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Kalender auf diesem Mac, unter Heute."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los calendarios de este Mac, en Hoy."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les calendriers de ce Mac, dans Aujourd’hui."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les calendriers de ce Mac, dans Aujourd’hui."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As agendas deste Mac, em Hoje."
           }
         }
       }
@@ -66791,6 +68424,41 @@
         }
       }
     },
+    "Try asking" : {
+      "comment" : "Label above the preset questions at the top of the Conversations section.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fragen Sie zum Beispiel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prueba a preguntar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Essayez de demander"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Essayez de demander"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Experimente perguntar"
+          }
+        }
+      }
+    },
     "Trying…" : {
       "localizations" : {
         "de" : {
@@ -67034,7 +68702,7 @@
       }
     },
     "Turn on" : {
-      "comment" : "Button in Settings that turns Memory on.",
+      "comment" : "Button that turns something on: Memory in Settings, or a starter routine on Automations.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -67064,6 +68732,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ativar"
+          }
+        }
+      }
+    },
+    "Turn on %@" : {
+      "comment" : "Spoken name of a starter routine's Turn on button. The placeholder is the routine's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ einschalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activar %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activer %@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activer %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ativar %@"
           }
         }
       }
@@ -67236,6 +68939,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ative primeiro a sincronização neste Mac."
+          }
+        }
+      }
+    },
+    "Turn one on here. You can change its time and model in Settings." : {
+      "comment" : "Under the Start a routine heading in Automations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schalten Sie hier eine ein. Uhrzeit und Modell ändern Sie in den Einstellungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa una aquí. Puedes cambiar su hora y su modelo en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activez-en une ici. Vous pouvez changer son heure et son modèle dans les Réglages."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activez-en une ici. Vous pouvez changer son heure et son modèle dans les Réglages."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ative uma aqui. Você pode mudar o horário e o modelo nos Ajustes."
           }
         }
       }
@@ -68295,40 +70033,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Tudo atualizado."
-          }
-        }
-      }
-    },
-    "Upcoming" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Demnächst"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Próximamente"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "À venir"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prochainement"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Próximos"
           }
         }
       }
@@ -74403,6 +76107,41 @@
         }
       }
     },
+    "Writes your meeting notes into a folder in your vault." : {
+      "comment" : "What the Obsidian export does, in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schreibt Ihre Besprechungsnotizen in einen Ordner Ihres Vaults."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escribe tus notas de reunión en una carpeta de tu bóveda."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Écrit vos notes de réunion dans un dossier de votre coffre."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Écrit vos notes de réunion dans un dossier de votre coffre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Grava suas notas de reunião em uma pasta do seu cofre."
+          }
+        }
+      }
+    },
     "Yes, that's %@" : {
       "localizations" : {
         "de" : {
@@ -74898,6 +76637,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seu login do Google expirou. Tente entrar novamente."
+          }
+        }
+      }
+    },
+    "Your Microsoft calendar and mail." : {
+      "comment" : "What Outlook 365 does, in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr Microsoft-Kalender und Ihre E-Mails."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu calendario y tu correo de Microsoft."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre calendrier et vos e-mails Microsoft."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre calendrier et vos courriels Microsoft."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua agenda e seu e-mail da Microsoft."
           }
         }
       }
@@ -75564,6 +77338,41 @@
         }
       }
     },
+    "Your meetings on Today, and briefs before them." : {
+      "comment" : "What Google Calendar does, in Integrations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Termine unter Heute und Briefings davor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus reuniones en Hoy, y resúmenes antes de ellas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos réunions dans Aujourd’hui, et des notes de préparation avant."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos réunions dans Aujourd’hui, et des notes de préparation avant."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suas reuniões em Hoje, e resumos antes delas."
+          }
+        }
+      }
+    },
     "Your meetings, remembered." : {
       "localizations" : {
         "de" : {
@@ -75907,6 +77716,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sua pergunta: %@"
+          }
+        }
+      }
+    },
+    "Your questions and their answers show up here." : {
+      "comment" : "The Conversations list when there are none yet.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Fragen und die Antworten darauf erscheinen hier."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus preguntas y sus respuestas aparecen aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos questions et leurs réponses s’affichent ici."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos questions et leurs réponses s’affichent ici."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suas perguntas e as respostas aparecem aqui."
           }
         }
       }
@@ -76424,10 +78268,7 @@
         }
       }
     },
-    "[" : {
-      "shouldTranslate" : false
-    },
-    "]" : {
+    "Zoom" : {
       "shouldTranslate" : false
     },
     "asked %@" : {
@@ -78002,20 +79843,6 @@
       "shouldTranslate" : false
     },
     "• %@" : {
-      "shouldTranslate" : false
-    },
-    "• %@: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "• %1$@: %2$@"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "❦" : {
       "shouldTranslate" : false
     }
   },

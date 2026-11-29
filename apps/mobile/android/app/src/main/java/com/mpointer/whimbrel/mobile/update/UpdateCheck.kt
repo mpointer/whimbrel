@@ -44,6 +44,17 @@ object UpdateCheck {
         return 0
     }
 
+    /**
+     * Only an https download from this repository's GitHub releases is fetched and installed. The list comes from
+     * GitHub's API, so this guards against a malformed answer, not an attacker: Android's installer separately
+     * refuses an APK not signed with the installed app's key.
+     */
+    fun isAllowedApkUrl(url: String): Boolean = runCatching {
+        val u = java.net.URI(url)
+        u.scheme == "https" && u.host == "github.com" && u.rawPath.startsWith("/mpointer/whimbrel/releases/download/") &&
+            u.rawPath.endsWith(".apk", ignoreCase = true) && !u.rawPath.contains("..")
+    }.getOrDefault(false)
+
     private val TAG = Regex("""^v?\d+(\.\d+)*(-.*)?$""")
 
     /**
@@ -166,11 +177,22 @@ class UpdateModel(
     private val _available = MutableStateFlow<AvailableUpdate?>(null)
     val available: StateFlow<AvailableUpdate?> = _available.asStateFlow()
 
-    suspend fun checkIfDue() {
+    suspend fun checkIfDue() = check(force = false)
+
+    /**
+     * Settings' Check now: asks GitHub straight away, whatever the 6-hour limit says. Asking is also taken as
+     * wanting to hear about a version dismissed earlier with Not now, so that dismissal is forgotten.
+     */
+    suspend fun checkNow() {
+        prefs.edit().remove(DISMISSED).apply()
+        check(force = true)
+    }
+
+    private suspend fun check(force: Boolean) {
         val last = if (prefs.contains(LAST_CHECK)) prefs.getLong(LAST_CHECK, 0L) else null
         // A cache written before the APK link existed has no usable download URL, so it is checked again.
         val cacheUsable = !prefs.contains(LATEST_VERSION) || prefs.contains(LATEST_APK_KEY)
-        if (last != null && cacheUsable && now() - last < UpdateCheck.CHECK_EVERY_MS) {
+        if (!force && last != null && cacheUsable && now() - last < UpdateCheck.CHECK_EVERY_MS) {
             _available.value = stored()
             return
         }

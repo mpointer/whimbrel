@@ -22,6 +22,8 @@ const MAX_LINES: usize = 4_000;
 
 static LINES: Mutex<VecDeque<(i64, String)>> = Mutex::new(VecDeque::new());
 static RECORDING: AtomicBool = AtomicBool::new(false);
+/// Raised when a recording starts or stops, so the threads that only care about that wait for it.
+static RECORDING_CHANGED: crate::signal::Signal = crate::signal::Signal::new();
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -93,7 +95,18 @@ pub fn set_recording(on: bool) {
     memory::background_gate::set_recording_active(on);
     if RECORDING.swap(on, Ordering::Relaxed) != on {
         note(format!("meeting recording={}", if on { "started" } else { "stopped" }));
+        RECORDING_CHANGED.notify();
     }
+}
+
+/// For a thread that waits on recording: read before checking [`recording`], then hand to [`wait_recording_change`].
+pub fn recording_seen() -> u64 {
+    RECORDING_CHANGED.generation()
+}
+
+/// Waits until a recording starts or stops after `seen` (from [`recording_seen`]), or `timeout` passes.
+pub fn wait_recording_change(seen: u64, timeout: Duration) -> bool {
+    RECORDING_CHANGED.wait(seen, timeout)
 }
 
 pub fn recording() -> bool {

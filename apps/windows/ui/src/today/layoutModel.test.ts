@@ -138,11 +138,13 @@ describe("the recap and earlier days", () => {
     expect(recapModel(overview(null), null, false, null)).toBeNull();
   });
 
-  it("lists up to five meetings from before today, newest first", () => {
+  it("lists up to twenty meetings from before today, newest first (Home's Recent, by day)", () => {
     const day = 24 * 60 * MIN;
     const rows = [meeting(1, 5), meeting(2, -2 * day / MIN), meeting(3, -3 * day / MIN), meeting(4, -1 * day / MIN), meeting(5, -4 * day / MIN), meeting(6, -5 * day / MIN), meeting(7, -6 * day / MIN), meeting(8, -7 * day / MIN)];
     const got = earlierMeetings(rows, NOW).map((m) => m.id);
-    expect(got).toEqual([4, 2, 3, 5, 6]);
+    expect(got).toEqual([4, 2, 3, 5, 6, 7, 8]);
+    const many = Array.from({ length: 30 }, (_, i) => meeting(100 + i, -(i + 1) * day / MIN));
+    expect(earlierMeetings(many, NOW)).toHaveLength(20);
     expect(earlierMeetings([meeting(9, -30)], NOW)).toEqual([]); // 8:30 today is today
   });
 });

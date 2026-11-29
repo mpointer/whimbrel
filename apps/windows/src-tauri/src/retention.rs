@@ -168,6 +168,7 @@ pub fn start(
     let retention = Arc::new(Retention { store, settings, meetings, recordings, last_run: Mutex::new(None) });
     let loops = retention.clone();
     let spawned = std::thread::Builder::new().name("whimbrel-retention".into()).spawn(move || {
+        crate::meetings::perf::background_thread();
         std::thread::sleep(FIRST_RUN_AFTER);
         loop {
             {
@@ -186,7 +187,29 @@ pub fn start(
     if let Err(e) = spawned {
         tracing::error!(error = %e, "could not start retention");
     }
+    // Automatic compaction (perf review item 39): hourly, only on AC power after a minute without input, never
+    // while recording, and only when core says enough of the file is free. The daily sweep no longer compacts.
+    let checks = retention.clone();
+    let spawned = std::thread::Builder::new().name("whimbrel-compact-check".into()).spawn(move || loop {
+        std::thread::sleep(COMPACT_CHECK_EVERY);
+        if compaction_allowed(crate::jobs::on_ac_power(), crate::capture::session_gate::idle_duration()) {
+            checks.compact_if_due();
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::error!(error = %e, "could not start the compaction check");
+    }
     retention
+}
+
+/// How often the idle compaction check runs.
+const COMPACT_CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// Input-free time after which the PC counts as idle for compaction, as the Mac's `PowerIdleGate`.
+const COMPACT_IDLE_AFTER: Duration = Duration::from_secs(60);
+
+/// Whether the hourly check may compact now: on AC power and idle (recording is checked by the compaction itself).
+fn compaction_allowed(on_ac_power: bool, idle: Duration) -> bool {
+    on_ac_power && idle >= COMPACT_IDLE_AFTER
 }
 
 impl Retention {
@@ -218,8 +241,21 @@ impl Retention {
             );
             return Ok(());
         }
-        self.run_now()?;
+        // Compaction is the hourly idle check's (`compact_if_due`), not the schedule's.
+        self.sweep_now()?;
         Ok(())
+    }
+
+    /// Compacts when core says it pays off and nothing records (the hourly idle check).
+    fn compact_if_due(&self) {
+        let free = crate::storage::volume_free_bytes(&self.recordings).unwrap_or(0);
+        let meetings = self.meetings.clone();
+        let recording = move || meetings.as_ref().is_some_and(|m| m.is_starting_or_recording());
+        match self.store.call_blocking(move |s| crate::storage::compact_unless_recording(s, free, false, &recording)) {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => tracing::warn!(error = %e, "compacting while idle failed"),
+            Err(e) => tracing::warn!(error = %e, "compacting while idle failed"),
+        }
     }
 
     /// What a sweep would remove right now, without removing it.
@@ -247,6 +283,16 @@ impl Retention {
     /// Settings' "Delete old data now": both are someone saying yes to this deletion, so
     /// there is nothing left for the notice to ask.
     pub fn run_now(&self) -> Result<RetentionRun, CommandError> {
+        let run = self.sweep_now()?;
+        // Deletes leave free pages inside the file; give them back to the disk when there are
+        // enough to be worth holding the store for (`api::storage::decide`). Never while a
+        // recording starts or runs: its writes would wait on the VACUUM (issue 850 review, I1).
+        self.compact_if_due();
+        Ok(run)
+    }
+
+    /// [`Self::run_now`] without the compaction: the daily schedule's sweep.
+    fn sweep_now(&self) -> Result<RetentionRun, CommandError> {
         {
             let mut file = self.settings.lock().unwrap();
             if !file.retention_acknowledged() {
@@ -258,17 +304,6 @@ impl Retention {
         let live = self.live_recording_files();
         let run = sweep(&self.store, self.recordings.clone(), settings, live)?;
         *self.last_run.lock().unwrap() = Some(run);
-        // Deletes leave free pages inside the file; give them back to the disk when there are
-        // enough to be worth holding the store for (`api::storage::decide`). Never while a
-        // recording starts or runs: its writes would wait on the VACUUM (issue 850 review, I1).
-        let free = crate::storage::volume_free_bytes(&self.recordings).unwrap_or(0);
-        let meetings = self.meetings.clone();
-        let recording = move || meetings.as_ref().is_some_and(|m| m.is_starting_or_recording());
-        match self.store.call_blocking(move |s| crate::storage::compact_unless_recording(s, free, false, &recording)) {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::warn!(error = %e, "compacting after retention failed"),
-            Err(e) => tracing::warn!(error = %e, "compacting after retention failed"),
-        }
         Ok(run)
     }
 
@@ -290,6 +325,14 @@ mod tests {
     use memory::{MeetingStatus, MeetingTrigger, NewMeeting};
 
     const DAY: i64 = 86_400_000;
+
+    /// Perf review item 39: the hourly check compacts only on AC power after a minute without input.
+    #[test]
+    fn idle_compaction_needs_ac_power_and_a_minute_without_input() {
+        assert!(compaction_allowed(true, Duration::from_secs(60)));
+        assert!(!compaction_allowed(true, Duration::from_secs(59)), "someone is at the keyboard");
+        assert!(!compaction_allowed(false, Duration::from_secs(3_600)), "on battery");
+    }
 
     /// Knows this PC's device id, as `AppState` sets it at startup: core deletes a meeting's files
     /// only for a store that knows whose they are (deletion sync, #584).

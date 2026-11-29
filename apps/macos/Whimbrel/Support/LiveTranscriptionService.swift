@@ -100,7 +100,7 @@ final class LiveTranscriptionService: ObservableObject {
     private func schedule() {
         timer?.invalidate()
         // Common run-loop modes, so ticks keep firing while a menu is open or a scroll is tracked.
-        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+        let t = Timer.coalescedTimer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.fire() }
         }
         RunLoop.main.add(t, forMode: .common)

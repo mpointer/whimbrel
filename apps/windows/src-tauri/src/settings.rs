@@ -53,6 +53,8 @@ pub mod keys {
     /// Device-local: OpenRouter prices cached from the catalogue when the key was last
     /// checked, `{model: {in, out}}` in cents per 1K tokens, the shape core parses.
     pub const OPENROUTER_PRICES: &str = "routing.openrouterPrices";
+    /// Device-local, never synced: the "How are these notes?" answers (`crate::note_feedback`).
+    pub const NOTE_FEEDBACK_LOG: &str = "noteFeedback.log";
     pub const SUMMARY_CUSTOM_PROMPT: &str = "summary.customPromptInstructions";
     pub const EXCLUDED_BUNDLE_IDS: &str = "captureExclusions.excludedBundleIds";
     /// Device-local, not synced (the Mac keeps its capture toggle local too).
@@ -359,6 +361,8 @@ impl RoutingSettings {
             output_language: self.output_language.clone(),
             // Core treats an Ollama cloud model as hosted (exclusion, the destination line).
             ollama_model: self.ollama_model.clone(),
+            // The Ask commands add the calendar for the question being asked (commands/calendar_ask.rs).
+            calendar: None,
         }
     }
 }
@@ -654,6 +658,15 @@ impl SettingsFile {
         self.set(keys::USE_LOCAL_MODEL, Some(r.use_local_model));
         self.set(keys::GOOGLE_AI_BILLING_CONFIRMED, Some(r.google_ai_billing_confirmed));
         self.set(keys::REMOTE_OLLAMA_GOOGLE_DATA, Some(r.remote_ollama_google_data));
+    }
+
+    /// The note feedback this PC keeps; an unreadable value reads as an empty log.
+    pub fn note_feedback_log(&self) -> crate::note_feedback::NoteFeedbackLog {
+        self.get(keys::NOTE_FEEDBACK_LOG).unwrap_or_default()
+    }
+
+    pub fn set_note_feedback_log(&mut self, log: &crate::note_feedback::NoteFeedbackLog) {
+        self.set(keys::NOTE_FEEDBACK_LOG, Some(log));
     }
 
     /// Stored as `{model: {"in": cents, "out": cents}}`, the shape core's parser reads.

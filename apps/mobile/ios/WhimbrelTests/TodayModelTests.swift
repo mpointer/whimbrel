@@ -72,4 +72,30 @@ final class TodayModelTests: XCTestCase {
         XCTAssertTrue(model.recent.isEmpty)
         XCTAssertTrue(model.loaded)
     }
+
+    func testTheNextMeetingTakesOverAsTheClockMovesWithNoReload() async {
+        let store = FakeStore()
+        store.events = [
+            PhoneCalendarEvent(externalId: "first", source: "google_calendar", title: "First", startUnixMs: ms(now) + 600_000, attendees: [], rowId: 1),
+            PhoneCalendarEvent(externalId: "second", source: "google_calendar", title: "Second", startUnixMs: ms(now) + 3_600_000, attendees: [], rowId: 2),
+        ]
+        let (model, sync) = model(store: store)
+        await sync.syncNow()
+        await model.reload(sync: sync, now: now, calendar: calendar)
+        XCTAssertEqual(model.upNext?.externalId, "first")
+        model.advance(now: now.addingTimeInterval(600 + 14 * 60))
+        XCTAssertEqual(model.upNext?.externalId, "first", "14 minutes in: still next")
+        store.events = [] // nothing is re-read: the loaded list is used
+        model.advance(now: now.addingTimeInterval(600 + 16 * 60))
+        XCTAssertEqual(model.upNext?.externalId, "second")
+        model.advance(now: now.addingTimeInterval(3600 + 16 * 60))
+        XCTAssertNil(model.upNext)
+    }
+
+    func testTheClockTicksAtLeastEveryMinuteAndAtTheNextExpiry() {
+        XCTAssertEqual(TodayModel.tickSeconds(upNextStartMs: nil, now: now), 60)
+        XCTAssertEqual(TodayModel.tickSeconds(upNextStartMs: ms(now) + 3_600_000, now: now), 60)
+        XCTAssertEqual(TodayModel.tickSeconds(upNextStartMs: ms(now) - 14 * 60_000 - 30_000, now: now), 30)
+        XCTAssertEqual(TodayModel.tickSeconds(upNextStartMs: ms(now) - 20 * 60_000, now: now), 1)
+    }
 }

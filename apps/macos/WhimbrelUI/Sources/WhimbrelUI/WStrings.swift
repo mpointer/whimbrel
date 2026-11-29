@@ -343,13 +343,22 @@ public struct WNoteStrings: Sendable {
     public var showingLine: @Sendable (String) -> String
     /// The spoken hint of the lanes: how to move between spans.
     public var lanesHint: String
+    /// The feedback question at the foot of a note, and its answers.
+    public var feedbackQuestion: String
+    public var feedbackGood: String
+    public var feedbackNotGood: String
+    /// Closes the question without an answer.
+    public var feedbackHide: String
+    /// Shown in place of the question once it is answered.
+    public var feedbackThanks: String
 
     public init(
         note: String, viewSwitch: String, copy: String, copyTranscript: String, moreCopyFormats: String, copyAsMarkdown: String, copyAsSlack: String, sendRecap: String, edit: String,
         regenerate: String, yourNotes: String, summary: String, decisions: String, openQuestions: String, actionItems: String,
         marginIntro: String, regenerateForSources: String,
         openInTranscriptAt: @escaping @Sendable (String) -> String, dueOn: @escaping @Sendable (String) -> String,
-        speakerLanes: String, showingLine: @escaping @Sendable (String) -> String, lanesHint: String
+        speakerLanes: String, showingLine: @escaping @Sendable (String) -> String, lanesHint: String,
+        feedbackQuestion: String, feedbackGood: String, feedbackNotGood: String, feedbackHide: String, feedbackThanks: String
     ) {
         self.note = note
         self.viewSwitch = viewSwitch
@@ -373,6 +382,11 @@ public struct WNoteStrings: Sendable {
         self.speakerLanes = speakerLanes
         self.showingLine = showingLine
         self.lanesHint = lanesHint
+        self.feedbackQuestion = feedbackQuestion
+        self.feedbackGood = feedbackGood
+        self.feedbackNotGood = feedbackNotGood
+        self.feedbackHide = feedbackHide
+        self.feedbackThanks = feedbackThanks
     }
 
     public static let english = WNoteStrings(
@@ -383,7 +397,9 @@ public struct WNoteStrings: Sendable {
         regenerateForSources: "Regenerate the summary to add sources.",
         openInTranscriptAt: { "Open in transcript at \($0)" }, dueOn: { "Due \($0)" },
         speakerLanes: "Speaker lanes", showingLine: { "Showing the line at \($0)" },
-        lanesHint: "Use the arrow keys to move between spans, and Return to open the line."
+        lanesHint: "Use the arrow keys to move between spans, and Return to open the line.",
+        feedbackQuestion: "How are these notes?", feedbackGood: "Good", feedbackNotGood: "Not good", feedbackHide: "Hide",
+        feedbackThanks: "Thanks. Your answer stays on this Mac."
     )
 }
 

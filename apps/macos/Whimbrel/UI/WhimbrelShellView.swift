@@ -11,6 +11,7 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
     case topics = "Topics"
     case conversations = "Conversations"
     case automations = "Automations"
+    case integrations = "Integrations"
     case settings = "Settings"
 
     var id: String { rawValue }
@@ -23,6 +24,7 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
         case .topics: String(localized: "Topics")
         case .conversations: String(localized: "Conversations")
         case .automations: String(localized: "Automations")
+        case .integrations: String(localized: "Integrations")
         case .settings: String(localized: "Settings")
         }
     }
@@ -37,30 +39,31 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
         case .settings: "5"
         case .topics: "6"
         case .conversations: "7"
+        case .integrations: "8"
         }
     }
 
     /// The sections the sidebar and the Go menu list, in order.
-    static let visibleTabs: [WhimbrelTab] = [.today, .meetings, .library, .topics, .conversations, .automations, .settings]
+    static let visibleTabs: [WhimbrelTab] = [.today, .meetings, .library, .topics, .conversations, .automations, .integrations, .settings]
 
     /// Where a question from the shell's Ask bar goes (no search filter set).
     enum AskTarget: Equatable {
-        /// Answered under the bar on Today.
+        /// Asked on Today: a new conversation about everything, as the bar pinned at Home's foot asks (with filter chips on, Find).
         case today
         /// A new conversation with this scope, its row made once the first answer is in.
         case conversation(CoreConversationScope)
-        /// The Library's Ask, as before.
+        /// No conversation of the section's own: a new conversation about everything (P1: Library no longer asks).
         case library
     }
 
-    /// Spec part 4, scope by where you ask: Today answers under the bar; the Conversations section asks about
+    /// Spec part 4, scope by where you ask: Today opens a conversation (P1: one chat view); the Conversations section asks about
     /// everything; a topic page (`topicId`, the topic shown) asks about that topic. Elsewhere the Library's Ask.
     func askTarget(topicId: Int64?) -> AskTarget {
         switch self {
         case .today: return .today
         case .conversations: return .conversation(.everything)
         case .topics: return topicId.map { .conversation(.topic($0)) } ?? .library
-        case .meetings, .library, .automations, .settings: return .library
+        case .meetings, .library, .automations, .integrations, .settings: return .library
         }
     }
 
@@ -88,9 +91,9 @@ struct WhimbrelShellView: View {
     // what's staged on disk, not whether the user has dismissed it.
     @State private var dismissedUpdateVersion: String?
 
-    /// A top-level screen under the skin's header image and band (`SkinHeaderArea`).
-    private func banded<Screen: View>(@ViewBuilder _ screen: @escaping () -> Screen) -> some View {
-        SkinHeaderArea(screen: screen)
+    /// A top-level working screen under the skin's compact header band (`SkinHeaderArea`); the header image is Home's alone.
+    private func banded<Screen: View>(_ chrome: WScreenChrome.Screen, @ViewBuilder _ screen: @escaping () -> Screen) -> some View {
+        SkinHeaderArea(chromeScreen: chrome, screen: screen)
     }
 
     var body: some View {
@@ -121,6 +124,7 @@ struct WhimbrelShellView: View {
                 screenGranted: appState.permissions.screenRecordingGranted)
             if !KeychainAccess.isTestHost {
                 LocalModel.configure()
+                DispatchQueue.global(qos: .utility).async { AudioConversion.sweepOrphanedTempWAVs() }
                 TranscriptionQuality.migrate(modelExists: FileManager.default.fileExists(atPath: TranscriptionService.modelPath.path))
                 Task {
                     await appState.modelBootstrap.start()
@@ -146,12 +150,13 @@ struct WhimbrelShellView: View {
     private var detailView: some View {
         switch appState.selectedTab {
         case .today: TodayView()
-        case .meetings: banded { MeetingsListView() }
-        case .library: banded { LibraryRedesignScreen() }
-        case .topics: banded { TopicsView() }
-        case .conversations: banded { ConversationsHostView() }
-        case .automations: banded { AutomationsView() }
-        case .settings: StatusOverviewView(openSettings: openSettings)
+        case .meetings: banded(.meetings) { MeetingsListView() }
+        case .library: banded(.library) { LibraryRedesignScreen() }
+        case .topics: banded(.topics) { TopicsView() }
+        case .conversations: banded(.conversations) { ConversationsHostView() }
+        case .automations: banded(.automations) { AutomationsView() }
+        case .integrations: banded(.integrations) { IntegrationsScreen() }
+        case .settings: StatusOverviewView()
         }
     }
 
@@ -167,6 +172,7 @@ struct WhimbrelShellView: View {
         case .topics: return "tag"
         case .conversations: return "bubble.left.and.bubble.right"
         case .automations: return icons[.routines]
+        case .integrations: return "puzzlepiece.extension"
         case .settings: return icons[.settings]
         }
     }
@@ -232,42 +238,33 @@ struct WhimbrelShellView: View {
                 initialQuery: findBridge.query, initialFilter: findBridge.filter,
                 onQueryChange: { findBridge.shellQueryChanged($0) }, onFilterChange: { findBridge.shellFilterChanged($0) }, push: findBridge.push,
                 onAsk: { query, _ in
-                    // Command Return asks. From another section the answer goes where that section sends it (below).
+                    // Command Return asks, from any section, in Conversations: the one chat view (P1). Enter only searches.
                     findBridge.shellQueryChanged(query)
-                    if appState.selectedTab == .library {
-                        // The page decides: it brings Find forward, sends a follow-up when that field has the keyboard, and sends the
-                        // header's text otherwise.
-                        findBridge.askRequest += 1
-                    } else if !query.isEmpty {
-                        if !HomeRedesignAdapter.ask(appState).isAvailable {
-                            // No provider is set up: the set-up the field's own button leads to.
-                            openSettings()
-                        } else {
-                            // Where the answer goes, per section (screen 6): under the bar on Today, a new conversation from
-                            // Conversations or a topic, and Find on a new conversation from anywhere else.
-                            switch appState.selectedTab.askTarget(topicId: appState.selectedTopicId) {
-                            case .today where !findBridge.filter.isEmpty:
-                                // Asked on Today with People, Apps or Dates chips on: Today's answer does not read them, so the
-                                // question goes to Find, which asks under those filters (as Windows does). Never asked without them.
-                                // A busy Find keeps it in its field and says why (`newConversation(asking:)`).
-                                appState.requestNewConversation(prompt: query)
-                            case .today:
-                                // Asked on Today: the answer shows under the bar (`TodayAnswerArea`), never in Library.
-                                appState.askOnToday(query)
-                            case .conversation(let scope):
-                                appState.startConversation(scope: scope, question: query)
-                            case .library:
-                                if !findBridge.askBusy { appState.requestNewConversation(prompt: query) }
-                            }
-                        }
+                    guard !query.isEmpty else { return }
+                    if !HomeRedesignAdapter.ask(appState).isAvailable {
+                        // No provider is set up: the set-up the field's own button leads to.
+                        openSettings()
+                        return
+                    }
+                    // The chips showing (on Today and Library) carry into the conversation; a chip that is not showing does not apply.
+                    // The same rule as `showsFilters` above: a chip that is not on screen never applies.
+                    let chips = onHome || (appState.selectedTab == .library && findBridge.showsFilters) ? findBridge.filter : nil
+                    switch appState.selectedTab.askTarget(topicId: appState.selectedTopicId) {
+                    case .conversation(let scope):
+                        appState.startConversation(scope: scope, question: query, filter: chips)
+                    case .today, .library:
+                        appState.startConversation(scope: .everything, question: query, filter: chips)
                     }
                 },
                 focusRequest: findBridge.focusRequest, filterTrailing: appState.selectedTab == .library ? findBridge.countText : nil,
                 // Command Return belongs to the header field while it has the keyboard, and to the Find page while that shows; anywhere else (an
                 // editor, a sheet on Meetings) it is left alone. Off the Library tab an Ask button beside the field says that asking is possible.
                 askKeyActive: appState.selectedTab == .library && findBridge.showsFilters,
-                showsAskButton: appState.selectedTab != .library,
-                askBusy: findBridge.askBusy
+                // Not on Today: the bar pinned at Home's foot is Today's one Ask. On Library it asks in Conversations like anywhere else.
+                showsAskButton: !(onHome && appState.activeMeetingId == nil),
+                askBusy: findBridge.askBusy,
+                // On Today, Command K goes to the Ask bar pinned at Home's foot (while no meeting records over Home).
+                onCommandK: onHome && appState.activeMeetingId == nil ? { appState.homeAskFocus += 1 } : nil
             )
             .redesignThemed()
             .onAppear { loadHomeApps() }
@@ -366,18 +363,30 @@ struct WhimbrelShellView: View {
     }
 }
 
-/// The shell's `.settings` tab: an at-a-glance status page (#595). Each row opens its
-/// Settings section in the native Settings window (⌘,); this page never edits anything.
-private struct StatusOverviewView: View {
+/// Overview: an at-a-glance status page (#595), the shell's `.settings` tab and (P2) the first section of the Settings window. Each
+/// row opens its Settings section in the native Settings window (⌘,); this page never edits anything.
+struct StatusOverviewView: View {
     @EnvironmentObject var appState: AppState
-    let openSettings: OpenSettingsAction
+    @Environment(\.openSettings) private var openSettings
+    /// Drawn as the Settings window's own Overview section: no "Open Settings…" button, the window is already open.
+    var inSettingsWindow = false
     @State private var usageTotals: CoreUsageTotals?
     @State private var lastRun: CoreRoutineRunWithName?
 
     var body: some View {
-        ScrollView {
+        // Inside the Settings window the window scrolls and draws the page; on the main window this page does both itself.
+        if inSettingsWindow {
+            content.onAppear(perform: load)
+        } else {
+            ScrollView { content }
+                .background(Color.whimbrelBackgroundPage)
+                .onAppear(perform: load)
+        }
+    }
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: Spacing.md) {
-                Text("Status")
+                Text("Overview")
                     .font(.whimbrelDisplay())
                     .foregroundStyle(Color.whimbrelTextPrimary)
                 row("Sync", .devices, syncLines)
@@ -386,15 +395,16 @@ private struct StatusOverviewView: View {
                 row("Storage", .capture, storageLines)
                 row("Updates", .general, updateLines)
                 row("Routines", .automations, routineLines)
-                Button("Open Settings…") { openSettings() }
-                    .buttonStyle(.whimbrelPrimary)
+                // P2: the version on Overview in plain words, not only inside the Updates row.
+                Text(Self.versionLine).font(.whimbrelBody(.callout)).foregroundStyle(Color.whimbrelTextSecondary)
+                if !inSettingsWindow {
+                    Button("Open Settings…") { openSettings() }
+                        .buttonStyle(.whimbrelPrimary)
+                }
             }
             .frame(maxWidth: 640, alignment: .leading)
             .padding(Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(Color.whimbrelBackgroundPage)
-        .onAppear(perform: load)
     }
 
     private func row(_ title: LocalizedStringKey, _ section: SettingsSection, _ lines: [String]) -> some View {
@@ -488,9 +498,13 @@ private struct StatusOverviewView: View {
         return lines
     }
 
-    private var updateLines: [String] {
+    static var versionLine: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        var lines = [String(localized: "Whimbrel \(version)")]
+        return String(localized: "Whimbrel \(version)")
+    }
+
+    private var updateLines: [String] {
+        var lines = [Self.versionLine]
         if let update = appState.updateChecker.downloadedUpdate {
             lines.append(String(localized: "Version \(update.version) is ready. Restart to install it."))
         } else {
@@ -660,5 +674,141 @@ private struct ModelStatusLine: View {
             }
             .padding(.horizontal, Spacing.md)
         }
+    }
+}
+
+// MARK: Integrations (P2 item 7)
+
+/// The Integrations section: every integration with its state, built from the connectors this Mac has. Connect runs the same
+/// sign-in Settings → Connectors runs; Manage and Set up open the Settings section where it is changed. Nothing here signs in,
+/// syncs or stores on its own.
+struct IntegrationsScreen: View {
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        IntegrationsBody(
+            appState: appState, calendar: appState.calendarConnectorState, gmail: appState.gmailConnectorState,
+            outlook: appState.outlook365ConnectorState, permissions: appState.permissions, server: appState.mcpServerProcess)
+    }
+}
+
+private struct IntegrationsBody: View {
+    let appState: AppState
+    @ObservedObject var calendar: CalendarConnectorState
+    @ObservedObject var gmail: GmailConnectorState
+    @ObservedObject var outlook: Outlook365ConnectorState
+    @ObservedObject var permissions: PermissionsManager
+    @ObservedObject var server: McpServerProcessManager
+    @AppStorage(VaultSettings.enabledKey) private var vaultOn = false
+    @Environment(\.openSettings) private var openSettings
+    private let presentation = WindowPresentationContextProvider()
+
+    var body: some View {
+        WIntegrationsView(
+            model: IntegrationsAdapter.model(IntegrationsAdapter.Input(
+                calendar: IntegrationsAdapter.Accounts(emails: calendar.accounts.map(\.email), connecting: calendar.addAccountState == .connecting, needsReconnect: !calendar.needsReconnect.isEmpty, error: IntegrationsAdapter.error(calendar.addAccountState)),
+                gmail: IntegrationsAdapter.Accounts(emails: gmail.accounts.map(\.email), connecting: gmail.addAccountState == .connecting, needsReconnect: !gmail.needsReconnect.isEmpty, error: IntegrationsAdapter.error(gmail.addAccountState)),
+                outlook: IntegrationsAdapter.Accounts(emails: outlook.accounts.map(\.email), connecting: outlook.addAccountState == .connecting, needsReconnect: false, error: IntegrationsAdapter.error(outlook.addAccountState)),
+                appleCalendar: permissions.calendarGranted, mcpServerOn: server.enabled, vaultOn: vaultOn)),
+            actions: WIntegrationsActions(connect: connect, manage: manage))
+        .redesignThemed()
+    }
+
+    private func settings(_ section: SettingsSection) {
+        appState.pendingSettingsSection = section
+        openSettings()
+    }
+
+    private func connect(_ id: String) {
+        switch id {
+        case "googleCalendar": Task { await calendar.addAccount(presentationContextProvider: presentation) }
+        case "gmail": Task { await gmail.addAccount(presentationContextProvider: presentation) }
+        case "outlook": Task { await outlook.addAccount(presentationContextProvider: presentation) }
+        case "appleCalendar": permissions.requestCalendarOrOpenSettings { settings(.general) }
+        case "obsidian": settings(.capture)
+        default: settings(.connectors)
+        }
+    }
+
+    private func manage(_ id: String) {
+        switch id {
+        case "obsidian": settings(.capture)
+        case "appleCalendar": permissions.requestCalendarOrOpenSettings { settings(.general) }
+        default: settings(.connectors)
+        }
+    }
+}
+
+enum IntegrationsAdapter {
+    struct Accounts: Equatable {
+        var emails: [String]
+        var connecting: Bool
+        var needsReconnect: Bool
+        /// Why the last sign-in failed (the Connectors pane shows the same words), shown under the tile's Connect.
+        var error: String? = nil
+    }
+
+    struct Input: Equatable {
+        var calendar: Accounts
+        var gmail: Accounts
+        var outlook: Accounts
+        var appleCalendar: Bool
+        var mcpServerOn: Bool
+        var vaultOn: Bool
+    }
+
+    static func error(_ state: AddAccountState) -> String? {
+        if case .error(let message) = state { return message }
+        return nil
+    }
+
+    /// An account-based integration: Connected (to one address, or "2 accounts"), needing a sign-in again, connecting, or available.
+    static func state(_ a: Accounts) -> WIntegrationState {
+        if a.emails.isEmpty { return a.connecting ? .connecting : .available }
+        if a.needsReconnect { return .needsAttention(String(localized: "Sign in again", comment: "State of an integration in Integrations: an account's sign-in has to be renewed.")) }
+        return .connected(detail: a.emails.count == 1 ? a.emails[0] : String(localized: "\(a.emails.count) accounts", comment: "Under a connected integration in Integrations: how many accounts are connected."))
+    }
+
+    static func model(_ input: Input) -> WIntegrationsModel {
+        let connect = String(localized: "Connect", comment: "Button on an integration in Integrations: signs in to it.")
+        let setUp = String(localized: "Set up", comment: "Button on an integration in Integrations that is set up in Settings.")
+        return WIntegrationsModel(
+            labels: WIntegrationsLabels(
+                title: String(localized: "Integrations"),
+                intro: String(localized: "Connect the tools Whimbrel reads from and works with. Each one shows whether it is connected.", comment: "Line at the top of Integrations."),
+                search: String(localized: "Search integrations", comment: "Placeholder of the search field in Integrations."),
+                all: String(localized: "All", comment: "Filter chip in Integrations: every integration."),
+                connected: String(localized: "Connected", comment: "Filter chip and state in Integrations."),
+                available: String(localized: "Available", comment: "Filter chip in Integrations: integrations that can be connected."),
+                comingSoon: String(localized: "Coming soon", comment: "Filter chip and state in Integrations: integrations not built yet."),
+                manage: String(localized: "Manage", comment: "Button on a connected integration in Integrations: opens its settings."),
+                connecting: String(localized: "Connecting", comment: "State of an integration in Integrations while its sign-in is open."),
+                noMatches: String(localized: "No integration matches.", comment: "Integrations when the search or chip leaves nothing."),
+                on: String(localized: "On", comment: "Spoken state of a switch that is on.")),
+            integrations: [
+                WIntegration(id: "gmail", name: String(localized: "Gmail"),
+                             detail: String(localized: "Sends the emails your routines draft, such as the end-of-day recap.", comment: "What Gmail does, in Integrations."),
+                             glyph: "envelope", state: state(input.gmail), connectTitle: connect, note: input.gmail.error),
+                WIntegration(id: "googleCalendar", name: String(localized: "Google Calendar"),
+                             detail: String(localized: "Your meetings on Today, and briefs before them.", comment: "What Google Calendar does, in Integrations."),
+                             glyph: "calendar", state: state(input.calendar), connectTitle: connect, note: input.calendar.error),
+                WIntegration(id: "appleCalendar", name: String(localized: "Apple Calendar"),
+                             detail: String(localized: "The calendars on this Mac, on Today.", comment: "What Apple Calendar does, in Integrations."),
+                             glyph: "calendar.badge.clock", state: input.appleCalendar ? .connected(detail: nil) : .available, connectTitle: connect),
+                WIntegration(id: "outlook", name: String(localized: "Outlook 365"),
+                             detail: String(localized: "Your Microsoft calendar and mail.", comment: "What Outlook 365 does, in Integrations."),
+                             glyph: "envelope.badge", state: state(input.outlook), connectTitle: connect, note: input.outlook.error),
+                WIntegration(id: "mcp", name: String(localized: "AI apps (MCP)", comment: "Name of the Whimbrel MCP server in Integrations."),
+                             detail: String(localized: "Let Claude and other AI apps ask your work memory, with the access you choose.", comment: "What the MCP server does, in Integrations."),
+                             glyph: "point.3.connected.trianglepath.dotted", state: input.mcpServerOn ? .on : .available, connectTitle: setUp),
+                WIntegration(id: "obsidian", name: String(localized: "Obsidian"),
+                             detail: String(localized: "Writes your meeting notes into a folder in your vault.", comment: "What the Obsidian export does, in Integrations."),
+                             glyph: "books.vertical", state: input.vaultOn ? .on : .available, connectTitle: setUp),
+                // Owner decision: these four show as Coming soon, with no date.
+                WIntegration(id: "slack", name: String(localized: "Slack"), detail: "", glyph: "number", state: .comingSoon, connectTitle: connect),
+                WIntegration(id: "notion", name: String(localized: "Notion"), detail: "", glyph: "doc.text", state: .comingSoon, connectTitle: connect),
+                WIntegration(id: "zoom", name: String(localized: "Zoom"), detail: "", glyph: "video", state: .comingSoon, connectTitle: connect),
+                WIntegration(id: "teams", name: String(localized: "Microsoft Teams"), detail: "", glyph: "person.2", state: .comingSoon, connectTitle: connect),
+            ])
     }
 }

@@ -168,3 +168,17 @@ export const HOST_FAST_POLL_FOR_MS = 60_000;
  */
 export const fastHostPoll = (view: Pick<HostView, "options"> | null, openForMs: number): boolean =>
   openForMs < HOST_FAST_POLL_FOR_MS && (view === null || !canChooseHost(view));
+
+/** Starter routines (P2): the built-in routines that are off and can run on this PC, each offered with one Turn on. A routine that
+ *  cannot run here (it needs Gmail, a calendar or the approvals inbox) is not offered; its row below says why. */
+export function starterRoutines(routines: readonly RoutineView[]): RoutineView[] {
+  return routines.filter((r) => !r.enabled && r.unavailable == null);
+}
+
+/** When a starter routine runs, in words: its daily time in the locale's clock ("4:00 PM"), or before each meeting. */
+export function starterWhen(r: RoutineView, locale = "en-US"): string {
+  if (r.kind === "meetingPrep") return t("Before each calendar meeting");
+  const [h, m] = r.schedule.split(":").map(Number);
+  const time = Number.isFinite(h) && Number.isFinite(m) ? new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(2026, 0, 1, h, m)) : r.schedule;
+  return t("Every day at {time}", { time });
+}

@@ -36,6 +36,9 @@ final class FakeStore: MeetingSyncStore, PhoneReadStore {
     /// What the core's count of devices without the client-controls marker reads (nil: not measured).
     var devicesToUpdate: Int?
     func devicesStillToUpdate() -> Int? { devicesToUpdate }
+    /// What the core's last pull stats read (nil: unknown, which counts as changed).
+    var pullStats: String?
+    func lastPullStats() -> String? { pullStats }
 
     // PhoneReadStore: scripted, and records the thread each read ran on.
     var meetings: [PhoneMeeting] = []
@@ -125,6 +128,51 @@ final class SyncModelTests: XCTestCase {
         XCTAssertTrue(model.updateNeeded, "a failed round keeps the last count")
         await model.syncNow()
         XCTAssertFalse(model.updateNeeded)
+    }
+
+    private let noOpStats = #"[{"peer":"abc123","fetched":0,"applied":0,"already_applied":0,"pending_before":0,"pending_after":0,"gap_fetched":0,"gap_opened":false}]"#
+
+    func testAPullThatAppliedNothingDoesNotBumpTheReadRevision() async {
+        let model = makeModel()
+        store.pullStats = #"[{"peer":"abc123","fetched":5,"applied":5}]"#
+        await model.syncNow()
+        let after = model.readRevision
+        XCTAssertGreaterThan(after, 0)
+        store.pullStats = noOpStats
+        await model.syncNow()
+        await model.syncNow()
+        XCTAssertEqual(model.readRevision, after, "a no-op pull leaves screens and reminders alone")
+        XCTAssertNotNil(model.lastSyncedAt, "a no-op pull still counts as synced")
+        store.pullStats = #"[{"peer":"abc123","fetched":0,"applied":0,"pending_before":0,"pending_after":0},{"peer":"def456","fetched":2,"applied":2}]"#
+        await model.syncNow()
+        XCTAssertEqual(model.readRevision, after + 1, "a pull that applied rows bumps")
+    }
+
+    func testANewDayBumpsOnceEvenWhenNothingWasApplied() async {
+        let model = makeModel()
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        model.now = { clock }
+        store.pullStats = noOpStats
+        await model.syncNow()
+        let first = model.readRevision
+        await model.syncNow()
+        XCTAssertEqual(model.readRevision, first)
+        clock = clock.addingTimeInterval(36 * 3600)
+        await model.syncNow()
+        XCTAssertEqual(model.readRevision, first + 1, "the day rolled over")
+        await model.syncNow()
+        XCTAssertEqual(model.readRevision, first + 1)
+    }
+
+    func testPullChangeReadsTheStats() {
+        XCTAssertFalse(PullChange.mayHaveChanged(stats: "[]"))
+        XCTAssertFalse(PullChange.mayHaveChanged(stats: noOpStats))
+        XCTAssertTrue(PullChange.mayHaveChanged(stats: nil))
+        XCTAssertTrue(PullChange.mayHaveChanged(stats: ""))
+        XCTAssertTrue(PullChange.mayHaveChanged(stats: "not json"))
+        XCTAssertTrue(PullChange.mayHaveChanged(stats: #"[{"peer":"a","fetched":0,"gap_closed_peer_gone":true}]"#))
+        XCTAssertTrue(PullChange.mayHaveChanged(stats: #"[{"peer":"a","fetched":0,"pending_before":2,"pending_after":0}]"#))
+        XCTAssertTrue(PullChange.mayHaveChanged(stats: #"[{"peer":"a"}]"#))
     }
 
     func testReadRevisionIncrementsAfterASuccessfulPullOnly() async {

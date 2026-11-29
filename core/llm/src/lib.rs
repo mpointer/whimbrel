@@ -172,6 +172,7 @@ pub enum ContextItemRef {
 
 mod backoff;
 pub mod limited_use;
+pub mod calendar_ask;
 mod ledger;
 mod routing;
 mod summary_sources;
@@ -188,6 +189,7 @@ pub mod guard;
 pub mod request_log;
 pub mod exclusion;
 pub mod scoped;
+pub mod recap_context;
 
 pub use backoff::is_retryable;
 pub use exclusion::{is_hosted, is_ollama_cloud_model, ContextFilter};
@@ -1751,11 +1753,28 @@ pub fn build_ask_prompt(
     } else {
         format!("Additional instructions: {custom_instructions}\n\n")
     };
-    let mut prompt = String::from(
-        "Answer the question using ONLY the numbered context items below. \
-         Cite the item numbers you relied on in brackets, like [1] or [2][3]. \
-         If the context doesn't contain the answer, say so plainly.\n\n",
-    );
+    let mut prompt = if context.is_empty() {
+        // Retrieval found nothing: the answer says what was searched and a next step, and is
+        // never an opening on "the provided context".
+        let range = date_scope_label.map(|label| format!(", limited to {label}")).unwrap_or_default();
+        format!(
+            "No saved item matched this question, so there is nothing to cite. Do not answer from \
+             general knowledge. Reply in two or three plain sentences: say you couldn't find anything, \
+             say what Whimbrel searched (saved screen text, meeting transcripts and notes, routine \
+             results and conversation threads{range}), and suggest one next step, such as a different \
+             name or wording, or a wider date range. Never begin with \"The provided context\" or \
+             \"The context\".\n\n"
+        )
+    } else {
+        String::from(
+            "Answer the question using ONLY the numbered context items below. \
+             Cite the item numbers you relied on in brackets, like [1] or [2][3]. \
+             If the items do not contain the answer, do not guess: say plainly what you couldn't find, \
+             name what the items cover (their kinds, and the date range if one is given below), and \
+             suggest one next step, such as a different name, date or wording. Never begin with \
+             \"The provided context\" or \"The context\".\n\n",
+        )
+    };
     if let Some(date_scope_label) = date_scope_label {
         prompt.push_str(&format!(
             "The question is about {date_scope_label}. Some items below (rolling thread \
@@ -1785,6 +1804,70 @@ pub fn build_ask_prompt(
         }
     }
     prompt.push_str(&format!("\nQuestion: {query}\nAnswer:"));
+    prompt
+}
+
+/// [`answer_with_citations`] for a schedule question: the prompt also carries the calendar
+/// section `calendar` ([`calendar_ask::ScheduleQuestion::part`]). With no context items the
+/// answer comes from the calendar alone and never mentions memory.
+pub fn answer_with_calendar(
+    client: &dyn LlmClient,
+    history: &[ChatTurn],
+    query: &str,
+    context: &[ContextItem],
+    custom_instructions: &str,
+    date_scope_label: Option<&str>,
+    calendar: &calendar_ask::CalendarPart,
+) -> Result<ChatAnswer, LlmError> {
+    let prompt = build_ask_prompt_with_calendar(history, query, context, custom_instructions, date_scope_label, calendar);
+    let completion = client.complete(&prompt)?;
+    let citations = extract_citations(&completion.text, context);
+    Ok(ChatAnswer { text: completion.text, citations, token_usage: completion.token_usage })
+}
+
+/// [`build_ask_prompt`] plus a calendar section. Without context items the prompt is the calendar
+/// alone (no "nothing matched" line); with them, the section follows the numbered items and the
+/// model is told which part of the question each answers. `build_ask_prompt` itself is unchanged,
+/// so an Ask that is not a schedule question is byte for byte what it was.
+pub fn build_ask_prompt_with_calendar(
+    history: &[ChatTurn],
+    query: &str,
+    context: &[ContextItem],
+    custom_instructions: &str,
+    date_scope_label: Option<&str>,
+    calendar: &calendar_ask::CalendarPart,
+) -> String {
+    let tail = format!("\nQuestion: {query}\nAnswer:");
+    let mut prompt = if context.is_empty() {
+        let mut p = String::new();
+        p.push_str(&calendar.text);
+        if !custom_instructions.is_empty() {
+            p.push_str(&format!("Additional instructions: {custom_instructions}\n\n"));
+        }
+        if !history.is_empty() {
+            p.push_str("Conversation so far:\n");
+            for turn in history {
+                let speaker = match turn.role {
+                    ChatRole::User => "User",
+                    ChatRole::Assistant => "Assistant",
+                };
+                p.push_str(&format!("{speaker}: {}\n", turn.text));
+            }
+        }
+        p.push_str(&tail);
+        return p;
+    } else {
+        build_ask_prompt(history, query, context, custom_instructions, date_scope_label)
+    };
+    let at = prompt.len() - tail.len();
+    debug_assert!(prompt.ends_with(&tail));
+    let mut section = String::from("\n");
+    section.push_str(&calendar.text);
+    section.push_str(
+        "The numbered items above are saved memory: use them, and cite them like [1], for the parts of the question that ask about what Whimbrel remembers. \
+         Use YOUR CALENDAR for the schedule itself.\n",
+    );
+    prompt.insert_str(at, &section);
     prompt
 }
 
@@ -1962,7 +2045,9 @@ pub fn meeting_title(summary: &MeetingSummary) -> String {
 /// non-empty input.
 pub fn derive_short_title_from_tldr(tldr: &str) -> String {
     const MAX_LEN: usize = 70;
-    let trimmed = tldr.trim();
+    // A summary written as headings and bullets: the first line's words, not its marks.
+    let line = memory::summary_text::first_line(tldr);
+    let trimmed = line.trim();
     let first_sentence = trimmed
         .split(['.', '!', '?', '\n'])
         .next()
@@ -2243,6 +2328,17 @@ const ACTION_ITEM_GUIDANCE: &str = "\"action_items\" lists EVERY commitment, req
      \"due\" is when, in the speakers' words, or null; \"quote\" is the short wording from the \
      transcript that shows it. Do not invent owners or dates.\n\n";
 
+/// What the model is told about the `tldr` field in the whole-meeting and reduce calls: it is the summary,
+/// written as Markdown so a note can show it as headings and bullets. A part's own `tldr` (the chunk call) stays
+/// a short plain paragraph: it is only background for the next part and input to the reduce call. The decisions,
+/// action items and open questions stay their own lists. Older, stored summaries are not rewritten; they stay
+/// one paragraph until they are regenerated.
+const TLDR_GUIDANCE: &str = "\"tldr\" is the summary, written as Markdown inside the JSON string, like a well-structured \
+     meeting note: a short \"## \" heading for each topic, then \"- \" bullets under it, with indented \"  - \" bullets \
+     for detail. Write each line break as \\n. Keep numbers, names and dates inline in the bullets. Use no bold, \
+     tables or HTML. Do not repeat the decisions, action items or open questions in it. Keep it short, about \
+     one paragraph's worth (under 150 words), usually one to four topics.\n\n";
+
 /// The JSON shape a summary answer takes; `with_title` for the whole-meeting and reduce calls.
 fn summary_shape(with_title: bool) -> String {
     summary_shape_with(with_title, false)
@@ -2411,6 +2507,7 @@ pub fn reduce_chunk_summaries(
          {shape}\n\n\
          \"title\" names the meeting's main topic in 3 to 6 words, like a calendar event \
          title (e.g. \"Q3 roadmap review\"), not a sentence.\n\n\
+         {TLDR_GUIDANCE}\
          {instructions_block}User's notes:\n{notes}{slides_block}\n\n\
          Partial summaries:\n{combined}\n",
         shape = summary_shape(true),
@@ -2455,6 +2552,7 @@ fn whole_prompt(notes: &str, transcript: &str, slides: &str, custom_instructions
          {shape}\n\n\
          \"title\" names the meeting's main topic in 3 to 6 words, like a calendar event \
          title (e.g. \"Q3 roadmap review\"), not a sentence.\n\n\
+         {TLDR_GUIDANCE}\
          {ACTION_ITEM_GUIDANCE}\
          {source_guidance}\
          {instructions_block}User's notes:\n{notes}{slides_block}\n\n\
@@ -2513,6 +2611,10 @@ pub(crate) fn parse_meeting_summary(text: &str) -> Result<MeetingSummary, LlmErr
     let json_str = extract_json_object(text).ok_or_else(|| {
         LlmError::Provider(format!("model response contained no JSON object: {text:?}"))
     })?;
+    // A summary written as Markdown has line breaks in it, and some models put them in the string
+    // as raw line feeds instead of `\n`. That is not valid JSON; the same text with the breaks escaped is.
+    let repaired = escape_raw_control_chars(json_str);
+    let json_str = if serde_json::from_str::<serde::de::IgnoredAny>(json_str).is_ok() { json_str } else { repaired.as_str() };
     let mut summary: MeetingSummary = serde_json::from_str(json_str)
         .map_err(|e| LlmError::Provider(format!("failed to parse summary JSON: {e}")))?;
     // The objects behind `action_items`, kept when the model gave objects. An answer of
@@ -2526,6 +2628,43 @@ pub(crate) fn parse_meeting_summary(text: &str) -> Result<MeetingSummary, LlmErr
         }
     }
     Ok(summary)
+}
+
+/// `json` with every raw control character inside a string escaped (a line feed becomes `\n`), so a
+/// string a model broke across lines parses. Text outside strings, and anything already escaped, is left alone.
+fn escape_raw_control_chars(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    let (mut in_string, mut escaped) = (false, false);
+    for c in json.chars() {
+        if in_string {
+            if escaped {
+                escaped = false;
+                out.push(c);
+            } else if c == '\\' {
+                escaped = true;
+                out.push(c);
+            } else if c == '"' {
+                in_string = false;
+                out.push(c);
+            } else if c == '\n' {
+                out.push_str("\\n");
+            } else if c == '\r' {
+                out.push_str("\\r");
+            } else if c == '\t' {
+                out.push_str("\\t");
+            } else if c.is_control() {
+                out.push(' ');
+            } else {
+                out.push(c);
+            }
+        } else {
+            if c == '"' {
+                in_string = true;
+            }
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Names unnamed speakers from what the meeting conversation shows, choosing only from
@@ -2650,7 +2789,7 @@ pub fn generate_daily_digest(
     Ok(digest)
 }
 
-/// FR-CHAT-6: generates a short (5-8 word) title summarizing one Q&A exchange, for a
+/// FR-CHAT-6: generates a short (5-8 word) title from the question that opens a conversation, for a
 /// newly-created conversation's placeholder title. Deliberately a plain-text response,
 /// not JSON — unlike `generate_daily_digest`, there's no structured shape to parse, just
 /// a short string. Callers should treat any parse/provider failure as "keep the
@@ -2658,13 +2797,16 @@ pub fn generate_daily_digest(
 pub fn generate_conversation_title(
     client: &dyn LlmClient,
     query: &str,
-    answer: &str,
+    _answer: &str,
     lang: &str,
 ) -> Result<(String, TokenUsage), LlmError> {
+    // Titled from the question alone: an answer that says nothing was found, or that failed, made
+    // titles such as "Context missing for ... query". `_answer` stays in the signature for the
+    // shells that pass it; it is not sent to the model.
     let prompt = format!(
         "{}Generate a short title (5-8 words, no ending punctuation, no surrounding quotes) \
-         summarizing this exchange:\n\nQ: {query}\nA: {answer}\n\n\
-         Respond with ONLY the title text, nothing else.",
+         for a conversation that starts with this question:\n\nQ: {query}\n\n\
+         Name the topic the person asked about. Respond with ONLY the title text, nothing else.",
         profile::language_prefix(lang)
     );
     let completion = client.complete(&prompt)?;
@@ -2759,6 +2901,93 @@ pub fn generate_daily_digest_from_context_in(
     Ok(digest)
 }
 
+/// The prompt of the end-of-day recap: one voice (second person), outcomes first, tight, and open
+/// loops only for follow-ups a person would act on. `custom_instructions` (the user's own
+/// instructions and the output-language line) follow the rules, as in every digest prompt.
+/// `window_start_unix_ms` names the day.
+pub fn eod_recap_prompt(items: &[ContextItem], custom_instructions: &str, window_start_unix_ms: i64) -> String {
+    let day = chrono::Local
+        .timestamp_millis_opt(window_start_unix_ms)
+        .single()
+        .map(|dt| dt.format("%A, %B %-d, %Y").to_string())
+        .unwrap_or_else(|| "this day".to_string());
+
+    let mut prompt = String::from(
+        "Below is a log of your day: summaries of your meetings first, then excerpts of what \
+         was said in them, then summaries of your screen activity, then samples of what was on \
+         your screen hour by hour (times are your local time). The log is a sample, not a \
+         complete record, and it covers the whole day from morning to evening.\n\n\
+         Write your end-of-day recap, addressed to you. Follow these rules:\n\
+         - Voice: second person throughout (\"You met with Ana...\", \"You merged PR #67\"). \
+         Never write \"the user\", never use anyone's name for you, and never leave the subject \
+         out. Other people are named as themselves.\n\
+         - Order: lead with the most important outcomes -- meetings and what was decided in \
+         them, work that shipped or finished, decisions you made. Then the rest of the day, \
+         grouped by project or topic. Cover the whole day, morning included, not only the last \
+         hours.\n\
+         - Length: tight. A short opening sentence with the headline, then short paragraphs or \
+         bullets, usually 120 to 250 words in all. Skip anything minor or repetitive.\n\
+         - Specifics: name projects, PR and issue numbers, decisions and people instead of \
+         describing them generically (say \"merged PR #67\", not \"made a code change\"; say \
+         \"decided to cut 0.5.5\", not \"discussed a release\").\n\
+         - Ignore screen chrome: permission and approval prompts (for example \"Pending user \
+         approval\", \"Allow once\", \"Do you want to proceed?\"), tool and agent interface text, \
+         process lists, helper processes, notification banners and password dialogs. They are \
+         not things you did and not things you owe. Never report them as work or as open loops.\n\
+         - Open loops: only real follow-ups you would act on -- a reply you owe someone, a \
+         promised follow-up or action item from a meeting, a decision still to make, work you \
+         started and did not finish. Each is one short sentence that starts with a verb (\"Reply \
+         to Ana about pricing\"). Use an empty list when there are none; never pad it, and list \
+         at most 6.\n\
+         Respond with ONLY a JSON object, no markdown fences, no other text, matching exactly:\n\
+         {\"summary\": \"...\", \"open_loops\": [\"...\"]}\n\n",
+    );
+    prompt.push_str(&format!(
+        "The day being summarized is {day}. Some items below (rolling thread summaries \
+         especially) may describe activity from OTHER days too -- only include things that \
+         actually happened on {day}; ignore anything describing a different day, even if it \
+         appears inside an item's own text.\n\n"
+    ));
+    if !custom_instructions.is_empty() {
+        prompt.push_str(&format!("Additional instructions: {custom_instructions}\n\n"));
+    }
+    for item in items {
+        prompt.push_str(&format!("- ({}) {}\n", item.display_label(), item.prompt_text()));
+    }
+    prompt
+}
+
+/// The end-of-day recap over `items` (from [`recap_context::gather_recap_context`]): the same
+/// short-circuit on an empty day and the same [`DailyDigest`] shape as
+/// [`generate_daily_digest_from_context_in`], with [`eod_recap_prompt`]'s prompt. Open loops that
+/// are screen chrome the model reported anyway (an approval prompt) are dropped.
+pub fn generate_eod_recap_from_context(
+    client: &dyn LlmClient,
+    items: &[ContextItem],
+    custom_instructions: &str,
+    window_start_unix_ms: i64,
+    lang: &str,
+) -> Result<DailyDigest, LlmError> {
+    if items.is_empty() {
+        return Ok(DailyDigest {
+            summary: memory::l10n::text(lang, memory::l10n::keys::NO_ACTIVITY_TODAY, &[]),
+            open_loops: Vec::new(),
+            token_usage: TokenUsage::default(),
+        });
+    }
+    let completion = client.complete(&eod_recap_prompt(items, custom_instructions, window_start_unix_ms))?;
+    let mut digest = parse_daily_digest(&completion.text)?;
+    digest.open_loops = real_open_loops(digest.open_loops);
+    digest.token_usage = completion.token_usage;
+    Ok(digest)
+}
+
+/// `loops` without blanks and without the approval-prompt and tool-hint lines a model sometimes
+/// reports as work still open.
+fn real_open_loops(loops: Vec<String>) -> Vec<String> {
+    loops.into_iter().filter(|l| !l.trim().is_empty() && !recap_context::is_chrome_text(l)).collect()
+}
+
 /// Weekly counterpart to `generate_daily_digest_from_context` -- same short-circuit,
 /// same `DailyDigest` output shape and JSON contract (so `run_weekly_digest` can reuse
 /// `run_eod_recap`'s email-draft plumbing verbatim), but over a 7-day window instead of
@@ -2803,10 +3032,16 @@ pub fn generate_weekly_digest_from_context(
         format!("Additional instructions: {custom_instructions}\n\n")
     };
     let mut prompt = String::from(
-        "Below is a log of the user's week -- screen activity, meeting speech, episode \
-         and thread summaries, and routine outputs. Write a detailed weekly reflection \
-         the user could actually use to remember and act on their week -- not a bulleted \
-         status report. Cover, in this order:\n\
+        "Below is a log of your week -- meeting summaries and speech, screen-activity \
+         summaries, samples of what was on your screen day by day, and routine outputs. \
+         The log is a sample covering the whole week, not a complete record. Write a \
+         detailed weekly reflection you could actually use to remember and act on your \
+         week -- not a bulleted status report. Write it in second person throughout \
+         (\"You shipped...\", \"You spent most of Tuesday on...\"): never \"the user\", \
+         never your name, never without a subject. Ignore screen chrome -- permission and \
+         approval prompts (\"Pending user approval\", \"Allow once\"), tool and agent \
+         interface text, process lists and helper processes -- it is not work and not an \
+         open loop. Cover, in this order:\n\
          1. A short opening paragraph on how the week actually went overall.\n\
          2. Where the time actually went -- grouped by project or theme, calling out \
          specific PR/issue numbers, decisions, and people by name (say \"merged PR #67\", \
@@ -2838,6 +3073,7 @@ pub fn generate_weekly_digest_from_context(
 
     let completion = client.complete(&prompt)?;
     let mut digest = parse_daily_digest(&completion.text)?;
+    digest.open_loops = real_open_loops(digest.open_loops);
     digest.token_usage = completion.token_usage;
     Ok(digest)
 }
@@ -4025,6 +4261,32 @@ mod tests {
     }
 
     #[test]
+    fn a_summary_with_headings_and_bullets_titles_from_its_first_line_not_its_marks() {
+        assert_eq!(derive_short_title_from_tldr("## Pricing change\n- Up to $12\n  - From March"), "Pricing change");
+        assert_eq!(derive_short_title_from_tldr("\n- **Ship** on Friday. Then more"), "Ship on Friday");
+    }
+
+    #[test]
+    fn a_summary_string_with_raw_line_breaks_still_parses() {
+        let reply = "{\"title\": \"T\", \"tldr\": \"## Pricing\n- Up to $12\n  - From March\", \"decisions\": [\"a\\nb\"]}";
+        let summary = parse_meeting_summary(reply).unwrap();
+        assert_eq!(summary.tldr, "## Pricing\n- Up to $12\n  - From March");
+        // Escaped breaks, which the prompt asks for, are untouched, and so is the text outside strings.
+        assert_eq!(summary.decisions, vec!["a\nb"]);
+        assert!(parse_meeting_summary("{\"tldr\": \"one\\ntwo\",\n \"decisions\": []}").is_ok());
+        assert!(parse_meeting_summary("{\"tldr\": \"broken").is_err());
+    }
+
+    #[test]
+    fn only_the_whole_meeting_and_reduce_requests_ask_for_markdown() {
+        let whole = whole_prompt("n", "t", "", "", false);
+        assert!(whole.contains("\"tldr\" is the summary, written as Markdown"));
+        assert!(whole.contains("Do not repeat the decisions, action items or open questions"));
+        let chunk = chunk_prompt(0, 2, "n", "c", "", None, false);
+        assert!(!chunk.contains("written as Markdown"), "a part's tldr is background for the next part, so it stays plain");
+    }
+
+    #[test]
     fn derive_short_title_from_tldr_takes_the_first_sentence() {
         let title = derive_short_title_from_tldr(
             "Team discussed Q3 roadmap. They also agreed on the mobile app redesign.",
@@ -4199,6 +4461,8 @@ mod tests {
          transcript that shows it. Do not invent owners or dates.\n\n\
          User's notes:\nmy notes\n\n\
          Transcript:\nmy transcript\n";
+        // The summary's Markdown ask is pinned word for word by the golden files in tests/fixtures/summary_prompts.
+        let expected = expected.replacen("\"action_items\" lists", &format!("{TLDR_GUIDANCE}\"action_items\" lists"), 1);
         assert_eq!(*client.captured_prompt.borrow(), expected);
     }
 
@@ -4271,6 +4535,8 @@ mod tests {
          transcript that shows it. Do not invent owners or dates.\n\n\
          User's notes:\nmy notes\n\n\
          Transcript:\nmy transcript\n";
+        // The summary's Markdown ask is pinned word for word by the golden files in tests/fixtures/summary_prompts.
+        let expected = expected.replacen("\"action_items\" lists", &format!("{TLDR_GUIDANCE}\"action_items\" lists"), 1);
         assert_eq!(
             *client.captured_prompt.borrow(),
             expected,
@@ -4314,6 +4580,8 @@ mod tests {
          transcript that shows it. Do not invent owners or dates.\n\n\
          User's notes:\nmy notes\n\n\
          Transcript:\nmy transcript\n";
+        // The summary's Markdown ask is pinned word for word by the golden files in tests/fixtures/summary_prompts.
+        let expected = expected.replacen("\"action_items\" lists", &format!("{TLDR_GUIDANCE}\"action_items\" lists"), 1);
         assert_eq!(client.prompts.borrow()[0], expected);
         // Whitespace-only slides trim to empty, so they must also change nothing.
         let client = slides_capture();
@@ -5419,6 +5687,26 @@ mod tests {
     }
 
     #[test]
+    fn an_ask_that_found_nothing_says_what_was_searched_and_never_opens_on_the_provided_context() {
+        let prompt = build_ask_prompt(&[], "What did O'Brien say?", &[], "", Some("last week"));
+        assert!(prompt.contains("couldn't find anything"), "{prompt}");
+        assert!(prompt.contains("what Whimbrel searched"), "{prompt}");
+        assert!(prompt.contains("limited to last week"), "the range searched is named: {prompt}");
+        assert!(prompt.contains("suggest one next step"), "{prompt}");
+        assert!(prompt.contains("Never begin with \"The provided context\""), "{prompt}");
+    }
+
+    #[test]
+    fn the_title_is_made_from_the_question_and_the_answer_is_not_sent() {
+        let client = MockClient::responding_with("O'Brien question");
+        let (title, _) = generate_conversation_title(&client, "What did O'Brien say?", "The provided context does not mention O'Brien.", "").unwrap();
+        assert_eq!(title, "O'Brien question");
+        let prompt = client.last_prompt();
+        assert!(prompt.contains("Q: What did O'Brien say?"), "{prompt}");
+        assert!(!prompt.contains("provided context"), "a failed answer must not title the conversation: {prompt}");
+    }
+
+    #[test]
     fn conversation_title_es_us_adds_language_line_first() {
         let client = MockClient::responding_with("Plan de lanzamiento");
         generate_conversation_title(&client, "q", "a", "es-US").unwrap();
@@ -5430,8 +5718,8 @@ mod tests {
         let client = MockClient::responding_with("Launch plan");
         generate_conversation_title(&client, "q", "a", "").unwrap();
         let expected = "Generate a short title (5-8 words, no ending punctuation, no surrounding quotes) \
-         summarizing this exchange:\n\nQ: q\nA: a\n\n\
-         Respond with ONLY the title text, nothing else.";
+         for a conversation that starts with this question:\n\nQ: q\n\n\
+         Name the topic the person asked about. Respond with ONLY the title text, nothing else.";
         assert_eq!(client.last_prompt(), expected);
     }
 
@@ -6091,6 +6379,71 @@ mod tests {
         generate_daily_digest_from_context(&client, &items, "", 1_000).unwrap();
 
         assert!(!client.prompt.borrow().contains("Additional instructions"));
+    }
+
+    #[test]
+    fn eod_recap_prompt_asks_for_second_person_outcomes_first_and_real_open_loops_only() {
+        let items = vec![ContextItem::Capture(item(1, "com.apple.Terminal", "build passed"))];
+        // 2026-11-26, noon local.
+        let noon = chrono::Local.with_ymd_and_hms(2026, 11, 26, 12, 0, 0).unwrap().timestamp_millis();
+        let prompt = eod_recap_prompt(&items, "", noon);
+        assert!(prompt.contains("second person throughout"));
+        assert!(prompt.contains("Never write \"the user\""));
+        assert!(prompt.contains("lead with the most important outcomes"));
+        assert!(prompt.contains("Cover the whole day, morning included"));
+        assert!(prompt.contains("Ignore screen chrome"));
+        assert!(prompt.contains("Pending user approval"), "names the approval prompt it must ignore");
+        assert!(prompt.contains("only real follow-ups you would act on"));
+        assert!(prompt.contains("{\"summary\": \"...\", \"open_loops\": [\"...\"]}"), "the output shape is unchanged");
+        assert!(prompt.contains("Thursday, November 26, 2026"));
+        assert!(!prompt.contains("Additional instructions"));
+        assert!(prompt.contains("- (com.apple.Terminal) build passed"));
+    }
+
+    #[test]
+    fn eod_recap_prompt_keeps_custom_instructions_and_the_language_line() {
+        let items = vec![ContextItem::Capture(item(1, "com.apple.Terminal", "build passed"))];
+        let prompt = eod_recap_prompt(&items, "Always answer in bullet points.", 1_000);
+        assert!(prompt.contains("Additional instructions: Always answer in bullet points.\n\n"));
+        // The instructions come after the rules and before the log.
+        let rules = prompt.find("Follow these rules").unwrap();
+        let instructions = prompt.find("Additional instructions").unwrap();
+        let log = prompt.find("- (com.apple.Terminal)").unwrap();
+        assert!(rules < instructions && instructions < log);
+    }
+
+    #[test]
+    fn eod_recap_with_an_empty_day_never_calls_the_model_and_speaks_the_language() {
+        let digest = generate_eod_recap_from_context(&MockClient::default(), &[], "", 1_000, "").unwrap();
+        assert_eq!(digest.summary, "No activity captured today.");
+        assert!(digest.open_loops.is_empty());
+    }
+
+    #[test]
+    fn eod_recap_drops_open_loops_that_are_screen_prompts() {
+        let client = MockClient {
+            response: "{\"summary\": \"You shipped PR #70.\", \"open_loops\": [\"Pending user approval to run shell commands\", \"Reply to Ana about pricing\", \"  \", \"Allow once or Always allow?\"]}"
+                .to_string(),
+            ..Default::default()
+        };
+        let items = vec![ContextItem::Capture(item(1, "com.apple.Terminal", "build passed"))];
+        let digest = generate_eod_recap_from_context(&client, &items, "", 1_000, "").unwrap();
+        assert_eq!(digest.summary, "You shipped PR #70.");
+        assert_eq!(digest.open_loops, vec!["Reply to Ana about pricing"]);
+    }
+
+    #[test]
+    fn weekly_digest_prompt_is_second_person_and_drops_prompt_open_loops() {
+        let client = MockClient {
+            response: "{\"summary\": \"ok\", \"open_loops\": [\"Pending user approval\", \"Finish the migration\"]}".to_string(),
+            ..Default::default()
+        };
+        let items = vec![ContextItem::Capture(item(1, "com.apple.Terminal", "build passed"))];
+        let digest = generate_weekly_digest_from_context(&client, &items, "", 0, 7 * 86_400_000).unwrap();
+        let prompt = client.last_prompt();
+        assert!(prompt.contains("second person throughout"));
+        assert!(!prompt.contains("the user could"), "no third-person framing: {prompt}");
+        assert_eq!(digest.open_loops, vec!["Finish the migration"]);
     }
 
     #[test]

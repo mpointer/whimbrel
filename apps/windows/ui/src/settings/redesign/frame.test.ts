@@ -7,7 +7,7 @@ import { REDESIGN_SEARCH_ENTRIES, searchRedesign } from "./search";
 
 describe("redesigned Settings frame", () => {
   it("keeps the section ids and order, and renames only Capture & Privacy", () => {
-    expect(SETTINGS_SECTIONS.map(redesignSectionTitle)).toEqual(["Status", "General", "Profile", "Plan & billing", "Memory & Privacy", "Meetings", "AI", "Topics", "Sync & Devices", "Connectors"]);
+    expect(SETTINGS_SECTIONS.map(redesignSectionTitle)).toEqual(["Overview", "General", "Profile", "Plan & billing", "Memory & Privacy", "Meetings", "AI", "Topics", "Sync & Devices", "Connectors"]);
   });
 
   it("searches the same registry: same ids, same sections", () => {

@@ -413,9 +413,13 @@ pub fn start(ollama_model: String) {
         log_this_pc(&ollama_model);
         let mut sampler = Sampler::start();
         let mut last = std::time::Instant::now();
+        crate::meetings::perf::background_thread();
         loop {
-            std::thread::sleep(MEETING_EVERY);
-            // Every minute while a meeting records, so a choppy call shows in the numbers.
+            // Every minute while a meeting records, so a choppy call shows in the numbers; otherwise every
+            // five minutes. A recording starting or stopping wakes it, so it need not look every minute.
+            let seen = crate::perf_report::recording_seen();
+            let wait = if crate::perf_report::recording() { MEETING_EVERY } else { EVERY.saturating_sub(last.elapsed()) };
+            crate::perf_report::wait_recording_change(seen, wait);
             if crate::perf_report::recording() || last.elapsed() >= EVERY {
                 last = std::time::Instant::now();
                 sampler.tick();

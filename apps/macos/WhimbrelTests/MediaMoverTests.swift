@@ -442,7 +442,7 @@ final class MediaMoverTests: XCTestCase {
         let suite = "MediaMoverTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let settings = MediaSettings(defaults: defaults)
+        let settings = MediaSettings(defaults: defaults, existingInstall: true)
         let now: Int64 = 200 * 86_400_000
 
         let off = store.mediaPlan(policy: settings.policy, nowUnixMs: now, mediaRoot: media, busy: [])

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use memory::redact::redact_secrets;
 use memory::MeetingTranscriptSegment;
 
-use crate::{build_ask_prompt, context_window_tokens, ChatTurn, ContextItem, Provider, CONTEXT_CHARS_PER_TOKEN_ESTIMATE};
+use crate::{build_ask_prompt, context_window_tokens, ChatRole, ChatTurn, ContextItem, Provider, CONTEXT_CHARS_PER_TOKEN_ESTIMATE};
 
 /// Characters of redacted transcript sent for one question (about 6k tokens).
 pub const CONTEXT_BUDGET_CHARS: usize = 24_000;
@@ -296,6 +296,65 @@ pub fn build_meeting_ask_prompt(
     build_ask_prompt(history, query, items, &instructions, None)
 }
 
+/// What a meeting has written down, for an ask on a meeting that has no transcript.
+pub struct MeetingNotes<'a> {
+    pub summary: &'a str,
+    pub decisions: &'a [String],
+    pub open_questions: &'a [String],
+    pub action_items: &'a [String],
+    pub notes: &'a str,
+}
+
+/// The ask prompt for a meeting with no transcript: answered from its summary, decisions, open questions, action
+/// items and the person's notes only. Nothing in it is numbered, so nothing can be cited.
+pub fn build_meeting_notes_ask_prompt(
+    history: &[ChatTurn],
+    query: &str,
+    custom_instructions: &str,
+    title: &str,
+    notes: &MeetingNotes<'_>,
+) -> String {
+    let mut prompt = String::from(
+        "Answer the question using ONLY the meeting notes below. This meeting has no transcript, \
+         so the notes are all there is. If they do not contain the answer, do not guess: say plainly \
+         what you couldn't find and what the notes cover, and suggest one next step. Never begin \
+         with \"The provided context\" or \"The context\".\n\n",
+    );
+    if !custom_instructions.trim().is_empty() {
+        prompt.push_str(&format!("Additional instructions: {custom_instructions}\n\n"));
+    }
+    prompt.push_str(&format!("This meeting is titled \"{}\".\n", background(title)));
+    let mut section = |label: &str, body: String| {
+        if !body.trim().is_empty() {
+            prompt.push_str(&format!("{label}: {body}\n"));
+        }
+    };
+    let list = |items: &[String]| items.iter().map(|i| format!("- {}", background(i))).collect::<Vec<_>>().join("\n");
+    section("Summary", background(notes.summary));
+    if !notes.decisions.is_empty() {
+        section("Decisions", format!("\n{}", list(notes.decisions)));
+    }
+    if !notes.open_questions.is_empty() {
+        section("Open questions", format!("\n{}", list(notes.open_questions)));
+    }
+    if !notes.action_items.is_empty() {
+        section("Action items", format!("\n{}", list(notes.action_items)));
+    }
+    section("The person's own notes", background(notes.notes));
+    if !history.is_empty() {
+        prompt.push_str("\nConversation so far:\n");
+        for turn in history {
+            let speaker = match turn.role {
+                ChatRole::User => "User",
+                ChatRole::Assistant => "Assistant",
+            };
+            prompt.push_str(&format!("{speaker}: {}\n", turn.text));
+        }
+    }
+    prompt.push_str(&format!("\nQuestion: {query}\nAnswer:"));
+    prompt
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +379,25 @@ mod tests {
                 other => panic!("unexpected item {other:?}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn the_notes_prompt_holds_the_notes_and_numbers_nothing() {
+        let notes = MeetingNotes {
+            summary: "They agreed to ship on Friday.",
+            decisions: &["Ship on Friday".to_string()],
+            open_questions: &[],
+            action_items: &["Send the deck".to_string()],
+            notes: "",
+        };
+        let prompt = build_meeting_notes_ask_prompt(&[], "what was decided?", "", "Acme sync", &notes);
+        assert!(prompt.contains("This meeting has no transcript"), "{prompt}");
+        assert!(prompt.contains("Summary: They agreed to ship on Friday."), "{prompt}");
+        assert!(prompt.contains("Decisions: \n- Ship on Friday"), "{prompt}");
+        assert!(prompt.contains("Action items: \n- Send the deck"), "{prompt}");
+        assert!(!prompt.contains("Open questions"), "an empty section is left out: {prompt}");
+        assert!(!prompt.contains("[1]"), "{prompt}");
+        assert!(prompt.ends_with("Question: what was decided?\nAnswer:"), "{prompt}");
     }
 
     #[test]

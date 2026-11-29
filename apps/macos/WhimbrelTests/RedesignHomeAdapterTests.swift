@@ -52,14 +52,64 @@ final class RedesignHomeAdapterTests: XCTestCase {
         XCTAssertGreaterThan(newer!, ids.firstIndex(of: "now")!)
     }
 
-    func testYesterdayAndLastWeekRowsUseRecentMeetings() {
+    func testRecentListsTheMeetingsBeforeTodayByDayNewestFirst() throws {
         let m = model()
-        let histories = m.timeline.compactMap { stop -> WHomeHistory? in if case .history(let h) = stop { return h } else { return nil } }
+        // The line no longer has Yesterday and Earlier rows: Recent lists those days.
+        XCTAssertNil(m.timeline.first { if case .history = $0 { return true } else { return false } })
+        let recent = try XCTUnwrap(m.sections.first { $0.kind == .recent })
         // The sample has meetings 3 and 4 yesterday and meeting 5 three days ago.
-        XCTAssertEqual(histories.map(\.id), ["yesterday", "lastWeek"])
-        XCTAssertEqual(histories[0].meetings.count, 2)
-        XCTAssertEqual(histories[1].meetings.count, 1)
-        XCTAssertEqual(m.thread(todayTitle: "Today", nowTime: "x").map(\.id), ["today", "yesterday", "lastWeek"])
+        XCTAssertEqual(recent.rows.count, 3)
+        XCTAssertEqual(recent.rows.compactMap(\.heading).count, 2)
+        XCTAssertEqual(recent.rows.first?.heading, "Yesterday")
+        XCTAssertTrue(recent.rows.allSatisfy { $0.actionTitle == "Open" && HomeRedesignAdapter.parseHeld($0.id) != nil })
+        // Each day's first row is where the sidebar's Thread list scrolls to.
+        let anchors = recent.rows.compactMap(\.anchor)
+        XCTAssertEqual(anchors.count, 2)
+        XCTAssertEqual(m.thread(todayTitle: "Today", nowTime: "x").map(\.id), ["today"] + anchors)
+    }
+
+    func testComingUpCoversTheNextFourDaysAfterToday() throws {
+        let calendar = Calendar.current
+        let rows = HomeRedesignAdapter.comingUpRows(content, now: now, calendar: calendar)
+        let shown = Set(rows.map(\.id))
+        let today = calendar.startOfDay(for: now)
+        // The same bound as the adapter: the start of the day five days on, by the calendar (a DST change is a 23 or 25 hour day).
+        let end = try XCTUnwrap(calendar.date(byAdding: .day, value: HomeRedesignAdapter.comingUpDays, to: today))
+        for meeting in content.upcomingWeek {
+            let id = "\(meeting.id)@\(meeting.startDate.timeIntervalSince1970)"
+            let start = calendar.startOfDay(for: meeting.startDate)
+            XCTAssertEqual(shown.contains(id), start > today && start < end, meeting.title)
+        }
+        XCTAssertEqual(HomeRedesignAdapter.comingUpDays, 5)
+    }
+
+    /// Owner decision: on a busy day Coming up is one line that opens; on any other day its rows show.
+    func testComingUpIsOneLineOnABusyDayOnly() throws {
+        // The sample's next days depend on its clock, so Coming up may be absent; when it is there, the rule holds.
+        let m = model()
+        if let week = m.sections.first(where: { $0.kind == .week }) {
+            XCTAssertEqual(week.summary != nil, HomeRedesignAdapter.todayMeetingCount(m) >= HomeRedesignAdapter.busyDayMeetings)
+            XCTAssertFalse(week.rows.isEmpty, "the rows are kept for when the line is opened")
+        } else {
+            XCTAssertTrue(HomeRedesignAdapter.comingUpRows(content, now: now).isEmpty)
+        }
+
+        var quiet = WHomeModel()
+        quiet.timeline = [.now(time: "9:00 AM", label: "")]
+        XCTAssertEqual(HomeRedesignAdapter.todayMeetingCount(quiet), 0)
+        var busy = WHomeModel()
+        busy.timeline = (0..<3).map { .meeting(WHomeMeeting(id: "m\($0)", kind: .past, time: "9:00 AM", title: "Meeting")) }
+        busy.hero = .next(WHomeMeeting(id: "next", kind: .upcoming, time: "3:00 PM", title: "Next"))
+        XCTAssertEqual(HomeRedesignAdapter.todayMeetingCount(busy), 4, "the hero counts as one of today's meetings")
+        XCTAssertEqual(HomeRedesignAdapter.busyDayMeetings, 4)
+
+        // A live meeting the line still lists counts once: 3 meetings, one of them live, stay below the busy-day mark.
+        var live = WHomeModel()
+        live.timeline = (0..<3).map { .meeting(WHomeMeeting(id: "m\($0)", kind: .past, time: "9:00 AM", title: "Meeting")) }
+        live.hero = .live(title: "Meeting", elapsedSeconds: 60)
+        XCTAssertEqual(HomeRedesignAdapter.todayMeetingCount(live, liveOnLine: true), 3)
+        XCTAssertEqual(HomeRedesignAdapter.todayMeetingCount(live, liveOnLine: false), 4, "the ruled line skips the live meeting, so the hero counts it")
+        XCTAssertLessThan(HomeRedesignAdapter.todayMeetingCount(live, liveOnLine: true), HomeRedesignAdapter.busyDayMeetings)
     }
 
     func testPeopleComeFromAttendeesMostOftenFirstWithoutAddresses() {
@@ -79,7 +129,9 @@ final class RedesignHomeAdapterTests: XCTestCase {
 
     func testBelowTheLineKeepsTodaysOrder() {
         let kinds = model().sections.map(\.kind)
-        XCTAssertEqual(kinds, [.approvals, .followups, .threads, .recap])
+        // Coming up (when there is anything in the next days) leads; Recent, by day, is last.
+        XCTAssertEqual(kinds.filter { $0 != .week }, [.approvals, .followups, .threads, .recap, .recent])
+        if let week = kinds.firstIndex(of: .week) { XCTAssertEqual(week, 0) }
     }
 
     func testBlocksCarryTitlesAndAppsButNoText() {
@@ -221,10 +273,10 @@ final class RedesignHomeAdapterTests: XCTestCase {
     }
 
     func test_conversations_tab_comes_after_topics() {
-        XCTAssertEqual(WhimbrelTab.visibleTabs, [.today, .meetings, .library, .topics, .conversations, .automations, .settings])
+        XCTAssertEqual(WhimbrelTab.visibleTabs, [.today, .meetings, .library, .topics, .conversations, .automations, .integrations, .settings])
         XCTAssertEqual(WhimbrelTab.conversations.goKey, "7")
-        // The Go keys keep their old numbers; Topics and Conversations took the next free ones.
-        XCTAssertEqual(WhimbrelTab.visibleTabs.map(\.goKey), ["1", "2", "3", "6", "7", "4", "5"])
+        // The Go keys keep their old numbers; Topics, Conversations and Integrations took the next free ones.
+        XCTAssertEqual(WhimbrelTab.visibleTabs.map(\.goKey), ["1", "2", "3", "6", "7", "4", "8", "5"])
     }
 
     // MARK: The conversation page's topic chip (Task 7)

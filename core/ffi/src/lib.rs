@@ -44,6 +44,7 @@ mod sync_ffi;
 mod topics_ffi;
 mod update_ffi;
 mod background_gate_ffi;
+mod background_qos;
 mod workspace_ffi;
 mod write_action_ffi;
 
@@ -2885,6 +2886,37 @@ pub extern "C" fn whimbrel_transcribe_wav_lang(
     let Ok(transcriber) = transcribe::Transcriber::load(Path::new(&model_path)) else {
         return ptr::null_mut();
     };
+    let language = cstr_to_string(language);
+    let lang = language.as_deref().map_or(transcribe::Lang::Detect, transcribe::Lang::Force);
+    let threads = background_qos::on_background_qos().then_some(background_qos::BATCH_WHISPER_THREADS_IN_BACKGROUND);
+    let Ok(mut result) = transcriber.transcribe_wav_lang_threads(Path::new(&wav_path), threads, lang) else {
+        return ptr::null_mut();
+    };
+    result.language = transcribe::lock_language(language.as_deref(), result.segments.len(), result.language.as_deref());
+    match serde_json::to_string(&result) {
+        Ok(json) => json_to_c_string(json),
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// [`whimbrel_transcribe_wav_lang`] on a model already loaded by
+/// `whimbrel_live_transcriber_new`, so a meeting's tracks (and its language check) load the
+/// GGML model once instead of once per call. The handle's own language is not used or
+/// changed; `language` (NULL detects) is as in `whimbrel_transcribe_wav_lang`. Several
+/// calls may run on one handle at once, each with its own whisper state.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_transcriber_transcribe_wav_lang(
+    handle: *mut LiveTranscriberHandle,
+    wav_path: *const c_char,
+    language: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return ptr::null_mut();
+    }
+    let Some(wav_path) = cstr_to_string(wav_path) else {
+        return ptr::null_mut();
+    };
+    let transcriber = unsafe { &(*handle).transcriber };
     let language = cstr_to_string(language);
     let lang = language.as_deref().map_or(transcribe::Lang::Detect, transcribe::Lang::Force);
     let Ok(mut result) = transcriber.transcribe_wav_lang(Path::new(&wav_path), lang) else {

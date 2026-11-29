@@ -71,7 +71,7 @@ final class MeetingTriggerService: ObservableObject {
     /// `start()` time would go stale the moment either source refreshes.
     func start(meetingsProvider: @escaping () -> [QualifyingMeeting]) {
         pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledCoalescedTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             guard let self else { return }
             Task { @MainActor in self.evaluate(meetings: meetingsProvider()) }
         }

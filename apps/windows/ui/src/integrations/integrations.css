@@ -1,0 +1,94 @@
+/* The Integrations tab (P2 item 7). */
+.ig {
+  display: flex;
+  flex-direction: column;
+  gap: var(--w-space-md);
+  max-width: 60rem;
+  margin: 0 auto;
+}
+.ig-intro,
+.ig-empty {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.ig-search {
+  min-height: 2.25rem;
+  padding: 0 var(--w-space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--w-radius-control);
+  background: var(--color-background-card);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.ig-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--w-space-sm);
+}
+.ig-chip {
+  min-height: 2rem;
+  padding: 0 var(--w-space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--w-radius-pill);
+  background: var(--color-background-card);
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.ig-chip--on {
+  border-color: var(--color-accent-primary);
+  color: var(--color-accent-primary);
+  font-weight: 600;
+}
+.ig-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--w-space-md);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ig-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--w-space-sm);
+  padding: var(--w-space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--w-radius-card);
+  background: var(--color-background-card);
+}
+.ig-head {
+  display: flex;
+  align-items: center;
+  gap: var(--w-space-sm);
+  width: 100%;
+}
+.ig-name {
+  flex: 1;
+}
+.ig-icon {
+  display: inline-flex;
+  color: var(--color-accent-primary);
+}
+.ig-detail {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.ig-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.ig-account {
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ig-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--w-text-secondary-size);
+}

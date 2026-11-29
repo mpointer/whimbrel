@@ -219,8 +219,11 @@ final class ConversationPageModel: ObservableObject {
     private var storingDraft = false
     private weak var appState: AppState?
     private var scopedRunner: AskRunner?
-    /// The Find filters an everything conversation kept (Dates and Apps): its follow-ups are asked under them.
+    /// The Find filters an everything conversation kept (Dates and Apps): its follow-ups are asked under them. A new conversation asked
+    /// under chips (P1) holds all of them for its first question, People included, as Find did.
     private var keptFilter: CoreFindFilter?
+    /// What a new conversation keeps with its first answer: Dates and Apps, and whether a person was left out.
+    private var draftSavedFilter: CoreSavedFindFilter?
     private var everythingRunner: AskRunner?
     private var subscriptions: [AnyCancellable] = []
     /// Set by `stop`: late work for this page is dropped.
@@ -256,7 +259,18 @@ final class ConversationPageModel: ObservableObject {
         title = String(localized: "New conversation", comment: "The Conversations list's button for an empty conversation about everything, and that page's title until its first answer is in.")
         makeRunner(scope: draft.scope)
         loaded = true
+        // Asked under chips (P1): the first question obeys them, and the scope line says so in their words, as a kept Find
+        // conversation's does.
+        if let filter = draft.filter {
+            let sent = FindAdapter.coreFilter(filter)
+            keptFilter = sent
+            let saved = FindAdapter.savedFindFilter(sent)
+            draftSavedFilter = saved
+            scopeLine = ConversationPageLoad.filteredScopeLine(saved)
+            filterNote = saved.peopleLeftOut ? FindAdapter.peopleFilterNotKept : nil
+        }
         if let question = draft.question { ask(question) }
+        if draft.filter != nil { return }
         // The scope line names the topic or meeting: read it from the store.
         guard let store = appState.coreStore else { return }
         CoreMemoryStore.accessQueue.async { [weak self] in
@@ -488,7 +502,10 @@ final class ConversationPageModel: ObservableObject {
     private func storeFirst(_ exchange: AskExchange, scope: CoreConversationScope, appState: AppState) {
         isBusy = true
         storingDraft = true
-        AskConversationStore.store(exchange, scope: scope, appState: appState) { [weak self] id in
+        // As Find stored its first answers: one made on this Mac keeps its title job here too.
+        AskConversationStore.store(
+            exchange, scope: scope, appState: appState, requireLocal: exchange.madeOnThisComputer, findFilter: draftSavedFilter
+        ) { [weak self] id in
             guard let self else { return }
             self.isBusy = false
             self.storingDraft = false

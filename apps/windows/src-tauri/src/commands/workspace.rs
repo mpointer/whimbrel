@@ -78,6 +78,10 @@ pub struct WorkspaceView {
     /// Whimbrel AI was meant to write this summary and another model did (#805): who wrote it
     /// and why, for the line under the summary.
     pub summary_fallback: Option<SummaryFallbackView>,
+    /// The model that wrote the summary on screen and where it ran, as stored on the meeting.
+    /// The note's feedback answer is logged with them.
+    pub summary_model: Option<String>,
+    pub summary_provider: Option<String>,
 }
 
 /// A meeting's transcript for display: turns from the file when it's on this device,
@@ -388,6 +392,8 @@ fn view_of(
         transcription: None,
         summary_failure: None,
         summary_fallback: None,
+        summary_model: meeting.summary_model.clone(),
+        summary_provider: meeting.summary_provider.clone(),
     }
 }
 
@@ -921,21 +927,38 @@ pub struct LiveTranscriptLine {
 #[serde(rename_all = "camelCase")]
 pub struct LiveTranscriptView {
     pub enabled: bool,
+    /// The whole transcript, or, when `delta` is true, only the lines after the cursor the caller passed.
     pub lines: Vec<LiveTranscriptLine>,
+    /// True when `lines` holds only what is new since `afterId`; false when it is the whole transcript.
+    pub delta: bool,
+    /// How many lines the whole transcript holds now. A caller whose own count plus a delta does not add up
+    /// to this missed a change (a trim, a clear) and asks again without a cursor.
+    pub total: usize,
 }
 
 /// The live transcript of a meeting being recorded (issue 246; plan 2026-11-07 Decision 6).
+///
+/// `after_id` is the largest stored row id the caller already has (a line's `id` is the negated row id, so
+/// the caller passes the negation of the most negative `id` it holds). With it only the newer lines come
+/// back, not the whole transcript every five seconds; without it, or on a first load, everything does.
 #[tauri::command]
-pub async fn meeting_live_transcript(state: State<'_, AppState>, id: i64) -> Result<LiveTranscriptView, CommandError> {
+pub async fn meeting_live_transcript(state: State<'_, AppState>, id: i64, after_id: Option<i64>) -> Result<LiveTranscriptView, CommandError> {
     if !state.settings.lock().unwrap().live_transcript_enabled() {
-        return Ok(LiveTranscriptView { enabled: false, lines: Vec::new() });
+        return Ok(LiveTranscriptView { enabled: false, lines: Vec::new(), delta: false, total: 0 });
     }
     let rows = state.store()?.call(move |s| s.list_live_segments(id).map_err(|e| e.to_string())).await?.map_err(CommandError::store)?;
+    Ok(live_transcript_view(rows, after_id))
+}
+
+/// The view of a meeting's live rows (in transcript order), whole or only what follows `after_id`.
+fn live_transcript_view(rows: Vec<memory::live::LiveSegment>, after_id: Option<i64>) -> LiveTranscriptView {
+    let total = rows.len();
     let lines = rows
         .into_iter()
+        .filter(|r| after_id.is_none_or(|after| r.id > after))
         .map(|r| LiveTranscriptLine { id: -r.id, speaker: r.speaker_label, start_cs: r.start_cs, text: r.text })
         .collect();
-    Ok(LiveTranscriptView { enabled: true, lines })
+    LiveTranscriptView { enabled: true, lines, delta: after_id.is_some(), total }
 }
 
 /// Whether a regeneration would overwrite the user's edits, so the UI can ask first.
@@ -1016,6 +1039,44 @@ pub async fn meeting_most_relevant(state: State<'_, AppState>) -> Result<Option<
 mod tests {
     use super::*;
     use memory::{MeetingTrigger, NewMeeting, Store};
+
+    fn live_row(id: i64, start_cs: i64, text: &str) -> memory::live::LiveSegment {
+        memory::live::LiveSegment {
+            id,
+            meeting_id: 1,
+            channel: "mic".into(),
+            chunk_index: 0,
+            start_cs,
+            end_cs: start_cs + 100,
+            speaker_label: "Me".into(),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_first_load_sends_every_live_line() {
+        let view = live_transcript_view(vec![live_row(1, 0, "a"), live_row(2, 300, "b")], None);
+        assert!(!view.delta);
+        assert_eq!(view.total, 2);
+        assert_eq!(view.lines.iter().map(|l| l.id).collect::<Vec<_>>(), vec![-1, -2], "the negated row ids, as citations carry them");
+    }
+
+    #[test]
+    fn a_poll_with_a_cursor_sends_only_the_newer_lines_and_the_total() {
+        // Row 3 starts earlier than row 2 (the other channel's chunk): transcript order is by time, the cursor by row id.
+        let rows = vec![live_row(1, 0, "a"), live_row(3, 150, "c"), live_row(2, 300, "b"), live_row(4, 400, "d")];
+        let view = live_transcript_view(rows, Some(2));
+        assert!(view.delta);
+        assert_eq!(view.total, 4, "the whole count, so a gap shows");
+        assert_eq!(view.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), vec!["c", "d"]);
+    }
+
+    #[test]
+    fn a_poll_with_nothing_new_sends_no_lines() {
+        let view = live_transcript_view(vec![live_row(1, 0, "a")], Some(1));
+        assert!(view.delta && view.lines.is_empty());
+        assert_eq!(view.total, 1);
+    }
 
     #[test]
     fn the_list_reads_a_page_and_a_search_reads_every_meeting() {

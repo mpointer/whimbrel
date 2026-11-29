@@ -24,7 +24,7 @@ final class GmailPollingService {
         self.connectorState = gmailConnectorState
         pollTimer?.invalidate()
         Task { await poll(gmailConnectorState: gmailConnectorState) }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self, weak gmailConnectorState] _ in
+        pollTimer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self, weak gmailConnectorState] _ in
             guard let self, let gmailConnectorState else { return }
             Task { await self.poll(gmailConnectorState: gmailConnectorState) }
         }

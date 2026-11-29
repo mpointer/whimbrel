@@ -152,12 +152,15 @@ impl Detection {
     fn run(self) {
         // UIA lives on this thread: it reads a browser's address bar when one holds the
         // microphone. A failure here only means browser calls aren't detected.
+        super::perf::background_thread();
         let uia = Uia::new().map_err(|e| tracing::warn!(error = %e, "no UIA for browser detection")).ok();
         let mut debounce = Debounce::default();
         let mut end_state = EndState::default();
         let mut recording_meeting: Option<(i64, Candidate)> = None;
         loop {
-            std::thread::sleep(POLL);
+            // Held while the PC is locked, asleep or on the screen saver, unless a recording runs (the
+            // call's end is read here); the first poll after coming back runs at once.
+            crate::away::sleep(POLL);
             let processes = proc_stats::list_processes();
             let sessions = match audio::audio_sessions() {
                 Ok(sessions) => detect::Sessions::from(&sessions),

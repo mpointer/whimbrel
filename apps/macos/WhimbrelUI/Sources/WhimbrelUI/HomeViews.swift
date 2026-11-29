@@ -12,16 +12,29 @@ public struct WHomeView<Live: View>: View {
     let actions: WHomeActions
     let scroll: WHomeScroll?
     let live: Live
+    /// Bumped to put the keyboard in the pinned Ask bar (Command K on Today).
+    let askFocus: Int
     @State private var open: Set<String> = []
 
-    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil, @ViewBuilder live: () -> Live) {
+    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil, askFocus: Int = 0, @ViewBuilder live: () -> Live) {
         self.model = model
         self.actions = actions
         self.scroll = scroll
+        self.askFocus = askFocus
         self.live = live()
     }
 
     public var body: some View {
+        VStack(spacing: 0) {
+            page
+            if let ask = model.pinnedAsk {
+                WHomeAskBar(ask: ask, focusRequest: askFocus, onAsk: actions.ask, onSetUp: actions.setUpAsk)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var page: some View {
         ScrollViewReader { proxy in
             Group {
                 if scrolls { ScrollView { column } } else { column }
@@ -64,8 +77,66 @@ public struct WHomeView<Live: View>: View {
 }
 
 extension WHomeView where Live == EmptyView {
-    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil) {
-        self.init(model: model, actions: actions, scroll: scroll) { EmptyView() }
+    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil, askFocus: Int = 0) {
+        self.init(model: model, actions: actions, scroll: scroll, askFocus: askFocus) { EmptyView() }
+    }
+}
+
+/// The Ask bar pinned at the foot of Home: one field and an Ask button. A question opens in Conversations (the app decides
+/// where; Home only hands it over). Without a provider it is a button into setup, as the header field is.
+struct WHomeAskBar: View {
+    @Environment(\.wTheme) private var theme
+    @Environment(\.wTextScale) private var k
+    @Environment(\.wStrings) private var strings
+    let ask: WHomeAsk
+    let focusRequest: Int
+    let onAsk: (String) -> Void
+    let onSetUp: () -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private func send() {
+        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+        onAsk(question)
+        text = ""
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(theme.border.opacity(0.6))
+            HStack(spacing: theme.space(8)) {
+                switch ask {
+                case .available(let placeholder):
+                    WGlyph(name: "sparkles", size: 14, weight: .semibold).foregroundStyle(theme.accentPrimary).accessibilityHidden(true)
+                    TextField(placeholder, text: $text)
+                        .textFieldStyle(.plain)
+                        .wFont(.body)
+                        .foregroundStyle(theme.textPrimary)
+                        .accessibilityLabel(placeholder)
+                        .focused($focused)
+                        .onSubmit(send)
+                    WKeycap(text: "\u{2318}K")
+                    WButton(strings.find.askButton, glyph: "arrow.up", kind: .primary, action: send).fixedSize()
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                case .needsSetup(let title):
+                    WButton(title, glyph: "sparkles", kind: .secondary, action: onSetUp).fixedSize()
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, theme.space(12))
+            .frame(minHeight: 40 * k)
+            .background(theme.backgroundCard)
+            .overlay(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous).strokeBorder(theme.controlBorder, lineWidth: max(1, theme.borderWidth)))
+            .clipShape(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous))
+            .frame(maxWidth: 760 * k)
+            .padding(.horizontal, theme.space(28))
+            .padding(.vertical, theme.space(12))
+            .frame(maxWidth: .infinity)
+        }
+        .wPageBackground()
+        .onChange(of: focusRequest) { _, _ in focused = true }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -132,13 +203,37 @@ struct WHomeHeroState<Live: View>: View {
                 .accessibilityElement(children: .contain)
                 live
             }
+        // Never a big empty card: one line that says so, with its one action, so Coming up and Recent stay in view.
         case .noCalendar(let title, let help, let actionTitle):
-            WEmptyState(glyph: "calendar.badge.exclamationmark", title: title, help: help, actionTitle: actionTitle, action: actions.connectCalendar)
+            WHomeQuietLine(glyph: "calendar.badge.exclamationmark", title: title, help: help, actionTitle: actionTitle, action: actions.connectCalendar)
         case .noMeetings(let title, let help, let actionTitle):
-            WEmptyState(glyph: "calendar", title: title, help: help, actionTitle: actionTitle, action: actions.startNote)
+            WHomeQuietLine(glyph: "calendar", title: title, help: help, actionTitle: actionTitle, action: actions.startNote)
         case .next, .none:
             EmptyView()
         }
+    }
+}
+
+/// A day with nothing on it, said in one line with its one action (Connect Calendar or Start note).
+struct WHomeQuietLine: View {
+    @Environment(\.wTheme) private var theme
+    let glyph: String
+    let title: String
+    let help: String
+    let actionTitle: String
+    let action: () -> Void
+
+    var body: some View {
+        WFlowLayout(spacing: theme.space(10), lineSpacing: theme.space(6)) {
+            HStack(spacing: theme.space(8)) {
+                WGlyph(name: glyph, size: 13).foregroundStyle(theme.textSecondary).accessibilityHidden(true)
+                Text(title).wFont(.bodyStrong).foregroundStyle(theme.textPrimary)
+            }
+            Text(help).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            WAction(actionTitle, kind: .secondary, action: action)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -210,6 +305,7 @@ struct WPromptField: View {
     @Binding var text: String
     let placeholder: String
     var focus: FocusState<Bool>.Binding? = nil
+    var showsKeycap = true
     let onSubmit: () -> Void
 
     var body: some View {
@@ -222,7 +318,7 @@ struct WPromptField: View {
                 .accessibilityLabel(placeholder)
                 .wFocused(focus)
                 .onSubmit(onSubmit)
-            WKeycap(text: "\u{2318}K")
+            if showsKeycap { WKeycap(text: "\u{2318}K") }
         }
         .padding(.horizontal, theme.space(12))
         .frame(minHeight: 34 * k)
@@ -730,36 +826,68 @@ struct WHomeRuledTimeline<Live: View>: View {
 struct WHomeSectionView: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k
+    @Environment(\.wStrings) private var strings
     let section: WHomeSection
     let actions: WHomeActions
+    /// Only read when the section has a summary: whether its rows are open.
+    @State private var isOpen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.space(8)) {
             WSectionLabel(section.title)
             VStack(alignment: .leading, spacing: theme.space(10)) {
-                ForEach(section.rows) { row in
-                    VStack(alignment: .leading, spacing: theme.space(6)) {
-                        if let heading = row.heading {
-                            Text(heading).wFont(.bodyStrong).foregroundStyle(theme.textPrimary).accessibilityAddTraits(.isHeader)
+                if let summary = section.summary {
+                    Button { isOpen.toggle() } label: {
+                        HStack(alignment: .center, spacing: theme.space(10)) {
+                            WGlyph(name: isOpen ? "chevron.down" : "chevron.right", size: 11, weight: .semibold)
+                                .foregroundStyle(theme.textSecondary).frame(width: 14 * k).accessibilityHidden(true)
+                            Text(summary).wFont(.body).foregroundStyle(theme.textPrimary)
+                            Spacer(minLength: 0)
                         }
-                        HStack(alignment: .firstTextBaseline, spacing: theme.space(12)) {
-                            if let time = row.time { Text(time).wFont(.time).foregroundStyle(theme.textSecondary).frame(width: 84 * k, alignment: .leading) }
-                            VStack(alignment: .leading, spacing: theme.space(2)) {
-                                Text(row.title).wFont(.body).foregroundStyle(theme.textPrimary).fixedSize(horizontal: false, vertical: true)
-                                if let detail = row.detail { Text(detail).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
-                            }
-                            Spacer(minLength: theme.space(8))
-                            if let title = row.actionTitle {
-                                WAction(title, kind: .secondary, spokenName: row.actionName) { actions.rowAction(section.kind, row.id) }
-                            }
-                        }
+                        .frame(minHeight: WTokens.Size.target * k)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.joinDetails([section.title, summary]))
+                    .accessibilityValue(isOpen ? strings.home.expanded : strings.home.collapsed)
+                }
+                if section.summary == nil || isOpen {
+                    rows
                 }
             }
+            .wMotion(.panel, value: isOpen)
             .padding(theme.space(14))
             .frame(maxWidth: .infinity, alignment: .leading)
             .wCard()
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: theme.space(10)) {
+            ForEach(section.rows) { row in
+                VStack(alignment: .leading, spacing: theme.space(6)) {
+                    if let heading = row.heading {
+                        Text(heading).wFont(.bodyStrong).foregroundStyle(theme.textPrimary).accessibilityAddTraits(.isHeader)
+                            .id(row.anchor ?? row.id)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: theme.space(12)) {
+                        if let time = row.time { Text(time).wFont(.time).foregroundStyle(theme.textSecondary).frame(width: 84 * k, alignment: .leading) }
+                        // The text column reports exactly the width it is offered (minWidth 0), never its wrapped text's
+                        // own width, so a row with a time and an action ends at the card's edge. Without it a wrapped title
+                        // pushed the row 0.6pt past it (Recent rows under retro-terminal at 672pt).
+                        VStack(alignment: .leading, spacing: theme.space(2)) {
+                            Text(row.title).wFont(.body).foregroundStyle(theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                            if let detail = row.detail { Text(detail).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
+                        }
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        Spacer(minLength: theme.space(8))
+                        if let title = row.actionTitle {
+                            WAction(title, kind: .secondary, spokenName: row.actionName) { actions.rowAction(section.kind, row.id) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

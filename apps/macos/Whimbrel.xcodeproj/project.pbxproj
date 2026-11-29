@@ -27,6 +27,8 @@
 		0B39E2DBE7B25584D27770E1 /* themes in Resources */ = {isa = PBXBuildFile; fileRef = 42502DA8AE992EB8AA5D2770 /* themes */; };
 		0B42BEBDA5358B2ABF84FE15 /* KeepAwake.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE26CC729816072A8478CE3D /* KeepAwake.swift */; };
 		0BD8F46BD9E3034F3774994C /* MeetingTitleCheckSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C411EB378D1001C0A796BC13 /* MeetingTitleCheckSettings.swift */; };
+		7BCB97DE8A47ECB68118E10B /* NoteFeedbackStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B3FE71826A0EA046DA8034E /* NoteFeedbackStore.swift */; };
+		9A5E000000000000000000B1 /* SystemActivityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A5E000000000000000000A1 /* SystemActivityMonitor.swift */; };
 		0E1105C5BED215BC870B8219 /* CoreFind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18393666D8039E013745AE5A /* CoreFind.swift */; };
 		0E23CD577EE1CF83B2744E03 /* LocalOnlyLineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CE3835972C73AE8A653161 /* LocalOnlyLineTests.swift */; };
 		0F2382242152C49B376528B3 /* LaunchStartingRedesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6EFA00B0C08C47E6F135EEC /* LaunchStartingRedesign.swift */; };
@@ -433,6 +435,9 @@
 		C93D6CCAB4C0462FDA756622 /* ProfileSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A58AE074C4534E80E41C8D73 /* ProfileSettingsTests.swift */; };
 		C957B4B73E838625E0D66746 /* TranscriptBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 850A93415F4A9103BE6E82B3 /* TranscriptBridgeTests.swift */; };
 		C968703240C7FB34EC0A454A /* MeetingNoteRedesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F74A6F75ECED88CAC0F4EC /* MeetingNoteRedesignTests.swift */; };
+		F3C8CA7C1AC7EB4C379BA786 /* NoteFeedbackStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB49B355C8518B8F42F1B037 /* NoteFeedbackStoreTests.swift */; };
+		9A5E000000000000000000B2 /* SystemActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A5E000000000000000000A2 /* SystemActivityTests.swift */; };
+		308C8228D0041845E64875A1 /* OneMainAskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 839161DA3B74F19C0855D5F1 /* OneMainAskTests.swift */; };
 		C9E6A41F6B09A2A48E489F66 /* McpServerStdinKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90599901F7B124A754DC0597 /* McpServerStdinKeyTests.swift */; };
 		C9F0EEFE90A5E1FFDC07DE81 /* AlertPanelRedesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9D46691DF4FED04B1DC7D7B /* AlertPanelRedesignTests.swift */; };
 		CA1A5D7A7FC7BBEBEE8CDE1E /* RegenerationConflictTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC449F8981947D0CEF91109 /* RegenerationConflictTests.swift */; };
@@ -974,6 +979,8 @@
 		C22FA588391F463602DA9815 /* ConversationStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStoreTests.swift; sourceTree = "<group>"; };
 		C2A2620EB889340D6F16C80A /* skin-card-retro-terminal.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-card-retro-terminal.png"; sourceTree = "<group>"; };
 		C411EB378D1001C0A796BC13 /* MeetingTitleCheckSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingTitleCheckSettings.swift; sourceTree = "<group>"; };
+		2B3FE71826A0EA046DA8034E /* NoteFeedbackStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFeedbackStore.swift; sourceTree = "<group>"; };
+		9A5E000000000000000000A1 /* SystemActivityMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemActivityMonitor.swift; sourceTree = "<group>"; };
 		C4571080FAC1C17FF127FA8F /* SnapshotAssert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotAssert.swift; sourceTree = "<group>"; };
 		C52741692269399DC51CBB9B /* MeetingTriggerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingTriggerService.swift; sourceTree = "<group>"; };
 		C5A4AD3DDD1FDCA9E5D1B841 /* AppLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunch.swift; sourceTree = "<group>"; };
@@ -1011,6 +1018,9 @@
 		D6430ACF6779B45D058DB017 /* AskPreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskPreset.swift; sourceTree = "<group>"; };
 		D6BAC9E7BD17A0B5B039FCAA /* TopicChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopicChip.swift; sourceTree = "<group>"; };
 		D9F74A6F75ECED88CAC0F4EC /* MeetingNoteRedesignTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingNoteRedesignTests.swift; sourceTree = "<group>"; };
+		AB49B355C8518B8F42F1B037 /* NoteFeedbackStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFeedbackStoreTests.swift; sourceTree = "<group>"; };
+		9A5E000000000000000000A2 /* SystemActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemActivityTests.swift; sourceTree = "<group>"; };
+		839161DA3B74F19C0855D5F1 /* OneMainAskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneMainAskTests.swift; sourceTree = "<group>"; };
 		DA5615457F104F5DF427C627 /* node_modules */ = {isa = PBXFileReference; lastKnownFileType = folder; name = node_modules; path = "../../mcp-servers/outlook365/node_modules"; sourceTree = SOURCE_ROOT; };
 		DAE04397B5D1EB2BF0C0AB39 /* RedesignOnboardingAdapterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedesignOnboardingAdapterTests.swift; sourceTree = "<group>"; };
 		DB1DBCA14B587A0FB0504382 /* ReplyPrioritySettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyPrioritySettingsTests.swift; sourceTree = "<group>"; };
@@ -1195,6 +1205,8 @@
 				B24044DB6CC32EDAE4FC39D1 /* MeetingPageLogic.swift */,
 				B1F5F9BEF10DA9480436ED6B /* MeetingPrepSettings.swift */,
 				C411EB378D1001C0A796BC13 /* MeetingTitleCheckSettings.swift */,
+				2B3FE71826A0EA046DA8034E /* NoteFeedbackStore.swift */,
+				9A5E000000000000000000A1 /* SystemActivityMonitor.swift */,
 				11C3E5955821AEA9EEC1FFFC /* MeetingTranscriptionQueue.swift */,
 				ACD8393F2246892A407671B3 /* MicrosoftOAuthHelper.swift */,
 				3E07EF4F76B833B1230D17C2 /* ModelBootstrap.swift */,
@@ -1354,6 +1366,9 @@
 				B3DFDCF0BA47EE5371C457B6 /* MeetingLifecycleTests.swift */,
 				4FC36F2FF9F19FE1178DFF3F /* MeetingMergeTests.swift */,
 				D9F74A6F75ECED88CAC0F4EC /* MeetingNoteRedesignTests.swift */,
+				AB49B355C8518B8F42F1B037 /* NoteFeedbackStoreTests.swift */,
+				9A5E000000000000000000A2 /* SystemActivityTests.swift */,
+				839161DA3B74F19C0855D5F1 /* OneMainAskTests.swift */,
 				B7E60E8C9ABEE339CB5BFEE4 /* MeetingOptionsMenuTests.swift */,
 				08B9DEEDA563BC711B14BFF2 /* MeetingPageLogicTests.swift */,
 				051C0DE270C05922E2FDD2F3 /* MeetingPartsBridgeTests.swift */,
@@ -2213,6 +2228,8 @@
 				D8D091AB3A46E2C110358CDA /* MeetingSnapshotsStrip.swift in Sources */,
 				CC2FFF2E0A8473E92F126EA9 /* MeetingSplit.swift in Sources */,
 				0BD8F46BD9E3034F3774994C /* MeetingTitleCheckSettings.swift in Sources */,
+				7BCB97DE8A47ECB68118E10B /* NoteFeedbackStore.swift in Sources */,
+				9A5E000000000000000000B1 /* SystemActivityMonitor.swift in Sources */,
 				D8C13486BBA5C5891BF6F5EA /* MeetingTranscriptionQueue.swift in Sources */,
 				7E06287D78CEFA26377C7C54 /* MeetingTriggerService.swift in Sources */,
 				53FFED9697E1D1B217075B47 /* MeetingWorkspaceState.swift in Sources */,
@@ -2451,6 +2468,9 @@
 				741439D32880C10C8DD1234C /* MeetingLifecycleTests.swift in Sources */,
 				13D54B052E34E2B71E1382C5 /* MeetingMergeTests.swift in Sources */,
 				C968703240C7FB34EC0A454A /* MeetingNoteRedesignTests.swift in Sources */,
+				F3C8CA7C1AC7EB4C379BA786 /* NoteFeedbackStoreTests.swift in Sources */,
+				9A5E000000000000000000B2 /* SystemActivityTests.swift in Sources */,
+				308C8228D0041845E64875A1 /* OneMainAskTests.swift in Sources */,
 				C70FFFCCB002A2C633D3BEF1 /* MeetingOptionsMenuTests.swift in Sources */,
 				287B56CAEB3E243975C599DB /* MeetingPageLogicTests.swift in Sources */,
 				DF8558A1E5B8BE1BBBE2942A /* MeetingPartTranscriptionTests.swift in Sources */,
@@ -2586,7 +2606,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../core/target/release";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.85;
+				MARKETING_VERSION = 0.9.86;
 				OTHER_LDFLAGS = "-lwhimbrel_core -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.mpointer.kestrel;
 				PRODUCT_NAME = Whimbrel;
@@ -2786,7 +2806,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../core/target/release";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.85;
+				MARKETING_VERSION = 0.9.86;
 				OTHER_LDFLAGS = "-lwhimbrel_core -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.mpointer.kestrel;
 				PRODUCT_NAME = Whimbrel;

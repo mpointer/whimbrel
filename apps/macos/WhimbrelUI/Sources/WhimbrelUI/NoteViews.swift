@@ -379,6 +379,9 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
             if !model.marks.isEmpty { marksBlock }
             extras
             if !model.provenance.isEmpty && !model.isEditing { provenanceBlock }
+            if let feedback = model.feedback, !model.isEditing {
+                WNoteFeedbackRow(feedback: feedback, rate: actions.rateNote, hide: actions.hideFeedback)
+            }
         }
         .frame(maxWidth: 640 * contentScale, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -407,7 +410,7 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
     private var yourNotesBlock: some View {
         VStack(alignment: .leading, spacing: theme.space(6)) {
             WNoteBlock(kind: .heading, author: .you, text: strings.note.yourNotes)
-            Text(model.yourNotes).wFont(.reading).foregroundStyle(theme.textPrimary)
+            Text(model.yourNotes).wNoteBody().foregroundStyle(theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
     }
@@ -563,8 +566,14 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
             if model.showsMarginIntro {
                 Text(strings.note.marginIntro).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
-            if model.showsSourcesHint {
-                Text(strings.note.regenerateForSources).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            if model.showsSourcesAction {
+                // Only as a button that does it, and only where the note can be regenerated: never a bare instruction.
+                Button(action: actions.regenerate) {
+                    Text(strings.note.regenerateForSources).wFont(.secondary).fontWeight(.semibold).foregroundStyle(theme.accentPrimary)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }

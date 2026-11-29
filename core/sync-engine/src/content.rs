@@ -550,30 +550,52 @@ async fn push_items_capability_marker(
     group_key: &GroupKey,
     device_id: &str,
 ) -> Result<(), SyncEngineError> {
-    push_marker(conn, group_key, device_id, ROW_TYPE_ITEMS_CAPABILITY).await?;
+    // One statement for all of them: one request a round, not one per marker (perf review item 10).
+    push_markers(conn, group_key, device_id, &PUSHING_MARKERS).await
+}
+
+/// The markers a pushing device announces every round, in [`push_items_capability_marker`].
+pub(crate) const PUSHING_MARKERS: [&str; 6] = [
+    ROW_TYPE_ITEMS_CAPABILITY,
     // Every device that pushes applies skin rows (the phone only pulls, and skips them), so it says
     // so the same way: a peer seeing this for the first time re-pushes every skin it has.
-    push_marker(conn, group_key, device_id, ROW_TYPE_SKINS_CAPABILITY).await?;
+    ROW_TYPE_SKINS_CAPABILITY,
     // Topic rows wait in the outbox until every peer has said this (`dispatch_outbox`).
-    push_marker(conn, group_key, device_id, ROW_TYPE_TOPICS_CAPABILITY).await?;
+    ROW_TYPE_TOPICS_CAPABILITY,
     // Topic page rows wait the same way for this one.
-    push_marker(conn, group_key, device_id, ROW_TYPE_TOPIC_PAGE_CAPABILITY).await?;
+    ROW_TYPE_TOPIC_PAGE_CAPABILITY,
     // Snapshot rows wait the same way for this one.
-    push_marker(
-        conn,
-        group_key,
-        device_id,
-        ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
-    )
-    .await?;
+    ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
     // Client-delete tombstones and seed purges wait for this one.
-    push_marker(
-        conn,
-        group_key,
-        device_id,
-        ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
-    )
-    .await
+    ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
+];
+
+/// `markers` at `local_seq` 0 in one statement, so a peer never sees some of them and not others.
+/// Idempotent (`ON CONFLICT DO NOTHING`), like [`push_marker`].
+async fn push_markers(
+    conn: &Connection,
+    group_key: &GroupKey,
+    device_id: &str,
+    markers: &[&str],
+) -> Result<(), SyncEngineError> {
+    let now = now_unix_ms();
+    let values = vec!["(?, 0, ?, ?, ?)"; markers.len()].join(", ");
+    let sql = format!(
+        "INSERT INTO sync_row (device_id, local_seq, row_type, ciphertext, created_at_unix_ms) VALUES {values} \
+         ON CONFLICT (device_id, local_seq, row_type) DO NOTHING"
+    );
+    let mut args: Vec<libsql::Value> = Vec::with_capacity(markers.len() * 4);
+    for marker in markers {
+        let ciphertext = sync::encrypt_payload(group_key, b"1", &content_row_aad(device_id, 0, marker));
+        args.push(device_id.into());
+        args.push((*marker).into());
+        args.push(STANDARD.encode(ciphertext).into());
+        args.push(now.into());
+    }
+    conn.execute(&sql, args)
+        .await
+        .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+    Ok(())
 }
 
 /// The markers a pull-only device (the phone) announces: every row type the shared pull applies for it. Not
@@ -601,30 +623,7 @@ pub(crate) async fn announce_pull_only_markers(
     if device_id.is_empty() {
         return;
     }
-    let now = now_unix_ms();
-    let ciphertexts: Vec<String> = PULL_ONLY_MARKERS
-        .iter()
-        .map(|m| {
-            STANDARD.encode(sync::encrypt_payload(
-                group_key,
-                b"1",
-                &content_row_aad(device_id, 0, m),
-            ))
-        })
-        .collect();
-    let values = vec!["(?, 0, ?, ?, ?)"; PULL_ONLY_MARKERS.len()].join(", ");
-    let sql = format!(
-        "INSERT INTO sync_row (device_id, local_seq, row_type, ciphertext, created_at_unix_ms) VALUES {values} \
-         ON CONFLICT (device_id, local_seq, row_type) DO NOTHING"
-    );
-    let mut args: Vec<libsql::Value> = Vec::new();
-    for (marker, ciphertext) in PULL_ONLY_MARKERS.iter().zip(&ciphertexts) {
-        args.push(device_id.into());
-        args.push((*marker).into());
-        args.push(ciphertext.as_str().into());
-        args.push(now.into());
-    }
-    if let Err(e) = conn.execute(&sql, args).await {
+    if let Err(e) = push_markers(conn, group_key, device_id, &PULL_ONLY_MARKERS).await {
         eprintln!("[sync] pull-only markers not announced: {e}");
     }
 }
@@ -5300,6 +5299,39 @@ pub(crate) mod tests {
     async fn local_connection(path: &std::path::Path) -> Connection {
         let db = libsql::Builder::new_local(path).build().await.unwrap();
         db.connect().unwrap()
+    }
+
+    /// Perf review item 10: a pushing device's markers go in one statement, each one readable as
+    /// the single-marker write made it, and a second round adds nothing.
+    #[tokio::test]
+    async fn every_pushing_marker_is_announced_in_one_idempotent_statement() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("relay.db")).await;
+        ensure_content_schema(&conn).await.unwrap();
+        let group_key = GroupKey::generate();
+        for _ in 0..2 {
+            push_items_capability_marker(&conn, &group_key, "device-a").await.unwrap();
+        }
+        let mut rows = conn
+            .query("SELECT row_type, ciphertext FROM sync_row WHERE device_id = 'device-a' AND local_seq = 0 ORDER BY row_type", ())
+            .await
+            .unwrap();
+        let mut seen = Vec::new();
+        while let Some(row) = rows.next().await.unwrap() {
+            let row_type: String = row.get(0).unwrap();
+            let ciphertext: String = row.get(1).unwrap();
+            let plain = sync::decrypt_payload(
+                &group_key,
+                &STANDARD.decode(ciphertext).unwrap(),
+                &content_row_aad("device-a", 0, &row_type),
+            )
+            .unwrap();
+            assert_eq!(plain, b"1", "{row_type}");
+            seen.push(row_type);
+        }
+        let mut want: Vec<String> = PUSHING_MARKERS.iter().map(|m| m.to_string()).collect();
+        want.sort();
+        assert_eq!(seen, want);
     }
 
     #[tokio::test]

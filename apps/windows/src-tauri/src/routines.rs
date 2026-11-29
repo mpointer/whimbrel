@@ -210,6 +210,7 @@ pub fn start(
     approved: ApprovedDevices,
 ) {
     let spawned = std::thread::Builder::new().name("whimbrel-routines".into()).spawn(move || {
+        crate::meetings::perf::background_thread();
         // A run left mid-approval by a crash goes back to waiting, as the Mac's store open does.
         if let Err(e) = store.call_blocking(|s| s.release_stale_executing_routine_runs()).and_then(|r| r.map_err(|e| crate::error::CommandError::store(e.to_string()))) {
             tracing::warn!(error = %e, "routines: could not release stale runs");

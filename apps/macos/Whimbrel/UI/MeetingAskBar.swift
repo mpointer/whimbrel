@@ -288,7 +288,8 @@ final class MeetingAskSession: ObservableObject {
 }
 
 /// The Ask bar pinned to the bottom of a meeting page. Answers come from this meeting's
-/// transcript only (`whimbrel_llm_prepare_meeting_ask`); each `[n]` becomes a chip that
+/// transcript only (`whimbrel_llm_prepare_meeting_ask`), or from its summary, decisions, action
+/// items and notes when it has no transcript; each `[n]` becomes a chip that
 /// calls `onCite` with the transcript segment id. Not saved: `session` lives as long as its
 /// owner (the page visit, or the live meeting), which tears it down.
 struct MeetingAskBar: View {
@@ -296,6 +297,8 @@ struct MeetingAskBar: View {
     @ObservedObject var session: MeetingAskSession
     let meeting: CoreMeeting
     let segmentCount: Int
+    /// The meeting has a summary, decisions, action items or notes to answer from when it has no transcript.
+    var hasWrittenNotes: Bool = false
     /// True during a live meeting: answers come from the transcript so far, and say so.
     var liveContext: Bool = false
     let onCite: (Int64) -> Void
@@ -304,7 +307,8 @@ struct MeetingAskBar: View {
 
     private var disabledReason: String? {
         MeetingAskAvailability.disabledReason(
-            status: meeting.status, isProcessing: appState.processingMeetingId == meeting.id, segmentCount: segmentCount)
+            status: meeting.status, isProcessing: appState.processingMeetingId == meeting.id, segmentCount: segmentCount,
+            hasWrittenNotes: hasWrittenNotes)
     }
 
     private var isBusy: Bool { session.isBusy }

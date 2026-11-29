@@ -56,6 +56,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -255,9 +256,10 @@ class WhimbrelApplication : Application() {
         if (resumed) return
         resumed = true
         appScope.launch { enrollment.launch() }
-        // After every sync: a fresh set of reminders, and the permission ask if it is still owed.
+        // After every sync round and every reload: the plan is re-read (a new meeting entering the 48 hours, a day
+        // rolling over) but only handed to the alarms when it differs, and the permission ask if it is still owed.
         appScope.launch {
-            sync.readRevision.collect {
+            combine(sync.readRevision, sync.lastSyncedAtMs) { _, _ -> }.collect {
                 reminderStep { reminders.reschedule() }
                 reminderStep { reminders.askPermissionIfNeeded() }
             }

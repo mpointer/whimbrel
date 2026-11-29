@@ -152,6 +152,7 @@ pub fn next_naming_delay(model_named: usize) -> Duration {
 /// power and an idle minute, as the other local-model jobs do.
 pub fn start_naming(store: StoreHandle, settings: Arc<Mutex<SettingsFile>>, secrets: Arc<dyn SecretStore>) {
     let spawned = std::thread::Builder::new().name("whimbrel-topic-names".into()).spawn(move || {
+        crate::meetings::perf::background_thread();
         let mut delay = Duration::from_secs(120);
         loop {
             std::thread::sleep(delay);
@@ -198,6 +199,7 @@ pub fn start_naming(store: StoreHandle, settings: Arc<Mutex<SettingsFile>>, secr
 /// It runs for the life of the process and stops when the store actor does.
 pub fn start(store: StoreHandle, settings: Arc<Mutex<SettingsFile>>, secrets: Arc<dyn SecretStore>, status: Arc<TopicSortStatus>) {
     let spawned = std::thread::Builder::new().name("whimbrel-topics".into()).spawn(move || {
+        crate::meetings::perf::background_thread();
         let mut delay = BUSY_DELAY;
         loop {
             std::thread::sleep(delay);

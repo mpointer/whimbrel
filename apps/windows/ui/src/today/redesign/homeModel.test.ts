@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayBlock } from "../../api";
 import type { ScheduleEvent, ScheduleView } from "../../generated/types";
-import { arrangeTimeline, earlierGroups, peopleFrom, appDot, appName, blockItems, buildTimeline, captureLine, dateRange, dayIsEmpty, heroOf, meetingIntervals, nextEvent, searchArgs, soonLabel } from "./homeModel";
+import { arrangeTimeline, BUSY_DAY_MEETINGS, comingUp, COMING_UP_DAYS, todayMeetingCount, peopleFrom, appDot, appName, blockItems, buildTimeline, captureLine, dateRange, dayIsEmpty, heroOf, meetingIntervals, nextEvent, recentDays, searchArgs, soonLabel } from "./homeModel";
 
 const MIN = 60_000;
 const at = (h: number, m = 0, day = 18) => new Date(2026, 10, day, h, m, 0, 0).getTime();
@@ -160,11 +160,22 @@ describe("people and the line's order", () => {
     expect(ahead.map((x) => x.at)).toEqual([at(13, 30)]);
     expect(behind.map((x) => x.at)).toEqual([at(9, 40), at(9, 0), at(8, 0)]);
   });
-  it("groups yesterday and older meetings, and leaves out an empty group", () => {
+  it("lists Recent by day, newest first, with yesterday named and each day an anchor for the sidebar", () => {
     const m = (id: number, d: number, h: number) => held(id, `M${id}`, at(h, 0, d));
-    expect(earlierGroups([m(1, 17, 15), m(2, 17, 9), m(3, 12, 10)], NOW, "en-US").map((g) => [g.id, g.meetings.length])).toEqual([["yesterday", 2], ["lastWeek", 1]]);
-    expect(earlierGroups([m(3, 12, 10)], NOW, "en-US").map((g) => g.id)).toEqual(["lastWeek"]);
-    expect(earlierGroups([], NOW, "en-US")).toEqual([]);
+    const days = recentDays([m(3, 12, 10), m(1, 17, 15), m(2, 17, 9), m(9, 18, 8)], NOW, "en-US");
+    expect(days.map((d) => [d.id, d.yesterday, d.meetings.map((x) => x.id)])).toEqual([
+      ["day-2026-11-17", true, [1, 2]],
+      ["day-2026-11-12", false, [3]],
+    ]);
+    expect(days[1].dateText).toBe("Thu, Nov 12");
+    expect(recentDays([], NOW, "en-US")).toEqual([]);
+  });
+  it("cuts Coming up to the days after today within five days, today included", () => {
+    const day = (date: string) => ({ date, events: [], tomorrow: false });
+    const week = { days: ["2026-11-18", "2026-11-19", "2026-11-22", "2026-11-23", "2026-11-25"].map(day), syncError: null };
+    expect(COMING_UP_DAYS).toBe(5);
+    expect(comingUp(week, NOW).days.map((d) => d.date)).toEqual(["2026-11-19", "2026-11-22"]);
+    expect(comingUp({ days: [], syncError: "expired" }, NOW).syncError).toBe("expired");
   });
 });
 
@@ -216,5 +227,15 @@ describe("a custom date chip", () => {
   it("uses the language on screen when no locale is given", async () => {
     const { dateChoiceLabel } = await import("./homeModel");
     expect(dateChoiceLabel({ kind: "custom", from: "2026-11-16", to: "2026-11-22" })).toBe("Nov 16 to Nov 22");
+  });
+});
+
+describe("a busy day", () => {
+  const meeting = (i: number) => ({ kind: "meeting", key: `m${i}`, at: i }) as never;
+  it("counts the hero and the meetings on the line, and is busy from four", () => {
+    expect(BUSY_DAY_MEETINGS).toBe(4);
+    expect(todayMeetingCount([{ kind: "now", key: "now", at: 0 }], { kind: "noMeetings" } as never)).toBe(0);
+    expect(todayMeetingCount([meeting(1), meeting(2), meeting(3)], { kind: "next", event: {} } as never)).toBe(4);
+    expect(todayMeetingCount([meeting(1), meeting(2), meeting(3)], { kind: "noCalendar" })).toBe(3);
   });
 });

@@ -362,3 +362,30 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: var(--bg-alt)
 .share-message { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; text-align: left; overflow-wrap: anywhere; }
 .share-status { margin: 12px 0 0; min-height: 1.4em; font-weight: 600; color: var(--success); }
 .share-status.is-error { color: var(--error); }
+
+/* The blog articles come from the Soro embed (pages/blog.html), whose own stylesheet sets fixed light-theme colors (#1a1a1a
+   text, #e5e5e5 borders). In dark mode that drew near-black text on our dark page. These rules give every part of it the
+   site's tokens, so it follows light and dark with the rest of the page. The id outranks Soro's class selectors. */
+#soro-blog .soro-blog,
+#soro-blog .soro-blog-card-title,
+#soro-blog .soro-blog-article-title,
+#soro-blog .soro-blog-article-content,
+#soro-blog .soro-blog-article-content h1,
+#soro-blog .soro-blog-article-content h2,
+#soro-blog .soro-blog-article-content h3,
+#soro-blog .soro-blog-article-content h4,
+#soro-blog .soro-blog-article-content strong { color: var(--text); }
+#soro-blog .soro-blog-card-excerpt,
+#soro-blog .soro-blog-card-date,
+#soro-blog .soro-blog-article-date,
+#soro-blog .soro-blog-empty,
+#soro-blog .soro-blog-loading,
+#soro-blog .soro-blog-error,
+#soro-blog .soro-blog-article-content blockquote,
+#soro-blog .soro-blog-article-content figcaption { color: var(--text-2); }
+#soro-blog .soro-blog-article-content a { color: var(--link); }
+#soro-blog .soro-blog-back { color: var(--text-2); border-color: var(--border); }
+#soro-blog .soro-blog-back:hover { background: var(--bg-alt); border-color: var(--text-2); }
+#soro-blog .soro-blog-card { border-color: var(--border); }
+#soro-blog .soro-blog-card:hover { border-color: var(--text-2); box-shadow: var(--shadow); }
+#soro-blog .soro-blog-spinner { border-color: var(--border); border-top-color: var(--accent); }

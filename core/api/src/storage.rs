@@ -8,10 +8,21 @@ use memory::DbSpace;
 /// Free space inside the file below which compacting isn't worth holding the store for.
 pub const MIN_FREE_BYTES: i64 = 256 * 1024 * 1024;
 
+/// The share of the file that must be free, in percent. Was a quarter, which a 3.9 GB database with
+/// 582 MB (15%) free never reached (perf review item 39). Automatic compaction runs only while the
+/// computer is idle and on power (the shells' hourly check), so a lower bar costs no one a wait.
+pub const MIN_FREE_PERCENT: i64 = 10;
+
+/// Whether `space` has enough free pages to be worth a compaction (the disk rule aside).
+pub fn worth_compacting(space: &DbSpace) -> bool {
+    let free = space.free_bytes();
+    free * 100 >= space.file_bytes() * MIN_FREE_PERCENT && free >= MIN_FREE_BYTES
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompactDecision {
     Run,
-    /// Less than a quarter of the file, or under `MIN_FREE_BYTES`, is free.
+    /// Less than `MIN_FREE_PERCENT` of the file, or under `MIN_FREE_BYTES`, is free.
     NotWorthIt,
     /// The volume has less free space than the rewrite needs (twice the file).
     NotEnoughDisk { need_bytes: i64 },
@@ -26,8 +37,7 @@ pub fn decide(space: &DbSpace, volume_free_bytes: i64, forced: bool) -> CompactD
     if forced {
         return CompactDecision::Run;
     }
-    let free = space.free_bytes();
-    if free * 4 >= file && free >= MIN_FREE_BYTES {
+    if worth_compacting(space) {
         CompactDecision::Run
     } else {
         CompactDecision::NotWorthIt
@@ -80,12 +90,25 @@ mod tests {
     }
 
     #[test]
-    fn large_but_under_quarter_not_worth_it() {
-        assert_eq!(decide(&space(3 * GB, 300 * MB), 10 * GB, false), CompactDecision::NotWorthIt);
+    fn a_tenth_free_runs() {
+        // The measured case (perf review item 39): 3.9 GB with 582 MB free.
+        assert_eq!(decide(&space(3_900 * MB, 582 * MB), 10 * GB, false), CompactDecision::Run);
+        assert_eq!(decide(&space(3 * GB, 300 * MB), 10 * GB, false), CompactDecision::NotWorthIt, "just under a tenth");
     }
 
     #[test]
-    fn a_quarter_of_a_small_file_is_still_not_worth_it() {
+    fn under_a_tenth_not_worth_it() {
+        assert_eq!(decide(&space(10 * GB, 900 * MB), 30 * GB, false), CompactDecision::NotWorthIt);
+    }
+
+    #[test]
+    fn a_large_share_of_a_small_file_is_still_not_worth_it() {
         assert_eq!(decide(&space(400 * MB, 200 * MB), 10 * GB, false), CompactDecision::NotWorthIt);
+    }
+
+    #[test]
+    fn worth_compacting_matches_the_decision() {
+        assert!(worth_compacting(&space(3 * GB, GB)));
+        assert!(!worth_compacting(&space(3 * GB, 100 * MB)));
     }
 }

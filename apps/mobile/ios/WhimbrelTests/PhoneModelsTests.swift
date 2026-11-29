@@ -22,6 +22,13 @@ final class PhoneModelsTests: XCTestCase {
         XCTAssertEqual(meeting.alsoRecorded?.map(\.id), [258])
     }
 
+    func testASummaryOfHeadingsAndBulletsReadsAsPlainLines() {
+        let md = "## Pricing\n- Up to **$12** a seat\n  - From March\n\n### Hiring\n- Two engineers"
+        XCTAssertEqual(PhoneSummaryText.plain(md), "Pricing\n\u{2022} Up to $12 a seat\n  \u{2022} From March\n\nHiring\n\u{2022} Two engineers")
+        let old = "We agreed to ship on Friday.\n\nThen a second paragraph."
+        XCTAssertEqual(PhoneSummaryText.plain(old), old)
+    }
+
     func testMeetingWithoutSummaryFieldsStillDecodes() throws {
         let meeting: PhoneMeeting = try decode(#"{"id":1,"device_id":"d","start_unix_ms":5,"title":"T","status":"completed"}"#)
         XCTAssertEqual(meeting.attendees, [])

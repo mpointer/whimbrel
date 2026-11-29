@@ -21,6 +21,30 @@ enum AudioConversion {
         }
     }
 
+    /// Transcription writes one `<UUID>.wav` per track into the temp directory and removes it when
+    /// done. A crash or kill in between strands it (115 MB per hour of audio), so launch deletes
+    /// those older than `minimumAge`. Only UUID-named `.wav` files are touched.
+    @discardableResult
+    static func sweepOrphanedTempWAVs(in directory: URL = FileManager.default.temporaryDirectory,
+                                      olderThan minimumAge: TimeInterval = 6 * 3600,
+                                      now: Date = Date()) -> Int {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey], options: []) else { return 0 }
+        var removed = 0
+        for file in files where isTempWAVName(file.lastPathComponent) {
+            guard let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                  now.timeIntervalSince(modified) >= minimumAge else { continue }
+            if (try? fm.removeItem(at: file)) != nil { removed += 1 }
+        }
+        return removed
+    }
+
+    /// `<UUID>.wav`, as the transcription temp files are named.
+    static func isTempWAVName(_ name: String) -> Bool {
+        guard name.lowercased().hasSuffix(".wav") else { return false }
+        return UUID(uuidString: String(name.dropLast(4))) != nil
+    }
+
     /// FR-MTG-10 degraded sessions still write a header-only .caf for the channel that
     /// never actually captured (system audio has been observed doing this consistently
     /// when the tap degrades) — callers juggling multiple channels should check this

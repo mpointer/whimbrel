@@ -39,7 +39,7 @@ final class GoogleCalendarPollingService: ObservableObject {
         self.connectorState = calendarConnectorState
         pollTimer?.invalidate()
         Task { await poll(calendarConnectorState: calendarConnectorState) }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self, weak calendarConnectorState] _ in
+        pollTimer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self, weak calendarConnectorState] _ in
             guard let self, let calendarConnectorState else { return }
             Task { await self.poll(calendarConnectorState: calendarConnectorState) }
         }

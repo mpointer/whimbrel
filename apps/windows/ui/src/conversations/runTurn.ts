@@ -15,6 +15,8 @@ export interface TurnHooks {
   onEnd(end: TurnEnd, turn: SourcedTurn): void;
   /** A generated title arrived (the shell sends it after the answer, on the same channel). */
   onTitled?(conversationId: number, title: string): void;
+  /** The shell saved the answer in a new conversation (asked with no conversation and saved by the shell): its id. */
+  onSaved?(conversationId: number): void;
   /** Stops a run by its id (`chat_stop`). Called by `RunHandle.stop`, at once when the id is known and as soon as it arrives when not. */
   stopRun?(runId: string): void;
   /** The answer was asked held to this PC: a failure for want of a local model says so in the existing words. */
@@ -59,6 +61,7 @@ export function runTurn(query: string, start: (onEvent: (event: ChatEvent) => vo
     if (local) turn = { ...turn, error: local };
     hooks.onTurn(turn);
     sendStop();
+    if (event.kind === "completed" && event.conversationId != null) hooks.onSaved?.(event.conversationId);
     if (event.kind === "completed" || event.kind === "cancelled" || event.kind === "failed") end(event.kind);
   };
   start(handle).catch((e: unknown) => {

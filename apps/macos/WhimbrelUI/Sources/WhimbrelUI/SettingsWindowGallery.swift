@@ -12,6 +12,7 @@ public enum WSettingsWindowGallery {
     // MARK: Sample data
 
     static let sections: [WSettingsNavItem] = [
+        WSettingsNavItem(id: "overview", title: "Overview", icon: "square.grid.2x2"),
         WSettingsNavItem(id: "general", title: "General", icon: "gearshape"),
         WSettingsNavItem(id: "profile", title: "Profile", icon: "person.crop.circle", badge: "2"),
         WSettingsNavItem(id: "plan", title: "Plan & billing", icon: "creditcard"),

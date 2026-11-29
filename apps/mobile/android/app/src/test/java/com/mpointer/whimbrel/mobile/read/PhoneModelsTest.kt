@@ -10,6 +10,14 @@ class PhoneModelsTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun aSummaryOfHeadingsAndBulletsReadsAsPlainLines() {
+        val md = "## Pricing\n- Up to **${'$'}12** a seat\n  - From March\n\n### Hiring\n- Two engineers"
+        assertEquals("Pricing\n\u2022 Up to ${'$'}12 a seat\n  \u2022 From March\n\nHiring\n\u2022 Two engineers", plainSummary(md))
+        val old = "We agreed to ship on Friday.\n\nThen a second paragraph."
+        assertEquals(old, plainSummary(old))
+    }
+
+    @Test
     fun groupedMeetingWithCopiesAndNoEnd() {
         val m = json.decodeFromString<PhoneMeeting>(
             """

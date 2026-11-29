@@ -15,10 +15,69 @@ enum SyncTiming {
     nonisolated static let stuckRoundSeconds: TimeInterval = 5 * 60
 
     /// Normal interval when healthy; doubles per consecutive failure, capped at 15 minutes.
-    /// A healthy round that left rows behind comes back sooner.
-    nonisolated static func nextDelaySeconds(consecutiveFailures: Int, moreToPull: Bool = false) -> UInt64 {
+    /// A healthy round that left rows behind comes back sooner. `quiet` (see `isQuiet`) stretches
+    /// the interval to `quietIntervalSeconds`; it never shortens a backoff or the catch-up.
+    nonisolated static func nextDelaySeconds(consecutiveFailures: Int, moreToPull: Bool = false, quiet: Bool = false) -> UInt64 {
         if moreToPull, consecutiveFailures == 0 { return catchUpIntervalSeconds }
-        return min(syncIntervalSeconds << UInt64(min(consecutiveFailures, 4)), maxBackoffSeconds)
+        let backoff = min(syncIntervalSeconds << UInt64(min(consecutiveFailures, 4)), maxBackoffSeconds)
+        return quiet ? max(backoff, quietIntervalSeconds) : backoff
+    }
+
+    /// Perf review item 41: the interval while the computer is idle or on battery. Coming back to
+    /// the app and a local write still start a round at once.
+    nonisolated static let quietIntervalSeconds: UInt64 = 5 * 60
+    /// No keyboard or mouse input for this long counts as idle.
+    nonisolated static let quietAfterIdleSeconds: TimeInterval = 5 * 60
+    /// While waiting, the loop looks again this often, so a user coming back gets the normal pace.
+    nonisolated static let quietRecheckSeconds: UInt64 = 60
+
+    /// How long the loop sleeps next, `elapsed` seconds into its wait, or 0 when the next round is due.
+    /// While quiet it sleeps at most `quietRecheckSeconds`, so a return to the normal pace is noticed.
+    nonisolated static func nextWaitSlice(elapsed: UInt64, consecutiveFailures: Int, moreToPull: Bool, quiet: Bool, unit: Double) -> UInt64 {
+        let total = jittered(nextDelaySeconds(consecutiveFailures: consecutiveFailures, moreToPull: moreToPull, quiet: quiet), unit: unit)
+        guard elapsed < total else { return 0 }
+        let remaining = total - elapsed
+        return quiet ? min(remaining, quietRecheckSeconds) : remaining
+    }
+
+    /// Idle or on battery, and not recording (a meeting can run with no input). An unknown
+    /// power state counts as mains power.
+    nonisolated static func isQuiet(onBattery: Bool, idleSeconds: TimeInterval, recording: Bool) -> Bool {
+        !recording && (onBattery || idleSeconds >= quietAfterIdleSeconds)
+    }
+
+    /// Spread of the wait between rounds: +/-10%, so devices that started together drift apart
+    /// instead of all asking Turso in the same second. `unit` is a random number in 0..<1.
+    nonisolated static let jitterFraction = 0.1
+
+    nonisolated static func jittered(_ seconds: UInt64, unit: Double) -> UInt64 {
+        let factor = 1 - jitterFraction + 2 * jitterFraction * min(max(unit, 0), 1)
+        return max(1, UInt64((Double(seconds) * factor).rounded()))
+    }
+
+    /// Coming back to the app starts a round at once, but not twice in quick succession.
+    nonisolated static let activationMinGapSeconds: TimeInterval = 20
+    /// While rounds are failing, coming back to the app may retry earlier than the backoff, at most this often.
+    nonisolated static let activationRetryGapSeconds: TimeInterval = 120
+    /// A local write starts a round after this wait (later writes join it), and rounds it starts
+    /// are at least this far apart.
+    nonisolated static let writeDebounceSeconds: TimeInterval = 3
+    nonisolated static let writeMinGapSeconds: TimeInterval = 10
+
+    /// Whether the app becoming active should start a round now.
+    nonisolated static func activationRoundAllowed(now: Date, lastRoundFinishedAt: Date?, consecutiveFailures: Int) -> Bool {
+        guard let last = lastRoundFinishedAt else { return true }
+        let gap = now.timeIntervalSince(last)
+        if gap < 0 { return true }
+        return gap >= (consecutiveFailures == 0 ? activationMinGapSeconds : activationRetryGapSeconds)
+    }
+
+    /// How long to wait before a round that sends a local write, or nil when rounds are failing
+    /// (the backoff owns the retry).
+    nonisolated static func writeRoundDelay(now: Date, lastRoundFinishedAt: Date?, consecutiveFailures: Int) -> TimeInterval? {
+        guard consecutiveFailures == 0 else { return nil }
+        let since = lastRoundFinishedAt.map { max(0, now.timeIntervalSince($0)) } ?? writeMinGapSeconds
+        return max(writeDebounceSeconds, writeMinGapSeconds - since)
     }
 
     /// How long without a finished round before the watchdog acts. A loop that is backing off

@@ -28,9 +28,9 @@ final class MediaSettingsTests: XCTestCase {
     }
 
     func testDefaults() {
-        let s = MediaSettings(defaults: defaults)
+        let s = MediaSettings(defaults: defaults, existingInstall: false)
         XCTAssertNil(s.folderPath)
-        XCTAssertEqual(s.compressAfterDays, 30)
+        XCTAssertEqual(s.compressAfterDays, 7, "a new install compresses audio after a week")
         XCTAssertEqual(s.deleteAudioAfterDays, 90)
         XCTAssertEqual(s.shrinkImagesAfterDays, 30)
         XCTAssertFalse(s.keepFullAudioForever)
@@ -40,21 +40,33 @@ final class MediaSettingsTests: XCTestCase {
         XCTAssertEqual(s.audioURL(deviceId: "mac-1"), s.folderURL.appendingPathComponent("Audio/mac-1", isDirectory: true))
         XCTAssertEqual(s.audioURL(deviceId: "a/b:c").lastPathComponent, "a-b-c", "one folder level, whatever the id")
         XCTAssertEqual(s.snapshotsURL, s.folderURL.appendingPathComponent("Snapshots", isDirectory: true))
-        XCTAssertEqual(s.policy.compressAfterDays, 30)
+        XCTAssertEqual(s.policy.compressAfterDays, 7)
         XCTAssertNil(s.policy.deleteAudioAfterDays)
         XCTAssertEqual(s.policy.shrinkImagesAfterDays, 30)
 
         s.folderPath = tempDir.path
-        s.compressAfterDays = 7
+        s.compressAfterDays = 14
         let reloaded = MediaSettings(defaults: defaults)
         XCTAssertEqual(reloaded.folderURL.path, tempDir.path)
-        XCTAssertEqual(reloaded.compressAfterDays, 7)
+        XCTAssertEqual(reloaded.compressAfterDays, 14)
+    }
+
+    /// Perf review item 45: a Mac that already has a database and never changed the setting keeps 30 days, so its
+    /// audio is never compressed sooner without the usual question. The choice is written once and holds.
+    func testAnExistingInstallKeepsThirtyDays() {
+        XCTAssertEqual(MediaSettings(defaults: defaults, existingInstall: true).compressAfterDays, 30)
+        XCTAssertEqual(MediaSettings(defaults: defaults, existingInstall: false).compressAfterDays, 30, "written on the first launch after the update")
+    }
+
+    func testANewInstallKeepsSevenDaysOnceItHasADatabase() {
+        XCTAssertEqual(MediaSettings(defaults: defaults, existingInstall: false).compressAfterDays, 7)
+        XCTAssertEqual(MediaSettings(defaults: defaults, existingInstall: true).compressAfterDays, 7)
     }
 
     func testDeleteAudioIsOffOnAFreshInstall() {
-        let p = MediaSettings(defaults: defaults).policy
+        let p = MediaSettings(defaults: defaults, existingInstall: false).policy
         XCTAssertNil(p.deleteAudioAfterDays)
-        XCTAssertEqual(p.compressAfterDays, 30)
+        XCTAssertEqual(p.compressAfterDays, 7)
         XCTAssertEqual(p.shrinkImagesAfterDays, 30)
         XCTAssertEqual(p.deleteAudioPreviewAfterDays, 90, "Settings still measures what 90 days would free")
     }

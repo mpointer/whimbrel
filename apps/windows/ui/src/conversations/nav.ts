@@ -4,12 +4,22 @@
 
 import { useSyncExternalStore } from "react";
 import type { ConversationScopeView, RoutePreviewView } from "../generated/types";
+import { hasFilter, type SearchFilter } from "../today/redesign/homeModel";
 
 export type ConversationView =
   | { kind: "list" }
   | { kind: "page"; id: number }
   /** A new conversation, not stored until its first answer is in. `question` is asked straight away. */
-  | { kind: "draft"; key: number; scope: ConversationScopeView; name: string | null; question: string | null; shown: RoutePreviewView | null };
+  | {
+      kind: "draft";
+      key: number;
+      scope: ConversationScopeView;
+      name: string | null;
+      question: string | null;
+      shown: RoutePreviewView | null;
+      /** The People, Apps and Dates chips showing where it was asked (P1: they carry into the conversation). Everything scope only. */
+      filter: SearchFilter | null;
+    };
 
 export interface NavState {
   view: ConversationView;
@@ -38,9 +48,17 @@ export function openConversation(id: number): void {
 
 /** A new conversation about `scope` (`name`: the topic's name, for its scope line), asking `question` first when there is one. `shown` is the route
  *  preview the Ask control was named from: a promise of this PC in it is kept by the first question (it goes held to this PC). */
-export function startConversation(scope: ConversationScopeView, question: string | null, name: string | null = null, shown: RoutePreviewView | null = null): void {
+export function startConversation(
+  scope: ConversationScopeView,
+  question: string | null,
+  name: string | null = null,
+  shown: RoutePreviewView | null = null,
+  filter: SearchFilter | null = null,
+): void {
   const words = question?.trim();
-  set({ view: { kind: "draft", key: ++drafts, scope, name, question: words ? words : null, shown }, request: state.request + 1 });
+  // Only a question about everything is asked under chips (as Find asked them); a topic or meeting has its own scope.
+  const kept = scope.kind === "everything" && filter && hasFilter(filter) ? filter : null;
+  set({ view: { kind: "draft", key: ++drafts, scope, name, question: words ? words : null, shown, filter: kept }, request: state.request + 1 });
 }
 
 /** The list. Does not ask for the section to be shown: it is for a page that has a way back. `from` is the conversation the page was showing: the list

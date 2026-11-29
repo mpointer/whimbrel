@@ -12,10 +12,16 @@ final class TodayModel: ObservableObject {
     /// False until the first read finished, so the view can tell "loading" from "nothing".
     @Published private(set) var loaded = false
 
+    /// How long an event that has started still counts as next (like the Mac).
+    static let graceMs: Int64 = 15 * 60_000
+    /// How many of today's events are kept, so the next one can take over without reading the store again.
+    static let candidateLimit = 50
+    /// Today's events from 15 minutes ago to midnight, each with its prep, as of the last read.
+    private var candidates: [(event: PhoneCalendarEvent, prep: PhoneMeetingPrep?)] = []
+
     private struct Snapshot {
         let runs: [PhoneRoutineRun]
-        let event: PhoneCalendarEvent?
-        let prep: PhoneMeetingPrep?
+        let candidates: [(event: PhoneCalendarEvent, prep: PhoneMeetingPrep?)]
         let meetings: [PhoneMeeting]
         let chips: [Int64: PhoneTopicChip]
     }
@@ -43,24 +49,43 @@ final class TodayModel: ObservableObject {
         let from = ms(now.addingTimeInterval(-15 * 60))
         let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
         let snapshot = await sync.read { store -> Snapshot in
-            let event = store.upcomingEvents(fromUnixMs: from, untilUnixMs: ms(endOfToday), limit: 1).first
+            let events = store.upcomingEvents(fromUnixMs: from, untilUnixMs: ms(endOfToday), limit: Self.candidateLimit)
             return Snapshot(
                 runs: store.routineRuns(limit: 50),
-                event: event,
-                prep: event.flatMap { Self.prep(for: $0, in: store) },
+                candidates: events.map { ($0, Self.prep(for: $0, in: store)) },
                 meetings: store.recentMeetings(limit: 10),
                 chips: TopicsModel.chipsByMeeting(store.topicSnapshots(), in: store)
             )
         }
         if let snapshot {
             brief = Self.briefRun(from: snapshot.runs, now: now, calendar: calendar)
-            upNext = snapshot.event
-            prep = snapshot.prep
+            candidates = snapshot.candidates
+            advance(now: now)
             recent = snapshot.meetings
             topicChips = snapshot.chips
         } else {
-            brief = nil; upNext = nil; prep = nil; recent = []; topicChips = [:]
+            brief = nil; candidates = []; upNext = nil; prep = nil; recent = []; topicChips = [:]
         }
         loaded = true
+    }
+
+    /// Re-picks the next meeting from what is already loaded (no store read): the first event that has not
+    /// started more than 15 minutes ago. Driven by the clock, never by a sync.
+    func advance(now: Date) {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let pick = candidates.first { $0.event.startUnixMs >= nowMs - Self.graceMs }
+        if pick?.event.externalId != upNext?.externalId || pick?.event.startUnixMs != upNext?.startUnixMs {
+            upNext = pick?.event
+            prep = pick?.prep
+        }
+    }
+
+    /// Seconds until Today next needs to look at the clock: a minute at most (relative times), sooner when the
+    /// shown meeting stops counting as next before then.
+    nonisolated static func tickSeconds(upNextStartMs: Int64?, now: Date) -> Double {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        var wait: Double = 60
+        if let start = upNextStartMs { wait = min(wait, Double(start + graceMs - nowMs) / 1000) }
+        return max(1, wait)
     }
 }
