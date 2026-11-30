@@ -1,0 +1,210 @@
+.github/workflows/release-integrity.yml
+  h_1aceea5c25c3b9 243
+CHANGELOG.md
+  h_1aceea5c25c3b9 7-23
+VERSION
+  h_1aceea5c25c3b9 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  h_1aceea5c25c3b9 496,631,1770,2112,2617,2817
+apps/macos/Whimbrel/AppState.swift
+  h_1aceea5c25c3b9 686-687
+apps/macos/Whimbrel/Localizable.xcstrings
+  h_1aceea5c25c3b9 201-235,306-340,4523-4557,4695-4729,6567-6601,9009-9043,10671,10948-10982,15002,16748-16782,17255-17289,17328-17362,18194-18263,18506,18541,18575-18609,19805-19839,21270,21886-21920,22160-22194,22230-22264,22370,22405,22439-22473,22611-22645,24088-24157,25615-25649,26551-26585,27065-27099,28130-28164,29343-29377,34393-34427,36404,37024-37058,41480-41514,41686,42355-42389,42561-42595,43332-43401,43882-43916,44823-44892,45414-45448,45483-45517,46491-46525,47209-47243,47495-47529,47632-47666,51230-51264,51368-51437,51781-51815,52306-52340,56261-56295,61466-61500,62909-62978,67174-67208,68963-68997,71498-71532,71568-71602,71775-71809,72609-72643,72780-72814,77128-77162,77383-77417,79119-79153,79361-79395,79430-79464,79753-79834,79873-79907,79942-80011,80294-80328,80465-80499,80602-80636,80810-80844
+apps/macos/Whimbrel/Support/CoreBridge.swift
+  h_1aceea5c25c3b9 658-659,668,671,680,683-684,696-698,702-747,757-758,783-788,821-824,3433-3434,3497-3568,6697-6699,6702,6715-6735
+apps/macos/Whimbrel/Support/HotkeyPanelController.swift
+  h_1aceea5c25c3b9 40,60-61,84-86,102
+apps/macos/Whimbrel/Support/MeetingAlertPanelController.swift
+  h_1aceea5c25c3b9 176-180
+apps/macos/Whimbrel/Support/MeetingBarController.swift
+  h_1aceea5c25c3b9 16-22,36,67,74-78,96,141-146
+apps/macos/Whimbrel/Support/RecordingCheckInPanelController.swift
+  h_1aceea5c25c3b9 109-113
+apps/macos/Whimbrel/Support/RoutineScheduler.swift
+  h_1aceea5c25c3b9 40-52,82-97,213-233,238-239,418-422
+apps/macos/Whimbrel/UI/AutomationsView.swift
+  h_1aceea5c25c3b9 17-18,76-77,79
+apps/macos/Whimbrel/UI/CustomRoutinesView.swift
+  h_1aceea5c25c3b9 1-352
+apps/macos/Whimbrel/UI/PendingApprovalsView.swift
+  h_1aceea5c25c3b9 1,3,20-21,47-50,70,97,102-169,174-176,179-183,190,235-241,249
+apps/macos/Whimbrel/UI/Redesign/AlertPanelsRedesign.swift
+  h_1aceea5c25c3b9 14-16,29,40-41,47-48,54-132
+apps/macos/Whimbrel/UI/Redesign/Settings/AutomationsSettingsRedesign.swift
+  h_1aceea5c25c3b9 72-73,132-133,144,155-157,178-182,192-195,226-229,270-281
+apps/macos/Whimbrel/UI/RoutinesInboxView.swift
+  h_1aceea5c25c3b9 22-23,58-62,89-91,94
+apps/macos/Whimbrel/UI/Settings/RoutinesSettingsPane.swift
+  h_1aceea5c25c3b9 29,159,162
+apps/macos/Whimbrel/WhimbrelApp.swift
+  h_1aceea5c25c3b9 10-11
+apps/macos/WhimbrelTests/AlertPanelRedesignTests.swift
+  h_1aceea5c25c3b9 1-2,273-377
+apps/macos/WhimbrelTests/RoutineSyncFieldsTests.swift
+  h_1aceea5c25c3b9 9-67
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/CustomRoutines.swift
+  h_1aceea5c25c3b9 1-397
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/CustomRoutinesStrings.swift
+  h_1aceea5c25c3b9 1-220
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/LiveModel.swift
+  h_1aceea5c25c3b9 169-171,173,178
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/LiveViews.swift
+  h_1aceea5c25c3b9 373-374,376-378
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsAutomationsPanes.swift
+  h_1aceea5c25c3b9 12,34,53-54,62,66-95
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsPartsGallery.swift
+  h_1aceea5c25c3b9 202
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsSyncModel.swift
+  h_1aceea5c25c3b9 599-611,623-625,629,631-632,679-681,687-688,690-692
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsSyncStrings.swift
+  h_1aceea5c25c3b9 145-146
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/WGallery.swift
+  h_1aceea5c25c3b9 1251,1253,1277-1278
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/CustomRoutinesTests.swift
+  h_1aceea5c25c3b9 1-173
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/WhimbrelUITests.swift
+  h_1aceea5c25c3b9 222
+apps/macos/project.yml
+  h_1aceea5c25c3b9 222
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  h_1aceea5c25c3b9 597,787
+apps/mobile/ios/project.yml
+  h_1aceea5c25c3b9 120
+apps/windows/package-lock.json
+  h_1aceea5c25c3b9 3,9
+apps/windows/package.json
+  h_1aceea5c25c3b9 3
+apps/windows/src-tauri/Cargo.lock
+  h_1aceea5c25c3b9 55,172,1429,2973,3433,3513,3547,5090,5360,5714,5937,5951,6944,7456
+apps/windows/src-tauri/Cargo.toml
+  h_1aceea5c25c3b9 3
+apps/windows/src-tauri/src/app/mod.rs
+  h_1aceea5c25c3b9 277,432
+apps/windows/src-tauri/src/capture/mod.rs
+  h_1aceea5c25c3b9 20
+apps/windows/src-tauri/src/capture/service.rs
+  h_1aceea5c25c3b9 20,23,139,152,178-179,201,211,310-319,322-328,387-391
+apps/windows/src-tauri/src/capture/sites.rs
+  h_1aceea5c25c3b9 1-188
+apps/windows/src-tauri/src/capture/uia.rs
+  h_1aceea5c25c3b9 54-57,96-130,165,203,273,324,332-355,479-506
+apps/windows/src-tauri/src/commands/approvals.rs
+  h_1aceea5c25c3b9 32-38,48,53-55,57-59,110,127,193-237,344-400
+apps/windows/src-tauri/src/commands/capture.rs
+  h_1aceea5c25c3b9 38-39,80-83,87-101
+apps/windows/src-tauri/src/commands/routines.rs
+  h_1aceea5c25c3b9 4,28-29,40-42,84-85,108-109,111-114,128,183-185,197-227,238,249,251,255-256,268-269,289,316-319,341,395,438-439,441-442,460,491,1323-1389
+apps/windows/src-tauri/src/commands/schema.rs
+  h_1aceea5c25c3b9 153
+apps/windows/src-tauri/src/connectors/write.rs
+  h_1aceea5c25c3b9 206-208,427-441
+apps/windows/src-tauri/src/hotkey_panel/mod.rs
+  h_1aceea5c25c3b9 132-133,144,290,292,312
+apps/windows/src-tauri/src/hotkey_panel/reader.rs
+  h_1aceea5c25c3b9 26,32-35,38-42,152-158,248,252-278
+apps/windows/src-tauri/src/main.rs
+  h_1aceea5c25c3b9 6-7
+apps/windows/src-tauri/src/settings.rs
+  h_1aceea5c25c3b9 60-61,989-999
+apps/windows/src-tauri/src/state.rs
+  h_1aceea5c25c3b9 504
+apps/windows/src-tauri/src/syncing/settings.rs
+  h_1aceea5c25c3b9 135-136,161,208,234-239,1028-1055
+apps/windows/src-tauri/tauri.conf.json
+  h_1aceea5c25c3b9 4
+apps/windows/ui/e2e/audit/fixtures.ts
+  h_1aceea5c25c3b9 184,187-199,204,207,457-466,494
+apps/windows/ui/e2e/audit/screens.shots.ts
+  h_1aceea5c25c3b9 1905-1924
+apps/windows/ui/package-lock.json
+  h_1aceea5c25c3b9 3,9
+apps/windows/ui/package.json
+  h_1aceea5c25c3b9 3
+apps/windows/ui/src/api.ts
+  h_1aceea5c25c3b9 91,156,374,640-643,655-656
+apps/windows/ui/src/app.css
+  h_1aceea5c25c3b9 1462-1515
+apps/windows/ui/src/automations/AutomationsView.tsx
+  h_1aceea5c25c3b9 3,5,7-9,25,27-29,44,105-106,108-111,133,201-264,278,290-294,325-339,378-382,408,414-432,437-469,534-538,554-561,563,591-614
+apps/windows/ui/src/automations/CustomRoutineDialog.tsx
+  h_1aceea5c25c3b9 1-214
+apps/windows/ui/src/automations/automationsModel.test.ts
+  h_1aceea5c25c3b9 41,74
+apps/windows/ui/src/automations/automationsModel.ts
+  h_1aceea5c25c3b9 22-23,71,105-114,120-122,186
+apps/windows/ui/src/automations/cloudRoutineModel.ts
+  h_1aceea5c25c3b9 72-74
+apps/windows/ui/src/automations/customRoutineModel.test.ts
+  h_1aceea5c25c3b9 1-160
+apps/windows/ui/src/automations/customRoutineModel.ts
+  h_1aceea5c25c3b9 1-284
+apps/windows/ui/src/generated/schema.json
+  h_1aceea5c25c3b9 82-106,627-633,646,1834-2004,2699-2703,6536-6553,6562,6565-6575,6603-6606,6632-6633,6715-6764,6817-6823,6835-6836
+apps/windows/ui/src/generated/types.ts
+  h_1aceea5c25c3b9 22-27,319-354,504,755-756,762-778,1515-1518,1916-1935,3426-3427,3430-3433,3444-3447,3482-3485
+apps/windows/ui/src/hotkeyPanel/hotkeyPanelModel.test.ts
+  h_1aceea5c25c3b9 54
+apps/windows/ui/src/hotkeyPanel/hotkeyPanelModel.ts
+  h_1aceea5c25c3b9 66
+apps/windows/ui/src/l10n/Localizable.xcstrings
+  h_1aceea5c25c3b9 977-1010,1532-1565,1804-1837,3585-3618,6050-6083,7655-7688,12378-12411,13842-13875,15552-15619,16369-16402,16848-16915,18556-18589,18726-18759,18794-18827,18999-19066,19101-19134,19204-19237,20567-20600,20703-20736,20874-20907,21768-21801,22658-22691,23033-23066,24053-24086,29897-29930,31311-31344,33049-33082,34449-34482,36536-36569,38239-38272,38410-38443,38853-38920,39499-39532,40291-40358,40940-41007,41955-41988,42533-42566,42805-42838,43043-43076,47072-47139,47412-47445,47932-47965,50943-51010,51079-51112,53765-53798,57763-57796,57831-57864,62671-62704,62739-62840,63250-63283,65987-66020,66191-66224,66601-66634,67015-67048,67185-67218,71236-71269,71487-71520,73467-73500,73535-73568,73877-73910,73945-74012,74183-74216,74421-74454,74523-74556,74662-74695,77880-77913,78615-78648,79644-79677
+apps/windows/ui/src/meetings/redesign/liveModel.test.ts
+  h_1aceea5c25c3b9 125-126,128,130-131
+apps/windows/ui/src/meetings/redesign/liveModel.ts
+  h_1aceea5c25c3b9 98-99,103,106,108,110
+apps/windows/ui/src/meetings/redesign/recordingBarStarting.test.tsx
+  h_1aceea5c25c3b9 38,40
+apps/windows/ui/src/popup/popupModel.ts
+  h_1aceea5c25c3b9 38-40
+apps/windows/ui/src/settings/redesign/sections/memory/top/NeverCapturedCard.tsx
+  h_1aceea5c25c3b9 1-3,6,16,40-56,84,143-193
+apps/windows/ui/src/settings/redesign/sections/memory/top/YourDataCard.tsx
+  h_1aceea5c25c3b9 35
+apps/windows/ui/src/settings/redesign/sections/memory/top/memoryTop.test.tsx
+  h_1aceea5c25c3b9 55,63,75,189,215,237-248,251,262
+core/Cargo.lock
+  h_1aceea5c25c3b9 55,107,279,679,985,1096,1159,2013,2299,2365,2375,2413,2726,3359,3585,3804,3930,3944,4311
+core/Cargo.toml
+  h_1aceea5c25c3b9 28
+core/agent/src/lib.rs
+  h_1aceea5c25c3b9 103
+core/api/src/routine_runs.rs
+  h_1aceea5c25c3b9 1854
+core/api/src/topics_export.rs
+  h_1aceea5c25c3b9 1069-1075,1077,1081
+core/api/src/window_read.rs
+  h_1aceea5c25c3b9 53-55
+core/api/src/write_action.rs
+  h_1aceea5c25c3b9 12-18,44,47-49,122-127,155-156,234,245-249,251-254
+core/ffi/include/whimbrel_core.h
+  h_1aceea5c25c3b9 22-25
+core/ffi/src/custom_routines_ffi.rs
+  h_1aceea5c25c3b9 2-3,129,131-136
+core/ffi/src/lib.rs
+  h_1aceea5c25c3b9 62-68,2028-2029
+core/mcp-server/src/bin/whimbrel-mcp-server.rs
+  h_1aceea5c25c3b9 274-283
+core/memory/l10n/Localizable.xcstrings
+  h_1aceea5c25c3b9 86-120,891-925
+core/memory/src/custom_routine.rs
+  h_1aceea5c25c3b9 111-112
+core/memory/src/embedding.rs
+  h_1aceea5c25c3b9 61-86,597-615
+core/memory/src/lib.rs
+  h_1aceea5c25c3b9 23-24
+core/memory/src/topics/page.rs
+  h_1aceea5c25c3b9 16,685-696
+core/memory/src/topics/read.rs
+  h_1aceea5c25c3b9 142-158,168,298-302,305-309,370,394,642-661,676,921-979
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4494e39fe797488248571a824b777d92ae69e03a",
+  "prompts": {},
+  "humans": {
+    "h_1aceea5c25c3b9": {
+      "author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
