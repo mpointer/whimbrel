@@ -23,17 +23,23 @@ pub use api::window_read::{ExcludeKind, ForegroundInfo, ForegroundSource, ReadOu
 
 use crate::capture::exclusions::{ExcludeReason, Exclusions};
 use crate::capture::window::WindowInfo;
-use crate::capture::{app_id, merge, ocr, policy, uia};
+use crate::capture::{app_id, merge, ocr, policy, sites, uia};
 
 /// TextPattern elements asked for a selection, at most (`uia.rs`'s document cap).
 const MAX_SELECTION_ELEMENTS: usize = 16;
 
 /// Reads the window recorded when the hotkey was pressed. The capture exclusions run
-/// first, and an excluded app has no text read.
-pub fn read_window(src: &dyn ForegroundSource, exclusions: &Exclusions) -> ReadOutcome {
+/// first, then the sites never captured (`capture::sites`, the same rule as background capture), and an excluded
+/// window has no text read. `addresses` looks up the window's page addresses; it is called only for a browser while
+/// `excluded_sites` has entries.
+pub fn read_window(src: &dyn ForegroundSource, exclusions: &Exclusions, excluded_sites: &[String], addresses: &dyn Fn() -> Vec<String>) -> ReadOutcome {
     let own_pid = std::process::id();
     api::window_read::read_window(src, &|fg: &ForegroundInfo| {
-        exclusions.check(&fg.exe, &fg.app_id, &fg.title, fg.pid, own_pid).map(exclude_kind)
+        if let Some(why) = exclusions.check(&fg.exe, &fg.app_id, &fg.title, fg.pid, own_pid) {
+            return Some(exclude_kind(why));
+        }
+        let browser = policy::is_browser(&fg.exe);
+        (sites::needs_address(browser, excluded_sites) && sites::check(browser, excluded_sites, &addresses()).skips()).then_some(ExcludeKind::Site)
     })
 }
 
@@ -143,6 +149,13 @@ impl UiaSource {
     }
 }
 
+impl UiaSource {
+    /// The window's page addresses (`uia::Uia::page_addresses`), or none when UI Automation is unavailable.
+    pub fn page_addresses(&self) -> Vec<String> {
+        self.uia.as_ref().map(|u| u.page_addresses(self.hwnd)).unwrap_or_default()
+    }
+}
+
 impl ForegroundSource for UiaSource {
     fn foreground(&self) -> Option<ForegroundInfo> {
         Some(self.info.clone())
@@ -232,8 +245,35 @@ mod tests {
     #[test]
     fn the_capture_exclusions_apply_before_any_text_is_read() {
         assert!(matches!(
-            read_window(&Excluded, &Exclusions::default()),
+            read_window(&Excluded, &Exclusions::default(), &[], &|| panic!("no address lookup for an excluded app")),
             ReadOutcome::Excluded(ref a, ExcludeKind::PasswordManager) if a == "1password"
         ));
+    }
+
+    /// A browser on a listed site: nothing read, as `Excluded`'s panics prove.
+    struct Browser;
+    impl ForegroundSource for Browser {
+        fn foreground(&self) -> Option<ForegroundInfo> {
+            Some(ForegroundInfo { pid: 7, exe: "msedge.exe".into(), app_id: "MSEdge".into(), app_name: "msedge".into(), title: "Account".into() })
+        }
+        fn selection(&self) -> Option<String> {
+            panic!("an excluded site's text was read")
+        }
+        fn document_text(&self) -> Option<String> {
+            panic!("an excluded site's text was read")
+        }
+        fn ocr(&self) -> Option<String> {
+            panic!("an excluded site was OCR'd")
+        }
+    }
+
+    #[test]
+    fn a_page_on_an_excluded_site_or_with_no_address_is_never_read() {
+        let sites = vec!["bank.com".to_string()];
+        assert!(matches!(
+            read_window(&Browser, &Exclusions::default(), &sites, &|| vec!["https://online.bank.com/".to_string()]),
+            ReadOutcome::Excluded(_, ExcludeKind::Site)
+        ));
+        assert!(matches!(read_window(&Browser, &Exclusions::default(), &sites, &|| Vec::new()), ReadOutcome::Excluded(_, ExcludeKind::Site)));
     }
 }

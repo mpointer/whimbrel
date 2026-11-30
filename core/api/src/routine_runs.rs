@@ -1851,7 +1851,7 @@ mod tests {
             assert_eq!((ran[0].routine_id, ran[0].status), (id, memory::RunStatus::Success));
             assert_eq!(ran[0].output_summary, "You owe Ana the deck.");
             assert_eq!(ran[1].status, memory::RunStatus::PendingApproval, "the draft waits");
-            assert!(ran[1].output_summary.contains("will not be sent"));
+            assert!(ran[1].output_summary.contains("Open it in Gmail to send it yourself."));
             assert!(run_tick(&store, local_millis_at(2026, 8, 3, 9, 30), RunGate::Full).is_empty(), "once a day");
             assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 30), RunGate::Full).is_empty(), "Tuesday is not its day");
         });

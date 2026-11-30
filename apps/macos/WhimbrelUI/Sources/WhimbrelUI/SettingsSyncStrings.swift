@@ -142,6 +142,8 @@ public struct WAutomationsLabels: Sendable {
     public var model = "Model"
     public var cloudToggle = "Run in the cloud"
     public var readyBy = "Ready by"
+    public var whenItRuns = "When it runs"
+    public var actions = WRoutineActionLabels()
     public init() {}
 }
 

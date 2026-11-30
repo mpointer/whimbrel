@@ -370,8 +370,12 @@ public struct WMeetingBar<Ask: View>: View {
                 EmptyView()
             }
             switch model.state {
+            case .starting where model.startingStop == .saving:
+                WButton(strings.menu.saving, kind: .secondary, action: {}).disabled(true).environment(\.wDisabledButtonLook, true)
             case .recording, .paused, .resuming, .problem, .starting:
-                WButton(strings.stop, glyph: "stop.fill", kind: .primary, action: actions.stop).disabled(model.state == .starting)
+                // While starting, Stop works when it can cancel the start, as it does in the menu and the main window's bar.
+                WButton(strings.stop, glyph: "stop.fill", kind: .primary, action: actions.stop)
+                    .disabled(model.state == .starting && model.startingStop != .stop)
             default:
                 EmptyView()
             }

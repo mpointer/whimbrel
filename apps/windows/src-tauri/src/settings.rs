@@ -57,6 +57,8 @@ pub mod keys {
     pub const NOTE_FEEDBACK_LOG: &str = "noteFeedback.log";
     pub const SUMMARY_CUSTOM_PROMPT: &str = "summary.customPromptInstructions";
     pub const EXCLUDED_BUNDLE_IDS: &str = "captureExclusions.excludedBundleIds";
+    /// Sites never captured: a list of lowercase domains, synced with the Mac under the Mac's key (`capture::sites`).
+    pub const EXCLUDED_DOMAINS: &str = "captureExclusions.excludedDomains";
     /// Device-local, not synced (the Mac keeps its capture toggle local too).
     pub const CAPTURE_ENABLED: &str = "capture.enabled";
     /// Device-local, never synced: when a timed capture pause ends (unix ms). `capture.enabled` stays true
@@ -982,6 +984,17 @@ impl SettingsFile {
     /// User-excluded app identities or exe names.
     pub fn excluded_bundle_ids(&self) -> Vec<String> {
         self.get(keys::EXCLUDED_BUNDLE_IDS).unwrap_or_default()
+    }
+
+    /// Sites never captured, normalized (`capture::sites::normalized_list`): what capture checks pages against.
+    pub fn excluded_domains(&self) -> Vec<String> {
+        crate::capture::sites::normalized_list(&self.get::<Vec<String>>(keys::EXCLUDED_DOMAINS).unwrap_or_default())
+    }
+
+    /// Replaces the list of sites never captured (normalized; an empty list removes the key).
+    pub fn set_excluded_domains(&mut self, domains: &[String]) {
+        let list = crate::capture::sites::normalized_list(domains);
+        self.set(keys::EXCLUDED_DOMAINS, (!list.is_empty()).then_some(list));
     }
 
     pub fn prompt(&self, surface: PromptSurface) -> String {

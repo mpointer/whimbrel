@@ -271,8 +271,16 @@ fn resolve_models_dir(flag: Option<String>) -> PathBuf {
     PathBuf::new()
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // First, before the runtime starts its threads: the search model's worker thread settings.
+    memory::configure_model_threads();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let db_path = resolve_db_path(
         std::env::args().skip(1),
         std::env::var("WHIMBREL_DB").ok(),

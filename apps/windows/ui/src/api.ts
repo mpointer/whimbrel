@@ -88,6 +88,7 @@ import type {
   McpServerView,
   HostView,
   RoutineView,
+  RunNowView,
   KeyCheckView,
   UsageRowView,
   ModelOptionView,
@@ -152,6 +153,7 @@ import type {
 } from "./generated/types";
 import type { SkinDto } from "./skin";
 import type { CloudRoutinesView, RunnerRegistration } from "./automations/cloudRoutineModel";
+import type { CustomRoutineInput } from "./automations/customRoutineModel";
 
 /** A raw-bytes reply as real bytes. The shell's `Response` can arrive as a plain array of numbers rather than an
  *  ArrayBuffer, and `new Blob([array])` would then hold the numbers' text, which no image decodes. */
@@ -369,6 +371,7 @@ export const openExternal = (url: string) => invoke<void>("open_external", { url
 
 export const captureSettings = () => invoke<CaptureSettings>("capture_settings");
 export const setExcludedApps = (excluded: string[]) => invoke<string[]>("set_excluded_apps", { excluded });
+export const setExcludedSites = (sites: string[]) => invoke<string[]>("set_excluded_sites", { sites });
 
 export const modelStatus = () => invoke<ModelStatus>("model_status");
 /** "Skip for now" on the launch prompt to download the search model. */
@@ -634,6 +637,10 @@ export const diskAlertOpen = () => invoke<void>("disk_alert_open");
 export const diskAlertDismiss = () => invoke<void>("disk_alert_dismiss");
 export const routineSetAutoApprove = (id: number, enabled: boolean) => invoke<RoutineView[]>("routine_set_auto_approve", { id, enabled });
 export const routineSetModelPref = (id: number, pref: string) => invoke<RoutineView[]>("routine_set_model_pref", { id, pref });
+// Custom routines and Run now (src-tauri/src/commands/routines.rs). Save takes id 0 for a new routine.
+export const routineCustomSave = (id: number, input: CustomRoutineInput) => invoke<number>("routine_custom_save", { id, input });
+export const routineCustomDelete = (id: number) => invoke<void>("routine_custom_delete", { id });
+export const routineRunNow = (id: number) => invoke<RunNowView>("routine_run_now", { id });
 export const routineModelOptions = () => invoke<ModelOptionView[]>("routine_model_options");
 // Run in the cloud (src-tauri/src/commands/routines.rs; the shapes are in automations/cloudRoutineModel.ts).
 export const routinesCloud = () => invoke<CloudRoutinesView>("routines_cloud");
@@ -645,6 +652,8 @@ export const approvalsList = () => invoke<ApprovalView[]>("approvals_list");
 export const approvalsCount = () => invoke<number>("approvals_count");
 export const approvalApprove = (runId: number, account?: string) => invoke<ApproveResult>("approval_approve", { runId, account });
 export const approvalReject = (runId: number) => invoke<ApprovalView[]>("approval_reject", { runId });
+/** A custom routine's email draft: opens Gmail's compose window with it, then marks it done. Nothing is sent. */
+export const approvalOpenInGmail = (runId: number) => invoke<ApproveResult>("approval_open_in_gmail", { runId });
 
 /** Starts answering `query`; resolves once it has started. The answer arrives on `onEvent`. */
 export function chatAsk(query: string, conversationId: number | null, onEvent: (event: ChatEvent) => void) {

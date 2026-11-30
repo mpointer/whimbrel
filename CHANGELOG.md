@@ -4,6 +4,23 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.88] - 2026-11-30
+
+### Mac and Windows
+- You can write your own routines. On Automations, New routine asks for a name, what it should do in your words, when it runs (every day, on chosen days, once a week, or after each meeting), and what it reads: meetings and their summaries, transcripts, calendar events, past routine results, and, only if you choose them, captured notes and Gmail threads. The dialog says exactly what each run reads, and names the AI provider it goes to when the model is hosted. Custom routines run on your main device, sync to your other devices, and you can have up to 10.
+- Every routine except Meeting Prep has Run now, which runs it once on this device. The spend cap, budgets and client exclusions still apply.
+- A custom routine can propose an email draft. It waits for your approval with the recipient, subject and whole message. Open in Gmail fills in a new email in your browser, and you send it yourself. Whimbrel never sends it.
+- Whimbrel uses much less CPU in the background when you keep a notes vault. Updating your topic notes takes about a second instead of over a minute.
+- Whimbrel uses about half as much CPU when it prepares new screen text and email for search.
+
+### Mac
+- Fixed a crash when a recording started, or when Whimbrel asked whether you were still recording. The in-meeting window and Whimbrel's other small windows could get stuck resizing themselves until the app quit, on some display setups. They now size themselves in one step.
+- The small meeting window offers Stop while a detected or calendar meeting is starting, as the menu bar and the main window already do. After you press it, the button says Saving until the meeting is saved.
+
+### Windows
+- Stop no longer waits for a Pause or Resume to finish. The meeting window, the bar at the top and the live meeting screen offer it at any time, as the tray menu already did.
+- You can now list sites that Memory never captures, in Settings, Memory & Privacy, Never captured. The list syncs with your Mac's. In Edge, Chrome, Brave, Vivaldi, Opera, Arc and Firefox, nothing from a page on one of those sites, or a subdomain, is saved, and the hotkey panel says the site is excluded instead of reading it. While the list has any sites in it, a window from those browsers whose page address Whimbrel can't read is not saved either. Other browsers are not checked yet.
+
 ## [0.9.87] - 2026-11-30
 
 ### Mac and Windows

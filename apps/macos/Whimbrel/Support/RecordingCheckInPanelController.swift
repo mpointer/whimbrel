@@ -106,9 +106,11 @@ final class RecordingCheckInPanelController: ObservableObject {
     /// recording (hiding the panel alone would leave the countdown running with nothing on screen), and the paused
     /// reminder just closes, since nothing here ends a paused recording.
     private func makePanel() -> RedesignFloatingPanel {
-        let host = NSHostingController(rootView: ThemedRoot { RecordingCheckInRedesignView(controller: self) })
-        host.sizingOptions = [.preferredContentSize]
-        let panel = RedesignFloatingPanel.make(content: host)
+        let sizer = PanelSizer()
+        let host = NSHostingController(rootView: ThemedRoot { RecordingCheckInRedesignView(controller: self) }.reportsPanelSize(to: sizer))
+        // The panel is sized by `PanelSizer`, never by SwiftUI from inside layout (that recursed until the stack overflowed).
+        host.sizingOptions = []
+        let panel = RedesignFloatingPanel.make(content: host, sizer: sizer)
         panel.onCancel = { [weak self] in
             guard let self else { return }
             if self.isPausedPrompt { self.hide() } else { self.keepTapped() }

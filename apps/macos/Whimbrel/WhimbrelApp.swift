@@ -7,6 +7,8 @@ import os
 @main
 enum WhimbrelMain {
     static func main() {
+        // First, before any other thread starts: the search model's worker thread settings.
+        whimbrel_configure_model_threads()
         if KeychainAccess.isTestHost { TestHostApp.main(); return }
         #if DEBUG
         // The Mac proof run (an internal runbook covers it): checked first, so a wrong argument exits before anything opens.

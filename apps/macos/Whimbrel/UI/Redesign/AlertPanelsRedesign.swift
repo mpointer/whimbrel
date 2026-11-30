@@ -11,6 +11,9 @@ final class RedesignFloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// Sizes the panel to its content (see `PanelSizer`).
+    var sizer: PanelSizer?
+
     /// Escape.
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 
@@ -23,7 +26,7 @@ final class RedesignFloatingPanel: NSPanel {
     }
 
     /// The panel the meeting alert and the check-in share: transparent, floating, on every Space and over full screen apps.
-    static func make(content: NSViewController) -> RedesignFloatingPanel {
+    static func make(content: NSViewController, sizer: PanelSizer) -> RedesignFloatingPanel {
         let panel = RedesignFloatingPanel(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 160),
             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
@@ -34,16 +37,96 @@ final class RedesignFloatingPanel: NSPanel {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.contentViewController = content
+        sizer.install(content, in: panel)
+        panel.sizer = sizer
         return panel
     }
 
     /// Sizes the panel to its content and puts its top right corner `margin` points in from the corner of the main screen.
     func placeTopRight(margin: CGFloat) {
-        contentViewController?.view.layoutSubtreeIfNeeded()
-        if let size = contentViewController?.view.fittingSize, size.width > 0, size.height > 0 { setContentSize(size) }
+        contentView?.layoutSubtreeIfNeeded()
+        sizer?.apply()
         guard let area = NSScreen.main?.visibleFrame else { return }
         setFrameTopLeftPoint(NSPoint(x: area.maxX - frame.width - margin, y: area.maxY - margin))
+    }
+}
+
+/// Sizes a floating panel to its SwiftUI content.
+///
+/// The small windows (in-meeting window, meeting alert, recording check-in, hotkey panel) used SwiftUI's own window
+/// sizing (`NSHostingController.sizingOptions = [.preferredContentSize]`). That resizes the window from inside the
+/// window's layout pass. When the frame AppKit settled on was not exactly the one SwiftUI asked for, each asked again
+/// from inside the other's layout until the main thread's stack overflowed: `NSHostingView.windowDidLayout` →
+/// `updateAnimatedWindowSize` → `setFrame` → layout, thousands of levels deep. That was the crash on starting a recording
+/// in 0.9.87 (and once in 0.9.82), on a Mac with several displays.
+///
+/// Here SwiftUI never resizes the window. The content reports its natural size (`reportsPanelSize(to:)`), and the size
+/// is applied on the next turn of the run loop, rounded up to whole points, and only when it differs from the window's
+/// by a point or more. Resizing the window cannot re-enter layout, whatever the number, scale or arrangement of displays.
+@MainActor
+final class PanelSizer {
+    weak var window: NSWindow?
+    /// The SwiftUI host, kept here because the window holds only its view (see `install`).
+    private var host: NSViewController?
+    /// The content's natural size, rounded up to whole points; nil until SwiftUI first lays it out.
+    private(set) var size: CGSize?
+    private var scheduled = false
+
+    /// From SwiftUI: the content's natural size. Applied on the next turn of the run loop, never inside layout.
+    func report(_ new: CGSize) {
+        guard let rounded = Self.wholePoints(new) else { return }
+        size = rounded
+        guard !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.scheduled = false
+            self.apply()
+        }
+    }
+
+    /// Sizes the window to the last reported size. Call only outside a layout pass, such as when the panel is shown.
+    func apply() {
+        guard let window, let size else { return }
+        let current = window.contentRect(forFrameRect: window.frame).size
+        guard Self.differs(size, current) else { return }
+        window.setContentSize(size)
+    }
+
+    /// Puts `host`'s view in `window` inside a plain container view, never as the window's content view or content
+    /// view controller. SwiftUI resizes a window whose content view is its hosting view, from inside layout
+    /// (`NSHostingView.updateAnimatedWindowSize`), even with `sizingOptions = []`: that is the call that recursed. In a
+    /// container, SwiftUI only lays out inside the frame it is given, and this sizer alone sizes the window.
+    func install(_ host: NSViewController, in window: NSWindow) {
+        self.host = host
+        self.window = window
+        let container = NSView(frame: window.contentRect(forFrameRect: window.frame))
+        host.view.frame = container.bounds
+        host.view.autoresizingMask = [.width, .height]
+        container.addSubview(host.view)
+        window.contentView = container
+    }
+
+    nonisolated static func wholePoints(_ s: CGSize) -> CGSize? {
+        guard s.width.isFinite, s.height.isFinite, s.width > 0, s.height > 0 else { return nil }
+        return CGSize(width: s.width.rounded(.up), height: s.height.rounded(.up))
+    }
+
+    nonisolated static func differs(_ a: CGSize, _ b: CGSize) -> Bool {
+        abs(a.width - b.width) >= 1 || abs(a.height - b.height) >= 1
+    }
+}
+
+extension View {
+    /// Reports this view's natural size to `sizer`, which sizes the panel. Its host has `sizingOptions = []` and is
+    /// put in the window with `PanelSizer.install`, so SwiftUI does not size the window itself.
+    func reportsPanelSize(to sizer: PanelSizer) -> some View {
+        fixedSize()
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { sizer.report(proxy.size) }
+                    .onChange(of: proxy.size) { _, size in sizer.report(size) }
+            })
     }
 }
 

@@ -50,6 +50,9 @@ pub enum ExcludeKind {
     PrivateWindow,
     /// The user excluded the app.
     User,
+    /// A browser page on a site the user excluded (or, while that list has sites, a browser whose page address could
+    /// not be read). Windows only for now; the Mac panel checks sites in its own reader.
+    Site,
 }
 
 pub enum ReadOutcome {

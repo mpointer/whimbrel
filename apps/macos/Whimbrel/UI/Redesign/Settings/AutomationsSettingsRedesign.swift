@@ -69,6 +69,8 @@ enum AutomationsAdapter {
         l.model = String(localized: "Model")
         l.cloudToggle = CloudRoutineCopy.toggleLabel
         l.readyBy = CloudRoutineCopy.readyByLabel
+        l.whenItRuns = String(localized: "When it runs", comment: "Custom routine sheet: heading and picker for the routine's schedule.")
+        l.actions = CustomRoutineAdapter.actionLabels()
         return l
     }
 }
@@ -127,6 +129,8 @@ private struct AutomationsSettingsRedesignBody: View {
     @ObservedObject private var routing: RoutingSettings
     @ObservedObject private var prep: MeetingPrepSettings
     @ObservedObject private var host: RoutineHostSettings
+    @ObservedObject private var runNow: RoutineRunNowState
+    @State private var sheet: CustomRoutineSheetTarget?
 
     init(appState: AppState, highlighted: String?) {
         self.appState = appState
@@ -137,6 +141,7 @@ private struct AutomationsSettingsRedesignBody: View {
         routing = appState.routing
         prep = appState.meetingPrepSettings
         host = appState.routineHost
+        runNow = appState.routineRunNow
     }
 
     var body: some View {
@@ -147,6 +152,9 @@ private struct AutomationsSettingsRedesignBody: View {
         .onAppear { runtime.refresh() }
         // A result the runner (or another device) made shows once it syncs.
         .onReceive(appState.contentSyncCoordinator.$lastSyncedAt.dropFirst()) { _ in runtime.refresh() }
+        .sheet(item: $sheet) { target in
+            CustomRoutineSheetHost(appState: appState, target: target, close: { sheet = nil }, saved: { runtime.refresh() })
+        }
     }
 
     private var syncReady: Bool { if case .ready = syncState.status { return true } else { return false } }
@@ -167,8 +175,11 @@ private struct AutomationsSettingsRedesignBody: View {
             note = String(localized: "Routines run on \(appState.deviceLabel(for: choice)). If it has not run Daily Brief or Reply Priorities 3 hours after their time, this device runs them (devices in different time zones may then both run). Their on/off and time sync between devices. Results sync to every device.")
         }
         let calendar = Calendar.current
-        let rows = runtime.routines.filter { $0.template != "away_follow_up" }.map { routine in
-            routineRow(routine, devices: devices, now: now, calendar: calendar)
+        // The built-ins, then the routines the person wrote.
+        let shown = runtime.routines.filter { $0.template != "away_follow_up" }
+        let customLabels = CustomRoutineAdapter.labels()
+        let rows = (shown.filter { !$0.isCustom } + shown.filter(\.isCustom)).map { routine in
+            routineRow(routine, devices: devices, now: now, calendar: calendar, customLabels: customLabels)
         }
         return WAutomationsModel(
             labels: AutomationsAdapter.labels(),
@@ -178,8 +189,10 @@ private struct AutomationsSettingsRedesignBody: View {
             routines: rows)
     }
 
-    private func routineRow(_ routine: CoreRoutine, devices: [SyncDeviceRecord], now: Date, calendar: Calendar) -> WRoutineRow {
-        let timing: WRoutineRow.Timing = routine.template == "meeting_prep"
+    private func routineRow(_ routine: CoreRoutine, devices: [SyncDeviceRecord], now: Date, calendar: Calendar, customLabels: WCustomRoutineLabels) -> WRoutineRow {
+        let timing: WRoutineRow.Timing = routine.isCustom
+            ? .described(CustomRoutineAdapter.when(routine, labels: customLabels))
+            : routine.template == "meeting_prep"
             ? .leadMinutes(Int(prep.leadMinutes), range: Int(MeetingPrepSettings.range.lowerBound)...Int(MeetingPrepSettings.range.upperBound))
             : .dailyAt(routine.scheduleHhmm)
         var options: [WChoice]?
@@ -210,7 +223,10 @@ private struct AutomationsSettingsRedesignBody: View {
         return WRoutineRow(
             id: String(routine.id), name: routine.name, enabled: routine.enabled,
             autoApprove: AutomationsAdapter.performsWriteActions(template: routine.template) ? routine.autoApproveWriteActions : nil,
-            timing: timing, modelOptions: options, modelSelection: selection, cloud: cloudModel)
+            timing: timing, modelOptions: options, modelSelection: selection, cloud: cloudModel,
+            runNow: CustomRoutineAdapter.offersRunNow(template: routine.template)
+                ? WRoutineRow.RunNow(running: runNow.running.contains(routine.id), note: runNow.notes[routine.id]) : nil,
+            isCustom: routine.isCustom)
     }
 
     private func routine(_ id: String) -> CoreRoutine? { runtime.routines.first { String($0.id) == id } }
@@ -251,6 +267,18 @@ private struct AutomationsSettingsRedesignBody: View {
             setReadyBy: { id, date in
                 guard let r = routine(id) else { return }
                 cloud.setReadyBy(AutomationsAdapter.hhmm(from: date, calendar: .current), for: r.template)
+            },
+            runNow: { id in
+                guard let r = routine(id) else { return }
+                runNow.run(r, scheduler: appState.routineScheduler) { runtime.refresh() }
+            },
+            edit: { id in
+                guard let r = routine(id), r.isCustom else { return }
+                sheet = .edit(r)
+            },
+            delete: { id in
+                guard let r = routine(id), r.isCustom else { return }
+                runtime.write { _ = $0.deleteCustomRoutine(id: r.id) }
             })
     }
 }

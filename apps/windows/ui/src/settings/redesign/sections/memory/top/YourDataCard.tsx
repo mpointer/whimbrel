@@ -32,7 +32,7 @@ function Counts() {
       items={[
         { key: "stored", label: t("Stored"), value: String(status.stored) },
         { key: "unchanged", label: t("Skipped (unchanged)"), value: String(status.unchanged) },
-        { key: "excluded", label: t("Skipped (excluded apps)"), value: String(status.excluded) },
+        { key: "excluded", label: t("Skipped (excluded apps and sites)"), value: String(status.excluded) },
         { key: "ocr", label: t("OCR fallbacks"), value: String(status.ocrRuns) },
       ]}
     />

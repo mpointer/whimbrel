@@ -181,22 +181,30 @@ function libraryRecent(now: number) {
 
 function routines(now: number) {
   const run = (id: number, routineId: number, name: string, summary: string, outcome: string, ago: number) => ({
-    id, originDeviceId: "PC1", originLabel: "Alex's laptop", outcome, ranAtUnixMs: now - ago, routineId, routineName: name, summary,
+    id, originDeviceId: "PC1", originLabel: "Alex's laptop", outcome, ranAtUnixMs: now - ago, routineId, routineName: name, sources: [], summary,
   });
   return [
-    { autoApprove: false, callsModel: true, enabled: true, id: 1, kind: "dailyBrief", lastRun: run(41, 1, "Daily brief", "Yesterday: the Northwind renewal and the Acme onboarding.", "success", 7 * HOUR), modelPref: "", name: "Daily brief", schedule: "07:30", unavailable: null, writes: false },
-    { autoApprove: false, callsModel: true, enabled: true, id: 2, kind: "eodRecap", lastRun: run(42, 2, "End-of-day recap", "Draft email to Dana Whitfield waiting for approval.", "pending", 40 * MIN), modelPref: "", name: "End-of-day recap", schedule: "17:30", unavailable: null, writes: true },
-    { autoApprove: false, callsModel: true, enabled: false, id: 3, kind: "weeklyDigest", lastRun: null, modelPref: "", name: "Weekly digest", schedule: "16:00", unavailable: null, writes: true },
-    { autoApprove: false, callsModel: false, enabled: true, id: 4, kind: "focusTime", lastRun: run(43, 4, "Focus time", "Block two hours on Thursday afternoon.", "pending", 3 * HOUR), modelPref: "", name: "Focus time", schedule: "09:00", unavailable: null, writes: true },
-    { autoApprove: false, callsModel: true, enabled: false, id: 5, kind: "replyPriorities", lastRun: null, modelPref: "", name: "Reply priorities", schedule: "", unavailable: "Needs a connected Gmail account.", writes: false },
-    { autoApprove: true, callsModel: true, enabled: true, id: 6, kind: "meetingPrep", lastRun: run(44, 6, "Meeting prep", "Brief ready for Northwind security review.", "success", 25 * MIN), modelPref: "", name: "Meeting prep", schedule: "", unavailable: null, writes: false },
+    { autoApprove: false, callsModel: true, enabled: true, id: 1, kind: "dailyBrief", runNow: true, lastRun: run(41, 1, "Daily brief", "Yesterday: the Northwind renewal and the Acme onboarding.", "success", 7 * HOUR), modelPref: "", name: "Daily brief", schedule: "07:30", unavailable: null, writes: false },
+    { autoApprove: false, callsModel: true, enabled: true, id: 2, kind: "eodRecap", runNow: true, lastRun: run(42, 2, "End-of-day recap", "Draft email to Dana Whitfield waiting for approval.", "pending", 40 * MIN), modelPref: "", name: "End-of-day recap", schedule: "17:30", unavailable: null, writes: true },
+    { autoApprove: false, callsModel: true, enabled: false, id: 3, kind: "weeklyDigest", runNow: true, lastRun: null, modelPref: "", name: "Weekly digest", schedule: "16:00", unavailable: null, writes: true },
+    { autoApprove: false, callsModel: false, enabled: true, id: 4, kind: "focusTime", runNow: true, lastRun: run(43, 4, "Focus time", "Block two hours on Thursday afternoon.", "pending", 3 * HOUR), modelPref: "", name: "Focus time", schedule: "09:00", unavailable: null, writes: true },
+    { autoApprove: false, callsModel: true, enabled: false, id: 5, kind: "replyPriorities", runNow: true, lastRun: null, modelPref: "", name: "Reply priorities", schedule: "", unavailable: "Needs a connected Gmail account.", writes: false },
+    { autoApprove: true, callsModel: true, enabled: true, id: 6, kind: "meetingPrep", runNow: false, lastRun: run(44, 6, "Meeting prep", "Brief ready for Northwind security review.", "success", 25 * MIN), modelPref: "", name: "Meeting prep", schedule: "", unavailable: null, writes: false },
+    {
+      autoApprove: false, callsModel: true, enabled: true, id: 7, kind: "custom", lastRun: null, modelPref: "default", name: "Promises this week", runNow: true, schedule: "16:00", unavailable: null, writes: true,
+      custom: {
+        cadence: { kind: "weekly", day: 5 }, instructions: "List every task I agreed to do this week, with who asked and when it is due.", notify: true, propose_gmail_draft: true,
+        sources: ["meetings", "transcripts"], uid: "c0ffee00-0000-4000-8000-000000000007", updated_at_unix_ms: now - 3 * DAY, window: "last_week",
+      },
+    },
   ];
 }
 
 function runs(now: number) {
-  const mk = (id: number, routineId: number, name: string, summary: string, outcome: string, ago: number) => ({ id, originDeviceId: "PC1", originLabel: "Alex's laptop", outcome, ranAtUnixMs: now - ago, routineId, routineName: name, summary });
+  const mk = (id: number, routineId: number, name: string, summary: string, outcome: string, ago: number, sources: string[] = []) => ({ id, originDeviceId: "PC1", originLabel: "Alex's laptop", outcome, ranAtUnixMs: now - ago, routineId, routineName: name, sources, summary });
   return [
     mk(44, 6, "Meeting prep", "Brief ready for Northwind security review.", "success", 25 * MIN),
+    mk(45, 7, "Promises this week", "Send Dana the revised renewal quote (Dana asked on Tuesday, due Friday). Share the Acme checklist with Priya (asked Wednesday).", "success", 2 * HOUR, ["meetings", "transcripts"]),
     mk(42, 2, "End-of-day recap", "Draft email to Dana Whitfield waiting for approval.", "pending", 40 * MIN),
     mk(43, 4, "Focus time", "Block two hours on Thursday afternoon.", "pending", 3 * HOUR),
     mk(41, 1, "Daily brief", "Yesterday: the Northwind renewal and the Acme onboarding.", "success", 7 * HOUR),
@@ -446,6 +454,16 @@ export const answers = (now: number): Record<string, unknown> => {
         runId: 502,
         summary: "Block two hours on Thursday afternoon.",
       },
+      {
+        account: null,
+        accounts: [],
+        action: { body: "Hi Priya,\n\nHere is the Acme onboarding checklist we went through today.\n\nBest,\nAlex", kind: "emailDraft", subject: "Acme onboarding checklist", to: "priya@acme.example.test" },
+        blocked: null,
+        ranAtUnixMs: now - 2 * HOUR,
+        routineName: "Promises this week",
+        runId: 503,
+        summary: "Drafted an email \"Acme onboarding checklist\" to priya@acme.example.test. Open it in Gmail to send it yourself.",
+      },
     ],
 
     // --- Settings ---------------------------------------------------------------------------------------------------------
@@ -473,6 +491,7 @@ export const answers = (now: number): Record<string, unknown> => {
     capture_status: { enabled: true, excluded: 41, lastApp: "Microsoft Excel", lastError: null, lastStoredAtMs: now - 4 * MIN, ocrProblem: null, ocrProblemAtUnixMs: null, ocrRuns: 120, paused: null, running: true, stored: 1482, unchanged: 9120 },
     capture_settings: {
       excluded: ["1Password", "KeePassXC"],
+      excludedSites: ["bank.example.com", "health.example.org"],
       ocr: { available: ["en-US", "es-US", "fr-FR"], covered: true, profile: ["en-US"] },
       runningApps: [
         { appId: "excel", exe: "EXCEL.EXE", title: "Microsoft Excel" },

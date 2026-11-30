@@ -19,6 +19,8 @@ export function description(kind: RoutineKind): string {
       return t("Ranks the email threads that are waiting for a reply from you.");
     case "meetingPrep":
       return t("A short brief shortly before each calendar meeting.");
+    case "custom":
+      return t("A routine you wrote. It reads only what you chose.");
   }
 }
 
@@ -66,7 +68,7 @@ export const modelPickerNote = (): string =>
   t("Which model this routine runs on. Model usage in Settings shows what each run used, so a routine set to the cheapest model can be judged on a week of output.");
 
 /** Meeting Prep runs before each meeting, so it has no time of day. */
-export const hasSchedule = (routine: Pick<RoutineView, "kind">): boolean => routine.kind !== "meetingPrep";
+export const hasSchedule = (routine: Pick<RoutineView, "kind">): boolean => routine.kind !== "meetingPrep" && routine.kind !== "custom";
 
 /** What to say about a routine that cannot run yet, or null when it can. */
 export const unavailableNote = (routine: Pick<RoutineView, "unavailable">): string | null => routine.unavailable ?? null;
@@ -100,14 +102,23 @@ export function formatRange(startMs: number, endMs: number, locale: string): str
 }
 
 /** What approving would do, in one line. */
-export const actionHeadline = (action: ActionView): string =>
-  action.kind === "createCalendarEvent"
-    ? t("Add “{title}” to your calendar", { title: action.title })
-    : t("Send “{subject}” to {to}", { subject: action.subject, to: action.to });
+export function actionHeadline(action: ActionView): string {
+  switch (action.kind) {
+    case "createCalendarEvent":
+      return t("Add “{title}” to your calendar", { title: action.title });
+    case "sendEmail":
+      return t("Send “{subject}” to {to}", { subject: action.subject, to: action.to });
+    case "emailDraft":
+      return t("Email draft");
+  }
+}
 
 /** The rest of what the user is agreeing to: when the event is, or the whole email. */
 export const actionDetail = (action: ActionView, locale: string): string =>
   action.kind === "createCalendarEvent" ? formatRange(action.startUnixMs, action.endUnixMs, locale) : action.body;
+
+/** A custom routine's email draft, which the person opens in Gmail instead of approving. */
+export const isEmailDraft = (approval: Pick<ApprovalView, "action">): boolean => approval.action?.kind === "emailDraft";
 
 /** Approve works only for a draft that could be read and that has an account to be done with. */
 export const canApprove = (approval: Pick<ApprovalView, "action" | "blocked">): boolean => approval.action != null && approval.blocked == null;
@@ -172,7 +183,7 @@ export const fastHostPoll = (view: Pick<HostView, "options"> | null, openForMs: 
 /** Starter routines (P2): the built-in routines that are off and can run on this PC, each offered with one Turn on. A routine that
  *  cannot run here (it needs Gmail, a calendar or the approvals inbox) is not offered; its row below says why. */
 export function starterRoutines(routines: readonly RoutineView[]): RoutineView[] {
-  return routines.filter((r) => !r.enabled && r.unavailable == null);
+  return routines.filter((r) => r.kind !== "custom" && !r.enabled && r.unavailable == null);
 }
 
 /** When a starter routine runs, in words: its daily time in the locale's clock ("4:00 PM"), or before each meeting. */

@@ -683,6 +683,8 @@ final class AppState: ObservableObject {
     let retention = RetentionSettings()
     let retentionScheduler = RetentionScheduler()
     let routineScheduler = RoutineScheduler()
+    /// Which routines are running from Run now, and what the last one said (Automations and Settings).
+    let routineRunNow = RoutineRunNowState()
     /// Task 7: spawns/stops the real `whimbrel-mcp-server` binary, driven by the "Enable
     /// MCP Server" Settings toggle (`mcpServerProcess.enabled`, wired to `start()`/`stop()`
     /// below in `init`, same pattern as `meetingTrigger.$heuristicDetectionEnabled`).

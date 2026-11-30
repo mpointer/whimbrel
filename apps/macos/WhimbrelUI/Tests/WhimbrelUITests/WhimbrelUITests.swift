@@ -219,7 +219,7 @@ import Testing
     /// 3. Everything else is text, and text lives in WStrings.swift.
     /// Exempt files: WStrings.swift and SettingsStrings.swift and SettingsPaneStrings.swift (the home of the English), WGallery.swift, SettingsPartsGallery.swift and SettingsWindowGallery.swift (developer-only labels and
     /// sample data) and Tokens.generated.swift (generated, no UI). Exempt literals: the keyboard hint.
-    static let exemptFiles: Set<String> = ["WStrings.swift", "WGallery.swift", "Tokens.generated.swift", "SettingsStrings.swift", "SettingsPartsGallery.swift", "SettingsPaneStrings.swift", "SettingsWindowGallery.swift", "SettingsMemoryStrings.swift", "SettingsMemoryGallery.swift", "SettingsMeetingsAIStrings.swift", "SettingsMeetingsAIGallery.swift", "SettingsSyncStrings.swift", "SettingsSyncGallery.swift", "FindQuestionWords.swift"]  // FindQuestionWords: words matched against a typed query, never shown
+    static let exemptFiles: Set<String> = ["WStrings.swift", "WGallery.swift", "Tokens.generated.swift", "SettingsStrings.swift", "SettingsPartsGallery.swift", "SettingsPaneStrings.swift", "SettingsWindowGallery.swift", "SettingsMemoryStrings.swift", "SettingsMemoryGallery.swift", "SettingsMeetingsAIStrings.swift", "SettingsMeetingsAIGallery.swift", "SettingsSyncStrings.swift", "SettingsSyncGallery.swift", "CustomRoutinesStrings.swift", "FindQuestionWords.swift"]  // FindQuestionWords: words matched against a typed query, never shown
     static let exemptLiterals: Set<String> = ["\\u{2318}K", "\\u{21E7}\\u{2318}M", "\\u{2318}T"]  // the command-K keycap: notation, not a word
 
     static func withoutComments(_ source: String) -> String {

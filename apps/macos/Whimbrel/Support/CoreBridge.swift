@@ -655,6 +655,8 @@ struct CoreRoutine: Codable, Identifiable {
     /// `<provider>/<model>` (core/api::routing::RoutineModelPref).
     var modelPref: String = "default"
     let createdAtUnixMs: Int64
+    /// The person's own part of a custom routine (`template == "custom"`); nil for every built-in.
+    var custom: CoreCustomRoutine?
 
     enum CodingKeys: String, CodingKey {
         case id, name, template
@@ -663,9 +665,10 @@ struct CoreRoutine: Codable, Identifiable {
         case autoApproveWriteActions = "auto_approve_write_actions"
         case modelPref = "model_pref"
         case createdAtUnixMs = "created_at_unix_ms"
+        case custom
     }
 
-    init(id: Int64, name: String, template: String, scheduleHhmm: String, enabled: Bool, autoApproveWriteActions: Bool, modelPref: String = "default", createdAtUnixMs: Int64) {
+    init(id: Int64, name: String, template: String, scheduleHhmm: String, enabled: Bool, autoApproveWriteActions: Bool, modelPref: String = "default", createdAtUnixMs: Int64, custom: CoreCustomRoutine? = nil) {
         self.id = id
         self.name = name
         self.template = template
@@ -674,7 +677,10 @@ struct CoreRoutine: Codable, Identifiable {
         self.autoApproveWriteActions = autoApproveWriteActions
         self.modelPref = modelPref
         self.createdAtUnixMs = createdAtUnixMs
+        self.custom = custom
     }
+
+    var isCustom: Bool { template == "custom" }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -687,7 +693,56 @@ struct CoreRoutine: Codable, Identifiable {
         // Absent from a core older than the column: read as the chain it ran on before.
         modelPref = try c.decodeIfPresent(String.self, forKey: .modelPref) ?? "default"
         createdAtUnixMs = try c.decode(Int64.self, forKey: .createdAtUnixMs)
+        // A custom part this build cannot read leaves the routine without one; the screens then show it as a
+        // routine they cannot edit rather than dropping the whole list.
+        custom = try? c.decodeIfPresent(CoreCustomRoutine.self, forKey: .custom)
     }
+}
+
+/// JSON shape matching core/memory's `custom_routine::CustomRoutine`: what a custom routine reads, when it
+/// runs and what it may propose (docs/superpowers/specs/2026-11-29-custom-routines-design.md).
+struct CoreCustomRoutine: Codable, Equatable {
+    struct Cadence: Codable, Equatable {
+        /// `daily`, `weekdays`, `weekly` or `after_meeting`.
+        let kind: String
+        /// ISO weekdays (1 Monday ... 7 Sunday) for `weekdays`.
+        var days: [Int]?
+        /// The ISO weekday for `weekly`.
+        var day: Int?
+    }
+
+    let uid: String
+    let instructions: String
+    let cadence: Cadence
+    /// Core's source codes: `meetings`, `transcripts`, `calendar`, `routine_results`, `captured_notes`, `gmail`.
+    let sources: [String]
+    /// `since_last_run`, `last_day` or `last_week`.
+    let window: String
+    let notify: Bool
+    let proposeGmailDraft: Bool
+    let updatedAtUnixMs: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case uid, instructions, cadence, sources, window, notify
+        case proposeGmailDraft = "propose_gmail_draft"
+        case updatedAtUnixMs = "updated_at_unix_ms"
+    }
+}
+
+/// What Run now did (`whimbrel_routine_run_now`).
+enum CoreRunNowOutcome: Equatable {
+    /// The runs it made; none when the spend cap, a budget or the providers stopped it.
+    case ran([CoreRoutineRun])
+    /// A meeting is recording; routines wait until it ends.
+    case recording
+    /// Meeting Prep and the Away follow-up are not run on demand.
+    case notRunnable
+    case notFound
+}
+
+/// Why core did not save or delete a custom routine; `code` is `CustomRoutineError::code`.
+struct CoreCustomRoutineError: Error, Equatable {
+    let code: String
 }
 
 /// JSON shape matching core/agent's `WriteActionPayload` (Task 2) -- the exact
@@ -699,6 +754,8 @@ struct CoreRoutine: Codable, Identifiable {
 enum CoreWriteActionPayload: Decodable {
     case createCalendarEvent(title: String, startUnixMs: Int64, endUnixMs: Int64)
     case sendEmail(to: String, subject: String, body: String)
+    /// A custom routine's proposed email: the person opens it in Gmail and sends it themselves. Whimbrel never sends it.
+    case createGmailDraft(to: String, subject: String, body: String)
 
     private enum CodingKeys: String, CodingKey {
         case kind, title
@@ -719,6 +776,12 @@ enum CoreWriteActionPayload: Decodable {
             )
         case "send_email":
             self = .sendEmail(
+                to: try container.decode(String.self, forKey: .to),
+                subject: try container.decode(String.self, forKey: .subject),
+                body: try container.decode(String.self, forKey: .body)
+            )
+        case "create_gmail_draft":
+            self = .createGmailDraft(
                 to: try container.decode(String.self, forKey: .to),
                 subject: try container.decode(String.self, forKey: .subject),
                 body: try container.decode(String.self, forKey: .body)
@@ -755,6 +818,10 @@ struct CoreWriteActionPlan: Codable, Equatable {
 enum CoreWriteActionPlanResult {
     case notClaimable
     case undecodable
+    /// A custom routine's run held an action other than an email draft; core finalized it as failed and nothing is called.
+    case refused
+    /// A custom routine's email draft: core finalized it as done when the person opened it in Gmail; nothing is called.
+    case handedOff
     case planned(CoreWriteActionPlan)
 }
 
@@ -3363,6 +3430,8 @@ final class CoreMemoryStore {
         switch envelope.status {
         case "not_claimable": return .notClaimable
         case "undecodable": return .undecodable
+        case "refused": return .refused
+        case "handed_off": return .handedOff
         case "planned":
             guard let plan = envelope.plan else { return nil }
             return .planned(plan)
@@ -3423,6 +3492,78 @@ final class CoreMemoryStore {
         guard let json = whimbrel_routines_list(handle) else { return nil }
         defer { whimbrel_core_free_string(json) }
         return decode(json)
+    }
+
+    /// Creates (`id` 0) or edits a custom routine from `inputJSON` (core's `CustomRoutineInput`). The routine's id,
+    /// or core's error code (`limit_reached`, `name_empty`, ...; `bad_input` for JSON core cannot read). Nil on a
+    /// null handle or a reply that does not parse.
+    func saveCustomRoutine(id: Int64, inputJSON: String) -> Result<Int64, CoreCustomRoutineError>? {
+        guard let json = inputJSON.withCString({ whimbrel_routine_custom_save(handle, id, $0) }) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        return Self.customEnvelope(String(cString: json))
+    }
+
+    /// Deletes a custom routine; its past results stay. Nil on a null handle.
+    func deleteCustomRoutine(id: Int64) -> Result<Int64, CoreCustomRoutineError>? {
+        guard let json = whimbrel_routine_custom_delete(handle, id) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        return Self.customEnvelope(String(cString: json))
+    }
+
+    static func customEnvelope(_ text: String) -> Result<Int64, CoreCustomRoutineError>? {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
+        if object["ok"] as? Bool == true, let data = object["data"] as? [String: Any], let id = data["id"] as? NSNumber {
+            return .success(id.int64Value)
+        }
+        let kind = ((object["error"] as? [String: Any])?["kind"] as? String) ?? "db"
+        return .failure(CoreCustomRoutineError(code: kind))
+    }
+
+    /// Runs one routine once, now, on this Mac (`whimbrel_routine_run_now`): no schedule, once-a-day, switch or
+    /// main-device check; the spend cap, budgets, client exclusions and Limited Use apply as for a scheduled run.
+    /// Same inputs as `routinesTick` without the gate. Nil on a null handle, bad input, a DB error, or while a
+    /// client delete runs.
+    func routineRunNow(
+        id: Int64, nowUnixMs: Int64, ollamaModel: String, routing: CoreRoutingConfig, todayEvents: [CoreCalendarEventSummary],
+        gmailConnected: Bool, recipientEmail: String?
+    ) -> CoreRunNowOutcome? {
+        guard let routingJSON = try? JSONEncoder().encode(routing),
+              let routingString = String(data: routingJSON, encoding: .utf8),
+              let eventsJSON = try? JSONEncoder().encode(todayEvents),
+              let eventsString = String(data: eventsJSON, encoding: .utf8) else { return nil }
+        guard whimbrel_client_job_begin() else { return nil }
+        defer { whimbrel_client_job_end() }
+        guard let json = ollamaModel.withCString({ m in
+            routingString.withCString { r in
+                eventsString.withCString { e in
+                    if let recipientEmail {
+                        return recipientEmail.withCString { re in
+                            whimbrel_routine_run_now(handle, id, nowUnixMs, m, r, e, gmailConnected, re)
+                        }
+                    }
+                    return whimbrel_routine_run_now(handle, id, nowUnixMs, m, r, e, gmailConnected, nil)
+                }
+            }
+        }) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        Self.afterGovernedCall?()
+        return Self.runNowOutcome(String(cString: json))
+    }
+
+    static func runNowOutcome(_ text: String) -> CoreRunNowOutcome? {
+        struct Data_: Decodable {
+            let outcome: String
+            let runs: [CoreRoutineRun]
+        }
+        guard let envelope: CoreLLMEnvelope<Data_> = try? JSONDecoder().decode(CoreLLMEnvelope<Data_>.self, from: Data(text.utf8)),
+              envelope.ok, let data = envelope.data else { return nil }
+        switch data.outcome {
+        case "ran": return .ran(data.runs)
+        case "recording": return .recording
+        case "not_runnable": return .notRunnable
+        case "not_found": return .notFound
+        default: return nil
+        }
     }
 
     /// FR-RTN-8 final-review fix: the most recent routine runs across every routine,
@@ -6553,10 +6694,12 @@ enum TopicStepAction: Encodable {
 
 /// A run's summary in the user's language. Core writes summaries in English; Meeting Prep's two
 /// ("Prep ready for <title>", "Prep failed for <title>: <reason>") are rebuilt here from the
-/// title in the run's output JSON. The reason stays as core wrote it. Any other summary is shown
-/// as written.
+/// title in the run's output JSON. The reason stays as core wrote it. A custom routine's email
+/// draft lines (core/agent `create_gmail_draft`, core/api `write_action`) are rebuilt from the
+/// subject and address in them. Any other summary is shown as written.
 enum RoutineRunText {
     static func summary(_ summary: String, outputJson: String) -> String {
+        if let draft = draftLine(summary) { return draft }
         guard let object = try? JSONSerialization.jsonObject(with: Data(outputJson.utf8)) as? [String: Any],
               let title = object["title"] as? String else { return summary }
         if summary == "Prep ready for \(title)" {
@@ -6568,6 +6711,27 @@ enum RoutineRunText {
             return String(localized: "Prep failed for \(title): \(reason)")
         }
         return summary
+    }
+
+    /// `<prefix>"<subject>" to <to><suffix>`, split on the last `" to ` so a subject with quotes still parses.
+    private static func subjectAndTo(_ text: String, prefix: String, suffix: String) -> (String, String)? {
+        guard text.hasPrefix(prefix), text.hasSuffix(suffix), text.count > prefix.count + suffix.count else { return nil }
+        let middle = String(text.dropFirst(prefix.count).dropLast(suffix.count))
+        guard let split = middle.range(of: "\" to ", options: .backwards) else { return nil }
+        return (String(middle[..<split.lowerBound]), String(middle[split.upperBound...]))
+    }
+
+    static func draftLine(_ summary: String) -> String? {
+        if let (subject, to) = subjectAndTo(summary, prefix: "Drafted an email \"", suffix: ". Open it in Gmail to send it yourself.") {
+            return String(localized: "Drafted an email \"\(subject)\" to \(to). Open it in Gmail to send it yourself.", comment: "A custom routine's proposed email draft, waiting in Pending Approvals. The placeholders are the draft's subject and address.")
+        }
+        if let (subject, to) = subjectAndTo(summary, prefix: "Opened the draft \"", suffix: " in Gmail. Whimbrel did not send it.") {
+            return String(localized: "Opened the draft \"\(subject)\" to \(to) in Gmail. Whimbrel did not send it.", comment: "A custom routine's email draft after the person opened it in Gmail. The placeholders are the draft's subject and address.")
+        }
+        if summary == "A custom routine may only propose an email draft. Nothing was done." {
+            return String(localized: "A custom routine may only propose an email draft. Nothing was done.", comment: "A custom routine's run that proposed something other than an email draft.")
+        }
+        return nil
     }
 }
 

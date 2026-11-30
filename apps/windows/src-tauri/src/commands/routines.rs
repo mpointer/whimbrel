@@ -1,6 +1,7 @@
 //! Automations → Routines (M3.4 Task 1): the routine list, switching one on or off, its time of
 //! day, and the history of what ran. The engine is `api::routine_runs::tick` (see `routines.rs`).
 
+use memory::custom_routine::{CustomRoutine, CustomSource};
 use memory::{Routine, RoutineRun, RoutineRunWithName, RoutineTemplate, RunStatus, Store};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -24,6 +25,8 @@ pub enum RoutineKind {
     WeeklyDigest,
     ReplyPriorities,
     MeetingPrep,
+    /// One the person wrote (custom routines design).
+    Custom,
 }
 
 impl From<&RoutineTemplate> for RoutineKind {
@@ -34,10 +37,9 @@ impl From<&RoutineTemplate> for RoutineKind {
             RoutineTemplate::EodRecap => RoutineKind::EodRecap,
             RoutineTemplate::WeeklyDigest => RoutineKind::WeeklyDigest,
             RoutineTemplate::ReplyPriorities => RoutineKind::ReplyPriorities,
-            // AwayFollowUp is Away Mode's, on the Mac only, and `list` leaves it out. `list` leaves custom
-            // routines out too until the screens that show them ship (custom routines design, PR 2 of 2),
-            // which give them a kind of their own; nothing maps one here before then.
-            RoutineTemplate::MeetingPrep | RoutineTemplate::AwayFollowUp | RoutineTemplate::Custom => RoutineKind::MeetingPrep,
+            RoutineTemplate::Custom => RoutineKind::Custom,
+            // AwayFollowUp is Away Mode's, on the Mac only, and `list` leaves it out.
+            RoutineTemplate::MeetingPrep | RoutineTemplate::AwayFollowUp => RoutineKind::MeetingPrep,
         }
     }
 }
@@ -79,6 +81,8 @@ pub struct RunView {
     pub origin_device_id: Option<String>,
     /// That device as a person reads it, for "from <device>".
     pub origin_label: Option<String>,
+    /// What a custom routine's run read (its output's `sources`); empty for a built-in.
+    pub sources: Vec<CustomSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -101,9 +105,13 @@ pub struct RoutineView {
     /// (core `routine.model_pref`). Shown only where `calls_model` is true.
     pub model_pref: String,
     /// Whether this routine's runs call a model through its own preference (daily brief,
-    /// end-of-day recap, weekly digest). Reply Priorities calls none; Meeting Prep runs
-    /// through the standard chain.
+    /// end-of-day recap, weekly digest, custom routines). Reply Priorities calls none; Meeting Prep
+    /// runs through the standard chain.
     pub calls_model: bool,
+    /// Whether Run now is offered: every routine but Meeting Prep, which runs per meeting.
+    pub run_now: bool,
+    /// The person's own part of a custom routine; `None` for a built-in.
+    pub custom: Option<CustomRoutine>,
 }
 
 /// One entry of a routine's Model picker.
@@ -117,7 +125,7 @@ pub struct ModelOptionView {
 
 /// Templates whose runs call a model through the routine's own preference.
 pub fn calls_model(template: &RoutineTemplate) -> bool {
-    matches!(template, RoutineTemplate::DailyBrief | RoutineTemplate::EodRecap | RoutineTemplate::WeeklyDigest)
+    matches!(template, RoutineTemplate::DailyBrief | RoutineTemplate::EodRecap | RoutineTemplate::WeeklyDigest | RoutineTemplate::Custom)
 }
 
 /// Default, Cheapest, then one entry per provider the user can actually run: Ollama with its
@@ -172,6 +180,9 @@ pub fn display_summary(summary: &str, output_json: &str) -> String {
 }
 
 fn display_summary_with(summary: &str, output_json: &str, tr: impl Fn(&str, &[(&str, &str)]) -> String) -> String {
+    if let Some(line) = core_line_with(summary, &tr) {
+        return line;
+    }
     let title = serde_json::from_str::<serde_json::Value>(output_json).ok().and_then(|v| v["title"].as_str().map(str::to_string));
     let Some(title) = title else { return summary.to_string() };
     if summary == format!("Prep ready for {title}") {
@@ -181,6 +192,37 @@ fn display_summary_with(summary: &str, output_json: &str, tr: impl Fn(&str, &[(&
         return tr("Prep failed for {title}: {reason}", &[("title", &title), ("reason", reason)]);
     }
     summary.to_string()
+}
+
+/// The English lines core stores for a custom routine's email draft, in the user's language. Anything
+/// else is returned as written.
+pub fn core_line(summary: &str) -> String {
+    core_line_with(summary, &crate::l10n::tr).unwrap_or_else(|| summary.to_string())
+}
+
+fn core_line_with(summary: &str, tr: &impl Fn(&str, &[(&str, &str)]) -> String) -> Option<String> {
+    const REFUSED: &str = "A custom routine may only propose an email draft. Nothing was done.";
+    if summary == REFUSED {
+        return Some(tr(REFUSED, &[]));
+    }
+    // `<head>"{subject}" to {to}<tail>`: the subject may hold quotes, so the split is the last `" to `.
+    for (head, tail, key) in [
+        ("Drafted an email \"", ". Open it in Gmail to send it yourself.", "Drafted an email \"{subject}\" to {to}. Open it in Gmail to send it yourself."),
+        ("Opened the draft \"", " in Gmail. Whimbrel did not send it.", "Opened the draft \"{subject}\" to {to} in Gmail. Whimbrel did not send it."),
+    ] {
+        let Some(middle) = summary.strip_prefix(head).and_then(|m| m.strip_suffix(tail)) else { continue };
+        let Some((subject, to)) = middle.rsplit_once("\" to ") else { continue };
+        return Some(tr(key, &[("subject", subject), ("to", to)]));
+    }
+    None
+}
+
+/// What a custom routine's run read, from its output's `sources`.
+fn run_sources(output_json: &str) -> Vec<CustomSource> {
+    serde_json::from_str::<serde_json::Value>(output_json)
+        .ok()
+        .and_then(|v| serde_json::from_value(v["sources"].clone()).ok())
+        .unwrap_or_default()
 }
 
 fn run_view(run: &RoutineRun, name: &str) -> RunView {
@@ -193,6 +235,7 @@ fn run_view(run: &RoutineRun, name: &str) -> RunView {
         summary: display_summary(&run.output_summary, &run.output_json),
         origin_device_id: None,
         origin_label: None,
+        sources: run_sources(&run.output_json),
     }
 }
 
@@ -203,12 +246,14 @@ fn routine_view(r: &Routine, last: Option<&RoutineRun>, can: Capabilities) -> Ro
         kind: (&r.template).into(),
         schedule: r.schedule_hhmm.clone(),
         enabled: r.enabled,
-        writes: writes(&r.template),
+        writes: r.custom.as_ref().map_or_else(|| writes(&r.template), |c| c.propose_gmail_draft),
         auto_approve: r.auto_approve_write_actions,
-        unavailable: unavailable(&r.template, can),
+        unavailable: unavailable_here(r, can),
         last_run: last.map(|run| run_view(run, &r.name)),
         model_pref: r.model_pref.clone(),
         calls_model: calls_model(&r.template),
+        run_now: r.template != RoutineTemplate::MeetingPrep,
+        custom: r.custom.clone(),
     }
 }
 
@@ -220,9 +265,8 @@ pub fn list(store: &Store, can: Capabilities) -> Result<Vec<RoutineView>, Comman
     let routines = store.list_routines().map_err(store_error)?;
     routines
         .iter()
-        // Away Mode's follow-up runs on the Mac; Windows has no way to run or show it. Custom routines wait
-        // for their own screens (custom routines design, PR 2 of 2).
-        .filter(|r| r.template != RoutineTemplate::AwayFollowUp && r.template != RoutineTemplate::Custom)
+        // Away Mode's follow-up runs on the Mac; Windows has no way to run or show it.
+        .filter(|r| r.template != RoutineTemplate::AwayFollowUp)
         .map(|r| Ok(routine_view(r, store.most_recent_routine_run(r.id).map_err(store_error)?.as_ref(), can)))
         .collect()
 }
@@ -242,7 +286,7 @@ fn find(store: &Store, id: i64) -> Result<Routine, CommandError> {
 pub fn set_enabled(store: &Store, id: i64, enabled: bool, can: Capabilities) -> Result<(), CommandError> {
     let routine = find(store, id)?;
     if enabled {
-        if let Some(why) = unavailable(&routine.template, can) {
+        if let Some(why) = unavailable_here(&routine, can) {
             return Err(CommandError::invalid_input(why));
         }
     }
@@ -269,6 +313,10 @@ pub fn set_schedule(store: &Store, id: i64, text: &str) -> Result<(), CommandErr
     if routine.template == RoutineTemplate::MeetingPrep {
         return Err(CommandError::invalid_input(tr("This routine runs before each meeting and has no time of day.", &[])));
     }
+    // A custom routine's time is part of when it runs, which its own dialog edits.
+    if routine.template == RoutineTemplate::Custom {
+        return Err(CommandError::invalid_input(tr("Edit the routine to change when it runs.", &[])));
+    }
     let schedule = valid_schedule(text).ok_or_else(|| CommandError::invalid_input(tr("Use a time like 08:30.", &[])))?;
     store.update_routine_schedule(id, &schedule).map_err(store_error)
 }
@@ -290,6 +338,7 @@ pub fn runs(store: &Store, limit: usize, labeler: &DeviceLabeler) -> Result<Vec<
                 summary: display_summary(&r.output_summary, &r.output_json),
                 origin_label: other.as_deref().map(|id| labeler.label(id)),
                 origin_device_id: other,
+                sources: run_sources(&r.output_json),
             }
         })
         .collect())
@@ -343,7 +392,7 @@ pub async fn routine_set_schedule(state: State<'_, AppState>, id: i64, schedule:
 
 // --- Custom routines and Run now (docs/superpowers/specs/2026-11-29-custom-routines-design.md) -----------
 //
-// Registered with no screen yet; the UI PR calls them. The limit, the bounds and "never auto-approved" are
+// The Automations dialog calls them. The limit, the bounds and "never auto-approved" are
 // enforced in core (`memory::custom_routine`).
 
 /// Why a custom routine save was refused, in words the dialog can show.
@@ -386,11 +435,11 @@ pub async fn routine_custom_delete(state: State<'_, AppState>, id: i64) -> Resul
 }
 
 /// What Run now did, for the screen.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum RunNowView {
-    /// The runs it made; none when the spend cap, a budget or the providers stopped it.
-    Ran { runs: Vec<RoutineRun> },
+    /// How many runs it made; none when the spend cap, a budget or the providers stopped it.
+    Ran { count: u32 },
     /// A meeting is recording; routines wait until it ends.
     Recording,
     /// Meeting Prep runs per meeting, not on demand.
@@ -399,7 +448,6 @@ pub enum RunNowView {
 
 /// Why a routine cannot run on this PC, for a custom routine by what it reads and proposes. `None` when it can.
 pub fn unavailable_here(routine: &Routine, can: Capabilities) -> Option<String> {
-    use memory::custom_routine::CustomSource;
     let Some(custom) = routine.custom.as_ref() else {
         return unavailable(&routine.template, can);
     };
@@ -409,9 +457,7 @@ pub fn unavailable_here(routine: &Routine, can: Capabilities) -> Option<String> 
     if custom.reads(CustomSource::Calendar) && !can.calendar {
         return Some(tr("Needs a Google Calendar account connected (Settings).", &[]));
     }
-    if custom.propose_gmail_draft && !can.gmail_send {
-        return Some(tr("Needs Gmail connected (Settings).", &[]));
-    }
+    // An email draft needs no Gmail connection: the person opens it in Gmail themselves.
     None
 }
 
@@ -442,7 +488,7 @@ pub async fn routine_run_now(state: State<'_, AppState>, id: i64) -> Result<RunN
                 .map_err(store_error)?;
             use api::routine_runs::RunNowOutcome;
             Ok(match outcome {
-                RunNowOutcome::Ran(runs) => RunNowView::Ran { runs },
+                RunNowOutcome::Ran(runs) => RunNowView::Ran { count: u32::try_from(runs.len()).unwrap_or(u32::MAX) },
                 RunNowOutcome::Recording => RunNowView::Recording,
                 RunNowOutcome::NotRunnable => RunNowView::NotRunnable,
                 RunNowOutcome::NotFound => return Err(CommandError::invalid_input(tr("That routine no longer exists.", &[]))),
@@ -1273,5 +1319,72 @@ mod tests {
         change_cloud(&mut file, "daily_brief", false, false, 3).expect("turning it off is always allowed");
         assert!(!crate::syncing::settings::is_cloud(&file, "daily_brief"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn custom(store: &Store, sources: Vec<CustomSource>, draft: bool) -> i64 {
+        store
+            .insert_custom_routine(&memory::custom_routine::CustomRoutineInput {
+                name: "Promises".into(),
+                instructions: "List what I promised this week.".into(),
+                cadence: memory::custom_routine::CustomCadence::Weekly { day: 5 },
+                schedule_hhmm: "16:00".into(),
+                sources: Some(sources),
+                window: memory::custom_routine::CustomWindow::LastWeek,
+                notify: true,
+                propose_gmail_draft: draft,
+                enabled: true,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_custom_routine_is_listed_after_the_built_ins_with_its_own_part() {
+        let store = seeded();
+        let id = custom(&store, vec![CustomSource::Meetings], true);
+        let rows = list(&store, Capabilities::NONE).unwrap();
+        let row = rows.last().unwrap();
+        assert_eq!((row.id, row.kind, row.name.as_str()), (id, RoutineKind::Custom, "Promises"));
+        let part = row.custom.as_ref().expect("its own part");
+        assert_eq!(part.instructions, "List what I promised this week.");
+        assert_eq!(part.cadence, memory::custom_routine::CustomCadence::Weekly { day: 5 });
+        assert!(row.writes, "it proposes an email draft");
+        assert!(row.calls_model && row.run_now);
+        assert_eq!(row.unavailable, None, "a draft needs no Gmail connection: the person opens it in Gmail");
+        assert!(rows.iter().filter(|r| r.kind != RoutineKind::Custom).all(|r| r.custom.is_none()));
+        assert!(!rows.iter().find(|r| r.kind == RoutineKind::MeetingPrep).unwrap().run_now, "Meeting Prep runs per meeting");
+    }
+
+    #[test]
+    fn a_custom_routine_that_reads_what_this_pc_lacks_says_why_and_stays_off() {
+        let store = seeded();
+        let id = custom(&store, vec![CustomSource::Meetings, CustomSource::Calendar], false);
+        let row = list(&store, Capabilities::NONE).unwrap().into_iter().find(|r| r.id == id).unwrap();
+        assert_eq!(row.unavailable.as_deref(), Some("Needs a Google Calendar account connected (Settings)."));
+        set_enabled(&store, id, false, Capabilities::NONE).unwrap();
+        assert!(set_enabled(&store, id, true, Capabilities::NONE).is_err());
+    }
+
+    #[test]
+    fn a_custom_routine_time_is_changed_in_its_dialog_not_the_row() {
+        let store = seeded();
+        let id = custom(&store, vec![CustomSource::Meetings], false);
+        assert_eq!(message(set_schedule(&store, id, "09:00").unwrap_err()), "Edit the routine to change when it runs.");
+    }
+
+    #[test]
+    fn a_run_lists_what_it_read_and_core_draft_lines_read_back() {
+        assert_eq!(run_sources(r#"{"result":"x","sources":["meetings","captured_notes"]}"#), [CustomSource::Meetings, CustomSource::CapturedNotes]);
+        assert!(run_sources("{}").is_empty() && run_sources("not json").is_empty());
+        let echo = |key: &str, params: &[(&str, &str)]| {
+            let get = |name: &str| params.iter().find(|(n, _)| *n == name).map_or("", |(_, v)| *v).to_string();
+            format!("{key}|{}|{}", get("subject"), get("to"))
+        };
+        assert_eq!(
+            core_line_with(r#"Drafted an email "Re: "the" deck" to Ana <ana@example.com>. Open it in Gmail to send it yourself."#, &echo).unwrap(),
+            r#"Drafted an email "{subject}" to {to}. Open it in Gmail to send it yourself.|Re: "the" deck|Ana <ana@example.com>"#
+        );
+        assert!(core_line_with("Opened the draft \"Deck\" to ana@example.com in Gmail. Whimbrel did not send it.", &echo).is_some());
+        assert!(core_line_with("A custom routine may only propose an email draft. Nothing was done.", &echo).is_some());
+        assert_eq!(core_line_with("Three meetings today.", &echo), None);
     }
 }

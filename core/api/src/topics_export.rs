@@ -1066,12 +1066,19 @@ fn write_owners(
     let mut topics: BTreeMap<i64, TopicData> = BTreeMap::new();
     let mut entities: BTreeMap<i64, Entity> = BTreeMap::new();
     let mut meetings: BTreeMap<i64, Meeting> = BTreeMap::new();
+    // Every topic's next meeting is matched against the same coming events: read them once per
+    // run, not twice per topic. The detail's are as of the clock (as `topic_detail` reads them),
+    // the page's as of `now_ms` (as `topic_page` does).
+    let detail_events = store
+        .upcoming_events_at(chrono::Utc::now().timestamp_millis())
+        .map_err(db)?;
+    let page_events = store.upcoming_events_at(now_ms).map_err(db)?;
     for t in store.list_topics(false, TOPIC_LIMIT).map_err(db)? {
-        let Some(detail) = store.topic_detail(t.id).map_err(db)? else {
+        let Some(detail) = store.topic_detail_with_events(t.id, &detail_events).map_err(db)? else {
             continue;
         };
         let page = store
-            .topic_page(t.id, now_ms)
+            .topic_page_with_upcoming(t.id, now_ms, &page_events)
             .map_err(db)?
             .filter(|p| p.topic.topic_id == t.id);
         // Meeting files: only for the meetings of a named topic.

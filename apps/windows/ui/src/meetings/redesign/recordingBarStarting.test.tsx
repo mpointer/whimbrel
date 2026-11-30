@@ -35,9 +35,9 @@ describe("the recording bar while a recording starts", () => {
     expect(buttons.find((b) => !b.includes("w-button-primary"))).toContain("disabled");
   });
 
-  it("holds Stop while a command runs", () => {
+  it("never holds Stop while a command runs: Stop is the way out", () => {
     const out = renderToStaticMarkup(<RecordingBar rec={rec({ busy: true })} />);
-    expect([...out.matchAll(/<button[^>]*>/g)].map((m) => m[0]).find((b) => b.includes("w-button-primary"))).toContain("disabled");
+    expect([...out.matchAll(/<button[^>]*>/g)].map((m) => m[0]).find((b) => b.includes("w-button-primary"))).not.toContain("disabled");
   });
 
   it("leaves the other states' words alone", () => {

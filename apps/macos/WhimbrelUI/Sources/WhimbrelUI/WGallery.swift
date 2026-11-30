@@ -1248,9 +1248,9 @@ public enum WLiveGallery {
         )
     }
 
-    static func bar(_ state: WLiveState, level: Float, seconds: Int = 848, seed: [Float] = []) -> AnyView {
+    static func bar(_ state: WLiveState, level: Float, seconds: Int = 848, seed: [Float] = [], startingStop: WStopOffer = .unavailable) -> AnyView {
         AnyView(
-            WMeetingBar(model: WMeetingBarModel(title: "Pricing review", state: state, recordedSeconds: seconds, level: level), actions: WLiveActions()) { SampleAsk() }
+            WMeetingBar(model: WMeetingBarModel(title: "Pricing review", state: state, recordedSeconds: seconds, level: level, startingStop: startingStop), actions: WLiveActions()) { SampleAsk() }
                 .padding(24)
         )
     }
@@ -1274,6 +1274,8 @@ public enum WLiveGallery {
         let seed: [Float] = [0.1, 0.3, 0.55, 0.4, 0.7, 0.5, 0.25, 0.6, 0.45, 0.2, 0.5, 0.35, 0.65, 0.3, 0.45, 0.62]
         add("meeting-window-recording", AnyView(WMeetingBar(model: WMeetingBarModel(title: "Pricing review", state: .recording, recordedSeconds: 848, level: 0.62), actions: WLiveActions()) { SampleAsk() }.padding(24)), width: 360, height: 300)
         add("meeting-window-paused", bar(.paused, level: 0), width: 360, height: 300)
+        add("meeting-window-starting-stop", bar(.starting, level: 0.3, seconds: 0, startingStop: .stop), width: 360, height: 300)
+        add("meeting-window-starting-saving", bar(.starting, level: 0, seconds: 0, startingStop: .saving), width: 360, height: 300)
         add("meeting-window-dark", bar(.recording, level: 0.5), mode: .dark, width: 360, height: 300)
         add("meeting-window-light-2.0", bar(.recording, level: 0.5), scale: 2, width: 560, height: 520)
         _ = seed

@@ -9,13 +9,13 @@ use agent::WriteActionPayload;
 use memory::l10n::{keys, text};
 use memory::{RoutineTemplate, RunStatus, Store};
 
-/// Stored on a custom routine's run whose drafted action is anything but a Gmail draft. Not translated
-/// yet: `memory::l10n::text` falls back to this English key.
-pub const CUSTOM_ACTION_REFUSED: &str = "A custom routine may only save a Gmail draft. Nothing was done.";
-/// Stored once a proposed Gmail draft is saved. Not translated yet (English fallback).
-pub const DRAFT_SAVED: &str = "Saved a Gmail draft \"{subject}\" to {to}. It was not sent.";
-/// Stored when Google refuses the draft. Not translated yet (English fallback).
-pub const DRAFT_REJECTED: &str = "Google rejected the draft.";
+/// Stored on a custom routine's run whose drafted action is anything but an email draft. Core keeps
+/// English (`memory::l10n::text` falls back to this key); the shells show it translated.
+pub const CUSTOM_ACTION_REFUSED: &str = "A custom routine may only propose an email draft. Nothing was done.";
+/// Stored once the person opened a proposed email draft in Gmail. Whimbrel saved and sent nothing:
+/// the shell opened Gmail's compose window in the browser (Mike, 2026-11-30, "Draft in Whimbrel, Open
+/// in Gmail": saving to Gmail needs `gmail.compose`, which no current sign-in asks for).
+pub const DRAFT_HANDED_OFF: &str = "Opened the draft \"{subject}\" to {to} in Gmail. Whimbrel did not send it.";
 
 /// Everything the shell needs to make one connector call, plus the strings the
 /// outcome is recorded with (kept here so both shells finalize identically).
@@ -41,9 +41,12 @@ pub enum PlanResult {
     NotClaimable,
     /// The draft was unreadable; the run has been finalized as failed.
     Undecodable,
-    /// A custom routine's run held an action other than a Gmail draft (sending email, any calendar
+    /// A custom routine's run held an action other than an email draft (sending email, any calendar
     /// write): nothing is called and the run has been finalized as failed.
     Refused,
+    /// An email draft: the shell has opened (or is opening) Gmail's compose window with it, and the
+    /// run has been finalized as done. No connector is called, no token is needed, nothing is sent.
+    HandedOff,
     Planned { plan: PlannedAction },
 }
 
@@ -116,6 +119,12 @@ pub fn plan(store: &Store, run_id: i64, lang: &str) -> rusqlite::Result<PlanResu
         store.finalize_routine_run(run_id, RunStatus::Failed, text(lang, CUSTOM_ACTION_REFUSED, &[]), "{}".into())?;
         return Ok(PlanResult::Refused);
     }
+    // An email draft never reaches a connector: the person takes it to Gmail themselves.
+    if let WriteActionPayload::CreateGmailDraft { to, subject, .. } = &payload {
+        let summary = text(lang, DRAFT_HANDED_OFF, &[("subject", subject), ("to", to)]);
+        store.finalize_routine_run(run_id, RunStatus::Success, summary, "{}".into())?;
+        return Ok(PlanResult::HandedOff);
+    }
     Ok(PlanResult::Planned { plan: build_plan(run_id, &payload, lang) })
 }
 
@@ -143,17 +152,8 @@ fn build_plan(run_id: i64, payload: &WriteActionPayload, lang: &str) -> PlannedA
             success_summary: text(lang, keys::EMAIL_SENT, &[("subject", subject), ("to", to)]),
             terminal_failure_summary: text(lang, keys::EMAIL_REJECTED, &[]),
         },
-        // The connector's `create_draft` saves to Drafts and never sends. No `thread_id`: a new draft.
-        WriteActionPayload::CreateGmailDraft { to, subject, body } => PlannedAction {
-            run_id,
-            connector: "gmail".into(),
-            tool: "create_draft".into(),
-            args_json: serde_json::json!({ "to": to, "subject": subject, "body": body }).to_string(),
-            token_env: "GMAIL_ACCESS_TOKEN".into(),
-            no_token_message: text("", keys::GMAIL_NOT_CONNECTED, &[]),
-            success_summary: text(lang, DRAFT_SAVED, &[("subject", subject), ("to", to)]),
-            terminal_failure_summary: text(lang, DRAFT_REJECTED, &[]),
-        },
+        // `plan` hands an email draft off before building anything; it never reaches here.
+        WriteActionPayload::CreateGmailDraft { .. } => unreachable!("an email draft is handed off, not planned"),
     }
 }
 
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn a_custom_routine_may_only_save_a_gmail_draft() {
+    fn a_custom_routine_may_only_propose_an_email_draft() {
         let store = Store::open_in_memory().unwrap();
         for refused in [
             r#"{"kind":"send_email","to":"a@b.c","subject":"s","body":"b"}"#,
@@ -242,12 +242,16 @@ mod tests {
             assert_eq!(status(&store, run_id), RunStatus::Failed);
             assert_eq!(fetch_run(&store, run_id).output_summary, CUSTOM_ACTION_REFUSED);
         }
+    }
+
+    #[test]
+    fn an_email_draft_is_handed_off_and_never_planned_as_a_connector_call() {
+        let store = Store::open_in_memory().unwrap();
         let run_id = seed_custom_pending_run(&store, r#"{"kind":"create_gmail_draft","to":"ana@example.com","subject":"The deck","body":"Here it is."}"#);
-        let p = planned(plan(&store, run_id, "").unwrap());
-        assert_eq!((p.connector.as_str(), p.tool.as_str(), p.token_env.as_str()), ("gmail", "create_draft", "GMAIL_ACCESS_TOKEN"));
-        let args: serde_json::Value = serde_json::from_str(&p.args_json).unwrap();
-        assert_eq!(args, serde_json::json!({ "to": "ana@example.com", "subject": "The deck", "body": "Here it is." }));
-        assert!(p.success_summary.contains("not sent"));
+        assert_eq!(plan(&store, run_id, "").unwrap(), PlanResult::HandedOff);
+        assert_eq!(status(&store, run_id), RunStatus::Success, "done: the person took it to Gmail");
+        assert_eq!(fetch_run(&store, run_id).output_summary, "Opened the draft \"The deck\" to ana@example.com in Gmail. Whimbrel did not send it.");
+        assert_eq!(plan(&store, run_id, "").unwrap(), PlanResult::NotClaimable, "a second tap does nothing");
     }
 
     #[test]

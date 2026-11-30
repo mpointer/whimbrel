@@ -1459,6 +1459,60 @@ button.link.transcript-speaker {
   flex: none;
 }
 
+/* Custom routines (automations/CustomRoutineDialog.tsx): the New routine button beside the heading, the row's
+   Run now / Edit / Delete, and the dialog, which scrolls inside the window at any size. */
+.routines-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.routine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.routine-instructions {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.custom-routine-dialog {
+  width: min(36rem, 100%);
+  max-height: calc(100vh - 2 * var(--space-lg));
+  overflow-y: auto;
+}
+
+.custom-routine-group {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.custom-routine-group legend {
+  padding: 0;
+  margin-bottom: var(--space-xs);
+  font-weight: 600;
+}
+
+.custom-routine-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.custom-routine-reads {
+  padding: var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
 .run-item {
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--color-border);

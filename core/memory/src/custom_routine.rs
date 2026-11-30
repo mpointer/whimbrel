@@ -108,7 +108,8 @@ pub struct CustomRoutine {
     pub sources: Vec<CustomSource>,
     pub window: CustomWindow,
     pub notify: bool,
-    /// May propose a Gmail draft, which waits in Pending Approvals and is never sent.
+    /// May propose an email draft. It waits in Pending Approvals, the person opens it in Gmail and
+    /// sends it themselves; Whimbrel never sends it and saves nothing to Gmail.
     pub propose_gmail_draft: bool,
     pub updated_at_unix_ms: i64,
 }

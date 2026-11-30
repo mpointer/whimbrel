@@ -13,6 +13,13 @@ final class MeetingBarPanel: NSPanel {
 
     /// Escape: focus goes back to the app the person was in. The window stays.
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    /// Keeps the top edge fixed as the content grows (the ask field appears) or shrinks.
+    override func setContentSize(_ size: NSSize) {
+        let top = frame.maxY
+        super.setContentSize(size)
+        setFrameTopLeftPoint(NSPoint(x: frame.minX, y: top))
+    }
 }
 
 @MainActor
@@ -26,6 +33,7 @@ final class MeetingBarController {
 
     private unowned let appState: AppState
     private var panel: MeetingBarPanel?
+    private let sizer = PanelSizer()
     /// Closed by the person: it stays closed until "Show in-meeting window" or the next recording.
     private(set) var closedByUser = false
 
@@ -56,14 +64,18 @@ final class MeetingBarController {
 
     private func present() {
         let panel = ensurePanel()
+        sizer.apply()
         panel.orderFrontRegardless()
     }
 
     private func ensurePanel() -> MeetingBarPanel {
         if let panel { return panel }
         let host = NSHostingController(rootView: MeetingBarHostView(appState: appState, audio: appState.audio, live: appState.liveTranscript, onClose: { [weak self] in self?.close() })
-            .environmentObject(appState))
-        host.sizingOptions = [.preferredContentSize]
+            .environmentObject(appState)
+            .reportsPanelSize(to: sizer))
+        // Sized by `PanelSizer`, never by SwiftUI from inside layout: that recursed until the stack overflowed when a
+        // recording started (0.9.87).
+        host.sizingOptions = []
         let panel = MeetingBarPanel(
             contentRect: NSRect(x: 0, y: 0, width: 330, height: 260),
             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
@@ -81,7 +93,7 @@ final class MeetingBarController {
         // window. This also asks macOS to leave it out of other screen capture; some sharing apps ignore the request.
         panel.sharingType = Self.hidesFromScreenSharing ? .none : .readOnly
         panel.setAccessibilityLabel(String(localized: "Whimbrel, in-meeting window"))
-        panel.contentViewController = host
+        sizer.install(host, in: panel)
         panel.onCancel = { [weak self] in self?.returnFocus() }
         // A remembered place; top right of the main screen the first time.
         panel.setFrameAutosaveName(Self.frameName)
@@ -126,7 +138,12 @@ struct MeetingBarHostView: View {
                         resuming: appState.isResumingRecording, problem: appState.recordingProblem),
                     recordedSeconds: LiveMeetingAdapter.recordedSeconds(
                         now: context.date, startedAt: appState.activeMeetingStartedAt, pause: appState.recordingPause),
-                    level: audio.inputLevel),
+                    level: audio.inputLevel,
+                    // The rule the menu and the main window's bar use, so Stop can cancel a start here too.
+                    startingStop: MenuBarAdapter.stopOffer(
+                        hasActiveMeeting: appState.activeMeetingId != nil, isStarting: appState.isStartingMeetingNow,
+                        audioLive: appState.audio.micActive || appState.audio.systemAudioActive,
+                        canStopStarting: appState.canStopStartingRecording, stopPendingForRow: appState.isStopPendingForRow)),
                 actions: WLiveActions(
                     pause: { appState.pauseRecording() }, resume: { appState.resumeRecording() },
                     stop: { appState.endActiveMeetingIfNeeded() }),

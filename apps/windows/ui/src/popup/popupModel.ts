@@ -35,10 +35,9 @@ function rowFor(state: LiveState, degraded: string | null | undefined, busy: boo
       // recording's state and the problem apart, so each is said.
       const running = state === "problem" ? "recording" : state;
       const problem = (running === "recording" || running === "paused") && !!degraded;
-      // The live screen's controls, except that Stop is never held off, not by a Pause or Resume call in flight and not while
-      // a recording starts (there it cancels the start through the same `meeting_record_stop` the live screen and the menu
-      // use): Stop is the way out and is safe to press at any time.
-      const controls = { ...liveControls(state, busy), stopDisabled: false };
+      // The live screen's controls. Stop is never held off, not by a Pause or Resume call in flight and not while a recording
+      // starts (there it cancels the start through the same `meeting_record_stop` the live screen and the menu use).
+      const controls = liveControls(state, busy);
       return { state: running, controls, problem, reason: problem ? degraded ?? undefined : undefined, showMeetingWindow: true, source };
     }
     default:

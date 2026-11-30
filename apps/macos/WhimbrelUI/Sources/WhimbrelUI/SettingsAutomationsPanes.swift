@@ -9,6 +9,7 @@ public struct WAutomationsSettingsView: View {
     let model: WAutomationsModel
     let actions: WAutomationsActions
     let highlighted: String?
+    @State private var confirmingDelete: WRoutineRow?
 
     public init(model: WAutomationsModel, actions: WAutomationsActions, highlighted: String? = nil) {
         self.model = model
@@ -30,6 +31,7 @@ public struct WAutomationsSettingsView: View {
             }
             ForEach(model.routines) { routine in routineCard(routine) }
         }
+        .wDeleteRoutineConfirmation(item: $confirmingDelete, labels: model.labels.actions, name: \.name, delete: { actions.delete($0.id) })
     }
 
     private func routineCard(_ routine: WRoutineRow) -> some View {
@@ -48,6 +50,8 @@ public struct WAutomationsSettingsView: View {
                 WTimeFieldRow(
                     label: l.runsDailyAt, placeholder: l.timePlaceholder, invalid: l.timeInvalid, stored: time,
                     onCommit: { actions.setSchedule(routine.id, $0) })
+            case .described(let when):
+                WSettingsRowFrame(label: l.whenItRuns, detail: when, controlSpeaksLabel: false) { EmptyView() }
             }
             if let options = routine.modelOptions {
                 WSettingsPickerRow<String>(
@@ -55,7 +59,38 @@ public struct WAutomationsSettingsView: View {
                     style: .menu, onSelect: { actions.setModel(routine.id, $0) })
             }
             if let cloud = routine.cloud { cloudRows(routine, cloud) }
+            if routine.runNow != nil || routine.isCustom { routineButtons(routine) }
         }
+    }
+
+    /// Run now, and for a custom routine Edit and Delete, with what the last Run now said.
+    private func routineButtons(_ routine: WRoutineRow) -> some View {
+        let a = model.labels.actions
+        return VStack(alignment: .leading, spacing: theme.space(6)) {
+            HStack(spacing: theme.space(10)) {
+                if let run = routine.runNow {
+                    WButton(run.running ? a.running : a.runNow, glyph: "play", kind: .secondary) { actions.runNow(routine.id) }
+                        .fixedSize()
+                        .disabled(run.running)
+                        .accessibilityLabel(a.runNowName(routine.name))
+                }
+                if routine.isCustom {
+                    WButton(a.edit, kind: .quiet) { actions.edit(routine.id) }
+                        .fixedSize()
+                        .accessibilityLabel(a.editName(routine.name))
+                    WButton(a.delete, kind: .destructiveText) { confirmingDelete = routine }
+                        .fixedSize()
+                        .accessibilityLabel(a.deleteName(routine.name))
+                }
+                Spacer(minLength: 0)
+            }
+            if let note = routine.runNow?.note {
+                Text(note).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, theme.space(10))
+        .padding(.horizontal, theme.space(14))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder

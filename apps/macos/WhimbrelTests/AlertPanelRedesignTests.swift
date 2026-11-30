@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import WhimbrelUI
 import XCTest
 @testable import Whimbrel
@@ -266,5 +268,110 @@ final class AlertPanelRedesignTests: XCTestCase {
         XCTAssertTrue(text.contains("panel.sharingType = Self.hidesFromScreenSharing ? .none : .readOnly"))
         // Nothing promises the window is hidden: it is a request, and some sharing apps ignore it.
         XCTAssertTrue(text.contains("Some sharing apps ignore the request"))
+    }
+}
+
+/// `PanelSizer`: the small windows are sized from their content's natural size, outside layout, in whole points, so a
+/// resize can never re-enter layout (the 0.9.87 crash on starting a recording: SwiftUI's own window sizing recursed
+/// through `NSHostingView.windowDidLayout` until the main thread's stack overflowed).
+@MainActor
+final class PanelSizerTests: XCTestCase {
+    private func spin(_ seconds: TimeInterval = 0.3) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    func testRoundsUpToWholePointsAndRefusesNonsense() {
+        XCTAssertEqual(PanelSizer.wholePoints(CGSize(width: 300, height: 116.7)), CGSize(width: 300, height: 117))
+        XCTAssertEqual(PanelSizer.wholePoints(CGSize(width: 299.01, height: 40)), CGSize(width: 300, height: 40))
+        XCTAssertNil(PanelSizer.wholePoints(.zero))
+        XCTAssertNil(PanelSizer.wholePoints(CGSize(width: CGFloat.infinity, height: 10)))
+        XCTAssertNil(PanelSizer.wholePoints(CGSize(width: 10, height: CGFloat.nan)))
+        XCTAssertFalse(PanelSizer.differs(CGSize(width: 300, height: 117), CGSize(width: 300, height: 117.4)))
+        XCTAssertTrue(PanelSizer.differs(CGSize(width: 300, height: 117), CGSize(width: 300, height: 118)))
+    }
+
+    /// A window that answers every resize with a new content size, as layout did on the crashing Mac. The sizer applies
+    /// each one on a later turn of the run loop, so nothing nests: no recursion, whatever the window does.
+    private final class FeedbackPanel: NSPanel {
+        var calls = 0
+        var depth = 0
+        var maxDepth = 0
+        weak var sizer: PanelSizer?
+        override func setContentSize(_ size: NSSize) {
+            calls += 1
+            depth += 1
+            maxDepth = max(maxDepth, depth)
+            super.setContentSize(size)
+            // AppKit settles on a slightly different size, and the content reports again from inside the resize.
+            MainActor.assumeIsolated { sizer?.report(CGSize(width: size.width, height: size.height + 0.4 + CGFloat(calls % 2))) }
+            depth -= 1
+        }
+    }
+
+    func testAResizeThatReportsAgainNeverNests() {
+        let panel = FeedbackPanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let sizer = PanelSizer()
+        sizer.window = panel
+        panel.sizer = sizer
+        sizer.report(CGSize(width: 300, height: 116.7))
+        XCTAssertEqual(panel.calls, 0, "nothing is resized inside the report")
+        spin(0.2)
+        XCTAssertGreaterThan(panel.calls, 0)
+        XCTAssertEqual(panel.maxDepth, 1, "each resize runs on its own turn of the run loop, never inside another")
+        sizer.window = nil
+    }
+
+    func testAnUnchangedSizeDoesNotResize() {
+        let panel = FeedbackPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 117), styleMask: [.borderless], backing: .buffered, defer: false)
+        let sizer = PanelSizer()
+        sizer.window = panel
+        sizer.report(CGSize(width: 300, height: 116.7))
+        spin(0.1)
+        XCTAssertEqual(panel.calls, 0)
+    }
+
+    /// A real floating panel whose content changes while it is on screen (as the check-in countdown and the in-meeting
+    /// clock do every second). The panel follows the content in whole points, and no resize ever comes from SwiftUI's own
+    /// window sizing (`NSHostingView.updateAnimatedWindowSize`), the call that recursed until the stack overflowed.
+    func testAFloatingPanelFollowsItsContentAndSwiftUINeverResizesIt() throws {
+        final class Box: ObservableObject { @Published var height: CGFloat = 140.6 }
+        struct Content: View {
+            @ObservedObject var box: Box
+            var body: some View { Color.clear.frame(width: 312.3, height: box.height) }
+        }
+        let box = Box()
+        let sizer = PanelSizer()
+        let host = NSHostingController(rootView: Content(box: box).reportsPanelSize(to: sizer))
+        host.sizingOptions = []
+        let panel = RedesignFloatingPanel.make(content: host, sizer: sizer)
+        var swiftUIResizes = 0
+        let token = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: nil) { _ in
+            if Thread.callStackSymbols.contains(where: { $0.contains("updateAnimatedWindowSize") }) { swiftUIResizes += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(token); panel.orderOut(nil) }
+        XCTAssertFalse(panel.contentView === host.view, "the hosting view is never the window's content view")
+        panel.orderFrontRegardless()
+        for height in [140.6, 151.3, 133.9, 160.2] {
+            box.height = height
+            spin()
+            let size = try XCTUnwrap(sizer.size)
+            XCTAssertEqual(panel.contentRect(forFrameRect: panel.frame).size, size, "height \(height)")
+            XCTAssertEqual(size.height, size.height.rounded(), "whole points")
+            XCTAssertEqual(size.height, height, accuracy: 1)
+            XCTAssertEqual(size.width, 312.3, accuracy: 1)
+        }
+        XCTAssertEqual(swiftUIResizes, 0)
+    }
+
+    /// The four small windows leave sizing to `PanelSizer`.
+    func testNoSmallWindowUsesSwiftUISizing() throws {
+        let support = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Whimbrel/Support")
+        for name in ["MeetingBarController", "MeetingAlertPanelController", "RecordingCheckInPanelController", "HotkeyPanelController"] {
+            let text = try String(contentsOf: support.appendingPathComponent("\(name).swift"), encoding: .utf8)
+            XCTAssertFalse(text.contains("sizingOptions = [.preferredContentSize]"), name)
+            XCTAssertTrue(text.contains("reportsPanelSize(to: sizer)"), name)
+            XCTAssertFalse(text.contains("contentViewController = host"), name)
+        }
     }
 }

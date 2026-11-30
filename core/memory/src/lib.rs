@@ -20,7 +20,8 @@ pub use compact_tokenizer::{load_tokenizer, CompactTokenizer, CompactUnigram};
 mod embedding;
 mod mapped_bert;
 pub use embedding::{
-    embedding_model_dir, prune_stale_embedding_models, EmbedRole, Embedder, EmbeddingError, EmbeddingModel,
+    configure_model_threads, embedding_model_dir, prune_stale_embedding_models, MODEL_WORKER_SPIN_LIMIT,
+    MODEL_WORKER_THREADS, EmbedRole, Embedder, EmbeddingError, EmbeddingModel,
     EmbeddingPrefixes, LazyModelEmbedder, EMBEDDING_MODEL_FILES, EMBEDDING_MODEL_PREFIXES, EMBEDDING_MODEL_ID, EMBEDDING_MODEL_REPO,
     EMBEDDING_MODEL_REVISION, EMBEDDING_OUTPUT_DIM,
 };

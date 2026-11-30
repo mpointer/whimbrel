@@ -59,6 +59,13 @@ pub extern "C" fn whimbrel_core_version() -> *const c_char {
     CString::new(VERSION).unwrap().into_raw()
 }
 
+/// Sets the search model's worker thread settings (`memory::configure_model_threads`). The app
+/// calls it first thing at launch, before any other thread starts.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_configure_model_threads() {
+    memory::configure_model_threads();
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn whimbrel_core_free_string(s: *mut c_char) {
     if s.is_null() {
@@ -2018,11 +2025,8 @@ pub extern "C" fn whimbrel_routines_list(handle: *mut StoreHandle) -> *mut c_cha
     let Ok(routines) = store.list_routines() else {
         return ptr::null_mut();
     };
-    // Custom routines stay out of the list the current screens read until the screens that show
-    // them ship (custom routines design, PR 2 of 2); a decoder that knows only the built-ins never
-    // meets one.
-    let routines: Vec<memory::Routine> =
-        routines.into_iter().filter(|r| r.template != memory::RoutineTemplate::Custom).collect();
+    // Every routine, custom ones too: a custom routine carries its own part as `custom`
+    // (custom routines design). Away Mode's follow-up is in the list; the screens leave it out.
     match serde_json::to_string(&routines) {
         Ok(json) => json_to_c_string(json),
         Err(_) => ptr::null_mut(),

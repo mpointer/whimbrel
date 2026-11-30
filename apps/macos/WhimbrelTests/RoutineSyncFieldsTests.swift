@@ -6,6 +6,65 @@ final class RoutineSyncFieldsTests: XCTestCase {
         CoreRoutine(id: id, name: template, template: template, scheduleHhmm: hhmm, enabled: enabled, autoApproveWriteActions: false, modelPref: model, createdAtUnixMs: 0)
     }
 
+    /// A custom routine syncs as its own `routine_def` content row (core), never as `routine.<template>.*` settings keys:
+    /// there can be ten of them, and the keys are one per template.
+    func testCustomRoutinesAreLeftToCoreAndNeverBecomeSettingsKeys() {
+        let routines = [routine(1, "daily_brief", enabled: true, at: "08:30"), routine(2, "custom", enabled: true, at: "16:00")]
+        XCTAssertFalse(RoutineSyncFields.values(from: routines).keys.contains { $0.hasPrefix("routine.custom.") })
+        XCTAssertNil(RoutineSyncFields.change(key: "routine.custom.enabled", value: "false", routines: routines))
+        XCTAssertFalse(RoutineSyncFields.isRoutineKey("routine.custom.schedule"))
+    }
+
+    /// The list core returns carries a custom routine's own part; a built-in has none.
+    func testACustomRoutineDecodesWithItsOwnPart() throws {
+        let json = """
+        [{"id":1,"name":"Daily Brief","template":"daily_brief","schedule_hhmm":"08:00","enabled":true,"auto_approve_write_actions":false,"model_pref":"default","created_at_unix_ms":0},
+         {"id":9,"name":"Promises","template":"custom","schedule_hhmm":"16:00","enabled":false,"auto_approve_write_actions":false,"model_pref":"cheapest","created_at_unix_ms":1,
+          "custom":{"uid":"u1","instructions":"List them.","cadence":{"kind":"weekdays","days":[1,5]},"sources":["meetings","gmail"],"window":"last_week","notify":false,"propose_gmail_draft":true,"updated_at_unix_ms":2}}]
+        """
+        let routines = try JSONDecoder().decode([CoreRoutine].self, from: Data(json.utf8))
+        XCTAssertNil(routines[0].custom)
+        XCTAssertFalse(routines[0].isCustom)
+        let custom = try XCTUnwrap(routines[1].custom)
+        XCTAssertTrue(routines[1].isCustom)
+        XCTAssertEqual(custom.cadence.kind, "weekdays")
+        XCTAssertEqual(custom.cadence.days, [1, 5])
+        XCTAssertEqual(custom.sources, ["meetings", "gmail"])
+        XCTAssertFalse(custom.notify)
+        let draft = try XCTUnwrap(CustomRoutineAdapter.draft(routines[1]))
+        XCTAssertEqual(draft.cadence, .weekdays)
+        XCTAssertEqual(draft.days, [1, 5])
+        XCTAssertEqual(draft.sources, [.meetings, .gmail])
+        XCTAssertEqual(draft.window, .lastWeek)
+        XCTAssertTrue(draft.proposeGmailDraft)
+        XCTAssertFalse(draft.enabled)
+        XCTAssertFalse(StarterRoutinesAdapter.starters(routines).contains { $0.isCustom })
+    }
+
+    func testRunNowIsOfferedOnEveryRoutineButMeetingPrepAndAwayFollowUp() {
+        for t in ["daily_brief", "focus_time", "eod_recap", "weekly_digest", "reply_priorities", "custom"] {
+            XCTAssertTrue(CustomRoutineAdapter.offersRunNow(template: t), t)
+        }
+        XCTAssertFalse(CustomRoutineAdapter.offersRunNow(template: "meeting_prep"))
+        XCTAssertFalse(CustomRoutineAdapter.offersRunNow(template: "away_follow_up"))
+    }
+
+    func testTheCoreDraftLinesAreRebuiltAndOthersAreLeftAlone() {
+        XCTAssertNotNil(RoutineRunText.draftLine("Drafted an email \"Deck \"v2\"\" to ana@example.com. Open it in Gmail to send it yourself."))
+        XCTAssertNotNil(RoutineRunText.draftLine("Opened the draft \"Deck\" to ana@example.com in Gmail. Whimbrel did not send it."))
+        XCTAssertNotNil(RoutineRunText.draftLine("A custom routine may only propose an email draft. Nothing was done."))
+        XCTAssertNil(RoutineRunText.draftLine("Three meetings today."))
+        XCTAssertEqual(RoutineRunText.summary("Three meetings today.", outputJson: "{}"), "Three meetings today.")
+    }
+
+    func testRunNowAndSaveRepliesDecode() {
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"recording","runs":[]}}"#), .recording)
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"ran","runs":[]}}"#), .ran([]))
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"not_runnable","runs":[]}}"#), .notRunnable)
+        XCTAssertEqual(CoreMemoryStore.customEnvelope(#"{"ok":true,"data":{"id":42}}"#), .success(42))
+        XCTAssertEqual(CoreMemoryStore.customEnvelope(#"{"ok":false,"error":{"kind":"limit_reached"}}"#), .failure(CoreCustomRoutineError(code: "limit_reached")))
+    }
+
     func testKeysAreStable() {
         XCTAssertEqual(RoutineSyncFields.key(template: "daily_brief", field: .enabled), "routine.daily_brief.enabled")
         XCTAssertEqual(RoutineSyncFields.key(template: "reply_priorities", field: .schedule), "routine.reply_priorities.schedule")

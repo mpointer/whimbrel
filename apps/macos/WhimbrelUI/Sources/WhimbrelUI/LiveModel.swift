@@ -166,11 +166,15 @@ public struct WMeetingBarModel: Sendable {
     public var state: WLiveState
     public var recordedSeconds: Int
     public var level: Float
+    /// What Stop offers while the recording starts (`WMenuRecordingRules.stopOffer`, the rule the menu and the main window's bar
+    /// share): Stop when it can cancel the start, Saving once it was asked for. Ignored in every other state, where Stop always works.
+    public var startingStop: WStopOffer
 
-    public init(title: String, state: WLiveState = .recording, recordedSeconds: Int = 0, level: Float = 0) {
+    public init(title: String, state: WLiveState = .recording, recordedSeconds: Int = 0, level: Float = 0, startingStop: WStopOffer = .unavailable) {
         self.title = title
         self.state = state
         self.recordedSeconds = recordedSeconds
         self.level = level
+        self.startingStop = startingStop
     }
 }

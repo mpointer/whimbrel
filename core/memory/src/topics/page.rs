@@ -13,7 +13,7 @@ use super::entities::parse_addresses;
 use super::index::calendar_series_key;
 use super::read::{
     members, next_event_in, open_target, series_topic, upcoming_events, OpenTarget, TopicMember,
-    UpcomingEvent,
+    UpcomingEvent, UpcomingEvents,
 };
 use super::steps::{hash_completed, primary_topic_for_source};
 use crate::Store;
@@ -680,6 +680,18 @@ impl Store {
     /// `None` unless `topic_id` is (or was merged into) a live seed topic.
     pub fn topic_page(&self, topic_id: i64, now_ms: i64) -> rusqlite::Result<Option<TopicPage>> {
         self.topic_page_with_events(topic_id, now_ms, &upcoming_events(&self.conn, now_ms)?)
+    }
+
+    /// [`topic_page`](Self::topic_page) over coming events read with
+    /// [`upcoming_events_at`](Self::upcoming_events_at) at the same `now_ms`, so a pass over
+    /// many topics reads them once.
+    pub fn topic_page_with_upcoming(
+        &self,
+        topic_id: i64,
+        now_ms: i64,
+        events: &UpcomingEvents,
+    ) -> rusqlite::Result<Option<TopicPage>> {
+        self.topic_page_with_events(topic_id, now_ms, &events.events)
     }
 
     /// [`topic_page`](Self::topic_page) over coming events already read with `upcoming_events`

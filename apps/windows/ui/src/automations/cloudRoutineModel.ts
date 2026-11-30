@@ -69,6 +69,9 @@ export function templateOf(kind: RoutineKind): string {
       return "reply_priorities";
     case "meetingPrep":
       return "meeting_prep";
+    // Never run on Whimbrel Cloud (owner decision 6): core lists no cloud info for it, so no toggle shows.
+    case "custom":
+      return "custom";
   }
 }
 

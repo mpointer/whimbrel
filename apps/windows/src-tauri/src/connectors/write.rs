@@ -203,6 +203,9 @@ pub fn execute(store: &StoreHandle, run_id: i64, account: Option<&str>, lang: &s
         // A custom routine's run held something other than a Gmail draft: core recorded it as failed and
         // nothing is called.
         PlanResult::Refused => return Ok(Executed::Unreadable),
+        // An email draft: the screen opened Gmail's compose window with it before approving, and core
+        // marked the run done. No connector, no token, nothing sent.
+        PlanResult::HandedOff => return Ok(Executed::Done { finalized: true, message: None }),
         PlanResult::Planned { plan } => plan,
     };
 
@@ -419,6 +422,21 @@ mod tests {
         assert_eq!(execute(&store, run, None, "", &fake).unwrap(), Executed::Unreadable);
         assert_eq!(run_state(&store, run).0, RunStatus::Failed);
         assert!(fake.called.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_email_draft_is_handed_off_with_no_token_or_connector_call() {
+        let store = store();
+        let draft = WriteActionPayload::CreateGmailDraft { to: "ana@example.com".into(), subject: "The deck".into(), body: "Here it is.".into() };
+        let (_, run) = pending(&store, &payload_json(&draft), false, true);
+        let fake = Fake::success();
+        assert_eq!(execute(&store, run, None, "", &fake).unwrap(), Executed::Done { finalized: true, message: None });
+        assert!(fake.asked.lock().unwrap().is_empty(), "no token is looked up");
+        assert!(fake.called.lock().unwrap().is_empty(), "nothing reaches Gmail from Whimbrel");
+        assert_eq!(
+            run_state(&store, run),
+            (RunStatus::Success, "Opened the draft \"The deck\" to ana@example.com in Gmail. Whimbrel did not send it.".to_string())
+        );
     }
 
     #[test]

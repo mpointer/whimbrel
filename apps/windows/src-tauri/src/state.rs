@@ -501,7 +501,7 @@ impl AppState {
             }
         }
         // The I/O lane: every captured record is a write, and they arrive while the screens read.
-        match crate::capture::service::start(store.clone(), identity.device_id.clone(), enabled, resume_at, exclusions) {
+        match crate::capture::service::start(store.clone(), identity.device_id.clone(), enabled, resume_at, exclusions, self.settings.clone()) {
             Ok(handle) => self.capture = Some(handle),
             Err(e) => {
                 tracing::error!(error = %e, "capture did not start");

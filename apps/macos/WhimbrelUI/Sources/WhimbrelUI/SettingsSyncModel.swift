@@ -596,6 +596,19 @@ public struct WRoutineRow: Identifiable, Equatable, Sendable {
         case leadMinutes(Int, range: ClosedRange<Int>)
         /// Everything else: a time of day, "HH:MM".
         case dailyAt(String)
+        /// A custom routine: when it runs, in words; its sheet changes it.
+        case described(String)
+    }
+
+    /// Run now on this routine: nil where it is not offered (Meeting Prep, Away follow-up).
+    public struct RunNow: Equatable, Sendable {
+        public var running: Bool
+        /// What the last Run now said.
+        public var note: String?
+        public init(running: Bool = false, note: String? = nil) {
+            self.running = running
+            self.note = note
+        }
     }
 
     public var id: String
@@ -607,11 +620,16 @@ public struct WRoutineRow: Identifiable, Equatable, Sendable {
     public var modelOptions: [WChoice]?
     public var modelSelection: String
     public var cloud: WRoutineCloud?
+    public var runNow: RunNow?
+    /// A custom routine: Edit and Delete are offered.
+    public var isCustom: Bool
 
     public init(
         id: String, name: String, enabled: Bool, autoApprove: Bool?, timing: Timing, modelOptions: [WChoice]? = nil, modelSelection: String = "",
-        cloud: WRoutineCloud? = nil
+        cloud: WRoutineCloud? = nil, runNow: RunNow? = nil, isCustom: Bool = false
     ) {
+        self.runNow = runNow
+        self.isCustom = isCustom
         self.id = id
         self.name = name
         self.enabled = enabled
@@ -658,13 +676,20 @@ public struct WAutomationsActions {
     public var setModel: (String, String) -> Void
     public var setCloud: (String, Bool) -> Void
     public var setReadyBy: (String, Date) -> Void
+    public var runNow: (String) -> Void
+    public var edit: (String) -> Void
+    public var delete: (String) -> Void
 
     public init(
         setRunsOn: @escaping (String) -> Void = { _ in }, setEnabled: @escaping (String, Bool) -> Void = { _, _ in },
         setAutoApprove: @escaping (String, Bool) -> Void = { _, _ in }, setLeadMinutes: @escaping (Int) -> Void = { _ in },
         setSchedule: @escaping (String, String) -> Void = { _, _ in }, setModel: @escaping (String, String) -> Void = { _, _ in },
-        setCloud: @escaping (String, Bool) -> Void = { _, _ in }, setReadyBy: @escaping (String, Date) -> Void = { _, _ in }
+        setCloud: @escaping (String, Bool) -> Void = { _, _ in }, setReadyBy: @escaping (String, Date) -> Void = { _, _ in },
+        runNow: @escaping (String) -> Void = { _ in }, edit: @escaping (String) -> Void = { _ in }, delete: @escaping (String) -> Void = { _ in }
     ) {
+        self.runNow = runNow
+        self.edit = edit
+        self.delete = delete
         self.setRunsOn = setRunsOn
         self.setEnabled = setEnabled
         self.setAutoApprove = setAutoApprove

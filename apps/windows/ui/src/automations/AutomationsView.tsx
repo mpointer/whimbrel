@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  aiSettings,
   approvalApprove,
+  approvalOpenInGmail,
   approvalReject,
+  routineCustomDelete,
+  routineCustomSave,
+  routineRunNow,
   approvalsList,
   routineModelOptions,
   routineRuns,
@@ -17,9 +22,11 @@ import {
   routineSetReadyBy,
 } from "../api";
 import { describeError, isCommandError } from "../errors";
-import type { ApprovalView, HostView, ModelOptionView, RoutineView, RunView } from "../generated/types";
+import type { ApprovalView, CustomRoutine, HostView, ModelOptionView, RoutineView, RoutingSettings, RunView } from "../generated/types";
 import { useL10n } from "../l10n";
-import { WButton, WLoadingState, WNoticeBox, WStatusChip, type WStatusTone } from "../system";
+import { WButton, WDialog, WLoadingState, WNoticeBox, WStatusChip, type WStatusTone } from "../system";
+import { CustomRoutineDialog } from "./CustomRoutineDialog";
+import { customWhen, draftText, hostedNote, limitNote, readLine, runNowMessage, type CustomRoutineInput } from "./customRoutineModel";
 import {
   accountLine,
   actionDetail,
@@ -34,6 +41,7 @@ import {
   hasModelPicker,
   hasSchedule,
   hostAny,
+  isEmailDraft,
   lastRunLine,
   modelPickerNote,
   modelPrefValue,
@@ -94,7 +102,13 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState<number | null>(null);
   const [open, setOpen] = useState<number | null>(null);
+  // What the last Run now did, shown under that routine.
+  const [runNote, setRunNote] = useState<{ id: number; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The New routine / Edit routine dialog: "new", the routine being edited, or closed.
+  const [editing, setEditing] = useState<"new" | { routine: RoutineView; custom: CustomRoutine } | null>(null);
+  const [deleting, setDeleting] = useState<RoutineView | null>(null);
+  const [routing, setRouting] = useState<RoutingSettings | null>(null);
 
   const showApprovals = useCallback(
     (list: ApprovalView[]) => {
@@ -116,6 +130,7 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
       (e: unknown) => setError(message(e)),
     );
     routinesCloud().then(setCloud, () => {});
+    aiSettings().then((ai) => setRouting(ai.routing), () => {});
     routineRuns(200).then(setCloudRuns, () => {});
   }, [showApprovals]);
 
@@ -183,6 +198,70 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
     );
   };
 
+  /** Open in Gmail: the backend opens Gmail's compose window with the draft, then marks it done. Nothing is sent. */
+  const openInGmail = (a: ApprovalView) => {
+    setWorking(a.runId);
+    setNotice(null);
+    approvalOpenInGmail(a.runId).then(
+      (result) => {
+        showApprovals(result.approvals);
+        setNotice(result.message ?? null);
+        setError(null);
+        setWorking(null);
+        refresh();
+      },
+      (e: unknown) => {
+        setError(message(e));
+        setWorking(null);
+      },
+    );
+  };
+
+  const copyDraft = (a: ApprovalView) => {
+    if (a.action?.kind !== "emailDraft") return;
+    navigator.clipboard.writeText(draftText(a.action)).then(
+      () => setNotice(t("Copied.")),
+      () => setError(t("Couldn't copy. Select the text and copy it instead.")),
+    );
+  };
+
+  /** Save from the dialog: a refusal stays in the dialog (the promise rejects); success closes it. */
+  const saveCustom = (input: CustomRoutineInput) => {
+    const id = editing && editing !== "new" ? editing.routine.id : 0;
+    return routineCustomSave(id, input).then(() => {
+      setEditing(null);
+      refresh();
+    });
+  };
+
+  const deleteCustom = (r: RoutineView) => {
+    setDeleting(null);
+    routineCustomDelete(r.id).then(
+      () => {
+        setError(null);
+        refresh();
+      },
+      (e: unknown) => setError(message(e)),
+    );
+  };
+
+  const runNow = (r: RoutineView) => {
+    setNotice(null);
+    setWorking(-r.id);
+    routineRunNow(r.id).then(
+      (result) => {
+        setWorking(null);
+        setRunNote({ id: r.id, text: runNowMessage(r.name, result) });
+        setError(null);
+        refresh();
+      },
+      (e: unknown) => {
+        setWorking(null);
+        setError(message(e));
+      },
+    );
+  };
+
   const reject = (a: ApprovalView) => {
     setNotice(null);
     approvalReject(a.runId).then(
@@ -196,6 +275,7 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
 
   const alertLine = (text: string) => <WNoticeBox tone="error">{text}</WNoticeBox>;
   const starters = starterRoutines(routines ?? []);
+  const limit = limitNote(routines ?? []);
   return (
     <div className="stack rt">
       <section className="card about" aria-labelledby="approvals-heading">
@@ -207,7 +287,11 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
         ) : (
           <ul className="approval-list">
             {approvals.map((a) => (
-              <ApprovalRow key={a.runId} approval={a} busy={working === a.runId} onApprove={(account) => approve(a, account)} onReject={() => reject(a)} />
+              isEmailDraft(a) ? (
+                <EmailDraftRow key={a.runId} approval={a} busy={working === a.runId} onOpen={() => openInGmail(a)} onCopy={() => copyDraft(a)} onDismiss={() => reject(a)} />
+              ) : (
+                <ApprovalRow key={a.runId} approval={a} busy={working === a.runId} onApprove={(account) => approve(a, account)} onReject={() => reject(a)} />
+              )
             ))}
           </ul>
         )}
@@ -238,9 +322,21 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
       ) : null}
 
       <section className="card about" aria-labelledby="routines-heading">
-        <h2 id="routines-heading" className="section-label">
-          {t("Routines")}
-        </h2>
+        <div className="routines-head">
+          <h2 id="routines-heading" className="section-label">
+            {t("Routines")}
+          </h2>
+          {routines && (
+            <WButton variant="secondary" disabled={limit != null} aria-describedby={limit ? "custom-limit" : undefined} onClick={() => setEditing("new")}>
+              {t("New routine")}
+            </WButton>
+          )}
+        </div>
+        {limit && (
+          <p id="custom-limit" className="muted small">
+            {limit}
+          </p>
+        )}
         <p className="muted small">
           {routinesIntro(host)}
         </p>
@@ -279,6 +375,11 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
                 onSchedule={(schedule) => void change(routineSetSchedule(r.id, schedule))}
                 onAutoApprove={(enabled) => void change(routineSetAutoApprove(r.id, enabled))}
                 onModelPref={(pref) => void change(routineSetModelPref(r.id, pref))}
+                runBusy={working === -r.id}
+                runNote={runNote?.id === r.id ? runNote.text : null}
+                onRunNow={() => runNow(r)}
+                onEdit={() => r.custom && setEditing({ routine: r, custom: r.custom })}
+                onDelete={() => setDeleting(r)}
               />
             ))}
           </ul>
@@ -304,12 +405,65 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
                   </span>
                 </button>
                 <p className={open === run.id ? "run-summary" : "run-summary run-summary--clamped"}>{run.summary}</p>
+                {readLine(run.sources, locale) && <p className="muted small">{readLine(run.sources, locale)}</p>}
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      {editing && (
+        <CustomRoutineDialog
+          editing={editing === "new" ? null : editing}
+          hosted={hostedNote(editing === "new" ? "default" : editing.routine.modelPref, routing)}
+          onSave={saveCustom}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+      {deleting && (
+        <WDialog title={t("Delete {name}?", { name: deleting.name })} body={t("Past results stay in History.")} onCancel={() => setDeleting(null)}>
+          <WButton data-initial onClick={() => setDeleting(null)}>
+            {t("Cancel")}
+          </WButton>
+          <WButton variant="destructive" onClick={() => deleteCustom(deleting)}>
+            {t("Delete routine")}
+          </WButton>
+        </WDialog>
+      )}
     </div>
+  );
+}
+
+/** A custom routine's email draft: To, subject and the whole body, opened in Gmail by the person. Never sent from here. */
+function EmailDraftRow(props: { approval: ApprovalView; busy: boolean; onOpen: () => void; onCopy: () => void; onDismiss: () => void }) {
+  const { approval } = props;
+  const { t } = useL10n();
+  if (approval.action?.kind !== "emailDraft") return null;
+  const d = approval.action;
+  return (
+    <li className="approval-row">
+      <div className="approval-main">
+        <p className="muted small">{approval.routineName}</p>
+        <p>
+          <strong>{t("Email draft")}</strong>
+        </p>
+        <p className="small">{t("To: {to}", { to: d.to })}</p>
+        <p className="small">{t("Subject: {subject}", { subject: d.subject })}</p>
+        <p className="approval-detail">{d.body}</p>
+        <p className="muted small">{t("Open in Gmail fills in a new email in your browser. You send it yourself. Whimbrel never sends it.")}</p>
+      </div>
+      <div className="approval-actions">
+        <WButton variant="primary" disabled={props.busy} onClick={props.onOpen}>
+          {props.busy ? t("Working…") : t("Open in Gmail")}
+        </WButton>
+        <WButton disabled={props.busy} onClick={props.onCopy}>
+          {t("Copy")}
+        </WButton>
+        <WButton disabled={props.busy} onClick={props.onDismiss}>
+          {t("Dismiss")}
+        </WButton>
+      </div>
+    </li>
   );
 }
 
@@ -377,6 +531,11 @@ function RoutineRow(props: {
   onSchedule: (schedule: string) => void;
   onAutoApprove: (enabled: boolean) => void;
   onModelPref: (pref: string) => void;
+  runBusy: boolean;
+  runNote: string | null;
+  onRunNow: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
 }) {
   const { routine, modelOptions } = props;
   const { t, locale } = useL10n();
@@ -392,9 +551,16 @@ function RoutineRow(props: {
           <input type="checkbox" checked={routine.enabled} disabled={!canToggle(routine)} onChange={(e) => props.onToggle(e.target.checked)} />
           <strong>{routine.name}</strong>
         </label>
-        <p className="muted small">{description(routine.kind)}</p>
+        {routine.custom ? (
+          <>
+            <p className="muted small">{customWhen(routine.custom.cadence, routine.schedule, locale)}</p>
+            <p className="small routine-instructions">{routine.custom.instructions}</p>
+          </>
+        ) : (
+          <p className="muted small">{description(routine.kind)}</p>
+        )}
         {note && <p className="small routine-unavailable">{note}</p>}
-        {routine.writes && note === null && (
+        {routine.writes && note === null && !routine.custom && (
           <>
             <label className="toggle">
               <input type="checkbox" checked={routine.autoApprove} onChange={(e) => props.onAutoApprove(e.target.checked)} />
@@ -421,6 +587,30 @@ function RoutineRow(props: {
             </select>
             <span className="muted small">{modelPickerNote()}</span>
           </label>
+        )}
+        {(routine.runNow || routine.custom) && (
+          <div className="routine-actions">
+            {routine.runNow && (
+              <WButton variant="secondary" disabled={note != null || props.runBusy} aria-label={t("Run {name} now", { name: routine.name })} onClick={props.onRunNow}>
+                {props.runBusy ? t("Working…") : t("Run now")}
+              </WButton>
+            )}
+            {routine.custom && (
+              <>
+                <WButton variant="secondary" aria-label={t("Edit {name}", { name: routine.name })} onClick={props.onEdit}>
+                  {t("Edit")}
+                </WButton>
+                <WButton variant="secondary" aria-label={t("Delete {name}", { name: routine.name })} onClick={props.onDelete}>
+                  {t("Delete")}
+                </WButton>
+              </>
+            )}
+          </div>
+        )}
+        {props.runNote && (
+          <p className="small" role="status">
+            {props.runNote}
+          </p>
         )}
         {props.cloud && info && showsToggle(info) && showsCloudSection(props.cloud, info.cloud) && (
           <CloudSection routine={routine} info={info} view={props.cloud} runs={props.runs} onCloud={props.onCloud} onReadyBy={props.onReadyBy} />

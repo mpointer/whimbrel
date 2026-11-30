@@ -19,6 +19,12 @@ export type ActionView =
       kind: "sendEmail";
       subject: string;
       to: string;
+    }
+  | {
+      body: string;
+      kind: "emailDraft";
+      subject: string;
+      to: string;
     };
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -311,6 +317,42 @@ export type ConversationScopeView =
       kind: "meeting";
     };
 /**
+ * When a custom routine runs. The time of day is the routine's `schedule_hhmm`.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "CustomCadence".
+ */
+export type CustomCadence =
+  | {
+      kind: "daily";
+    }
+  | {
+      days: number[];
+      kind: "weekdays";
+    }
+  | {
+      day: number;
+      kind: "weekly";
+    }
+  | {
+      kind: "after_meeting";
+    };
+/**
+ * A source a custom routine may read. Each is something the app already stores.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "CustomSource".
+ */
+export type CustomSource =
+  "meetings" | "transcripts" | "calendar" | "routine_results" | "captured_notes" | "gmail";
+/**
+ * How far back a run reads. An after-meeting routine reads its meeting only.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "CustomWindow".
+ */
+export type CustomWindow = ("last_day" | "last_week") | "since_last_run";
+/**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "DamageReasonView".
  */
@@ -459,7 +501,7 @@ export type KeyFailureView =
  * via the `definition` "ExcludeReasonView".
  */
 export type ExcludeReasonView =
-  ("password_manager" | "private_window") | "own_app" | "system" | "user";
+  ("password_manager" | "private_window") | "own_app" | "system" | "user" | "site";
 /**
  * A file action's end when it did not finish.
  *
@@ -710,12 +752,30 @@ export type QualityChoice = "automatic" | "better" | "fast";
  * via the `definition` "RoutineKind".
  */
 export type RoutineKind =
-  "dailyBrief" | "focusTime" | "eodRecap" | "weeklyDigest" | "replyPriorities" | "meetingPrep";
+  | ("dailyBrief" | "focusTime" | "eodRecap" | "weeklyDigest" | "replyPriorities" | "meetingPrep")
+  | "custom";
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "RunOutcome".
  */
 export type RunOutcome = ("success" | "failed" | "rejected") | "pending";
+/**
+ * What Run now did, for the screen.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RunNowView".
+ */
+export type RunNowView =
+  | {
+      count: number;
+      outcome: "ran";
+    }
+  | {
+      outcome: "recording";
+    }
+  | {
+      outcome: "notRunnable";
+    };
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "SaveFileResult".
@@ -1452,6 +1512,10 @@ export interface CaptureRow {
  */
 export interface CaptureSettings {
   excluded: string[];
+  /**
+   * Sites never captured, normalized (lowercase domains); synced with the Mac.
+   */
+  excludedSites: string[];
   ocr: OcrLanguages;
   runningApps: RunningApp[];
 }
@@ -1848,6 +1912,26 @@ export interface ExchangeView {
    */
   model?: string | null;
   query: string;
+}
+/**
+ * The person's own part of a custom routine, as `Routine::custom` carries it.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "CustomRoutine".
+ */
+export interface CustomRoutine {
+  cadence: CustomCadence;
+  instructions: string;
+  notify: boolean;
+  /**
+   * May propose an email draft. It waits in Pending Approvals, the person opens it in Gmail and
+   * sends it themselves; Whimbrel never sends it and saves nothing to Gmail.
+   */
+  propose_gmail_draft: boolean;
+  sources: CustomSource[];
+  uid: string;
+  updated_at_unix_ms: number;
+  window: CustomWindow;
 }
 /**
  * What the confirmation shows.
@@ -3339,10 +3423,14 @@ export interface RoutineView {
   autoApprove: boolean;
   /**
    * Whether this routine's runs call a model through its own preference (daily brief,
-   * end-of-day recap, weekly digest). Reply Priorities calls none; Meeting Prep runs
-   * through the standard chain.
+   * end-of-day recap, weekly digest, custom routines). Reply Priorities calls none; Meeting Prep
+   * runs through the standard chain.
    */
   callsModel: boolean;
+  /**
+   * The person's own part of a custom routine; `None` for a built-in.
+   */
+  custom?: CustomRoutine | null;
   enabled: boolean;
   id: number;
   kind: RoutineKind;
@@ -3353,6 +3441,10 @@ export interface RoutineView {
    */
   modelPref: string;
   name: string;
+  /**
+   * Whether Run now is offered: every routine but Meeting Prep, which runs per meeting.
+   */
+  runNow: boolean;
   /**
    * `HH:MM`, local time. Unused by Meeting Prep, which is event-driven.
    */
@@ -3387,6 +3479,10 @@ export interface RunView {
   ranAtUnixMs: number;
   routineId: number;
   routineName: string;
+  /**
+   * What a custom routine's run read (its output's `sources`); empty for a built-in.
+   */
+  sources: CustomSource[];
   /**
    * What the routine reported: the brief itself, or why it failed.
    */

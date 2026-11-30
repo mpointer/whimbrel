@@ -1,6 +1,6 @@
 //! Custom routines C-ABI surface (docs/superpowers/specs/2026-11-29-custom-routines-design.md): save,
-//! delete and Run now. Thin wrappers over `memory::custom_routine` and `api::routine_runs::run_now`. No
-//! shell screen calls them yet; the UI PR does.
+//! delete and Run now. Thin wrappers over `memory::custom_routine` and `api::routine_runs::run_now`, called
+//! by the Mac's routine screens.
 
 use std::ffi::c_char;
 use std::ptr;
@@ -126,9 +126,14 @@ mod tests {
         assert_eq!(take(whimbrel_routine_custom_save(handle, id, long.as_ptr()))["error"]["kind"], "name_too_long");
         let junk = CString::new("{").unwrap();
         assert_eq!(take(whimbrel_routine_custom_save(handle, 0, junk.as_ptr()))["error"]["kind"], "bad_input");
-        // The shells' current list leaves custom routines out until their screens exist.
+        // The list carries the custom routine with its own part.
         let list = take(crate::whimbrel_routines_list(handle));
-        assert!(list.as_array().unwrap().iter().all(|r| r["template"] != "custom"));
+        let custom = list.as_array().unwrap().iter().find(|r| r["template"] == "custom").expect("custom routine listed");
+        assert_eq!(custom["id"].as_i64(), Some(id));
+        assert_eq!(custom["custom"]["instructions"], "List them.");
+        assert_eq!(custom["custom"]["cadence"]["kind"], "daily");
+        assert_eq!(custom["custom"]["notify"], true);
+        assert!(list.as_array().unwrap().iter().filter(|r| r["template"] != "custom").all(|r| r.get("custom").is_none()));
         let model = CString::new("gemma4:12b").unwrap();
         let ran = take(whimbrel_routine_run_now(handle, 9_999, 1, model.as_ptr(), ptr::null(), ptr::null(), false, ptr::null()));
         assert_eq!(ran["data"]["outcome"], "not_found");

@@ -14,6 +14,8 @@ struct AutomationsView: View {
                 PendingApprovalsView()
                 // P2: the routines that are off, each with one Turn on (nothing new runs until it is turned on).
                 StarterRoutinesSection()
+                // Routines the person wrote, with New routine (custom routines design).
+                CustomRoutinesSection()
                 Divider().overlay(Color.whimbrelBorder)
                 RoutinesInboxView()
             }
@@ -71,9 +73,10 @@ private struct StarterRoutinesBody: View {
 }
 
 enum StarterRoutinesAdapter {
-    /// The off routines, in the store's order, except Away Mode's.
+    /// The off built-in routines, in the store's order, except Away Mode's. A custom routine is the person's own and lists
+    /// under Your routines.
     static func starters(_ routines: [CoreRoutine]) -> [CoreRoutine] {
-        routines.filter { !$0.enabled && $0.template != "away_follow_up" }
+        routines.filter { !$0.enabled && $0.template != "away_follow_up" && !$0.isCustom }
     }
 
     /// What a routine does, as Windows words it, with the hosted model note where it calls a model.

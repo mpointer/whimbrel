@@ -79,6 +79,31 @@
             "body"
           ],
           "type": "object"
+        },
+        {
+          "description": "A custom routine's email draft. Nothing reaches Gmail from Whimbrel: the card opens Gmail's compose\nwindow filled in, and the person sends it themselves (Mike, 2026-11-30).",
+          "properties": {
+            "body": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "emailDraft",
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "to",
+            "subject",
+            "body"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -599,6 +624,13 @@
           },
           "type": "array"
         },
+        "excludedSites": {
+          "description": "Sites never captured, normalized (lowercase domains); synced with the Mac.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "ocr": {
           "$ref": "#/definitions/OcrLanguages"
         },
@@ -611,6 +643,7 @@
       },
       "required": [
         "excluded",
+        "excludedSites",
         "runningApps",
         "ocr"
       ],
@@ -1798,6 +1831,177 @@
       ],
       "type": "object"
     },
+    "CustomCadence": {
+      "description": "When a custom routine runs. The time of day is the routine's `schedule_hhmm`.",
+      "oneOf": [
+        {
+          "description": "Every day at the time.",
+          "properties": {
+            "kind": {
+              "const": "daily",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "On these weekdays at the time: ISO numbers, 1 is Monday and 7 is Sunday.",
+          "properties": {
+            "days": {
+              "items": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "weekdays",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "days"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Once a week on this weekday (ISO number) at the time.",
+          "properties": {
+            "day": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "weekly",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "day"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Once after each meeting whose summary is stored; reads that meeting only.",
+          "properties": {
+            "kind": {
+              "const": "after_meeting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CustomRoutine": {
+      "description": "The person's own part of a custom routine, as `Routine::custom` carries it.",
+      "properties": {
+        "cadence": {
+          "$ref": "#/definitions/CustomCadence"
+        },
+        "instructions": {
+          "type": "string"
+        },
+        "notify": {
+          "type": "boolean"
+        },
+        "propose_gmail_draft": {
+          "description": "May propose an email draft. It waits in Pending Approvals, the person opens it in Gmail and\nsends it themselves; Whimbrel never sends it and saves nothing to Gmail.",
+          "type": "boolean"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/definitions/CustomSource"
+          },
+          "type": "array"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "updated_at_unix_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "window": {
+          "$ref": "#/definitions/CustomWindow"
+        }
+      },
+      "required": [
+        "uid",
+        "instructions",
+        "cadence",
+        "sources",
+        "window",
+        "notify",
+        "propose_gmail_draft",
+        "updated_at_unix_ms"
+      ],
+      "type": "object"
+    },
+    "CustomSource": {
+      "description": "A source a custom routine may read. Each is something the app already stores.",
+      "oneOf": [
+        {
+          "const": "meetings",
+          "description": "Meetings and their summaries.",
+          "type": "string"
+        },
+        {
+          "const": "transcripts",
+          "description": "What was said in meetings.",
+          "type": "string"
+        },
+        {
+          "const": "calendar",
+          "description": "Calendar events.",
+          "type": "string"
+        },
+        {
+          "const": "routine_results",
+          "description": "Earlier routine results.",
+          "type": "string"
+        },
+        {
+          "const": "captured_notes",
+          "description": "Screen activity: episode summaries and captures.",
+          "type": "string"
+        },
+        {
+          "const": "gmail",
+          "description": "Gmail threads (Limited Use data).",
+          "type": "string"
+        }
+      ]
+    },
+    "CustomWindow": {
+      "description": "How far back a run reads. An after-meeting routine reads its meeting only.",
+      "oneOf": [
+        {
+          "enum": [
+            "last_day",
+            "last_week"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "since_last_run",
+          "description": "Since this routine's last run (at most a week back).",
+          "type": "string"
+        }
+      ]
+    },
     "DamageReasonView": {
       "oneOf": [
         {
@@ -2491,6 +2695,11 @@
         {
           "const": "user",
           "description": "Excluded in Settings → Capture.",
+          "type": "string"
+        },
+        {
+          "const": "site",
+          "description": "A page on an excluded site, or a browser whose page address could not be read while that list has sites.",
           "type": "string"
         }
       ]
@@ -6324,15 +6533,24 @@
     },
     "RoutineKind": {
       "description": "The built-in routines, as the UI names them.",
-      "enum": [
-        "dailyBrief",
-        "focusTime",
-        "eodRecap",
-        "weeklyDigest",
-        "replyPriorities",
-        "meetingPrep"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "dailyBrief",
+            "focusTime",
+            "eodRecap",
+            "weeklyDigest",
+            "replyPriorities",
+            "meetingPrep"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "custom",
+          "description": "One the person wrote (custom routines design).",
+          "type": "string"
+        }
+      ]
     },
     "RoutineView": {
       "properties": {
@@ -6341,8 +6559,19 @@
           "type": "boolean"
         },
         "callsModel": {
-          "description": "Whether this routine's runs call a model through its own preference (daily brief,\nend-of-day recap, weekly digest). Reply Priorities calls none; Meeting Prep runs\nthrough the standard chain.",
+          "description": "Whether this routine's runs call a model through its own preference (daily brief,\nend-of-day recap, weekly digest, custom routines). Reply Priorities calls none; Meeting Prep\nruns through the standard chain.",
           "type": "boolean"
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CustomRoutine"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The person's own part of a custom routine; `None` for a built-in."
         },
         "enabled": {
           "type": "boolean"
@@ -6371,6 +6600,10 @@
         "name": {
           "type": "string"
         },
+        "runNow": {
+          "description": "Whether Run now is offered: every routine but Meeting Prep, which runs per meeting.",
+          "type": "boolean"
+        },
         "schedule": {
           "description": "`HH:MM`, local time. Unused by Meeting Prep, which is event-driven.",
           "type": "string"
@@ -6396,7 +6629,8 @@
         "writes",
         "autoApprove",
         "modelPref",
-        "callsModel"
+        "callsModel",
+        "runNow"
       ],
       "type": "object"
     },
@@ -6478,6 +6712,56 @@
       ],
       "type": "object"
     },
+    "RunNowView": {
+      "description": "What Run now did, for the screen.",
+      "oneOf": [
+        {
+          "description": "How many runs it made; none when the spend cap, a budget or the providers stopped it.",
+          "properties": {
+            "count": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "outcome": {
+              "const": "ran",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "count"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A meeting is recording; routines wait until it ends.",
+          "properties": {
+            "outcome": {
+              "const": "recording",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Meeting Prep runs per meeting, not on demand.",
+          "properties": {
+            "outcome": {
+              "const": "notRunnable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RunOutcome": {
       "oneOf": [
         {
@@ -6530,6 +6814,13 @@
         "routineName": {
           "type": "string"
         },
+        "sources": {
+          "description": "What a custom routine's run read (its output's `sources`); empty for a built-in.",
+          "items": {
+            "$ref": "#/definitions/CustomSource"
+          },
+          "type": "array"
+        },
         "summary": {
           "description": "What the routine reported: the brief itself, or why it failed.",
           "type": "string"
@@ -6541,7 +6832,8 @@
         "routineName",
         "ranAtUnixMs",
         "outcome",
-        "summary"
+        "summary",
+        "sources"
       ],
       "type": "object"
     },

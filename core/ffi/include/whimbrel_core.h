@@ -19,6 +19,10 @@ typedef struct StoreHandle StoreHandle;
 const char *whimbrel_core_version(void);
 void whimbrel_core_free_string(char *s);
 
+/* Sets the search model's worker thread settings in the process environment, keeping any
+ * value already set. Call first thing at launch, before any other thread starts. */
+void whimbrel_configure_model_threads(void);
+
 /* Opens (creating if needed) a memory store at `path`. `models_dir` may be NULL —
  * this means "no embedding model available," handled the same way as a non-NULL
  * directory that turns out to be missing the model files: gracefully. Returns NULL

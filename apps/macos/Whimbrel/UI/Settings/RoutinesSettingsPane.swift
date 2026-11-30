@@ -26,7 +26,7 @@ struct RoutinesSettingsPane: View {
             Divider().overlay(Color.whimbrelBorder)
 
             // Away Mode's row only owns the organizer drafts it files; it has no schedule or switch.
-            ForEach(routines.filter { $0.template != "away_follow_up" }) { routine in
+            ForEach(routines.filter { $0.template != "away_follow_up" && !$0.isCustom }) { routine in
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Toggle(routine.name, isOn: Binding(
                         get: { routine.enabled },
@@ -156,9 +156,10 @@ struct RoutinesSettingsPane: View {
 
     /// Templates whose runs call a model through the routine's own preference. Reply
     /// Priorities makes no model call, Meeting Prep runs through `api::meeting_prep` with
-    /// the standard chain, and Away follow-up only files drafts.
+    /// the standard chain, and Away follow-up only files drafts. A custom routine runs on its own preference.
     static func callsAModel(_ routine: CoreRoutine) -> Bool {
         routine.template == "daily_brief" || routine.template == "eod_recap" || routine.template == "weekly_digest"
+            || routine.template == "custom"
     }
 
     /// Which device runs routines. Empty = every device runs its own (the default). Finished runs from

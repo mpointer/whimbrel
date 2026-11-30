@@ -37,6 +37,7 @@ final class HotkeyPanelController {
     var openAIProviders: () -> Void = {}
 
     private var panel: HotkeyPanel?
+    private let sizer = PanelSizer()
     private var openTask: Task<Void, Never>?
 
     init(model: HotkeyPanelModel) {
@@ -56,8 +57,8 @@ final class HotkeyPanelController {
         panel.sharingType = Self.hidesFromScreenSharing ? .none : .readOnly
         // Size to the content first, so the centre is the centre of the panel as drawn (the first open used the stand-in
         // size) and a narrow screen keeps it on screen.
-        panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        if let size = panel.contentViewController?.view.fittingSize, size.width > 0, size.height > 0 { panel.setContentSize(size) }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        sizer.apply()
         position(panel, pid: frontmost?.pid)
         panel.makeKeyAndOrderFront(nil)
         openTask?.cancel()
@@ -80,8 +81,9 @@ final class HotkeyPanelController {
                 self?.close()
                 self?.openAIProviders()
             }, close: { [weak self] in self?.close() })
-        })
-        host.sizingOptions = [.preferredContentSize]
+        }.reportsPanelSize(to: sizer))
+        // Sized by `PanelSizer`, never by SwiftUI from inside layout (see `PanelSizer`).
+        host.sizingOptions = []
 
         let panel = HotkeyPanel(
             contentRect: NSRect(origin: .zero, size: NSSize(width: Self.panelWidth, height: 120)),
@@ -97,7 +99,7 @@ final class HotkeyPanelController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.contentViewController = host
+        sizer.install(host, in: panel)
         panel.onCancel = { [weak self] in self?.close() }
 
         self.panel = panel

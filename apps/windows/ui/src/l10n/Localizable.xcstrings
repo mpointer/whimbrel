@@ -974,6 +974,40 @@
         }
       }
     },
+    "A custom routine may only propose an email draft. Nothing was done." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eine eigene Routine darf nur einen E-Mail-Entwurf vorschlagen. Es wurde nichts getan."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Una rutina propia solo puede proponer un borrador de correo. No se hizo nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une routine personnalisée peut seulement proposer un brouillon d'e-mail. Rien n'a été fait."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une routine personnalisée peut seulement proposer un brouillon de courriel. Rien n'a été fait."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uma rotina própria só pode propor um rascunho de e-mail. Nada foi feito."
+          }
+        }
+      }
+    },
     "A daily cap is a dollar amount, like 2.50, with at most two decimals." : {
       "localizations" : {
         "de" : {
@@ -1495,6 +1529,40 @@
         }
       }
     },
+    "A meeting is recording. Routines wait until it ends." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein Meeting wird aufgenommen. Routinen warten, bis es endet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se está grabando una reunión. Las rutinas esperan a que termine."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une réunion est en cours d'enregistrement. Les routines attendent qu'elle se termine."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une réunion est en cours d'enregistrement. Les routines attendent qu'elle se termine."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uma reunião está sendo gravada. As rotinas esperam até ela terminar."
+          }
+        }
+      }
+    },
     "A meeting slide" : {
       "localizations" : {
         "de" : {
@@ -1729,6 +1797,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Uma rotina que enviaria ou adicionaria algo aguarda antes a sua aprovação, a menos que você ative a aprovação automática para ela."
+          }
+        }
+      }
+    },
+    "A routine you wrote. It reads only what you chose." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eine Routine, die Sie geschrieben haben. Sie liest nur, was Sie ausgewählt haben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Una rutina que escribiste. Solo lee lo que elegiste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une routine que vous avez écrite. Elle ne lit que ce que vous avez choisi."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une routine que vous avez écrite. Elle ne lit que ce que vous avez choisi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uma rotina que você escreveu. Ela lê só o que você escolheu."
           }
         }
       }
@@ -3476,6 +3578,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Avançado"
+          }
+        }
+      }
+    },
+    "After each meeting" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nach jedem Meeting"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Después de cada reunión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Après chaque réunion"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Après chaque réunion"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Depois de cada reunião"
           }
         }
       }
@@ -5911,6 +6047,40 @@
         }
       }
     },
+    "At" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A las"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Às"
+          }
+        }
+      }
+    },
     "At least 12 characters. A short sentence you will remember works well. The passphrase locks the recovery file and nothing else." : {
       "localizations" : {
         "de" : {
@@ -7478,6 +7648,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Capturar o texto da janela em que você está trabalhando"
+          }
+        }
+      }
+    },
+    "Captured notes (screen activity)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Erfasste Notizen (Bildschirmaktivität)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notas capturadas (actividad en pantalla)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notes capturées (activité à l'écran)"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notes capturées (activité à l'écran)"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Notas capturadas (atividade na tela)"
           }
         }
       }
@@ -12171,6 +12375,40 @@
         }
       }
     },
+    "Copied." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copié."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copié."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiado."
+          }
+        }
+      }
+    },
     "Copied. Paste it into an email or message." : {
       "localizations" : {
         "de" : {
@@ -13597,6 +13835,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível verificar seu plano. Tente novamente em instantes."
+          }
+        }
+      }
+    },
+    "Couldn't copy. Select the text and copy it instead." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopieren nicht möglich. Markieren Sie den Text und kopieren Sie ihn selbst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo copiar. Selecciona el texto y cópialo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de copier. Sélectionnez le texte et copiez-le vous-même."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de copier. Sélectionnez le texte et copiez-le vous-même."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível copiar. Selecione o texto e copie-o."
           }
         }
       }
@@ -15277,6 +15549,74 @@
         }
       }
     },
+    "Day" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dia"
+          }
+        }
+      }
+    },
+    "Days" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tage"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jours"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dias"
+          }
+        }
+      }
+    },
     "Decisions" : {
       "localizations" : {
         "de" : {
@@ -16026,6 +16366,40 @@
         }
       }
     },
+    "Delete routine" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Routine löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eliminar rutina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer la routine"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer la routine"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Excluir rotina"
+          }
+        }
+      }
+    },
     "Delete screen captures older than {days} days from this PC and your other devices? This can't be undone." : {
       "localizations" : {
         "de" : {
@@ -16467,6 +16841,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Excluir itens marcados ({n})"
+          }
+        }
+      }
+    },
+    "Delete {name}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eliminar {name}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer {name}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer {name}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Excluir {name}"
+          }
+        }
+      }
+    },
+    "Delete {name}?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} löschen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Eliminar {name}?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer {name} ?"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer {name}?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Excluir {name}?"
           }
         }
       }
@@ -18111,6 +18553,40 @@
         }
       }
     },
+    "Drafted an email \"{subject}\" to {to}. Open it in Gmail to send it yourself." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein E-Mail-Entwurf „{subject}“ an {to} wurde erstellt. Öffnen Sie ihn in Gmail, um ihn selbst zu senden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se redactó un correo “{subject}” para {to}. Ábrelo en Gmail para enviarlo tú."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un e-mail « {subject} » pour {to} a été rédigé. Ouvrez-le dans Gmail pour l'envoyer vous-même."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un courriel « {subject} » pour {to} a été rédigé. Ouvrez-le dans Gmail pour l'envoyer vous-même."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um e-mail “{subject}” para {to} foi redigido. Abra-o no Gmail para enviá-lo você mesmo."
+          }
+        }
+      }
+    },
     "Due date" : {
       "localizations" : {
         "de" : {
@@ -18247,6 +18723,40 @@
         }
       }
     },
+    "Each draft waits in Needs your approval. You open it in Gmail and send it yourself. Whimbrel never sends it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeder Entwurf wartet unter „Ihre Freigabe erforderlich“. Sie öffnen ihn in Gmail und senden ihn selbst. Whimbrel sendet ihn nie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cada borrador espera en «Necesita tu aprobación». Lo abres en Gmail y lo envías tú. Whimbrel nunca lo envía."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chaque brouillon attend dans « Votre approbation est requise ». Vous l'ouvrez dans Gmail et l'envoyez vous-même. Whimbrel ne l'envoie jamais."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chaque brouillon attend dans « Votre approbation est requise ». Vous l'ouvrez dans Gmail et l'envoyez vous-même. Whimbrel ne l'envoie jamais."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cada rascunho espera em \"Requer sua aprovação\". Você o abre no Gmail e o envia você mesmo. O Whimbrel nunca o envia."
+          }
+        }
+      }
+    },
     "Each row opens the place where it is changed." : {
       "localizations" : {
         "de" : {
@@ -18277,6 +18787,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Cada linha abre o lugar onde é alterada."
+          }
+        }
+      }
+    },
+    "Each run reads {sources}, {window}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeder Lauf liest {sources}, {window}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cada ejecución lee {sources}, {window}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chaque exécution lit {sources}, {window}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chaque exécution lit {sources}, {window}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cada execução lê {sources}, {window}."
           }
         }
       }
@@ -18452,6 +18996,74 @@
         }
       }
     },
+    "Edit routine" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Routine bearbeiten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Editar rutina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modifier la routine"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modifier la routine"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Editar rotina"
+          }
+        }
+      }
+    },
+    "Edit the routine to change when it runs." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bearbeiten Sie die Routine, um zu ändern, wann sie läuft."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Edita la rutina para cambiar cuándo se ejecuta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modifiez la routine pour changer quand elle s'exécute."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modifiez la routine pour changer quand elle s'exécute."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Edite a rotina para mudar quando ela é executada."
+          }
+        }
+      }
+    },
     "Edit topic" : {
       "localizations" : {
         "de" : {
@@ -18482,6 +19094,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Editar tópico"
+          }
+        }
+      }
+    },
+    "Edit {name}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} bearbeiten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Editar {name}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modifier {name}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modifier {name}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Editar {name}"
           }
         }
       }
@@ -18551,6 +19197,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "E-mail"
+          }
+        }
+      }
+    },
+    "Email draft" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "E-Mail-Entwurf"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Borrador de correo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brouillon d'e-mail"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brouillon de courriel"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rascunho de e-mail"
           }
         }
       }
@@ -19884,6 +20564,40 @@
         }
       }
     },
+    "Every day" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeden Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todos los días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tous les jours"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tous les jours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Todos os dias"
+          }
+        }
+      }
+    },
     "Every day at {time}" : {
       "localizations" : {
         "de" : {
@@ -19982,6 +20696,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Todos os resumos"
+          }
+        }
+      }
+    },
+    "Every {day} at {time}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeden {day} um {time}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cada {day} a las {time}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chaque {day} à {time}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chaque {day} à {time}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Semanalmente, {day} às {time}"
           }
         }
       }
@@ -20119,6 +20867,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Apps excluídos"
+          }
+        }
+      }
+    },
+    "Excluded sites" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ausgeschlossene Websites"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sitios excluidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sites exclus"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sites exclus"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sites excluídos"
           }
         }
       }
@@ -20983,6 +21765,40 @@
         }
       }
     },
+    "For example: list every task I agreed to do this week, with who asked and when it is due." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zum Beispiel: Liste alle Aufgaben auf, die ich diese Woche zugesagt habe, mit wer gefragt hat und bis wann sie fällig sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Por ejemplo: enumera cada tarea que acepté hacer esta semana, con quién la pidió y para cuándo es."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Par exemple : liste chaque tâche que j'ai accepté de faire cette semaine, avec qui l'a demandée et pour quand."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Par exemple : liste chaque tâche que j'ai accepté de faire cette semaine, avec qui l'a demandée et pour quand."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Por exemplo: liste cada tarefa que aceitei fazer nesta semana, com quem pediu e o prazo."
+          }
+        }
+      }
+    },
     "Forget it" : {
       "localizations" : {
         "de" : {
@@ -21839,6 +22655,40 @@
         }
       }
     },
+    "Give the routine a name." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geben Sie der Routine einen Namen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ponle un nombre a la rutina."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Donnez un nom à la routine."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Donnez un nom à la routine."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dê um nome à rotina."
+          }
+        }
+      }
+    },
     "Gives search up to 1 GB of extra memory. Takes effect after you restart Whimbrel, and only applies once the memory database is encrypted." : {
       "localizations" : {
         "de" : {
@@ -22176,6 +23026,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Resumos de conversas do Gmail não são incluídos. Possíveis correspondências só são incluídas se você as marcar."
+          }
+        }
+      }
+    },
+    "Gmail threads" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gmail-Konversationen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversaciones de Gmail"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversations Gmail"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversations Gmail"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conversas do Gmail"
           }
         }
       }
@@ -23162,6 +24046,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O que achou destas notas?"
+          }
+        }
+      }
+    },
+    "How far back" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wie weit zurück"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hasta cuándo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jusqu'où remonter"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jusqu'où remonter"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Até quando"
           }
         }
       }
@@ -28976,6 +29894,40 @@
         }
       }
     },
+    "Meetings and their summaries" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meetings und ihre Zusammenfassungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reuniones y sus resúmenes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Réunions et leurs résumés"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Réunions et leurs résumés"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reuniões e seus resumos"
+          }
+        }
+      }
+    },
     "Meetings are kept for {count} days." : {
       "localizations" : {
         "de" : {
@@ -30352,6 +31304,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "A memória salva o texto da janela em que você trabalha, e nada dos apps excluídos."
+          }
+        }
+      }
+    },
+    "Memory skips the apps and sites listed here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das Gedächtnis überspringt die hier aufgeführten Apps und Websites."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La memoria omite las apps y los sitios de esta lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La mémoire ignore les applis et les sites de cette liste."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La mémoire ignore les applications et les sites de cette liste."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A memória ignora os apps e sites listados aqui."
           }
         }
       }
@@ -32060,6 +33046,40 @@
         }
       }
     },
+    "New routine" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neue Routine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nueva rutina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nouvelle routine"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nouvelle routine"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nova rotina"
+          }
+        }
+      }
+    },
     "New summary" : {
       "localizations" : {
         "de" : {
@@ -33422,6 +34442,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Nenhum resultado para estas palavras na sua memória de trabalho."
+          }
+        }
+      }
+    },
+    "No sites excluded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keine Websites ausgeschlossen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No hay sitios excluidos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucun site exclu."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucun site exclu."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhum site excluído."
           }
         }
       }
@@ -35479,6 +36533,40 @@
         }
       }
     },
+    "Nothing from pages on these sites, or their subdomains, is saved. Works in Edge, Chrome, Brave, Vivaldi, Opera, Arc and Firefox. While this list has sites, nothing is saved from a window of those browsers whose page address can't be read. The list syncs with your other devices." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Von Seiten dieser Websites und ihrer Subdomains wird nichts gespeichert. Funktioniert in Edge, Chrome, Brave, Vivaldi, Opera, Arc und Firefox. Solange die Liste Websites enthält, wird aus einem Fenster dieser Browser nichts gespeichert, dessen Seitenadresse sich nicht lesen lässt. Die Liste wird mit Ihren anderen Geräten synchronisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se guarda nada de las páginas de estos sitios ni de sus subdominios. Funciona en Edge, Chrome, Brave, Vivaldi, Opera, Arc y Firefox. Mientras la lista tenga sitios, no se guarda nada de una ventana de esos navegadores cuya dirección no se pueda leer. La lista se sincroniza con tus otros dispositivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rien n’est enregistré des pages de ces sites ni de leurs sous-domaines. Fonctionne dans Edge, Chrome, Brave, Vivaldi, Opera, Arc et Firefox. Tant que la liste contient des sites, rien n’est enregistré d’une fenêtre de ces navigateurs dont l’adresse de page est illisible. La liste est synchronisée avec vos autres appareils."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rien n’est enregistré des pages de ces sites ni de leurs sous-domaines. Fonctionne dans Edge, Chrome, Brave, Vivaldi, Opera, Arc et Firefox. Tant que la liste contient des sites, rien n’est enregistré d’une fenêtre de ces navigateurs dont l’adresse de page est illisible. La liste est synchronisée avec vos autres appareils."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nada das páginas desses sites, ou dos subdomínios deles, é salvo. Funciona no Edge, Chrome, Brave, Vivaldi, Opera, Arc e Firefox. Enquanto a lista tiver sites, nada é salvo de uma janela desses navegadores cujo endereço da página não possa ser lido. A lista é sincronizada com seus outros dispositivos."
+          }
+        }
+      }
+    },
     "Nothing has aged out yet, so this first sweep removes nothing." : {
       "localizations" : {
         "de" : {
@@ -37148,6 +38236,40 @@
         }
       }
     },
+    "On chosen days" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "An ausgewählten Tagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los días elegidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les jours choisis"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les jours choisis"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nos dias escolhidos"
+          }
+        }
+      }
+    },
     "On the host that will run your routines, run whimbrel-cloud-runner init and paste the public key it prints here." : {
       "localizations" : {
         "de" : {
@@ -37281,6 +38403,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ativado. Uma vez por dia, o Whimbrel lê os resumos das reuniões daquele dia e propõe fatos para você adicionar ou dispensar."
+          }
+        }
+      }
+    },
+    "Once a week" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einmal pro Woche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Una vez por semana"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une fois par semaine"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une fois par semaine"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uma vez por semana"
           }
         }
       }
@@ -37690,6 +38846,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Abrir resumo"
+          }
+        }
+      }
+    },
+    "Open in Gmail" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "In Gmail öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir en Gmail"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir dans Gmail"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir dans Gmail"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir no Gmail"
+          }
+        }
+      }
+    },
+    "Open in Gmail fills in a new email in your browser. You send it yourself. Whimbrel never sends it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„In Gmail öffnen“ füllt eine neue E-Mail in Ihrem Browser aus. Sie senden sie selbst. Whimbrel sendet sie nie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Abrir en Gmail» rellena un correo nuevo en tu navegador. Lo envías tú. Whimbrel nunca lo envía."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "« Ouvrir dans Gmail » remplit un nouvel e-mail dans votre navigateur. Vous l'envoyez vous-même. Whimbrel ne l'envoie jamais."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "« Ouvrir dans Gmail » remplit un nouveau courriel dans votre navigateur. Vous l'envoyez vous-même. Whimbrel ne l'envoie jamais."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "\"Abrir no Gmail\" preenche um novo e-mail no seu navegador. Você o envia você mesmo. O Whimbrel nunca o envia."
           }
         }
       }
@@ -38268,6 +39492,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O OpenRouter ainda não tem um modelo escolhido, então as solicitações recorrem ao Ollama. Escolha um abaixo."
+          }
+        }
+      }
+    },
+    "Opened the draft \"{subject}\" to {to} in Gmail. Whimbrel did not send it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Entwurf „{subject}“ an {to} wurde in Gmail geöffnet. Whimbrel hat ihn nicht gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se abrió en Gmail el borrador “{subject}” para {to}. Whimbrel no lo envió."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le brouillon « {subject} » pour {to} a été ouvert dans Gmail. Whimbrel ne l'a pas envoyé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le brouillon « {subject} » pour {to} a été ouvert dans Gmail. Whimbrel ne l'a pas envoyé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O rascunho “{subject}” para {to} foi aberto no Gmail. O Whimbrel não o enviou."
           }
         }
       }
@@ -39030,6 +40288,74 @@
         }
       }
     },
+    "Past results stay in History." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Frühere Ergebnisse bleiben im Verlauf."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los resultados anteriores se quedan en el historial."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les résultats précédents restent dans l'historique."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les résultats précédents restent dans l'historique."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os resultados anteriores ficam no histórico."
+          }
+        }
+      }
+    },
+    "Past routine results" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Frühere Routine-Ergebnisse"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Resultados anteriores de rutinas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Résultats précédents des routines"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Résultats précédents des routines"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Resultados anteriores de rotinas"
+          }
+        }
+      }
+    },
     "Paste key" : {
       "localizations" : {
         "de" : {
@@ -39607,6 +40933,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Escolha um modelo da lista."
+          }
+        }
+      }
+    },
+    "Pick at least one day." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wählen Sie mindestens einen Tag."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elige al menos un día."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisissez au moins un jour."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisissez au moins un jour."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escolha pelo menos um dia."
+          }
+        }
+      }
+    },
+    "Pick at least one thing to read." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wählen Sie mindestens eine Quelle zum Lesen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elige al menos una cosa que leer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisissez au moins une chose à lire."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisissez au moins une chose à lire."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escolha pelo menos uma coisa para ler."
           }
         }
       }
@@ -40558,6 +41952,40 @@
         }
       }
     },
+    "Propose an email draft" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "E-Mail-Entwurf vorschlagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Proponer un borrador de correo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Proposer un brouillon d'e-mail"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Proposer un brouillon de courriel"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Propor um rascunho de e-mail"
+          }
+        }
+      }
+    },
     "Proposes a block of focus time on your calendar. Nothing is added until you approve it." : {
       "localizations" : {
         "de" : {
@@ -41102,6 +42530,40 @@
         }
       }
     },
+    "Ran {name}. The result is in History." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} wurde ausgeführt. Das Ergebnis steht im Verlauf."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se ejecutó {name}. El resultado está en el historial."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} a été exécutée. Le résultat est dans l'historique."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} a été exécutée. Le résultat est dans l'historique."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} foi executada. O resultado está no histórico."
+          }
+        }
+      }
+    },
     "Ranks the email threads that are waiting for a reply from you." : {
       "localizations" : {
         "de" : {
@@ -41340,6 +42802,40 @@
         }
       }
     },
+    "Read: {sources}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gelesen: {sources}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Leído: {sources}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lu : {sources}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lu : {sources}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lido: {sources}."
+          }
+        }
+      }
+    },
     "Reading text from pictures of windows did not start. If an OCR language is missing, Capture & Privacy in Settings shows which are installed." : {
       "localizations" : {
         "de" : {
@@ -41540,6 +43036,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Lendo: {app}, '{title}' ({kind})"
+          }
+        }
+      }
+    },
+    "Reads that meeting only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Liest nur dieses Meeting."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lee solo esa reunión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lit uniquement cette réunion."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lit uniquement cette réunion."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lê só essa reunião."
           }
         }
       }
@@ -45539,6 +47069,74 @@
         }
       }
     },
+    "Run now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jetzt ausführen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ejecutar ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Exécuter maintenant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Exécuter maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Executar agora"
+          }
+        }
+      }
+    },
+    "Run {name} now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} jetzt ausführen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ejecutar {name} ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Exécuter {name} maintenant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Exécuter {name} maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Executar {name} agora"
+          }
+        }
+      }
+    },
     "Running at {address}" : {
       "localizations" : {
         "de" : {
@@ -45807,6 +47405,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Salvar relatório…"
+          }
+        }
+      }
+    },
+    "Save routine" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Routine sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar rutina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer la routine"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer la routine"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salvar rotina"
           }
         }
       }
@@ -46293,6 +47925,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Salvando…"
+          }
+        }
+      }
+    },
+    "Say what the routine should do." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beschreiben Sie, was die Routine tun soll."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Di qué debe hacer la rutina."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Indiquez ce que la routine doit faire."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Indiquez ce que la routine doit faire."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diga o que a rotina deve fazer."
           }
         }
       }
@@ -49274,6 +50940,74 @@
         }
       }
     },
+    "Since the last run" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seit dem letzten Lauf"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desde la última ejecución"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Depuis la dernière exécution"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Depuis la dernière exécution"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desde a última execução"
+          }
+        }
+      }
+    },
+    "Site to exclude" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auszuschließende Website"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sitio que excluir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Site à exclure"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Site à exclure"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Site a excluir"
+          }
+        }
+      }
+    },
     "Skin" : {
       "localizations" : {
         "de" : {
@@ -49338,6 +51072,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Falha na lista de skins: {error}"
+          }
+        }
+      }
+    },
+    "Skipped (excluded apps and sites)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Übersprungen (ausgeschlossene Apps und Websites)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Omitidas (apps y sitios excluidos)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ignorées (apps et sites exclus)"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ignorées (applications et sites exclus)"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ignoradas (apps e sites excluídos)"
           }
         }
       }
@@ -51990,6 +53758,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Assunto"
+          }
+        }
+      }
+    },
+    "Subject: {subject}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Betreff: {subject}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Asunto: {subject}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Objet : {subject}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Objet : {subject}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Assunto: {subject}"
           }
         }
       }
@@ -55958,6 +57760,40 @@
         }
       }
     },
+    "The last 7 days" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die letzten 7 Tage"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los últimos 7 días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les 7 derniers jours"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les 7 derniers jours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os últimos 7 dias"
+          }
+        }
+      }
+    },
     "The last check is still stopping." : {
       "localizations" : {
         "de" : {
@@ -55988,6 +57824,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "A última verificação ainda está sendo interrompida."
+          }
+        }
+      }
+    },
+    "The last day" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der letzte Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El último día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le dernier jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le dernier jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O último dia"
           }
         }
       }
@@ -60798,6 +62668,40 @@
         }
       }
     },
+    "This routine may send what it reads to a hosted AI provider each time it runs." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Routine sendet bei jedem Lauf möglicherweise, was sie liest, an einen gehosteten KI-Anbieter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta rutina puede enviar lo que lee a un proveedor de IA alojado cada vez que se ejecuta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette routine peut envoyer ce qu'elle lit à un fournisseur d'IA hébergé à chaque exécution."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette routine peut envoyer ce qu'elle lit à un fournisseur d'IA hébergé à chaque exécution."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta rotina pode enviar o que lê a um provedor de IA hospedado sempre que é executada."
+          }
+        }
+      }
+    },
     "This routine runs before each meeting and has no time of day." : {
       "localizations" : {
         "de" : {
@@ -60828,6 +62732,108 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Esta rotina é executada antes de cada reunião e não tem horário definido."
+          }
+        }
+      }
+    },
+    "This routine runs before each meeting, not on demand." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Routine läuft vor jedem Meeting, nicht auf Abruf."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta rutina se ejecuta antes de cada reunión, no a petición."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette routine s'exécute avant chaque réunion, pas à la demande."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette routine s'exécute avant chaque réunion, pas sur demande."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta rotina é executada antes de cada reunião, não sob demanda."
+          }
+        }
+      }
+    },
+    "This routine sends what it reads to {provider} each time it runs." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Routine sendet bei jedem Lauf, was sie liest, an {provider}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta rutina envía lo que lee a {provider} cada vez que se ejecuta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette routine envoie ce qu'elle lit à {provider} à chaque exécution."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette routine envoie ce qu'elle lit à {provider} à chaque exécution."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta rotina envia o que lê para {provider} sempre que é executada."
+          }
+        }
+      }
+    },
+    "This site is excluded from capture." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Website ist von der Erfassung ausgeschlossen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este sitio está excluido de la captura."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce site est exclu de la capture."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce site est exclu de la capture."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este site está excluído da captura."
           }
         }
       }
@@ -61237,6 +63243,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Para usar outra frase secreta, recomece."
+          }
+        }
+      }
+    },
+    "To: {to}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "An: {to}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para: {to}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À : {to}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À : {to}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para: {to}"
           }
         }
       }
@@ -63944,6 +65984,40 @@
     "Use Whimbrel AI as your provider" : {
       "shouldTranslate" : false
     },
+    "Use a shorter name." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verwenden Sie einen kürzeren Namen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usa un nombre más corto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisez un nom plus court."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisez un nom plus court."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Use um nome mais curto."
+          }
+        }
+      }
+    },
     "Use a time like 08:30." : {
       "localizations" : {
         "de" : {
@@ -64110,6 +66184,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Usar meu perfil em resumos e respostas"
+          }
+        }
+      }
+    },
+    "Use shorter instructions." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verwenden Sie kürzere Anweisungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usa instrucciones más cortas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisez des instructions plus courtes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisez des instructions plus courtes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Use instruções mais curtas."
           }
         }
       }
@@ -64486,6 +66594,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Visualização"
+          }
+        }
+      }
+    },
+    "Wait for the last change to finish." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Warten Sie, bis die letzte Änderung fertig ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Espera a que termine el último cambio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attendez la fin de la dernière modification."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attendez la fin de la dernière modification."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguarde a última alteração terminar."
           }
         }
       }
@@ -64870,6 +67012,40 @@
         }
       }
     },
+    "What it reads" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Was sie liest"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Qué lee"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce qu'elle lit"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce qu'elle lit"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O que ela lê"
+          }
+        }
+      }
+    },
     "What to say" : {
       "localizations" : {
         "de" : {
@@ -65002,6 +67178,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Quando um tema aparece em várias das suas reuniões, e-mails e notas, o Whimbrel o sugere aqui. Nada é adicionado até você tocar em Adicionar."
+          }
+        }
+      }
+    },
+    "When it runs" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wann sie läuft"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuándo se ejecuta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand elle s'exécute"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand elle s'exécute"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quando é executada"
           }
         }
       }
@@ -69023,6 +71233,40 @@
         }
       }
     },
+    "You already have {max} custom routines, the most allowed. Delete one to make another." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sie haben bereits {max} eigene Routinen, die Höchstzahl. Löschen Sie eine, um eine neue zu erstellen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya tienes {max} rutinas propias, el máximo permitido. Elimina una para crear otra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous avez déjà {max} routines personnalisées, le maximum autorisé. Supprimez-en une pour en créer une autre."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous avez déjà {max} routines personnalisées, le maximum autorisé. Supprimez-en une pour en créer une autre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Você já tem {max} rotinas próprias, o máximo permitido. Exclua uma para criar outra."
+          }
+        }
+      }
+    },
     "You are recording. Tell the others before you go on." : {
       "localizations" : {
         "de" : {
@@ -69236,6 +71480,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "You have {max} custom routines, the most allowed. Delete one to make another." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sie haben {max} eigene Routinen, die Höchstzahl. Löschen Sie eine, um eine neue zu erstellen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tienes {max} rutinas propias, el máximo permitido. Elimina una para crear otra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous avez {max} routines personnalisées, le maximum autorisé. Supprimez-en une pour en créer une autre."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous avez {max} routines personnalisées, le maximum autorisé. Supprimez-en une pour en créer une autre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Você tem {max} rotinas próprias, o máximo permitido. Exclua uma para criar outra."
           }
         }
       }
@@ -71186,6 +73464,40 @@
         }
       }
     },
+    "calendar events" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kalendertermine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "eventos del calendario"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les événements du calendrier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les événements du calendrier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "eventos da agenda"
+          }
+        }
+      }
+    },
     "call {day}" : {
       "localizations" : {
         "de" : {
@@ -71216,6 +73528,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "chamada {day}"
+          }
+        }
+      }
+    },
+    "captured notes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "erfasste Notizen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "notas capturadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les notes capturées"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les notes capturées"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "notas capturadas"
           }
         }
       }
@@ -71528,6 +73874,40 @@
         }
       }
     },
+    "for that meeting only" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nur für dieses Meeting"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "solo de esa reunión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pour cette réunion uniquement"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pour cette réunion uniquement"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "só dessa reunião"
+          }
+        }
+      }
+    },
     "from screen" : {
       "localizations" : {
         "de" : {
@@ -71558,6 +73938,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "da tela"
+          }
+        }
+      }
+    },
+    "from the last 7 days" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aus den letzten 7 Tagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "de los últimos 7 días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "des 7 derniers jours"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "des 7 derniers jours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dos últimos 7 dias"
+          }
+        }
+      }
+    },
+    "from the last day" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aus dem letzten Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "del último día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "du dernier jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "du dernier jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "do último dia"
           }
         }
       }
@@ -71728,6 +74176,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "reuniões e gravações"
+          }
+        }
+      }
+    },
+    "meetings and their summaries" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meetings und ihre Zusammenfassungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "reuniones y sus resúmenes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les réunions et leurs résumés"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les réunions et leurs résumés"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "reuniões e seus resumos"
           }
         }
       }
@@ -71936,6 +74418,40 @@
         }
       }
     },
+    "past routine results" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "frühere Routine-Ergebnisse"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "resultados anteriores de rutinas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les résultats précédents des routines"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les résultats précédents des routines"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "resultados anteriores de rotinas"
+          }
+        }
+      }
+    },
     "screen text" : {
       "localizations" : {
         "de" : {
@@ -72000,6 +74516,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "texto selecionado"
+          }
+        }
+      }
+    },
+    "since the last run" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "seit dem letzten Lauf"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "desde la última ejecución"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "depuis la dernière exécution"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "depuis la dernière exécution"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "desde a última execução"
           }
         }
       }
@@ -72105,6 +74655,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "o registro do cliente"
+          }
+        }
+      }
+    },
+    "transcripts" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transkripte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "transcripciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les transcriptions"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "les transcriptions"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "transcrições"
           }
         }
       }
@@ -75293,6 +77877,40 @@
         }
       }
     },
+    "{days} at {time}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{days} um {time}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{days} a las {time}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{days} à {time}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{days} à {time}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{days} às {time}"
+          }
+        }
+      }
+    },
     "{days} days" : {
       "localizations" : {
         "de" : {
@@ -75993,6 +78611,40 @@
     },
     "{names} +{others}" : {
       "shouldTranslate" : false
+    },
+    "{name} didn't run. The spend cap or a budget stopped it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} wurde nicht ausgeführt. Das Ausgabenlimit oder ein Budget hat es verhindert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} no se ejecutó. El límite de gasto o un presupuesto lo impidió."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} ne s'est pas exécutée. Le plafond de dépenses ou un budget l'en a empêchée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} ne s'est pas exécutée. Le plafond de dépenses ou un budget l'en a empêchée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} não foi executada. O limite de gastos ou um orçamento a impediu."
+          }
+        }
+      }
     },
     "{name} is already a topic." : {
       "localizations" : {
@@ -76988,6 +79640,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "{shortcut} ocuparia um atalho que os apps ou o Windows usam. Inclua Ctrl ou Alt, ou use duas teclas modificadoras."
+          }
+        }
+      }
+    },
+    "{site} isn't a website address. Enter one like example.com." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{site} ist keine Website-Adresse. Geben Sie eine wie example.com ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{site} no es una dirección de sitio web. Escribe una como example.com."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{site} n’est pas une adresse de site. Saisissez-en une comme example.com."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{site} n’est pas une adresse de site. Entrez-en une comme example.com."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{site} não é um endereço de site. Digite um como example.com."
           }
         }
       }

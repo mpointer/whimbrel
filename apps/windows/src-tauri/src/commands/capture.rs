@@ -35,6 +35,8 @@ pub struct OcrLanguages {
 #[serde(rename_all = "camelCase")]
 pub struct CaptureSettings {
     pub excluded: Vec<String>,
+    /// Sites never captured, normalized (lowercase domains); synced with the Mac.
+    pub excluded_sites: Vec<String>,
     pub running_apps: Vec<RunningApp>,
     pub ocr: OcrLanguages,
 }
@@ -75,11 +77,28 @@ pub fn distinct_running_apps(windows: Vec<window::WindowInfo>, own_pid: u32) -> 
 
 #[tauri::command]
 pub async fn capture_settings(state: State<'_, AppState>) -> Result<CaptureSettings, CommandError> {
-    let excluded = state.settings.lock().unwrap().excluded_bundle_ids();
+    let (excluded, excluded_sites) = {
+        let settings = state.settings.lock().unwrap();
+        (settings.excluded_bundle_ids(), settings.excluded_domains())
+    };
     let (running_apps, ocr) = tokio::task::spawn_blocking(|| (distinct_running_apps(window::top_level_windows(), std::process::id()), ocr_languages()))
         .await
         .map_err(|e| CommandError::store(e.to_string()))?;
-    Ok(CaptureSettings { excluded, running_apps, ocr })
+    Ok(CaptureSettings { excluded, excluded_sites, running_apps, ocr })
+}
+
+/// Replaces the list of sites never captured. Every entry must be a website address ("example.com", or one pasted
+/// from the address bar); the first that is not is refused by name and nothing is saved. Stamped, so it syncs.
+/// Background capture and the hotkey panel read the list from the settings at each read: nothing else to tell.
+#[tauri::command]
+pub fn set_excluded_sites(state: State<'_, AppState>, sites: Vec<String>) -> Result<Vec<String>, CommandError> {
+    if let Some(bad) = sites.iter().find(|s| crate::capture::sites::normalized_domain(s).is_none()) {
+        return Err(CommandError::invalid_input(tr("{site} isn't a website address. Enter one like example.com.", &[("site", bad.trim())])));
+    }
+    let mut settings = state.settings.lock().unwrap();
+    crate::syncing::settings::edit(&mut settings, |f| f.set_excluded_domains(&sites));
+    settings.save().map_err(|e| CommandError::invalid_input(tr("Could not save settings: {error}", &[("error", &e.to_string())])))?;
+    Ok(settings.excluded_domains())
 }
 
 /// Replaces the user exclusion list and applies it to the running capture service.

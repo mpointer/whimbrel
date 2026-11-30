@@ -51,6 +51,10 @@ pub struct Extraction {
     /// Whether the window's tree contains a Document element. Browsers expose each page
     /// as a Document; an Edge instance withholding web content (M3.1 U6) has none.
     pub document_found: bool,
+    /// Every Document's value that reads as an address (browsers put each page's and frame's URL there). Used only
+    /// for the excluded-sites check (`sites.rs`); never measured, logged or stored.
+    #[serde(skip)]
+    pub page_urls: Vec<String>,
     #[serde(skip)]
     pub text: String,
     #[serde(skip)]
@@ -89,6 +93,41 @@ impl Uia {
         }
     }
 
+    /// Every page address a browser window shows, for the excluded-sites check (`sites.rs`): each Document's value
+    /// (Chromium and Firefox set it to the page's or frame's URL whatever the browser's language), then the address
+    /// bar, found by Chromium's class name (`OmniboxViewViews`) or Firefox's automation id (`urlbar-input`), never by
+    /// its label, which is translated. Empty when none can be read: the caller then skips the window.
+    pub fn page_addresses(&self, hwnd: HWND) -> Vec<String> {
+        let (mut all, bar) = self.page_address_sources(hwnd);
+        all.extend(bar);
+        all
+    }
+
+    /// The sources [`page_addresses`](Self::page_addresses) reads, separately (every Document's, the address bar's),
+    /// for the probe test that checks each browser.
+    pub fn page_address_sources(&self, hwnd: HWND) -> (Vec<String>, Option<String>) {
+        unsafe {
+            let Ok(root) = self.automation.ElementFromHandle(hwnd) else { return (Vec::new(), None) };
+            let documents = self
+                .automation
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0))
+                .and_then(|is_doc| root.FindAll(TreeScope_Descendants, &is_doc))
+                .map(|found| element_urls(&found))
+                .unwrap_or_default();
+            let bar = (|| -> windows::core::Result<Option<String>> {
+                let omnibox = self.automation.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from("OmniboxViewViews"))?;
+                let urlbar = self.automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("urlbar-input"))?;
+                let either = self.automation.CreateOrCondition(&omnibox, &urlbar)?;
+                let el = root.FindFirst(TreeScope_Descendants, &either)?;
+                let value = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)?.CurrentValue()?.to_string();
+                Ok(crate::capture::sites::address_bar_url(&value))
+            })()
+            .ok()
+            .flatten();
+            (documents, bar)
+        }
+    }
+
     fn text_pattern(&self, hwnd: HWND) -> windows::core::Result<Extraction> {
         self.text_pattern_with(hwnd, false)
     }
@@ -123,6 +162,7 @@ impl Uia {
             let docs_only = self.automation.CreateAndCondition(&has_tp, &is_doc)?;
             let mut found = root.FindAll(TreeScope_Subtree, &docs_only)?;
             let document_found = found.Length()? > 0;
+            let page_urls = if document_found { element_urls(&found) } else { Vec::new() };
             if !document_found {
                 found = root.FindAll(TreeScope_Subtree, &has_tp)?;
             }
@@ -160,6 +200,7 @@ impl Uia {
                 units: n,
                 truncated: n > MAX_DOCUMENTS,
                 document_found,
+                page_urls,
                 text,
                 visible_text,
             })
@@ -229,6 +270,7 @@ impl Uia {
                 units: nodes.len(),
                 truncated: n > MAX_NODES,
                 document_found: nodes.iter().any(|x| x.control_type == UIA_DocumentControlTypeId.0),
+                page_urls: document_urls(&nodes),
                 text,
                 visible_text,
             })
@@ -279,11 +321,36 @@ impl Uia {
                 units: nodes.len(),
                 truncated,
                 document_found: nodes.iter().any(|x| x.control_type == UIA_DocumentControlTypeId.0),
+                page_urls: document_urls(&nodes),
                 text,
                 visible_text,
             })
         }
     }
+}
+
+/// Cap on Document elements asked for their address (a page with many frames).
+const MAX_ADDRESS_DOCUMENTS: usize = 64;
+
+/// The address of each element in `found` (Documents), in tree order. A `file:///` page counts: it has an address,
+/// just no host, so no listed site matches it.
+fn element_urls(found: &IUIAutomationElementArray) -> Vec<String> {
+    let n = unsafe { found.Length() }.unwrap_or(0).max(0) as usize;
+    (0..n.min(MAX_ADDRESS_DOCUMENTS))
+        .filter_map(|i| unsafe { found.GetElement(i as i32) }.ok())
+        .filter_map(|el| unsafe { el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|vp| vp.CurrentValue()) }.ok())
+        .filter_map(|v| url_like(&v.to_string()))
+        .collect()
+}
+
+/// Every Document node's value from a walk that reads as an address, in tree order.
+fn document_urls(nodes: &[NodeText]) -> Vec<String> {
+    nodes.iter().filter(|n| n.control_type == UIA_DocumentControlTypeId.0).filter_map(|n| url_like(&n.value)).collect()
+}
+
+fn url_like(value: &str) -> Option<String> {
+    let v = value.trim();
+    (v.contains("://") && !v.contains(char::is_whitespace)).then(|| v.to_string())
 }
 
 fn ms(d: Duration) -> f64 {
@@ -407,6 +474,34 @@ mod tests {
         let (all, vis) = dedupe_nested_documents(docs);
         assert_eq!(all, "thread body\nreply box\nfooter");
         assert_eq!(vis, "thread body\nreply box");
+    }
+
+    /// The excluded-sites check needs each browser to tell UIA its page address. Run on a PC with
+    /// `cargo test --lib -- --ignored --nocapture page_address_probe`, then click into Edge, Chrome or Firefox (on an
+    /// ordinary page) within 5 seconds. It prints what each source gave for that window; at least one must be the page.
+    #[test]
+    #[ignore = "reads the foreground window of this PC"]
+    fn page_address_probe() {
+        std::thread::sleep(Duration::from_secs(5));
+        let w = crate::capture::window::foreground().expect("a foreground window");
+        let u = Uia::new().expect("UI Automation");
+        let started = Instant::now();
+        let (documents, bar) = u.page_address_sources(w.hwnd);
+        let took = ms(started.elapsed());
+        println!("exe: {}\ntook: {took:.1} ms", w.exe);
+        for (i, d) in documents.iter().enumerate() {
+            println!("document {i}: {d}");
+        }
+        println!("address bar: {bar:?}");
+        assert!(!documents.is_empty() || bar.is_some(), "{} gave no page address", w.exe);
+    }
+
+    #[test]
+    fn a_walk_gives_every_documents_address() {
+        let doc = |value: &str| NodeText { name: String::new(), value: value.into(), offscreen: false, control_type: UIA_DocumentControlTypeId.0 };
+        let nodes = [node("Tab", "", false), doc("edge://side-panel"), doc("https://bank.com/x"), doc("Inbox"), node("x", "https://a.com", false)];
+        assert_eq!(document_urls(&nodes), ["edge://side-panel", "https://bank.com/x"], "only Documents, only addresses, in order");
+        assert_eq!(url_like("file:///C:/notes.txt").as_deref(), Some("file:///C:/notes.txt"));
     }
 
     #[test]

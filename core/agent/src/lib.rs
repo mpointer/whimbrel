@@ -100,7 +100,7 @@ impl PendingWriteAction {
         PendingWriteAction {
             kind: WriteActionKind::CreateGmailDraft,
             payload_json: serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string()),
-            description: format!("Wants to save a Gmail draft \"{subject}\" to {to}. It will not be sent."),
+            description: format!("Drafted an email \"{subject}\" to {to}. Open it in Gmail to send it yourself."),
         }
     }
 }

@@ -58,6 +58,32 @@ impl EmbeddingPrefixes {
     }
 }
 
+/// Worker threads candle's CPU backend uses for the search model (`CANDLE_NUM_THREADS`).
+/// Its default is one per performance core, but past about 4 the extra workers add almost
+/// no speed and only spin.
+pub const MODEL_WORKER_THREADS: &str = "5";
+
+/// How many times an idle candle worker spins before it sleeps
+/// (`CANDLE_BARRIER_POOL_SPIN_LIMIT`). candle's default, 25,000, has every worker spin between
+/// each of the model's many small steps. On 300 real screen captures, 5 threads and a limit of
+/// 100 took 55% less CPU than the defaults (52 s against 117 s) in about the same time.
+pub const MODEL_WORKER_SPIN_LIMIT: &str = "100";
+
+/// Sets the search model's thread settings in this process's environment, keeping any value
+/// already set (so either can still be overridden). candle reads them once, when the model
+/// first runs. Call it first thing in `main`, before any other thread starts: setting the
+/// environment while another thread reads it is not safe.
+pub fn configure_model_threads() {
+    for (key, value) in [
+        ("CANDLE_NUM_THREADS", MODEL_WORKER_THREADS),
+        ("CANDLE_BARRIER_POOL_SPIN_LIMIT", MODEL_WORKER_SPIN_LIMIT),
+    ] {
+        if std::env::var_os(key).is_none() {
+            std::env::set_var(key, value);
+        }
+    }
+}
+
 /// Where the current model's files live under a store's `models_dir`.
 pub fn embedding_model_dir(models_dir: &Path) -> PathBuf {
     models_dir.join(EMBEDDING_MODEL_ID)
@@ -567,6 +593,25 @@ impl Embedder for LazyModelEmbedder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_thread_settings_fill_in_missing_values_and_keep_set_ones() {
+        let keys = ["CANDLE_NUM_THREADS", "CANDLE_BARRIER_POOL_SPIN_LIMIT"];
+        let saved: Vec<_> = keys.iter().map(|k| std::env::var_os(k)).collect();
+        std::env::set_var("CANDLE_NUM_THREADS", "3");
+        std::env::remove_var("CANDLE_BARRIER_POOL_SPIN_LIMIT");
+        configure_model_threads();
+        let threads = std::env::var("CANDLE_NUM_THREADS").unwrap();
+        let spin = std::env::var("CANDLE_BARRIER_POOL_SPIN_LIMIT").unwrap();
+        for (k, v) in keys.iter().zip(saved) {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+        assert_eq!(threads, "3", "a value already set is kept");
+        assert_eq!(spin, MODEL_WORKER_SPIN_LIMIT);
+    }
 
     #[test]
     fn idle_cache_drops_an_unused_value_and_loads_it_again_on_demand() {

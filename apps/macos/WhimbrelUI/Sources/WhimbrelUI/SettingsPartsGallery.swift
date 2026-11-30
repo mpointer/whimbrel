@@ -199,7 +199,7 @@ public enum WSettingsPartsGallery {
                 }
                 GBlock("List with a search field and an add field (the host holds the typed text), and an empty list") {
                     WSettingsCard(heading: "Sites never captured") {
-                        WSettingsList(label: "Excluded sites", description: "Pages on these sites are skipped before any text is read.", items: [
+                        WSettingsList(label: "Excluded sites", description: "Pages on these sites, and their subdomains, are dropped before anything is saved. Works in browsers that expose the page address.", items: [
                             WSettingsListItem(id: "a", title: "example.com", actions: [WSettingsListAction("Remove", spokenTitle: "Remove example.com", run: noop)]),
                             WSettingsListItem(id: "b", title: "mail.example.org", actions: [WSettingsListAction("Remove", spokenTitle: "Remove mail.example.org", run: noop)]),
                         ], search: $search, searchPlaceholder: "Search excluded sites", add: WSettingsListAdd(label: "Add a site", placeholder: "example.com", text: $newSite, onAdd: { _ in }))

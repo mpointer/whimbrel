@@ -173,9 +173,11 @@ final class MeetingAlertPanelController: ObservableObject {
     /// Return never starts a recording. It is shown with `orderFrontRegardless`, so it never takes focus from the app in front
     /// when it appears.
     private func makePanel() -> RedesignFloatingPanel {
-        let host = NSHostingController(rootView: ThemedRoot { MeetingAlertRedesignView(controller: self) })
-        host.sizingOptions = [.preferredContentSize]
-        let panel = RedesignFloatingPanel.make(content: host)
+        let sizer = PanelSizer()
+        let host = NSHostingController(rootView: ThemedRoot { MeetingAlertRedesignView(controller: self) }.reportsPanelSize(to: sizer))
+        // The panel is sized by `PanelSizer`, never by SwiftUI from inside layout (that recursed until the stack overflowed).
+        host.sizingOptions = []
+        let panel = RedesignFloatingPanel.make(content: host, sizer: sizer)
         // Escape is Dismiss, the same call as the Dismiss button (and Cancel on the countdown).
         panel.onCancel = { [weak self] in self?.dismissTapped() }
         panel.setAccessibilityLabel(String(localized: "Whimbrel alert", comment: "Spoken name of the small window that asks about a meeting or a long recording."))

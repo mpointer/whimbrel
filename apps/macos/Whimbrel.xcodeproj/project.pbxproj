@@ -493,6 +493,7 @@
 		E2A6C7C3D998EA0E36FB0502 /* PaletteRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DCB7AE5EB848B8431C0DB55 /* PaletteRepair.swift */; };
 		E2ABFFEF092042C756756297 /* CoreKeyedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0636CB64922ED10058D786 /* CoreKeyedStore.swift */; };
 		E2F0EA15B903D3D460ECFC01 /* AutomationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19409A5BC29EF802DEE1C503 /* AutomationsView.swift */; };
+		5AA62A02E3D31222769F17DB /* CustomRoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92D093A66170E6E1F849BCD6 /* CustomRoutinesView.swift */; };
 		E3CD22F3A55B78BEE8F1EF5D /* LiveQuestionWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C97EDA6D82124EA30252FF /* LiveQuestionWatcher.swift */; };
 		E59071B67B568EF4BBFEFEBF /* ThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AFC1F1409C3DD9307FC97A0 /* ThemeStore.swift */; };
 		E6D4DB0558C3931DE47FF385 /* HotkeyPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4858098D6A43DA96E23D55 /* HotkeyPanelController.swift */; };
@@ -627,6 +628,7 @@
 		18393666D8039E013745AE5A /* CoreFind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreFind.swift; sourceTree = "<group>"; };
 		186B07E56021D8DB927325BF /* RetentionScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetentionScheduler.swift; sourceTree = "<group>"; };
 		19409A5BC29EF802DEE1C503 /* AutomationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationsView.swift; sourceTree = "<group>"; };
+		92D093A66170E6E1F849BCD6 /* CustomRoutinesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomRoutinesView.swift; sourceTree = "<group>"; };
 		1955C70FD0B7363AE05262FF /* SnapshotsStripCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotsStripCopyTests.swift; sourceTree = "<group>"; };
 		196784ADC6031A2197B01533 /* ThemeBundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeBundleTests.swift; sourceTree = "<group>"; };
 		19D6BF5AB0F512ED98D356A7 /* ContentSyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentSyncCoordinator.swift; sourceTree = "<group>"; };
@@ -1765,6 +1767,7 @@
 				D6430ACF6779B45D058DB017 /* AskPreset.swift */,
 				5B786397EFDB6B0A155DC6AA /* AtAGlancePanelView.swift */,
 				19409A5BC29EF802DEE1C503 /* AutomationsView.swift */,
+				92D093A66170E6E1F849BCD6 /* CustomRoutinesView.swift */,
 				DB9E5387E1EAE98C9A7A35F7 /* AwayOutcomeLabel.swift */,
 				0B3DDBAB1215E0F3C5F7F918 /* BetterTranscriptsCard.swift */,
 				7C5FA1D48649D331363A7181 /* CaptureDetailView.swift */,
@@ -2106,6 +2109,7 @@
 				5D2BE3DFBE6BFF9F63624DC8 /* AudioTrimmer.swift in Sources */,
 				8C03BDD6D73BE91919F0B6F9 /* AutomationsSettingsRedesign.swift in Sources */,
 				E2F0EA15B903D3D460ECFC01 /* AutomationsView.swift in Sources */,
+				5AA62A02E3D31222769F17DB /* CustomRoutinesView.swift in Sources */,
 				9135B606E79532C7F0769824 /* AwayModeCoordinator.swift in Sources */,
 				446A7AF768D0A456DD31CDAC /* AwayModeSettings.swift in Sources */,
 				1E804105493047C1DD025EA5 /* AwayOutcomeLabel.swift in Sources */,
@@ -2610,7 +2614,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../core/target/release";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.87;
+				MARKETING_VERSION = 0.9.88;
 				OTHER_LDFLAGS = "-lwhimbrel_core -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.mpointer.kestrel;
 				PRODUCT_NAME = Whimbrel;
@@ -2810,7 +2814,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../core/target/release";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.87;
+				MARKETING_VERSION = 0.9.88;
 				OTHER_LDFLAGS = "-lwhimbrel_core -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.mpointer.kestrel;
 				PRODUCT_NAME = Whimbrel;

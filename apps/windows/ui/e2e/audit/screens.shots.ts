@@ -1902,6 +1902,26 @@ for (const mode of ["light", "dark"] as const) {
       await settle(page, 300);
       await shot(page, `automations-history-${mode}-large`, true);
     });
+    // Custom routines: the New routine dialog (what it reads, the hosted note) and the delete confirmation.
+    for (const size of SIZES)
+      test(`automations new routine ${mode} ${size.name}`, async ({ page }) => {
+        await openAt(page, {}, size);
+        await tab(page, "automations");
+        await settle(page, 900);
+        await page.getByRole("button", { name: "New routine" }).click();
+        await page.getByLabel("Name").fill("Promises this week");
+        await page.getByLabel("Instructions").fill("List every task I agreed to do this week, with who asked and when it is due.");
+        await settle(page, 300);
+        await shot(page, `automations-new-routine-${mode}-${size.name}`);
+      });
+    test(`automations delete routine ${mode}`, async ({ page }) => {
+      await openAt(page, {});
+      await tab(page, "automations");
+      await settle(page, 900);
+      await page.getByRole("button", { name: "Delete Promises this week" }).click();
+      await settle(page, 300);
+      await shot(page, `automations-delete-routine-${mode}-large`);
+    });
     shapes("automations", async (page) => {
       await tab(page, "automations");
       await settle(page, 900);

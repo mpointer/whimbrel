@@ -129,6 +129,8 @@ pub enum ExcludeReasonView {
     PrivateWindow,
     /// Excluded in Settings → Capture.
     User,
+    /// A page on an excluded site, or a browser whose page address could not be read while that list has sites.
+    Site,
 }
 
 impl From<ExcludeKind> for ExcludeReasonView {
@@ -139,6 +141,7 @@ impl From<ExcludeKind> for ExcludeReasonView {
             ExcludeKind::PasswordManager => ExcludeReasonView::PasswordManager,
             ExcludeKind::PrivateWindow => ExcludeReasonView::PrivateWindow,
             ExcludeKind::User => ExcludeReasonView::User,
+            ExcludeKind::Site => ExcludeReasonView::Site,
         }
     }
 }
@@ -284,9 +287,9 @@ fn read_current(app: &AppHandle) -> Result<HotkeyPanelRead, CommandError> {
         Some(id) => (id, panel.requests.target(id)),
         None => (panel.requests.begin(None).0, None),
     };
-    let (settings, instructions, user_exclusions) = {
+    let (settings, instructions, user_exclusions, excluded_sites) = {
         let s = state.settings.lock().unwrap();
-        (s.routing(), s.instructions(PromptSurface::Ask), s.excluded_bundle_ids())
+        (s.routing(), s.instructions(PromptSurface::Ask), s.excluded_bundle_ids(), s.excluded_domains())
     };
     // The destination depends on the mode and the preferred provider, not on keys.
     let destination = api::window_ask::destination(&settings.routing_config(&ApiKeys::default(), &instructions));
@@ -306,7 +309,7 @@ fn read_current(app: &AppHandle) -> Result<HotkeyPanelRead, CommandError> {
             let exclusions = Exclusions { user: user_exclusions };
             api::window_read::spawn_pending("whimbrel-window-read", move || {
                 let source = UiaSource::new(&target);
-                reader::read_window(&source, &exclusions)
+                reader::read_window(&source, &exclusions, &excluded_sites, &|| source.page_addresses())
             })
             .wait_until(deadline)
             .unwrap_or_else(|| {

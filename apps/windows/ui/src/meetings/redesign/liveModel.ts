@@ -95,18 +95,19 @@ export interface LiveControls {
 
 /** The controls each state offers. Starting disables Pause and Mark but not Stop: a start in flight has audio running and no meeting
  *  to name yet, and `meeting_record_stop` cancels it (the controller completes the row the start made), so the person is never
- *  left with a recording they cannot end. Stop also stays available in a problem and while paused. */
+ *  left with a recording they cannot end. Stop also stays available in a problem and while paused, and is never held off by a
+ *  command in flight (`busy`), as the tray popup's Stop never is: Stop is the way out and is safe to press at any time. */
 export function liveControls(state: LiveState, busy = false): LiveControls {
   switch (state) {
     case "starting":
-      return { pause: "pause", pauseDisabled: true, stop: true, stopDisabled: busy, markEnabled: false };
+      return { pause: "pause", pauseDisabled: true, stop: true, stopDisabled: false, markEnabled: false };
     case "recording":
     case "problem":
-      return { pause: "pause", pauseDisabled: busy, stop: true, stopDisabled: busy, markEnabled: true };
+      return { pause: "pause", pauseDisabled: busy, stop: true, stopDisabled: false, markEnabled: true };
     case "paused":
-      return { pause: "resume", pauseDisabled: busy, stop: true, stopDisabled: busy, markEnabled: false };
+      return { pause: "resume", pauseDisabled: busy, stop: true, stopDisabled: false, markEnabled: false };
     case "resuming":
-      return { pause: "resume", pauseDisabled: true, stop: true, stopDisabled: busy, markEnabled: true };
+      return { pause: "resume", pauseDisabled: true, stop: true, stopDisabled: false, markEnabled: true };
     default:
       return { pause: null, pauseDisabled: true, stop: false, stopDisabled: true, markEnabled: false };
   }

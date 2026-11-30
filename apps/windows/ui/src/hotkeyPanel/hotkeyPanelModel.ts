@@ -63,7 +63,7 @@ export function blockedReason(
   cannotAnswer?: ProviderFailureReason | null,
   destination?: DestinationView | null,
 ): string | null {
-  if (outcome.kind === "excluded") return t("This app is excluded from capture.");
+  if (outcome.kind === "excluded") return outcome.reason === "site" ? t("This site is excluded from capture.") : t("This app is excluded from capture.");
   if (outcome.kind === "unreadable") return t("I couldn't read this window.");
   if (cannotAnswer) return cannotAnswerText(cannotAnswer, destination);
   return null;

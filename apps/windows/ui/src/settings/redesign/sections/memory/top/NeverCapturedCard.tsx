@@ -1,8 +1,9 @@
-// The Never captured card: excluded apps (the chooser and the list) and the text-recognition (OCR) languages.
-// Nothing here is collapsed or small. Commands: captureSettings, setExcludedApps.
+// The Never captured card: excluded apps (the chooser and the list), excluded sites (typed in, synced with the Mac) and
+// the text-recognition (OCR) languages. Nothing here is collapsed or small. Commands: captureSettings, setExcludedApps,
+// setExcludedSites.
 
 import { useEffect, useState } from "react";
-import { captureSettings, setExcludedApps } from "../../../../../api";
+import { captureSettings, setExcludedApps, setExcludedSites } from "../../../../../api";
 import { describeError, isCommandError } from "../../../../../errors";
 import type { CaptureSettings } from "../../../../../generated/types";
 import { useL10n } from "../../../../../l10n";
@@ -11,6 +12,7 @@ import { excludeCandidates, ocrLine } from "./memoryTopModel";
 import "./memtop.css";
 
 const message = (e: unknown): string => (isCommandError(e) ? describeError(e) : String(e));
+
 
 export function NeverCapturedCard() {
   const { t } = useL10n();
@@ -34,6 +36,23 @@ export function NeverCapturedCard() {
   useEffect(() => {
     void load();
   }, []);
+
+  // The sites list saves on its own, with the same rule: one change at a time.
+  const [savingSites, setSavingSites] = useState(false);
+  /** Saves the sites list. Resolves to null when saved, or the sentence to show (a refused entry, a failed save). */
+  const saveSites = (sites: string[]): Promise<string | null> => {
+    if (savingSites) return Promise.resolve(t("Wait for the last change to finish."));
+    setSavingSites(true);
+    return setExcludedSites(sites)
+      .then(
+        (list) => {
+          setSettings((s) => (s ? { ...s, excludedSites: list } : s));
+          return null;
+        },
+        (e: unknown) => message(e),
+      )
+      .finally(() => setSavingSites(false));
+  };
 
   const save = (excluded: string[]) => {
     if (saving) return Promise.resolve(false);
@@ -62,7 +81,7 @@ export function NeverCapturedCard() {
 
   const ocr = settings ? ocrLine(settings.ocr) : null;
   return (
-    <WSettingsCard headingLevel={3} title={t("Never captured")} description={t("Memory skips the apps listed here.")} loading={settings === null && error === null} error={error}>
+    <WSettingsCard headingLevel={3} title={t("Never captured")} description={t("Memory skips the apps and sites listed here.")} loading={settings === null && error === null} error={error}>
       {settings ? (
         <>
           <div role="status" className="rs-memtop-announce">
@@ -121,6 +140,57 @@ export function NeverCapturedCard() {
             }
           />
           {!pick ? <WSettingsNote id="rs-memtop-exclude-why">{t("Choose an open app first, then press Exclude.")}</WSettingsNote> : null}
+          <WSettingsList
+            id="rs-memtop-sites"
+            label={t("Excluded sites")}
+            // Background capture and the hotkey panel both follow this list (capture/sites.rs); the browsers are
+            // capture::policy::BROWSER_EXES.
+            description={t(
+              "Nothing from pages on these sites, or their subdomains, is saved. Works in Edge, Chrome, Brave, Vivaldi, Opera, Arc and Firefox. While this list has sites, nothing is saved from a window of those browsers whose page address can't be read. The list syncs with your other devices.",
+            )}
+            isEmpty={settings.excludedSites.length === 0}
+            empty={t("No sites excluded.")}
+            add={{
+              label: t("Site to exclude"),
+              placeholder: "example.com",
+              existing: settings.excludedSites,
+              disabled: savingSites,
+              onAdd: (site) =>
+                saveSites([...settings.excludedSites, site]).then((problem) => {
+                  if (!problem) setSaid(t("{app} added to the list.", { app: site }));
+                  return problem;
+                }),
+            }}
+          >
+            {settings.excludedSites.map((site) => (
+              <WSettingsListRow
+                key={site}
+                title={site}
+                actions={
+                  <WButton
+                    variant="quiet"
+                    aria-label={`${t("Remove")} ${site}`}
+                    aria-disabled={savingSites ? true : undefined}
+                    onClick={() =>
+                      void saveSites(settings.excludedSites.filter((s) => s !== site)).then((problem) => {
+                        if (problem) {
+                          setError(problem);
+                          return;
+                        }
+                        setSaid(t("{app} removed from the list.", { app: site }));
+                        setTimeout(() => {
+                          const list = document.getElementById("rs-memtop-sites");
+                          (list?.querySelector<HTMLElement>("button") ?? list?.querySelector<HTMLElement>("input"))?.focus();
+                        }, 0);
+                      })
+                    }
+                  >
+                    {t("Remove")}
+                  </WButton>
+                }
+              />
+            ))}
+          </WSettingsList>
           {ocr ? (
             <WSettingsControlRow label={t("Text recognition (OCR)")} stacked>
               {/* Same as the old card: a missing language pack is an alert, the covered line is plain text. */}

@@ -19,6 +19,8 @@ struct RoutinesInboxView: View {
     @State private var runs: [CoreRoutineRunWithName] = []
     /// Meeting Prep routines' ids: only their runs (or, from another device, runs named Meeting Prep) get "Open brief".
     @State private var prepRoutineIds: Set<Int64> = []
+    /// Custom routines' ids: their results show what they read.
+    @State private var customRoutineIds: Set<Int64> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
@@ -53,6 +55,11 @@ struct RoutinesInboxView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        if customRoutineIds.contains(run.routineId), let read = CustomRoutineAdapter.readLine(outputJson: run.outputJson, labels: CustomRoutineAdapter.labels()) {
+                            Text(read)
+                                .restyledFont(.caption)
+                                .foregroundStyle(Color.whimbrelTextSecondary)
+                        }
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                             Text(run.displaySummary)
                                 .restyledFont(.body)
@@ -79,9 +86,12 @@ struct RoutinesInboxView: View {
         guard let store = appState.coreStore else { return }
         CoreMemoryStore.accessQueue.async {
             let result = store.recentRoutineRuns(limit: 50)
-            let prepIds = Set((store.listRoutines() ?? []).filter { $0.template == "meeting_prep" }.map(\.id))
+            let routines = store.listRoutines() ?? []
+            let prepIds = Set(routines.filter { $0.template == "meeting_prep" }.map(\.id))
+            let customIds = Set(routines.filter(\.isCustom).map(\.id))
             DispatchQueue.main.async {
                 prepRoutineIds = prepIds
+                customRoutineIds = customIds
                 if let result {
                     runs = result
                 }

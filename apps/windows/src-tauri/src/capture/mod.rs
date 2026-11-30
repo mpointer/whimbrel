@@ -17,5 +17,6 @@ pub mod proc_stats;
 pub mod schedule;
 pub mod service;
 pub mod session_gate;
+pub mod sites;
 pub mod uia;
 pub mod window;

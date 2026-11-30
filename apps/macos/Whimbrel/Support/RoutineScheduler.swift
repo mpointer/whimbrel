@@ -37,6 +37,19 @@ final class RoutineScheduler: ObservableObject {
     private static let tickInterval: TimeInterval = 60
     private let log = Logger(subsystem: "com.mpointer.kestrel", category: "routine-scheduler")
     private var timer: Timer?
+    /// What Run now needs, built like a tick's inputs; set by `start`.
+    private var runNowInputs: (@MainActor () -> RunNowInputs?)?
+
+    /// One Run now's inputs, read on the main actor.
+    struct RunNowInputs {
+        let slowStore: CoreMemoryStore
+        let modelQueue: DispatchQueue
+        let ollamaModel: String
+        let routing: CoreRoutingConfig
+        let todayEvents: [CoreCalendarEventSummary]
+        let gmailConnected: Bool
+        let recipientEmail: String?
+    }
 
     /// Read for the default-account lookups below (`resolveAccessTokens`'s
     /// auto-approve path, `resolvedRecipientEmail`) -- this scheduler never drives
@@ -66,6 +79,22 @@ final class RoutineScheduler: ObservableObject {
         self.calendarConnectorState = calendarConnectorState
         self.gmailConnectorState = gmailConnectorState
         stop()
+        runNowInputs = { [weak self] in
+            guard let self, let slowStore else { return nil }
+            let defaults = routing.defaultSelection()
+            let preferredModel = defaults.provider == .ollama ? defaults.ollamaModel : defaults.hostedModel
+            let routingConfig = routing.routingConfig(
+                preferredProvider: defaults.provider, preferredModel: preferredModel,
+                dailyDigestInstructions: promptLibrary.instructions[.dailyDigest] ?? "",
+                weeklyDigestInstructions: promptLibrary.instructions[.weeklyDigest] ?? ""
+            )
+            let events = meetingsProvider().map {
+                CoreCalendarEventSummary(title: $0.title, startUnixMs: Int64($0.startDate.timeIntervalSince1970 * 1000), id: $0.id)
+            }
+            return RunNowInputs(
+                slowStore: slowStore, modelQueue: modelQueue, ollamaModel: defaults.ollamaModel, routing: routingConfig, todayEvents: events,
+                gmailConnected: self.gmailConnectorState?.defaultEmail != nil, recipientEmail: self.resolvedRecipientEmail())
+        }
         timer = Timer.scheduledCoalescedTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick(store: store, slowStore: slowStore, modelQueue: modelQueue, meetingsProvider: meetingsProvider, prepMeetingsProvider: prepMeetingsProvider, routing: routing, promptLibrary: promptLibrary, leadMinutes: meetingPrepLeadMinutes(), profile: profile, profileSuggestions: profileSuggestions, gate: gate(), cloud: cloudPolicy()) }
         }
@@ -181,10 +210,33 @@ final class RoutineScheduler: ObservableObject {
         }
     }
 
+    /// Runs one routine once, now, on this Mac (built-in or custom). Its runs are announced and listed like a tick's.
+    /// Nil when the scheduler has not started, or the store refused (a client delete running, a DB error).
+    func runNow(routineId: Int64) async -> CoreRunNowOutcome? {
+        guard let inputs = runNowInputs?() else { return nil }
+        let outcome: CoreRunNowOutcome? = await withCheckedContinuation { continuation in
+            inputs.modelQueue.async {
+                let outcome = inputs.slowStore.routineRunNow(
+                    id: routineId, nowUnixMs: Int64(Date().timeIntervalSince1970 * 1000), ollamaModel: inputs.ollamaModel,
+                    routing: inputs.routing, todayEvents: inputs.todayEvents, gmailConnected: inputs.gmailConnected,
+                    recipientEmail: inputs.recipientEmail)
+                continuation.resume(returning: outcome)
+            }
+        }
+        if case let .ran(runs) = outcome, !runs.isEmpty {
+            let (routines, pending) = await Self.withStoreAccess { (inputs.slowStore.listRoutines() ?? [], inputs.slowStore.pendingApprovals() ?? []) }
+            pendingApprovals = pending
+            handleCompletedRuns(runs, routines: routines)
+        }
+        return outcome
+    }
+
     private func handleCompletedRuns(_ runs: [CoreRoutineRun], routines: [CoreRoutine]) {
         recentRuns = (runs + recentRuns).prefix(50).map { $0 }
         for run in runs {
             let routine = routines.first(where: { $0.id == run.routineId })
+            // A custom routine set not to notify posts nothing; its result is in the Routines inbox and a draft in Pending Approvals.
+            if routine?.custom?.notify == false { continue }
             // A run that landed in `pending_approval` and whose routine does NOT have
             // `autoApproveWriteActions` set will sit untouched in Pending Approvals
             // (`executeIfAutoApproved` below skips it) -- the user hasn't approved
@@ -361,6 +413,11 @@ final class RoutineScheduler: ObservableObject {
             return nil
         case .undecodable:
             log.error("executeWriteAction: couldn't decode pending action JSON for run \(runId); finalized as failed")
+            await refreshPendingApprovals(store: store)
+            return nil
+        case .refused, .handedOff:
+            // Core finalized the run itself and nothing goes to a connector: a custom routine's action that is not an
+            // email draft (refused), or an email draft the person opened in Gmail (handed off).
             await refreshPendingApprovals(store: store)
             return nil
         case let .planned(p):

@@ -17,8 +17,10 @@ use crate::capture::events::{self, SystemEvent};
 use crate::capture::exclusions::{ExcludeReason, Exclusions};
 use crate::capture::schedule::{is_chromium_host, Cadence, ChangeFilter, OcrLimiter, Reason, Scheduler, WindowKey};
 use crate::capture::session_gate::{idle_duration, timed_pause_active, PauseReason, SessionGate};
+use crate::capture::sites;
 use crate::capture::{app_id, merge, ocr, policy, uia, window};
 use crate::error::CommandError;
+use crate::settings::SettingsFile;
 use crate::store_actor::StoreHandle;
 
 /// What Settings shows about capture.
@@ -134,6 +136,7 @@ pub fn start(
     enabled: bool,
     resume_at_unix_ms: Option<i64>,
     user_exclusions: Vec<String>,
+    settings: Arc<Mutex<SettingsFile>>,
 ) -> Result<CaptureHandle, String> {
     let (tx, rx) = mpsc::channel::<Msg>();
     let status = Arc::new(Mutex::new(CaptureStatus { enabled, running: true, resume_at_unix_ms, ..Default::default() }));
@@ -146,7 +149,7 @@ pub fn start(
         .name("whimbrel-capture".into())
         .spawn(move || {
             crate::meetings::perf::background_thread();
-            let mut service = match Service::new(store, device_id, enabled, resume_at_unix_ms, user_exclusions, loop_status.clone()) {
+            let mut service = match Service::new(store, device_id, enabled, resume_at_unix_ms, user_exclusions, settings, loop_status.clone()) {
                 Ok(s) => s,
                 Err(e) => {
                     let mut st = loop_status.lock().unwrap();
@@ -172,6 +175,8 @@ struct Service {
     /// The end of a timed pause (unix ms). While it is ahead, nothing is read; `enabled` is untouched.
     resume_at_ms: Option<i64>,
     exclusions: Exclusions,
+    /// Read for the sites never captured at each read, so a list changed here or pulled from the Mac applies at once.
+    settings: Arc<Mutex<SettingsFile>>,
     status: Arc<Mutex<CaptureStatus>>,
     uia: uia::Uia,
     ocr: Option<ocr::Ocr>,
@@ -193,6 +198,7 @@ impl Service {
         enabled: bool,
         resume_at_ms: Option<i64>,
         user_exclusions: Vec<String>,
+        settings: Arc<Mutex<SettingsFile>>,
         status: Arc<Mutex<CaptureStatus>>,
     ) -> Result<Self, String> {
         let cadence = Cadence::default();
@@ -202,6 +208,7 @@ impl Service {
             enabled,
             resume_at_ms,
             exclusions: Exclusions { user: user_exclusions },
+            settings,
             status,
             uia: uia::Uia::new().map_err(|e| format!("UI Automation: {e}"))?,
             ocr: None,
@@ -300,8 +307,25 @@ impl Service {
             return;
         }
 
+        // Sites never captured: a browser page on a listed site, or a browser whose address can't be read while the
+        // list has entries, has no text read, no OCR and nothing saved. The address is never logged or stored.
+        let domains = self.settings.lock().unwrap().excluded_domains();
+        let browser = policy::is_browser(&w.exe);
+        let site_skips = |addresses: &[String]| sites::check(browser, &domains, addresses).skips();
+        if sites::needs_address(browser, &domains) && site_skips(&self.uia.page_addresses(w.hwnd)) {
+            self.status.lock().unwrap().excluded += 1;
+            return;
+        }
+
         let pattern = self.uia.extract(w.hwnd, uia::Strategy::TextPattern);
         let walk = self.uia.extract(w.hwnd, uia::Strategy::CachedWalk);
+        // Again from what was just read: the tab may have changed since the first look. When the reads saw no page
+        // address, the first look's answer stands.
+        let read_addresses: Vec<String> = [&pattern, &walk].iter().filter_map(|r| r.as_ref().ok()).flat_map(|e| e.page_urls.iter().cloned()).collect();
+        if sites::needs_address(browser, &domains) && !read_addresses.is_empty() && site_skips(&read_addresses) {
+            self.status.lock().unwrap().excluded += 1;
+            return;
+        }
         let (text_pattern, walk_text) = (
             pattern.as_ref().map(|e| e.text.as_str()).unwrap_or(""),
             walk.as_ref().map(|e| e.text.as_str()).unwrap_or(""),
@@ -358,6 +382,11 @@ impl Service {
         }
 
         if uia::count_chars(&text) < policy::MAC_MIN_CHARS {
+            return;
+        }
+        // OCR takes a picture of the window, which may show another tab by now: look once more before saving it.
+        if source == "ocr" && sites::needs_address(browser, &domains) && site_skips(&self.uia.page_addresses(w.hwnd)) {
+            self.status.lock().unwrap().excluded += 1;
             return;
         }
         let normalized = ingest::normalize(&text);

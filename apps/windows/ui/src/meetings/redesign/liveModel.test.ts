@@ -122,12 +122,13 @@ describe("the marked moment's time is on the clock transcript lines use", () => 
 describe("the controls", () => {
   it("starting disables Pause and Mark but offers Stop, which cancels the start (meeting_record_stop)", () => {
     expect(liveControls("starting")).toEqual({ pause: "pause", pauseDisabled: true, stop: true, stopDisabled: false, markEnabled: false });
-    // A command already running still holds the buttons.
-    expect(liveControls("starting", true)).toMatchObject({ stop: true, stopDisabled: true });
+    // A command already running never holds Stop.
+    expect(liveControls("starting", true)).toMatchObject({ stop: true, stopDisabled: false });
   });
-  it("recording offers Pause, Stop and Mark; a busy command disables the buttons", () => {
+  it("recording offers Pause, Stop and Mark; a busy command holds Pause but never Stop", () => {
     expect(liveControls("recording")).toMatchObject({ pause: "pause", pauseDisabled: false, stopDisabled: false, markEnabled: true });
-    expect(liveControls("recording", true)).toMatchObject({ pauseDisabled: true, stopDisabled: true });
+    expect(liveControls("recording", true)).toMatchObject({ pauseDisabled: true, stopDisabled: false });
+    expect(liveControls("paused", true)).toMatchObject({ pauseDisabled: true, stopDisabled: false });
   });
   it("paused offers Resume and Stop, and no Mark", () => {
     expect(liveControls("paused")).toMatchObject({ pause: "resume", pauseDisabled: false, stop: true, stopDisabled: false, markEnabled: false });

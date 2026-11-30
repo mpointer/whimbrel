@@ -51,6 +51,7 @@ describe("contextLine", () => {
 describe("blockedReason", () => {
   it("explains an excluded app", () => {
     expect(blockedReason({ kind: "excluded", appName: "Mail", reason: "user" })).toBe("This app is excluded from capture.");
+    expect(blockedReason({ kind: "excluded", appName: "msedge", reason: "site" })).toBe("This site is excluded from capture.");
   });
   it("explains an unreadable window", () => {
     expect(blockedReason({ kind: "unreadable", appName: "Mail" })).toBe("I couldn't read this window.");

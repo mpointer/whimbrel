@@ -52,6 +52,7 @@ beforeEach(() => {
     set_show_screen_captures: (a: { show: boolean }) => ({ showScreenCaptures: a.show }),
     capture_settings: {
       excluded: ["chat.exe"],
+      excludedSites: ["bank.com"],
       runningApps: [
         { appId: "chat.exe", exe: "Chat.exe", title: "Chat" },
         { appId: "code.exe", exe: "code.exe", title: "Editor" },
@@ -59,6 +60,7 @@ beforeEach(() => {
       ocr: { covered: true, available: ["en-US"], profile: ["en-US"] },
     },
     set_excluded_apps: (a: { excluded: string[] }) => a.excluded,
+    set_excluded_sites: (a: { sites: string[] }) => a.sites,
   };
 });
 
@@ -70,7 +72,7 @@ describe("the Memory card", () => {
     expect(tree.has("Memory saves the text of the window you are working in, and nothing from excluded apps.")).toBe(true);
     expect(tree.has("Never captured: the lock screen")).toBe(true);
     // The counts moved to Your data.
-    expect(tree.has("Skipped (excluded apps)")).toBe(false);
+    expect(tree.has("Skipped (excluded apps and sites)")).toBe(false);
   });
 
   it("the switch calls setCaptureEnabled with the new value", async () => {
@@ -184,7 +186,7 @@ describe("the Your data card", () => {
     h.answers.ai_settings = { routing: { localOnly: false } };
     const tree = await show(() => <YourDataCard onOpenAi={() => {}} />);
     const body = tree.text();
-    const order = ["Skipped (excluded apps)", "Keep an Obsidian vault up to date", "Open AI settings", "Delete everything…"].map((w) => body.indexOf(w));
+    const order = ["Skipped (excluded apps and sites)", "Keep an Obsidian vault up to date", "Open AI settings", "Delete everything…"].map((w) => body.indexOf(w));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     for (const id of ["capture.obsidian", "capture.localOnly", "capture.delete"]) expect(tree.all((n) => n.props.id === id), id).toHaveLength(1);
@@ -210,7 +212,7 @@ describe("the Never captured card", () => {
 
   it("a second press while a save is in flight does nothing, so no app is dropped; the removal is announced", async () => {
     let release: (v: string[]) => void = () => {};
-    h.answers.capture_settings = { excluded: ["a.exe", "b.exe"], runningApps: [], ocr: { covered: true, available: ["en-US"], profile: ["en-US"] } };
+    h.answers.capture_settings = { excluded: ["a.exe", "b.exe"], excludedSites: [], runningApps: [], ocr: { covered: true, available: ["en-US"], profile: ["en-US"] } };
     h.answers.set_excluded_apps = () => new Promise<string[]>((r) => (release = r));
     const tree = await show(() => <NeverCapturedCard />);
     const removes = () => tree.all((n) => n.tag === "button" && n.props["aria-label"] !== undefined && String(n.props["aria-label"]).startsWith("Remove "));
@@ -232,9 +234,21 @@ describe("the Never captured card", () => {
     expect(text(why)).toBe("Choose an open app first, then press Exclude.");
   });
 
+  it("lists excluded sites, says where it works and that it syncs, and Remove saves the list without that site", async () => {
+    const tree = await show(() => <NeverCapturedCard />);
+    expect(tree.has("bank.com")).toBe(true);
+    expect(tree.has("Works in Edge, Chrome, Brave, Vivaldi, Opera, Arc and Firefox.")).toBe(true);
+    expect(tree.has("The list syncs with your other devices.")).toBe(true);
+    call(tree.one((n) => n.tag === "button" && n.props["aria-label"] === "Remove bank.com"), "onClick");
+    expect(cmds("set_excluded_sites")).toEqual([["set_excluded_sites", { sites: [] }]]);
+    await tree.settle();
+    expect(tree.has("No sites excluded.")).toBe(true);
+    expect(tree.has("bank.com removed from the list.")).toBe(true);
+  });
+
   it("Remove saves the list without that app; Refresh reads again", async () => {
     const tree = await show(() => <NeverCapturedCard />);
-    call(tree.button("Remove"), "onClick");
+    call(tree.one((n) => n.tag === "button" && n.props["aria-label"] === "Remove chat.exe"), "onClick");
     expect(cmds("set_excluded_apps")).toEqual([["set_excluded_apps", { excluded: [] }]]);
     await tree.settle();
     expect(tree.has("No apps excluded.")).toBe(true);
@@ -245,7 +259,7 @@ describe("the Never captured card", () => {
   it("says the OCR languages, or an alert when a language pack is missing", async () => {
     let tree = await show(() => <NeverCapturedCard />);
     expect(tree.has("OCR languages on this PC: en-US.")).toBe(true);
-    h.answers.capture_settings = { excluded: [], runningApps: [], ocr: { covered: false, available: ["en-US"], profile: ["fr-FR"] } };
+    h.answers.capture_settings = { excluded: [], excludedSites: [], runningApps: [], ocr: { covered: false, available: ["en-US"], profile: ["fr-FR"] } };
     tree = await show(() => <NeverCapturedCard />);
     expect(tree.one((n) => n.props.role === "alert" && String(n.children.length) !== "0" && n.tag === "p" && n.props.className === "w-setting-desc").tag).toBe("p");
     expect(tree.has("no OCR language pack for fr-FR")).toBe(true);

@@ -132,6 +132,8 @@ enum Kind {
     Flag(bool),
     /// Whole days, at least 1, with the default when unset.
     Days(u32),
+    /// Sites never captured: a JSON array of domains, sorted, as the Mac's `CaptureExclusions` encodes it.
+    Domains,
 }
 
 /// Routing, retention, the prompts and the routines host: the flat keys this PC syncs.
@@ -156,6 +158,7 @@ fn flat_keys() -> Vec<(String, Kind)> {
         (keys::RETENTION_MEETING_FOREVER, Kind::Flag(false)),
         (keys::SUMMARY_CUSTOM_PROMPT, Kind::Text),
         (keys::ROUTINES_PRIMARY_DEVICE, Kind::Text),
+        (keys::EXCLUDED_DOMAINS, Kind::Domains),
     ]
     .into_iter()
     .map(|(k, kind)| (k.to_string(), kind))
@@ -202,6 +205,7 @@ fn encode_flat(file: &SettingsFile, routing: &RoutingSettings, key: &str, kind: 
         Kind::Cap => file.get::<i64>(key).map(|c| c.to_string()).unwrap_or_default(),
         Kind::Flag(default) => flag(file.get::<bool>(key).unwrap_or(default)),
         Kind::Days(default) => file.get::<u32>(key).filter(|d| *d > 0).unwrap_or(default).to_string(),
+        Kind::Domains => serde_json::to_string(&file.excluded_domains()).unwrap_or_else(|_| "[]".into()),
     }
 }
 
@@ -226,6 +230,12 @@ fn apply_flat(file: &mut SettingsFile, key: &str, kind: Kind, value: &str) -> bo
         Kind::Days(_) => match text.parse::<u32>() {
             Ok(d) if d >= 1 => file.set(key, Some(d)),
             _ => return false,
+        },
+        // The Mac drops entries that are not domains and keeps the rest; so does this PC. Text that is not a JSON
+        // list of strings is refused.
+        Kind::Domains => match serde_json::from_str::<Vec<String>>(text) {
+            Ok(domains) => file.set_excluded_domains(&domains),
+            Err(_) => return false,
         },
     }
     true
@@ -1013,6 +1023,34 @@ mod tests {
             assert_eq!(apply_pulled(&mut f, &delta), 0, "{value:.40} should be refused");
             assert_eq!(f.stamp_of(keys::PROFILE_FACTS), 0, "a refused value isn't stamped");
         }
+    }
+
+    #[test]
+    fn excluded_sites_sync_with_the_mac_as_a_sorted_json_list() {
+        let (_d, mut f) = file();
+        assert_eq!(encoded(&f).get(keys::EXCLUDED_DOMAINS).map(String::as_str), Some("[]"));
+        // The Mac's encoding: `JSONEncoder` over the sorted set.
+        let delta = HashMap::from([(keys::EXCLUDED_DOMAINS.to_string(), remote(r#"["bank.com","Mail.Example.com/x","nope"]"#, 9))]);
+        assert_eq!(apply_pulled(&mut f, &delta), 1);
+        assert_eq!(f.excluded_domains(), vec!["bank.com".to_string(), "mail.example.com".to_string()], "normalized, not-a-domain dropped");
+        assert_eq!(encoded(&f).get(keys::EXCLUDED_DOMAINS).map(String::as_str), Some(r#"["bank.com","mail.example.com"]"#));
+        assert_eq!(f.stamp_of(keys::EXCLUDED_DOMAINS), 9);
+        // An empty list from the Mac empties this PC's.
+        let delta = HashMap::from([(keys::EXCLUDED_DOMAINS.to_string(), remote("[]", 10))]);
+        assert_eq!(apply_pulled(&mut f, &delta), 1);
+        assert!(f.excluded_domains().is_empty());
+        // Text that is not a JSON list is refused and not stamped.
+        let delta = HashMap::from([(keys::EXCLUDED_DOMAINS.to_string(), remote("bank.com", 11))]);
+        assert_eq!(apply_pulled(&mut f, &delta), 0);
+        assert_eq!(f.stamp_of(keys::EXCLUDED_DOMAINS), 10);
+    }
+
+    #[test]
+    fn an_edit_here_to_the_excluded_sites_is_stamped() {
+        let (_d, mut f) = file();
+        edit(&mut f, |f| f.set_excluded_domains(&["bank.com".to_string()]));
+        assert!(f.stamp_of(keys::EXCLUDED_DOMAINS) > 0);
+        assert!(synced_keys().iter().any(|k| k == keys::EXCLUDED_DOMAINS), "the list syncs, unlike excluded apps");
     }
 
     #[test]

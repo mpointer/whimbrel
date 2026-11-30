@@ -29,6 +29,13 @@ pub enum ActionView {
         subject: String,
         body: String,
     },
+    /// A custom routine's email draft. Nothing reaches Gmail from Whimbrel: the card opens Gmail's compose
+    /// window filled in, and the person sends it themselves (Mike, 2026-11-30).
+    EmailDraft {
+        to: String,
+        subject: String,
+        body: String,
+    },
 }
 
 impl From<&WriteActionPayload> for ActionView {
@@ -38,19 +45,18 @@ impl From<&WriteActionPayload> for ActionView {
                 ActionView::CreateCalendarEvent { title: title.clone(), start_unix_ms: *start_unix_ms, end_unix_ms: *end_unix_ms }
             }
             WriteActionPayload::SendEmail { to, subject, body } => ActionView::SendEmail { to: to.clone(), subject: subject.clone(), body: body.clone() },
-            // Never reached: `pending` leaves a Gmail draft out of the cards until the screens for custom
-            // routines ship (custom routines design, PR 2 of 2), which give it a card of its own that says
-            // it is saved and not sent.
-            WriteActionPayload::CreateGmailDraft { to, subject, body } => ActionView::SendEmail { to: to.clone(), subject: subject.clone(), body: body.clone() },
+            WriteActionPayload::CreateGmailDraft { to, subject, body } => ActionView::EmailDraft { to: to.clone(), subject: subject.clone(), body: body.clone() },
         }
     }
 }
 
-/// The connector directory a payload is carried out by.
-fn connector_of(p: &WriteActionPayload) -> &'static str {
+/// The connector directory a payload is carried out by. `None` for an email draft, which no connector
+/// carries out: the person takes it to Gmail.
+fn connector_of(p: &WriteActionPayload) -> Option<&'static str> {
     match p {
-        WriteActionPayload::CreateCalendarEvent { .. } => "google-calendar",
-        WriteActionPayload::SendEmail { .. } | WriteActionPayload::CreateGmailDraft { .. } => "gmail",
+        WriteActionPayload::CreateCalendarEvent { .. } => Some("google-calendar"),
+        WriteActionPayload::SendEmail { .. } => Some("gmail"),
+        WriteActionPayload::CreateGmailDraft { .. } => None,
     }
 }
 
@@ -94,16 +100,6 @@ fn blocked_reason(connector: &str) -> String {
 /// Everything waiting for approval, oldest first.
 pub fn pending(store: &Store) -> Result<Vec<ApprovalView>, CommandError> {
     let mut runs = store.pending_routine_runs().map_err(store_error)?;
-    // A custom routine's Gmail draft waits for its own card (custom routines design, PR 2 of 2); until then it
-    // is not shown here as an email to send.
-    runs.retain(|run| {
-        !store
-            .pending_action_for_run(run.id)
-            .ok()
-            .flatten()
-            .and_then(|json| serde_json::from_str::<WriteActionPayload>(&json).ok())
-            .is_some_and(|p| matches!(p, WriteActionPayload::CreateGmailDraft { .. }))
-    });
     runs.sort_by_key(|r| r.ran_at_unix_ms);
     runs.into_iter()
         .map(|run| {
@@ -111,7 +107,7 @@ pub fn pending(store: &Store) -> Result<Vec<ApprovalView>, CommandError> {
                 .pending_action_for_run(run.id)
                 .map_err(store_error)?
                 .and_then(|json| serde_json::from_str::<WriteActionPayload>(&json).ok());
-            let connector = payload.as_ref().map(connector_of);
+            let connector = payload.as_ref().and_then(connector_of);
             let (accounts, account) = match connector {
                 Some(c) => {
                     let list = api::connectors::accounts::list(store, write::registry_id(c)).map_err(store_error)?;
@@ -128,7 +124,7 @@ pub fn pending(store: &Store) -> Result<Vec<ApprovalView>, CommandError> {
                 run_id: run.id,
                 routine_name: run.routine_name,
                 ran_at_unix_ms: run.ran_at_unix_ms,
-                summary: run.output_summary,
+                summary: crate::commands::routines::core_line(&run.output_summary),
                 action: payload.as_ref().map(ActionView::from),
                 accounts,
                 account,
@@ -187,6 +183,51 @@ pub async fn approval_approve(app: AppHandle, run_id: i64, account: Option<Strin
         let connectors = write::Real::new(state.secrets.clone(), state.paths.root.clone());
         let lang = state.settings.lock().unwrap().routing().output_language;
         let executed = write::execute(&store, run_id, account.as_deref(), &lang, &connectors as &dyn Connectors)?;
+        let approvals = store.call_blocking(|s| pending(s))??;
+        Ok(ApproveResult { approvals, message: message_for(&executed) })
+    })
+    .await
+    .map_err(|e| CommandError::store(tr("The approval failed: {error}", &[("error", &e.to_string())])))?
+}
+
+/// Gmail's compose window in the browser, filled in with a custom routine's email draft. Built here from the
+/// stored draft, never from the screen, so only this one kind of page is ever opened.
+pub fn gmail_compose_url(to: &str, subject: &str, body: &str) -> String {
+    // Percent-encodes every byte but the unreserved ones (RFC 3986), so a space is %20 and `&` cannot end a field.
+    let q = |v: &str| {
+        v.bytes()
+            .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+            .collect::<String>()
+    };
+    format!("https://mail.google.com/mail/?view=cm&fs=1&to={}&su={}&body={}", q(to), q(subject), q(body))
+}
+
+/// The draft a pending run holds, when it is an email draft.
+fn email_draft(store: &Store, run_id: i64) -> Result<Option<(String, String, String)>, CommandError> {
+    Ok(store
+        .pending_action_for_run(run_id)
+        .map_err(store_error)?
+        .and_then(|json| serde_json::from_str::<WriteActionPayload>(&json).ok())
+        .and_then(|p| match p {
+            WriteActionPayload::CreateGmailDraft { to, subject, body } => Some((to, subject, body)),
+            _ => None,
+        }))
+}
+
+/// Open in Gmail: opens the browser's Gmail compose window with the draft, then marks the run done (core hands
+/// it off: no connector, no token, nothing sent). The person sends it from Gmail.
+#[tauri::command]
+pub async fn approval_open_in_gmail(app: AppHandle, run_id: i64) -> Result<ApproveResult, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let store = state.store()?.clone();
+        let Some((to, subject, body)) = store.call_blocking(move |s| email_draft(s, run_id))?? else {
+            return Ok(ApproveResult { approvals: store.call_blocking(|s| pending(s))??, message: Some(tr("That was already handled.", &[])) });
+        };
+        crate::syncing::controller::open_in_browser(&gmail_compose_url(&to, &subject, &body)).map_err(CommandError::invalid_input)?;
+        let connectors = write::Real::new(state.secrets.clone(), state.paths.root.clone());
+        let lang = state.settings.lock().unwrap().routing().output_language;
+        let executed = write::execute(&store, run_id, None, &lang, &connectors as &dyn Connectors)?;
         let approvals = store.call_blocking(|s| pending(s))??;
         Ok(ApproveResult { approvals, message: message_for(&executed) })
     })
@@ -299,5 +340,62 @@ mod tests {
         assert!(message_for(&Executed::Unreadable).unwrap().contains("marked as failed"));
         assert_eq!(message_for(&Executed::Done { finalized: true, message: None }), None, "success says nothing; the item just leaves the list");
         assert_eq!(message_for(&Executed::Done { finalized: false, message: Some("still pending".into()) }).as_deref(), Some("still pending"));
+    }
+
+    #[test]
+    fn a_custom_routine_email_draft_is_its_own_card_that_needs_no_gmail_account() {
+        let s = store();
+        let payload = serde_json::to_string(&WriteActionPayload::CreateGmailDraft {
+            to: "ana@example.com".into(),
+            subject: "The deck".into(),
+            body: "Here it is.".into(),
+        })
+        .unwrap();
+        let routine = s
+            .insert_custom_routine(&memory::custom_routine::CustomRoutineInput {
+                name: "Follow-ups".into(),
+                instructions: "Draft a follow-up.".into(),
+                cadence: memory::custom_routine::CustomCadence::AfterMeeting,
+                schedule_hhmm: "00:00".into(),
+                sources: None,
+                window: Default::default(),
+                notify: true,
+                propose_gmail_draft: true,
+                enabled: true,
+            })
+            .unwrap();
+        s.insert_pending_routine_run(&NewPendingRoutineRun {
+            routine_id: routine,
+            ran_at_unix_ms: 10,
+            output_summary: "Drafted an email \"The deck\" to ana@example.com. Open it in Gmail to send it yourself.".into(),
+            pending_action_json: payload,
+        })
+        .unwrap();
+        let shown = pending(&s).unwrap();
+        assert_eq!(shown.len(), 1, "no longer held back");
+        let a = &shown[0];
+        assert_eq!(a.action, Some(ActionView::EmailDraft { to: "ana@example.com".into(), subject: "The deck".into(), body: "Here it is.".into() }));
+        assert!(a.accounts.is_empty() && a.account.is_none());
+        assert_eq!(a.blocked, None, "opening it in Gmail needs no connected account");
+        assert_eq!(a.summary, "Drafted an email \"The deck\" to ana@example.com. Open it in Gmail to send it yourself.");
+    }
+
+    #[test]
+    fn the_gmail_compose_link_carries_the_draft_encoded() {
+        let url = gmail_compose_url("Ana <ana@example.com>", "Re: the deck & notes", "Line one\nLine two?");
+        assert_eq!(
+            url,
+            "https://mail.google.com/mail/?view=cm&fs=1&to=Ana%20%3Cana%40example.com%3E&su=Re%3A%20the%20deck%20%26%20notes&body=Line%20one%0ALine%20two%3F"
+        );
+    }
+
+    #[test]
+    fn only_an_email_draft_can_be_opened_in_gmail() {
+        let s = store();
+        let calendar = draft(&s, RoutineTemplate::FocusTime, "Focus Time", 10, &focus());
+        assert_eq!(email_draft(&s, calendar).unwrap(), None);
+        let mail = serde_json::to_string(&WriteActionPayload::CreateGmailDraft { to: "a@b.c".into(), subject: "S".into(), body: "B".into() }).unwrap();
+        let run = draft(&s, RoutineTemplate::EodRecap, "Mine", 20, &mail);
+        assert_eq!(email_draft(&s, run).unwrap(), Some(("a@b.c".into(), "S".into(), "B".into())));
     }
 }

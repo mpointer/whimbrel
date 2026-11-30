@@ -139,6 +139,23 @@ fn top_people(conn: &Connection, topic_id: i64) -> rusqlite::Result<Vec<String>>
     rows
 }
 
+/// The `summaries` query; `one` limits it to the topic `?1`. One topic is looked up by its key:
+/// `(?1 IS NULL OR t.id = ?1)` cannot use the key, so asking for one topic used to count every
+/// topic's members and keep one row (the vault export asks once per topic).
+fn summaries_sql(one: bool) -> String {
+    let filter = if one { "t.id = ?1" } else { "?1 IS NULL" };
+    format!(
+        "SELECT t.id, t.name, t.status_line, COUNT(s.id), COALESCE(MAX(s.ts_unix_ms), 0) AS last \
+         FROM topic t \
+           LEFT JOIN topic_member m ON m.topic_id = t.id AND m.origin != 'removed' \
+           LEFT JOIN topic_source s ON s.id = m.source_id AND {} \
+         WHERE t.merged_into IS NULL AND {filter} AND t.id NOT IN (SELECT topic_id FROM topic_seed WHERE deleted = 1) \
+         GROUP BY t.id HAVING COUNT(s.id) >= ?2 AND last >= ?3 \
+         ORDER BY last DESC, t.id DESC LIMIT ?4",
+        source_not_removed("s")
+    )
+}
+
 /// Live topics with their non-removed member counts. `id` limits to one topic;
 /// `min_members`/`since` are the list filters.
 fn summaries(
@@ -148,16 +165,7 @@ fn summaries(
     since: i64,
     limit: usize,
 ) -> rusqlite::Result<Vec<TopicSummary>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT t.id, t.name, t.status_line, COUNT(s.id), COALESCE(MAX(s.ts_unix_ms), 0) AS last \
-         FROM topic t \
-           LEFT JOIN topic_member m ON m.topic_id = t.id AND m.origin != 'removed' \
-           LEFT JOIN topic_source s ON s.id = m.source_id AND {} \
-         WHERE t.merged_into IS NULL AND (?1 IS NULL OR t.id = ?1) AND t.id NOT IN (SELECT topic_id FROM topic_seed WHERE deleted = 1) \
-         GROUP BY t.id HAVING COUNT(s.id) >= ?2 AND last >= ?3 \
-         ORDER BY last DESC, t.id DESC LIMIT ?4",
-        source_not_removed("s")
-    ))?;
+    let mut stmt = conn.prepare(&summaries_sql(id.is_some()))?;
     let rows: Vec<TopicSummary> = stmt
         .query_map(params![id, min_members, since, limit as i64], |r| {
             Ok(TopicSummary {
@@ -287,19 +295,18 @@ pub(crate) fn upcoming_events(conn: &Connection, now: i64) -> rusqlite::Result<V
     Ok(out)
 }
 
-/// Earliest future calendar event of the topic. An event named for topics (its series'
-/// primary topic, else the seed topics its title names) matches only those; any other
-/// matches when its attendees include a person the topic knows: by entity mention when the
-/// event is indexed, else by attendee address against the topic's `email:` person keys.
-pub(crate) fn next_event(
-    conn: &Connection,
-    topic_id: i64,
-    now: i64,
-) -> rusqlite::Result<Option<TopicMember>> {
-    next_event_in(conn, topic_id, &upcoming_events(conn, now)?)
+/// The coming calendar events as of one moment, read once (`Store::upcoming_events_at`) and
+/// shared by every topic a pass reads, since each topic's next meeting is matched against
+/// the same events.
+pub struct UpcomingEvents {
+    pub(crate) events: Vec<UpcomingEvent>,
 }
 
-/// `next_event` over events already read with `upcoming_events`.
+/// Earliest future calendar event of the topic, among `events` (read with `upcoming_events`).
+/// An event named for topics (its series' primary topic, else the seed topics its title
+/// names) matches only those; any other matches when its attendees include a person the
+/// topic knows: by entity mention when the event is indexed, else by attendee address
+/// against the topic's `email:` person keys.
 pub(crate) fn next_event_in(
     conn: &Connection,
     topic_id: i64,
@@ -360,7 +367,7 @@ fn card(
     conn: &Connection,
     topic_id: i64,
     members: &[TopicMember],
-    now: i64,
+    events: &[UpcomingEvent],
 ) -> rusqlite::Result<LeftOff> {
     // `members` is newest first, so the first of a kind is the latest.
     let last = |kind: &str| members.iter().find(|m| m.kind == kind).cloned();
@@ -384,7 +391,7 @@ fn card(
         last_meeting: last("meeting"),
         last_episode: last("episode"),
         open_action_items,
-        next_event: next_event(conn, topic_id, now)?,
+        next_event: next_event_in(conn, topic_id, events)?,
     })
 }
 
@@ -633,6 +640,26 @@ impl Store {
         id: i64,
         now: i64,
     ) -> rusqlite::Result<Option<TopicDetail>> {
+        self.topic_detail_with_events(id, &self.upcoming_events_at(now)?)
+    }
+
+    /// The coming calendar events after `now`, for a pass over many topics: hand them to
+    /// [`topic_detail_with_events`](Self::topic_detail_with_events) and
+    /// [`topic_page_with_upcoming`](Self::topic_page_with_upcoming) instead of letting each
+    /// topic read them again.
+    pub fn upcoming_events_at(&self, now: i64) -> rusqlite::Result<UpcomingEvents> {
+        Ok(UpcomingEvents {
+            events: upcoming_events(&self.conn, now)?,
+        })
+    }
+
+    /// [`topic_detail`](Self::topic_detail), its next meeting matched against `events`
+    /// (read with [`upcoming_events_at`](Self::upcoming_events_at)).
+    pub fn topic_detail_with_events(
+        &self,
+        id: i64,
+        events: &UpcomingEvents,
+    ) -> rusqlite::Result<Option<TopicDetail>> {
         let id = self
             .conn
             .query_row(
@@ -646,7 +673,7 @@ impl Store {
             return Ok(None);
         };
         let members = members(&self.conn, id)?;
-        let card = card(&self.conn, id, &members, now)?;
+        let card = card(&self.conn, id, &members, &events.events)?;
         Ok(Some(TopicDetail {
             summary,
             card,
@@ -889,6 +916,65 @@ mod tests {
         ev(NOW + 3 * DAY, "1:1", "ann@acme.com");
         let ne = s.topic_detail_at(t, NOW).unwrap().unwrap().card.next_event;
         assert_eq!(ne.unwrap().ref_id, Some(qbr));
+    }
+
+    #[test]
+    fn one_topic_summary_is_looked_up_by_its_key() {
+        let s = Store::open_in_memory().unwrap();
+        let plan = |one: bool| -> String {
+            let mut stmt = s
+                .conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {}", summaries_sql(one)))
+                .unwrap();
+            stmt.query_map(params![Some(1i64), 0, i64::MIN, 1], |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let one = plan(true);
+        assert!(one.contains("SEARCH t USING INTEGER PRIMARY KEY"), "{one}");
+        assert!(!one.lines().any(|l| l.trim() == "SCAN t"), "{one}");
+        // And it still finds exactly that topic.
+        let a = topic(&s, "a");
+        let b = topic(&s, "b");
+        for id in [a, b] {
+            let got = summaries(&s.conn, Some(id), 0, i64::MIN, 1).unwrap();
+            assert_eq!(got.iter().map(|t| t.id).collect::<Vec<_>>(), vec![id]);
+        }
+    }
+
+    #[test]
+    fn events_read_once_give_each_topic_its_own_next_event() {
+        // A pass over many topics (the vault export) reads the coming events once and hands
+        // them to every topic: each must get the next event a single read would give it.
+        let s = Store::open_in_memory().unwrap();
+        let t = s.create_seed_topic("Maximus", &[], None).unwrap().topic_id;
+        let beta = s.create_seed_topic("Beta", &[], None).unwrap().topic_id;
+        let none = s.create_seed_topic("Gamma", &[], None).unwrap().topic_id;
+        let ev = |ts: i64, title: &str| {
+            sql(&s, "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id) VALUES ('d','calendar_event','google_calendar',?1,'[]',?2,'',?1)", params![ts, title])
+        };
+        let beta_sync = ev(NOW + DAY, "Beta sync");
+        let qbr = ev(NOW + 2 * DAY, "Maximus QBR");
+        let events = s.upcoming_events_at(NOW).unwrap();
+        for (id, want) in [(t, Some(qbr)), (beta, Some(beta_sync)), (none, None)] {
+            let shared = s.topic_detail_with_events(id, &events).unwrap().unwrap();
+            let alone = s.topic_detail_at(id, NOW).unwrap().unwrap();
+            assert_eq!(shared.card.next_event.as_ref().and_then(|e| e.ref_id), want);
+            assert_eq!(
+                alone.card.next_event.as_ref().and_then(|e| e.ref_id),
+                want
+            );
+            let page = |e: &UpcomingEvents| {
+                s.topic_page_with_upcoming(id, NOW, e)
+                    .unwrap()
+                    .unwrap()
+                    .next_meeting
+                    .map(|n| n.title)
+            };
+            assert_eq!(page(&events), s.topic_page(id, NOW).unwrap().unwrap().next_meeting.map(|n| n.title));
+        }
     }
 
     #[test]
