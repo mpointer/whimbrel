@@ -1,0 +1,466 @@
+.gitattributes
+  h_1aceea5c25c3b9 7-8
+.github/workflows/mac-proof.yml
+  h_1aceea5c25c3b9 1-265
+.github/workflows/quick-checks.yml
+  h_1aceea5c25c3b9 38,50-57,59,71-76
+.github/workflows/release-integrity.yml
+  h_1aceea5c25c3b9 100-101,104-106,146,243
+.github/workflows/rust-tests.yml
+  h_1aceea5c25c3b9 38-40,76,86,119,121,135,137,230-265
+CHANGELOG.md
+  h_1aceea5c25c3b9 7-28,39,41
+CONTRIBUTING.md
+  h_1aceea5c25c3b9 33-39
+VERSION
+  h_1aceea5c25c3b9 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  h_1aceea5c25c3b9 214,337,994,1053,1252,1341,2328,2444,2613,2813
+apps/macos/Whimbrel/AppState.swift
+  h_1aceea5c25c3b9 468-470,474,479-482,484-485,488-490,496-499,501-512,1262-1265,1267
+apps/macos/Whimbrel/Capture/GoogleCalendarPollingService.swift
+  h_1aceea5c25c3b9 23-25,39-43,78,92,108,137,146,162
+apps/macos/Whimbrel/Localizable.xcstrings
+  h_1aceea5c25c3b9 14068
+apps/macos/Whimbrel/Support/AskRunner.swift
+  h_1aceea5c25c3b9 61-64,236-238,265,267,296-297,299,301,304-306,582,589,603,634,648-650,653,711,718,733,735,801
+apps/macos/Whimbrel/Support/AudioConversion.swift
+  h_1aceea5c25c3b9 57-68
+apps/macos/Whimbrel/Support/CoreBridge.swift
+  h_1aceea5c25c3b9 896-897,904,911-932,1115-1116,1129,1132,1147,1149,1152,1157-1176,5202-5213,5525,5527-5528,5532-5534,5968-5980,6018-6027
+apps/macos/Whimbrel/Support/KeychainAccess.swift
+  h_1aceea5c25c3b9 18,23-27
+apps/macos/Whimbrel/Support/ProofMode.swift
+  h_1aceea5c25c3b9 1-575
+apps/macos/Whimbrel/Support/SpikePaths.swift
+  h_1aceea5c25c3b9 15-23
+apps/macos/Whimbrel/Support/TranscriptionEngine.swift
+  h_1aceea5c25c3b9 43-45,51-56,102-108,149-153
+apps/macos/Whimbrel/Support/TranscriptionService.swift
+  h_1aceea5c25c3b9 109,113,178-205,216-218,228,237-251,287-289,296
+apps/macos/Whimbrel/UI/MeetingAskBar.swift
+  h_1aceea5c25c3b9 389
+apps/macos/Whimbrel/UI/MeetingsListView.swift
+  h_1aceea5c25c3b9 5,202-206,215-220
+apps/macos/Whimbrel/UI/Redesign/AskAnswerRedesign.swift
+  h_1aceea5c25c3b9 6-7,123,207,209
+apps/macos/Whimbrel/UI/Redesign/ConversationRedesign.swift
+  h_1aceea5c25c3b9 730-731,734-735,738-740,774-775
+apps/macos/Whimbrel/UI/Redesign/FindController.swift
+  h_1aceea5c25c3b9 6-7,18,26-27,41,66,77,95,99,101
+apps/macos/Whimbrel/UI/Redesign/FindRedesign.swift
+  h_1aceea5c25c3b9 7,26-27,72,359
+apps/macos/Whimbrel/UI/Redesign/LibraryRedesign.swift
+  h_1aceea5c25c3b9 87,114,144-145,211,213,235-237,244,254,273,276,300-326,328-329,332,336,338,342-345,351-352,354,356,360,362,364,368,371,373,375,377-379,385-387,391-393
+apps/macos/Whimbrel/UI/WhimbrelShellView.swift
+  h_1aceea5c25c3b9 32,38-42,125-131
+apps/macos/Whimbrel/UI/WhimbrelUIStrings.swift
+  h_1aceea5c25c3b9 310
+apps/macos/Whimbrel/WhimbrelApp.swift
+  h_1aceea5c25c3b9 11-14,71-73
+apps/macos/WhimbrelTests/CalendarSyncHorizonTests.swift
+  h_1aceea5c25c3b9 243-250,257-269,274-279,285,320,325,328-329,332
+apps/macos/WhimbrelTests/FindRedesignTests.swift
+  h_1aceea5c25c3b9 5,101,199,201-202,251,254,305-307
+apps/macos/WhimbrelTests/OneMainAskTests.swift
+  h_1aceea5c25c3b9 48-50
+apps/macos/WhimbrelTests/ProofModeTests.swift
+  h_1aceea5c25c3b9 1,5-9,12-15,18-21,24-50,53
+apps/macos/WhimbrelTests/RedesignHomeAdapterTests.swift
+  h_1aceea5c25c3b9 203,254-256
+apps/macos/WhimbrelTests/SystemActivityTests.swift
+  h_1aceea5c25c3b9 1,164-212
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/AskRules.swift
+  h_1aceea5c25c3b9 3
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/FindLibrary.swift
+  h_1aceea5c25c3b9 144
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/FindModel.swift
+  h_1aceea5c25c3b9 5-6,8,50,53,81,135,248
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/FindViews.swift
+  h_1aceea5c25c3b9 3-4,34-35,43,45,47,60,76,81,123-124,155,209,218-220,229-230,237-245,256,266,268-269,304,355
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/HomeShell.swift
+  h_1aceea5c25c3b9 160-166,173,179-181,188-195,203-224,287,363
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/Surfaces.swift
+  h_1aceea5c25c3b9 98-102
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/WGallery.swift
+  h_1aceea5c25c3b9 297,956,958,963-965,1000-1002,1550,1554,1556,1560,1633-1637,1644,1711-1712,1727-1729,1761-1763,1794,1849-1859
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/WStrings.swift
+  h_1aceea5c25c3b9 218,224-225
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/FindTests.swift
+  h_1aceea5c25c3b9 43,45-55,74-78,82
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/OneMainAskTests.swift
+  h_1aceea5c25c3b9 5
+apps/macos/project.yml
+  h_1aceea5c25c3b9 222
+apps/macos/scripts/release-prepare.sh
+  h_1aceea5c25c3b9 38-40,68
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/WhimbrelApplication.kt
+  h_1aceea5c25c3b9 136
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/ask/PhoneAskCalendar.kt
+  h_1aceea5c25c3b9 1-76
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/core/CoreMemoryStore.kt
+  h_1aceea5c25c3b9 7,14,45-52,94-98
+apps/mobile/android/app/src/main/res/values/strings.xml
+  h_1aceea5c25c3b9 211
+apps/mobile/android/app/src/test/java/com/mpointer/whimbrel/mobile/ask/PhoneAskCalendarTest.kt
+  h_1aceea5c25c3b9 1-78
+apps/mobile/android/app/src/test/java/com/mpointer/whimbrel/mobile/core/CoreMemoryStoreTest.kt
+  h_1aceea5c25c3b9 95-110
+apps/mobile/android/app/src/test/java/com/mpointer/whimbrel/mobile/core/FakeSyncNative.kt
+  h_1aceea5c25c3b9 101-106
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  h_1aceea5c25c3b9 597,787
+apps/mobile/ios/Whimbrel/AskModel.swift
+  h_1aceea5c25c3b9 239-296
+apps/mobile/ios/Whimbrel/CoreMemoryStore+iOS.swift
+  h_1aceea5c25c3b9 150-151
+apps/mobile/ios/Whimbrel/Localizable.xcstrings
+  h_1aceea5c25c3b9 1416-1449
+apps/mobile/ios/WhimbrelTests/AskModelTests.swift
+  h_1aceea5c25c3b9 338-437
+apps/mobile/ios/project.yml
+  h_1aceea5c25c3b9 120
+apps/windows/package-lock.json
+  h_1aceea5c25c3b9 3,9
+apps/windows/package.json
+  h_1aceea5c25c3b9 3
+apps/windows/src-tauri/Cargo.lock
+  h_1aceea5c25c3b9 55,172,805-806,1429,1888-1893,2973,3195-3204,3433,3513,3547,3554,3559,5090,5360,5714,5937,5946,5951,6944,7456,8320-8347
+apps/windows/src-tauri/Cargo.toml
+  h_1aceea5c25c3b9 3
+apps/windows/src-tauri/src/app/mod.rs
+  h_1aceea5c25c3b9 410-412,593-594
+apps/windows/src-tauri/src/app/update.rs
+  h_1aceea5c25c3b9 302-304
+apps/windows/src-tauri/src/capture/schedule.rs
+  h_1aceea5c25c3b9 207-211,218-219,221,225,333-348,350,353-404
+apps/windows/src-tauri/src/capture/service.rs
+  h_1aceea5c25c3b9 312-315,364
+apps/windows/src-tauri/src/chat/calendar.rs
+  h_1aceea5c25c3b9 2-4,6,12,45,49-50,53-81,91-93,100-102,122-125,127,130-143,145-146,148-149,152-166,171,174,177,192-193
+apps/windows/src-tauri/src/commands/approvals.rs
+  h_1aceea5c25c3b9 41-44,53,97-106
+apps/windows/src-tauri/src/commands/routines.rs
+  h_1aceea5c25c3b9 37-40,223-225,344-453,1122
+apps/windows/src-tauri/src/commands/today.rs
+  h_1aceea5c25c3b9 418
+apps/windows/src-tauri/src/connectors/calendar.rs
+  h_1aceea5c25c3b9 21,70-78,95,97,110,115,118,134,136,231-232,259,277-281,339-341,344,375
+apps/windows/src-tauri/src/connectors/gmail.rs
+  h_1aceea5c25c3b9 123
+apps/windows/src-tauri/src/connectors/mod.rs
+  h_1aceea5c25c3b9 3-6,16
+apps/windows/src-tauri/src/connectors/node.rs
+  h_1aceea5c25c3b9 10,12,17-18,105-189,192,198-211
+apps/windows/src-tauri/src/connectors/pool.rs
+  h_1aceea5c25c3b9 1-439
+apps/windows/src-tauri/src/connectors/write.rs
+  h_1aceea5c25c3b9 203-205
+apps/windows/src-tauri/src/store_actor.rs
+  h_1aceea5c25c3b9 143-144,147-152
+apps/windows/src-tauri/src/syncing/settings.rs
+  h_1aceea5c25c3b9 887
+apps/windows/src-tauri/tauri.conf.json
+  h_1aceea5c25c3b9 4
+apps/windows/ui/e2e/audit/screens.shots.ts
+  h_1aceea5c25c3b9 1387
+apps/windows/ui/l10nSplit.ts
+  h_1aceea5c25c3b9 1-61
+apps/windows/ui/package-lock.json
+  h_1aceea5c25c3b9 3,9
+apps/windows/ui/package.json
+  h_1aceea5c25c3b9 3
+apps/windows/ui/src/App.tsx
+  h_1aceea5c25c3b9 141,160
+apps/windows/ui/src/conversations/ConversationsView.tsx
+  h_1aceea5c25c3b9 157,187,211
+apps/windows/ui/src/conversations/ExchangeView.tsx
+  h_1aceea5c25c3b9 6
+apps/windows/ui/src/conversations/conversations.css
+  h_1aceea5c25c3b9 1,5,349
+apps/windows/ui/src/l10n.test.ts
+  h_1aceea5c25c3b9 71,74-75,79,81,83
+apps/windows/ui/src/l10n.ts
+  h_1aceea5c25c3b9 8,10-11,66-70,72-74,97,113
+apps/windows/ui/src/l10n/Localizable.xcstrings
+  h_1aceea5c25c3b9 58074,58079,58085,58091,58097,58103,58108,58113,58119,58125,58131,58137,58142,58147,58153,58159,58165,58171,58176,58181,58187,58193,58199,58205-58239,66814-66847
+apps/windows/ui/src/l10nData.ts
+  h_1aceea5c25c3b9 1-58
+apps/windows/ui/src/l10nSplit.test.ts
+  h_1aceea5c25c3b9 1,3-4,6,8-72,75-79
+apps/windows/ui/src/library/redesign/AnswerCard.tsx
+  h_1aceea5c25c3b9 7,14,151-174
+apps/windows/ui/src/library/redesign/FindLibrary.tsx
+  h_1aceea5c25c3b9 16,76
+apps/windows/ui/src/library/redesign/FindPage.tsx
+  h_1aceea5c25c3b9 1-3,5,8,12-13,17,19,43,55-56,58,61,108
+apps/windows/ui/src/library/redesign/askSession.test.ts
+  h_1aceea5c25c3b9 3
+apps/windows/ui/src/library/redesign/askSession.ts
+  h_1aceea5c25c3b9 1
+apps/windows/ui/src/library/redesign/findModel.test.ts
+  h_1aceea5c25c3b9 2
+apps/windows/ui/src/library/redesign/findModel.ts
+  h_1aceea5c25c3b9 5-6
+apps/windows/ui/src/library/redesign/findStore.test.ts
+  h_1aceea5c25c3b9 13-14,44-47
+apps/windows/ui/src/library/redesign/findStore.ts
+  h_1aceea5c25c3b9 11-12,61,66,72
+apps/windows/ui/src/settings/redesign/sections/memory/bottom/wording.test.ts
+  h_1aceea5c25c3b9 140,142,146
+apps/windows/ui/src/shell/redesign/HeaderRow.tsx
+  h_1aceea5c25c3b9 5-6,14,40-41,69-70,74,80-82,84-86,88,90
+apps/windows/ui/src/shell/redesign/RedesignedShell.tsx
+  h_1aceea5c25c3b9 3,51
+apps/windows/ui/src/shell/redesign/shortcuts.test.ts
+  h_1aceea5c25c3b9 2,5,9,11,13-14,16-17
+apps/windows/ui/src/shell/redesign/shortcuts.ts
+  h_1aceea5c25c3b9 1-2,6-7,19
+apps/windows/ui/src/system/gallery/Gallery.tsx
+  h_1aceea5c25c3b9 117
+apps/windows/ui/src/tabs.ts
+  h_1aceea5c25c3b9 15-16,25
+apps/windows/ui/src/virtual-l10n.d.ts
+  h_1aceea5c25c3b9 1-8
+apps/windows/ui/tsconfig.json
+  h_1aceea5c25c3b9 16
+apps/windows/ui/vite.config.ts
+  h_1aceea5c25c3b9 3-7,12
+changelog.d/README.md
+  h_1aceea5c25c3b9 1-24
+core/Cargo.lock
+  h_1aceea5c25c3b9 55,107,277-298,679,985,1096,1159,1163,1256-1261,2013,2299,2365,2375,2413,2421,2426,2726,3359,3585,3804,3930,3939,3944,3946,3951,4017,4311,5088-5115
+core/Cargo.toml
+  h_1aceea5c25c3b9 23,28
+core/agent/src/lib.rs
+  h_1aceea5c25c3b9 24-25,46-51,93-105
+core/api/src/client_export.rs
+  h_1aceea5c25c3b9 864-900
+core/api/src/connectors/calendar.rs
+  h_1aceea5c25c3b9 127-128,144-145,204,208-292,310-315,341-346,400-414,431-432,455,461,464,496,836,976,981,987,996,1004,1015,1025,1036,1038,1047,1052,1061,1063,1068,1077,1081,1094,1102,1108,1239-1274
+core/api/src/digest.rs
+  h_1aceea5c25c3b9 35-39,56,61-62,104-143
+core/api/src/exclusion_sweep.rs
+  h_1aceea5c25c3b9 1832-1845,3131,3136,3397,4009-4114
+core/api/src/mcp_item_coverage.rs
+  h_1aceea5c25c3b9 620-624
+core/api/src/retention.rs
+  h_1aceea5c25c3b9 55-57
+core/api/src/routine_runs.rs
+  h_1aceea5c25c3b9 248-292,308-381,383-448,520-527,537,596-597,651,879-906,929-960,1667,1767-1970
+core/api/src/sync_ops/enrollment.rs
+  h_1aceea5c25c3b9 402
+core/api/src/write_action.rs
+  h_1aceea5c25c3b9 10-18,44-46,111-118,146-156,214-259
+core/api/tests/proof_seed_launch.rs
+  h_1aceea5c25c3b9 1-54
+core/backup/Cargo.toml
+  h_1aceea5c25c3b9 1-34
+core/backup/examples/measure.rs
+  h_1aceea5c25c3b9 1-57
+core/backup/src/aside.rs
+  h_1aceea5c25c3b9 1-160
+core/backup/src/crypto.rs
+  h_1aceea5c25c3b9 1-139
+core/backup/src/dedup.rs
+  h_1aceea5c25c3b9 1-170
+core/backup/src/error.rs
+  h_1aceea5c25c3b9 1-86
+core/backup/src/file.rs
+  h_1aceea5c25c3b9 1-8,10-12,14-16,18-24,26-30,32-42,45-51,54-57,60-62,65-83,86-184,187-190,193-202,206-213,216-222,225-228,231-353,356-376
+core/backup/src/keys.rs
+  h_1aceea5c25c3b9 1-50
+core/backup/src/lib.rs
+  h_1aceea5c25c3b9 1-35
+core/backup/src/manifest.rs
+  h_1aceea5c25c3b9 1-118
+core/backup/src/recovery.rs
+  h_1aceea5c25c3b9 1-196
+core/backup/src/restore.rs
+  h_1aceea5c25c3b9 1-371
+core/backup/src/retention.rs
+  h_1aceea5c25c3b9 1-3,5,7,9-70,72-77,79,82-175
+core/backup/src/rowcodec.rs
+  h_1aceea5c25c3b9 1-145
+core/backup/src/snapshot.rs
+  h_1aceea5c25c3b9 1-336
+core/backup/src/store.rs
+  h_1aceea5c25c3b9 1-50
+core/backup/src/tables.rs
+  h_1aceea5c25c3b9 1-110
+core/backup/tests/common/mod.rs
+  h_1aceea5c25c3b9 1-198
+core/backup/tests/file.rs
+  h_1aceea5c25c3b9 1-152
+core/backup/tests/kept_tables.txt
+  h_1aceea5c25c3b9 1-98
+core/backup/tests/keyed.rs
+  h_1aceea5c25c3b9 1-127
+core/backup/tests/roundtrip.rs
+  h_1aceea5c25c3b9 1-619
+core/diarize/src/lib.rs
+  h_1aceea5c25c3b9 161-180,227-228,230-239,241,243,246-247,249-254,256,269
+core/ffi/Cargo.toml
+  h_1aceea5c25c3b9 24,46-47
+core/ffi/include/whimbrel_core.h
+  h_1aceea5c25c3b9 1157-1159,1242-1265,1402-1411,1431-1433,2552-2554,2561,2956-3007
+core/ffi/src/backup_ffi.rs
+  h_1aceea5c25c3b9 1-355
+core/ffi/src/connectors_ffi.rs
+  h_1aceea5c25c3b9 43,49-54,60-62,64,306,320
+core/ffi/src/custom_routines_ffi.rs
+  h_1aceea5c25c3b9 1-139
+core/ffi/src/lib.rs
+  h_1aceea5c25c3b9 21-22,25,154-155,164-168,2021-2025,2940-2991
+core/ffi/src/speaker_names_ffi.rs
+  h_1aceea5c25c3b9 61-84
+core/ffi/tests/backup_ffi.rs
+  h_1aceea5c25c3b9 1-169
+core/ffi/tests/encrypt_migration_e2e.rs
+  h_1aceea5c25c3b9 196
+core/ingest/src/lib.rs
+  h_1aceea5c25c3b9 1,74-283,343-346,646-819
+core/llm/src/calendar_ask.rs
+  h_1aceea5c25c3b9 85-86
+core/llm/src/lib.rs
+  h_1aceea5c25c3b9 2852-2853,2855-2864,2872-2885,2892-2893,2896-2897,2920,2947-2960,2969,3072-3209,4353-4380
+core/llm/src/recap_context.rs
+  h_1aceea5c25c3b9 24,67-97,113-114,130-131,159-171,175-183,187-194,196,277-279,594-596,606,608,624,1030-1062
+core/mcp-host/src/lib.rs
+  h_1aceea5c25c3b9 29,48-49,63,107-135,219-231,233-254,256-261,263-283,287-304
+core/mcp-host/tests/fixtures/echo-server.mjs
+  h_1aceea5c25c3b9 17-29
+core/mcp-host/tests/host.rs
+  h_1aceea5c25c3b9 75-197
+core/memory/Cargo.toml
+  h_1aceea5c25c3b9 42-45
+core/memory/examples/proof_seed.rs
+  h_1aceea5c25c3b9 1-375
+core/memory/src/backup_io.rs
+  h_1aceea5c25c3b9 1-174
+core/memory/src/capture_twin_tests.rs
+  h_1aceea5c25c3b9 1-728
+core/memory/src/client_export.rs
+  h_1aceea5c25c3b9 145-146
+core/memory/src/compact_tokenizer.rs
+  h_1aceea5c25c3b9 1-43,46-88,91-92,95-96,99-110,114-120,122-149,152-162,164-165,167,169-171,173,175-209,211,214-215,218-225,228-234,236-246,248-251,253-255,258-261,263-293,295,297-314,317,321-357,359,361-364,366-370,373-379,382-400,402,406-415,418-426
+core/memory/src/custom_routine.rs
+  h_1aceea5c25c3b9 1-1211
+core/memory/src/embedding.rs
+  h_1aceea5c25c3b9 90-92,104-119,121-122,155-175,218,221,225-261,279-298,320-342,357-358,368,381-433,443-448,460-461,466-474,513-522,524-530,549-561,606-771,892-893,1203-1306
+core/memory/src/find_eval.rs
+  h_1aceea5c25c3b9 85,92
+core/memory/src/history_prune.rs
+  h_1aceea5c25c3b9 1-267
+core/memory/src/keyed.rs
+  h_1aceea5c25c3b9 489-490,511-512,537-538
+core/memory/src/lib.rs
+  h_1aceea5c25c3b9 18-19,21,29,38,56,81-82,127-129,196-207,480-489,1177-1180,1193,1206,1278-1281,1344-1347,1657-1663,1674-1677,1682-1686,1780-1794,1816-1817,1839-1840,2010-2011,2056-2075,2103-2134,2149-2187,2201-2203,2277-2283,2298-2301,2355-2356,2663,2670-2674,2684,2689,2705,2966-3040,3517-3584,3737-3741,3743-3745,3747-3768,3909,4133-4134,4370,4375-4376,4398-4432,4440,4483-4484,4494-4496,4518-4519,4528-4529,4545,4557,4565-4566,4570-4573,4583-4586,4606,4622,4625,5585-5589,5591-5596,5598-5605,5607-5615,5619-5620,5629,5631-5643,5649-5651,5656,5661,5663,5667-5673,5676-5682,5684-5687,5689-5690,5693,5696,5701,5901-5904,5911,6755-6762,10474-10477,10493-10512,10521,10526-10527,10531-10532,10536-10537,10541-10542,10545-10546,10548-10550,10559-10560,10564-10565,10568-10569,10571-10573,10576,10579,10582-10583,10586-10587,10616-10618,10620,10623,10642,10970-10980,10993-11002,11016,11022,11547-11651,12361,13273-13274,13964-13965,16625-16628,16630,16747-16756,16766-16829,16876-16879,16912-16913,16923-16925,16929-16930,16999-17001,17003,17007-17008,17070,17082,17110-17112,17114,18105,18271,18699-18730,20948,20950-20951,20963,20979-20980,20991,22063-22097,24866-24867,24953-24954
+core/memory/src/mapped_bert.rs
+  h_1aceea5c25c3b9 1-251
+core/memory/src/topics/exclusion.rs
+  h_1aceea5c25c3b9 22-24,561-562,566-577,923-927,934,950-952,954,963,2968,3035,3037,3045-3099,3142
+core/memory/src/topics/inventory.rs
+  h_1aceea5c25c3b9 159,231,263,578-580
+core/memory/src/topics/page.rs
+  h_1aceea5c25c3b9 15-16,630-632,637,649-655,682-692,709
+core/memory/src/topics/schema.rs
+  h_1aceea5c25c3b9 128-130,489-506
+core/memory/src/topics/snapshot.rs
+  h_1aceea5c25c3b9 9,216-229,294-300,736-764
+core/memory/testdata/tokenizer_corpus.jsonl
+  h_1aceea5c25c3b9 1-591
+core/memory/tests/keyed_migrate.rs
+  h_1aceea5c25c3b9 189-190,251
+core/memory/tests/proof_seed.rs
+  h_1aceea5c25c3b9 1-45
+core/routines/src/lib.rs
+  h_1aceea5c25c3b9 62-64,71-83,228,231-232,352,357-362,375,377-378,380,386,422-555,998,1012,1053,1872-2037
+core/sync-engine/Cargo.toml
+  h_1aceea5c25c3b9 33-34,36-37
+core/sync-engine/src/content.rs
+  h_1aceea5c25c3b9 26-30,75-79,528-529,569,582-585,622,628-630,894-925,1268-1277,1330,1343,2668-2678,4734-4745,4748-4750,4758,4859-4877,4928,4935-4975,5975,6069,10211,11074-11084,11092,11095,11521-11522,11664,15778-15986,16408-16732
+core/sync-engine/src/lib.rs
+  h_1aceea5c25c3b9 32-34,285-286,2128-2144
+core/sync-engine/src/outbox.rs
+  h_1aceea5c25c3b9 17,20-21,126-129,152,308,340-341,388,420,608,611,615,1394-1396,2271-2360,4720-4721,5182
+core/sync-engine/src/restore_flush.rs
+  h_1aceea5c25c3b9 1-53
+core/sync-engine/src/restore_tests.rs
+  h_1aceea5c25c3b9 1-1201
+core/sync/Cargo.toml
+  h_1aceea5c25c3b9 16
+core/sync/src/lib.rs
+  h_1aceea5c25c3b9 188-207,352-418,424,426,429,448-449,456-480,485-610
+core/transcribe/src/audio.rs
+  h_1aceea5c25c3b9 1-16,19-25,28-32,35-49,52-62,65-66,69-149,152-236
+core/transcribe/src/lib.rs
+  h_1aceea5c25c3b9 9,146,148-155
+docs/04-architecture.md
+  h_1aceea5c25c3b9 88,90
+docs/RELEASING.md
+  h_1aceea5c25c3b9 10
+mcp-servers/gmail/dist/gmail.js
+  h_1aceea5c25c3b9 338-358,360,368
+mcp-servers/gmail/dist/index.js
+  h_1aceea5c25c3b9 40-41
+mcp-servers/gmail/src/gmail.test.ts
+  h_1aceea5c25c3b9 442-460
+mcp-servers/gmail/src/gmail.ts
+  h_1aceea5c25c3b9 489,496-518,520-521,530
+mcp-servers/gmail/src/index.ts
+  h_1aceea5c25c3b9 61-62
+scripts/backup-phase0/measure.py
+  h_1aceea5c25c3b9 1-290
+scripts/changelog.py
+  h_1aceea5c25c3b9 1-139
+scripts/check-proof-debug-only.py
+  h_1aceea5c25c3b9 1-123
+scripts/mac-proof.py
+  h_1aceea5c25c3b9 1-339
+scripts/test_changelog.py
+  h_1aceea5c25c3b9 1-43
+scripts/test_check_proof_debug_only.py
+  h_1aceea5c25c3b9 1-35
+scripts/test_mac_proof.py
+  h_1aceea5c25c3b9 1-89
+server/src/index.ts
+  h_1aceea5c25c3b9 734
+server/test/index.test.ts
+  h_1aceea5c25c3b9 1696,1703
+website/README.md
+  h_1aceea5c25c3b9 49
+website/site/pages/compare/granola-alternative.html
+  h_1aceea5c25c3b9 34,54
+website/site/pages/compare/littlebird-alternative.html
+  h_1aceea5c25c3b9 34,57,61
+website/site/pages/compare/littlebird-vs-granola.html
+  h_1aceea5c25c3b9 3-4,13-15,17-19,28,39,41-43,45-48,52,77-83,87,104
+website/site/pages/de/open-source.html
+  h_1aceea5c25c3b9 15,27,34,50,56,62
+website/site/pages/de/pricing.html
+  h_1aceea5c25c3b9 45,53,60,108
+website/site/pages/es/open-source.html
+  h_1aceea5c25c3b9 15,27,34,50,56,62
+website/site/pages/es/pricing.html
+  h_1aceea5c25c3b9 45,53,60,108
+website/site/pages/fr/open-source.html
+  h_1aceea5c25c3b9 15,27,34,50,56,62
+website/site/pages/fr/pricing.html
+  h_1aceea5c25c3b9 45,53,60,108
+website/site/pages/open-source.html
+  h_1aceea5c25c3b9 8,11,29,35,41
+website/site/pages/pricing.html
+  h_1aceea5c25c3b9 24,31,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1289a13237fb7b0cce36e743a0a56f001a9112e1",
+  "prompts": {},
+  "humans": {
+    "h_1aceea5c25c3b9": {
+      "author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
