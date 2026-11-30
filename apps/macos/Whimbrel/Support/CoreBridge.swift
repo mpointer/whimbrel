@@ -893,16 +893,40 @@ struct CoreConnectorToolCall: Decodable {
 struct CoreCalendarApplyOutcome: Decodable {
     let needsFullResync: Bool
     let meetings: [QualifyingMeeting]
+    /// Every event the account holds, meeting or not (Ask's schedule answers read these).
+    let schedule: [CoreScheduleEvent]
     let cancelledCount: Int
     let deletionFailed: Bool
     let tokenSaved: Bool
 
     enum CodingKeys: String, CodingKey {
         case needsFullResync = "needs_full_resync"
-        case meetings
+        case meetings, schedule
         case cancelledCount = "cancelled_count"
         case deletionFailed = "deletion_failed"
         case tokenSaved = "token_saved"
+    }
+}
+
+/// One event on a Google calendar, meeting or not, all-day ones too (core/api::connectors::calendar's
+/// `ScheduleEvent`). Read only to answer schedule questions in Ask; never prompts or records.
+struct CoreScheduleEvent: Codable, Equatable {
+    var id: String
+    var title: String
+    var startUnixMs: Int64
+    var endUnixMs: Int64
+    var allDay: Bool
+    var attendees: [String]
+    var link: String
+    var location: String
+    var selfResponse: SelfResponse?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, attendees, link, location
+        case startUnixMs = "start_unix_ms"
+        case endUnixMs = "end_unix_ms"
+        case allDay = "all_day"
+        case selfResponse = "self_response"
     }
 }
 
@@ -1088,7 +1112,8 @@ struct CoreAskCalendar: Encodable, Equatable {
     var events: [Event]
     /// How to connect a calendar, in the user's words (core says it when none is connected).
     var connectHint: String
-    /// Some events are only the meetings (Google, synced): core then says "meetings" and never calls a time free.
+    /// Some events are only the meetings (the ones other devices synced): core then says "meetings" and never
+    /// calls a time free. False when every source sends all its events.
     var meetingsOnly: Bool
 
     struct Event: Encodable, Equatable {
@@ -1101,9 +1126,10 @@ struct CoreAskCalendar: Encodable, Equatable {
         var link: String
         /// "google" for the Google connector (Limited Use data in core), "eventkit" otherwise.
         var source: String
+        var location: String = ""
 
         enum CodingKeys: String, CodingKey {
-            case id, title, attendees, link, source
+            case id, title, attendees, link, source, location
             case startUnixMs = "start_unix_ms"
             case endUnixMs = "end_unix_ms"
             case allDay = "all_day"
@@ -1118,20 +1144,33 @@ struct CoreAskCalendar: Encodable, Equatable {
         case meetingsOnly = "meetings_only"
     }
 
-    /// `meetings` (already merged and deduped the way Today shows them) as one Ask's calendar. Events that
+    /// `events` (already merged and deduped the way Today shows them) as one Ask's calendar. Events that
     /// repeat an id and start are listed once.
-    static func make(meetings: [QualifyingMeeting], connected: Bool, meetingsOnly: Bool, from: Date, until: Date, connectHint: String) -> CoreAskCalendar {
+    static func make(events all: [Event], connected: Bool, meetingsOnly: Bool, from: Date, until: Date, connectHint: String) -> CoreAskCalendar {
         func ms(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }
         var seen = Set<String>()
-        let events = meetings.compactMap { m -> Event? in
-            guard seen.insert("\(m.id)#\(ms(m.startDate))").inserted else { return nil }
-            return Event(
-                id: m.id, title: m.title, startUnixMs: ms(m.startDate), endUnixMs: ms(m.endDate), allDay: m.isAllDay,
-                attendees: m.attendees, link: m.conferenceLink?.url.absoluteString ?? "",
-                source: m.source == .googleCalendar ? "google" : "eventkit"
-            )
-        }
+        let events = all.filter { seen.insert("\($0.id)#\($0.startUnixMs)").inserted }
         return CoreAskCalendar(connected: connected, fromUnixMs: ms(from), untilUnixMs: ms(until), events: events, connectHint: connectHint, meetingsOnly: meetingsOnly)
+    }
+}
+
+extension CoreAskCalendar.Event {
+    /// An EventKit, synced or detected meeting as an Ask event.
+    init(_ m: QualifyingMeeting) {
+        func ms(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+        self.init(
+            id: m.id, title: m.title, startUnixMs: ms(m.startDate), endUnixMs: ms(m.endDate), allDay: m.isAllDay,
+            attendees: m.attendees, link: m.conferenceLink?.url.absoluteString ?? "",
+            source: m.source == .googleCalendar ? "google" : "eventkit"
+        )
+    }
+
+    /// A Google Calendar event as an Ask event (Limited Use data: core withholds it from a provider that may not receive it).
+    init(google e: CoreScheduleEvent) {
+        self.init(
+            id: e.id, title: e.title, startUnixMs: e.startUnixMs, endUnixMs: e.endUnixMs, allDay: e.allDay,
+            attendees: e.attendees, link: e.link, source: "google", location: e.location
+        )
     }
 }
 
@@ -5160,6 +5199,18 @@ final class CoreMemoryStore {
         return try? JSONDecoder().decode(CoreDiarization.self, from: Data(String(cString: json).utf8))
     }
 
+    /// `diarizeWavVoices` on audio already decoded once by `CoreAudio`, so diarization and whisper
+    /// share one buffer instead of each decoding the whole track.
+    static func diarizeAudioVoices(segmentationModelPath: URL, embeddingModelPath: URL, audio: CoreAudio, expectedSpeakerCount: Int?) -> CoreDiarization? {
+        guard let json = segmentationModelPath.path.withCString({ seg in
+            embeddingModelPath.path.withCString { emb in
+                whimbrel_diarize_audio_voices(seg, emb, audio.handle, Int32(expectedSpeakerCount ?? -1))
+            }
+        }) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        return try? JSONDecoder().decode(CoreDiarization.self, from: Data(String(cString: json).utf8))
+    }
+
     /// Merges transcript segments with speaker segments (from `transcribeWav`/
     /// `diarizeWav`, run concurrently) into one labeled list. Pure/cheap — call only
     /// after both of the above have completed. `transcriptSegmentsJSON`/
@@ -5471,14 +5522,16 @@ final class CoreMemoryStore {
 
     /// Phase 2: applies one `sync_events` result (cancelled events deleted from items,
     /// token advanced only after that succeeds) and folds it into `existing`, the
-    /// account's known meetings. `needsFullResync` means the token was cleared and the
+    /// account's known meetings (`existingSchedule`: every event it holds). `needsFullResync` means the token was cleared and the
     /// caller should re-request once. Nil on a DB error.
-    func applyCalendarSync(accountEmail: String, resultJSON: String, existing: [QualifyingMeeting], nowUnixMs: Int64) -> CoreCalendarApplyOutcome? {
-        guard let existingData = try? JSONEncoder().encode(existing) else { return nil }
+    func applyCalendarSync(accountEmail: String, resultJSON: String, existing: [QualifyingMeeting], existingSchedule: [CoreScheduleEvent] = [], nowUnixMs: Int64) -> CoreCalendarApplyOutcome? {
+        guard let existingData = try? JSONEncoder().encode(existing), let scheduleData = try? JSONEncoder().encode(existingSchedule) else { return nil }
         guard let json = accountEmail.withCString({ e in
             resultJSON.withCString { r in
                 String(decoding: existingData, as: UTF8.self).withCString { x in
-                    whimbrel_connector_calendar_apply(handle, e, r, x, nowUnixMs)
+                    String(decoding: scheduleData, as: UTF8.self).withCString { sched in
+                        whimbrel_connector_calendar_apply(handle, e, r, x, sched, nowUnixMs)
+                    }
                 }
             }
         }) else { return nil }
@@ -5912,6 +5965,19 @@ struct CoreLiveSegment: Decodable, Identifiable {
     }
 }
 
+/// One recording decoded once to 16 kHz mono f32 (a 16 kHz WAV or the app's own 16-bit CAF),
+/// shared read-only by whisper and diarization. Freed with the object.
+final class CoreAudio: @unchecked Sendable {
+    let handle: OpaquePointer
+
+    init?(path: URL) {
+        guard let h = path.path.withCString({ whimbrel_audio_load($0) }) else { return nil }
+        handle = h
+    }
+
+    deinit { whimbrel_audio_free(handle) }
+}
+
 /// A whisper model kept loaded for the length of a meeting.
 final class CoreLiveTranscriber {
     private let handle: OpaquePointer
@@ -5944,6 +6010,16 @@ final class CoreLiveTranscriber {
             (language.map { $0.withCString { whimbrel_transcriber_transcribe_wav_lang(handle, wav, $0) } }
                 ?? whimbrel_transcriber_transcribe_wav_lang(handle, wav, nil))
         }) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        guard let r = try? JSONDecoder().decode(Result.self, from: Data(String(cString: json).utf8)) else { return nil }
+        return (r.segments, r.language)
+    }
+
+    /// `transcribeWav` on audio already decoded by `CoreAudio`.
+    func transcribe(audio: CoreAudio, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
+        struct Result: Decodable { let segments: [CoreTranscriptSegment]; let language: String? }
+        guard let json = (language.map { $0.withCString { whimbrel_transcriber_transcribe_audio_lang(handle, audio.handle, $0) } }
+                ?? whimbrel_transcriber_transcribe_audio_lang(handle, audio.handle, nil)) else { return nil }
         defer { whimbrel_core_free_string(json) }
         guard let r = try? JSONDecoder().decode(Result.self, from: Data(String(cString: json).utf8)) else { return nil }
         return (r.segments, r.language)
@@ -7266,27 +7342,6 @@ extension CoreMemoryStore {
         return decode(json)
     }
 
-    /// Where an Ask would be answered, without sending anything (`whimbrel_ask_route_preview`). `mode` is "stream" or "blocking".
-    /// Reads the store, so it runs on `accessQueue`. Nil on a bad call.
-    func askRoutePreview(
-        _ query: String, model: String?, history: [CoreChatTurn], routing: CoreRoutingConfig, filter: CoreFindFilter?, requireLocal: Bool, mode: String
-    ) -> CoreRoutePreview? {
-        guard let historyString = Self.jsonString(history), let routingString = Self.jsonString(routing) else { return nil }
-        guard let json = query.withCString({ q in
-            Self.withOptionalCString(model) { m in
-                historyString.withCString { h in
-                    routingString.withCString { r in
-                        Self.withOptionalCString(filter?.json) { f in
-                            mode.withCString { md in whimbrel_ask_route_preview(handle, q, m, h, r, f, requireLocal, md) }
-                        }
-                    }
-                }
-            }
-        }) else { return nil }
-        defer { whimbrel_core_free_string(json) }
-        if case .success(let preview) = CoreLLMEnvelope<CoreRoutePreview>.result(json) { return preview }
-        return nil
-    }
 
     /// `askQuestionDetailed`, bounded by the filter and the numbered sources it saw (`whimbrel_llm_answer_sourced`). Holds a store across a
     /// model call: the slow lane. `requireLocal` answers on this computer or fails.

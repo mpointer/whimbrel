@@ -32,16 +32,11 @@ pub(crate) fn daily_digest_with(
     chain: Vec<llm::ChainLink>,
 ) -> ApiResult<llm::DailyDigest> {
     let filter = crate::exclusion::filter_for_chain(store, &chain);
-    let items = llm::gather_and_assemble_context_for_window(
-        store,
-        "",
-        now_unix_ms(),
-        start_unix_ms,
-        end_unix_ms,
-        20,
-        true,
-        &filter,
-    );
+    // The whole window, not its newest items: every meeting, then the screen spread over its hours,
+    // sized to the smallest window of any link the chain may fall back to.
+    let budget = chain.iter().map(|e| llm::recap_context::recap_budget_tokens(e.provider)).min().unwrap_or(llm::recap_context::RECAP_MAX_BUDGET_TOKENS);
+    let plan = llm::recap_context::RecapPlan::day(start_unix_ms, end_unix_ms, budget);
+    let items = llm::recap_context::gather_recap_context(store, &plan, &filter);
 
     if items.is_empty() {
         return Ok(llm::DailyDigest {
@@ -58,11 +53,13 @@ pub(crate) fn daily_digest_with(
     let policy = routing.google_data_policy();
     let (digest, entry) = llm::try_chain_with_failures(&chain, |entry| {
         // Limited Use: Gmail threads only for a link that may receive them.
-        llm::generate_daily_digest_from_context(
+        llm::generate_day_digest_from_context(
             entry.client.as_ref(),
             &llm::limited_use::context_for_link_in(store, &items, entry, policy),
             &llm::profile::compose_instructions(&routing.daily_digest_instructions, &routing.profile, &routing.output_language),
             start_unix_ms,
+            &routing.output_language,
+            llm::DayLog::Today,
         )
     })
     .map_err(crate::chain_failed)?;
@@ -103,5 +100,45 @@ mod tests {
         let digest = daily_digest(&store, "gemma4:12b", 0, 1, &routing).unwrap();
         assert_eq!(digest.summary, "No activity captured today.");
         assert!(digest.open_loops.is_empty());
+    }
+
+    /// The Today digest read the newest 20 items of its window; it reads the whole window now.
+    #[test]
+    fn the_today_digest_reads_from_the_start_of_the_window_not_just_its_newest_items() {
+        use chrono::TimeZone;
+        let store = memory::Store::open_in_memory().unwrap();
+        let at = |h: u32| chrono::Local.with_ymd_and_hms(2026, 11, 26, h, 0, 0).unwrap().timestamp_millis();
+        let mut put = |ts: i64, text: String, hash: i64| {
+            store
+                .insert_capture_item(&memory::NewCaptureItem {
+                    device_id: "d".to_string(),
+                    ts_unix_ms: ts,
+                    app_bundle_id: "com.apple.Xcode".to_string(),
+                    window_title: "Window".to_string(),
+                    url: None,
+                    text,
+                    hash,
+                    source: "ax".to_string(),
+                })
+                .unwrap();
+        };
+        put(at(8) + 5 * 60_000, "first thing this morning: the invoice export bug".to_string(), 99_999);
+        for i in 0..300i64 {
+            put(at(14) + i * 10_000, format!("afternoon pass {i} {}", "word ".repeat(200)), i);
+        }
+        let prompts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        struct Rec(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+        impl llm::LlmClient for Rec {
+            fn complete(&self, prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+                self.0.lock().unwrap().push(prompt.to_string());
+                Ok(llm::Completion { text: r#"{"summary":"s","open_loops":[]}"#.into(), token_usage: llm::TokenUsage::default() })
+            }
+        }
+        let link = llm::ChainLink { provider: llm::Provider::Anthropic, model: "claude-haiku-4-5".into(), client: Box::new(Rec(prompts.clone())) };
+        daily_digest_with(&store, at(0), at(17), &RoutingConfig::default(), vec![link]).unwrap();
+        let prompt = prompts.lock().unwrap()[0].clone();
+        assert!(prompt.contains("first thing this morning: the invoice export bug"), "{prompt}");
+        assert!(prompt.contains("afternoon pass"));
+        assert!(prompt.contains("second person throughout") && prompt.contains("your day so far"));
     }
 }

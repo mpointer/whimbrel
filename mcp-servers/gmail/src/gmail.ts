@@ -486,37 +486,39 @@ export async function syncMessages(
  * without these, Gmail has no way to insert the draft into the existing thread
  * (https://developers.google.com/workspace/gmail/api/guides/threads). */
 export async function createDraft(
-  threadId: string,
+  threadId: string | undefined,
   to: string,
   subject: string,
   body: string,
   accessToken: string,
   fetchFn: FetchLike = fetch,
 ): Promise<unknown> {
-  const threadUrl = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}`);
-  threadUrl.searchParams.set("format", "metadata");
-  threadUrl.searchParams.append("metadataHeaders", "Message-ID");
-  threadUrl.searchParams.append("metadataHeaders", "References");
-  const threadResponse = await fetchFn(threadUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
-  if (!threadResponse.ok) {
-    throw await apiError(threadResponse);
+  // With no thread, a new draft: no reply headers and the subject as given. Either way it is only
+  // saved to Drafts, never sent.
+  let replyTo: { inReplyTo: string; references: string } | undefined;
+  let draftSubject = subject;
+  if (threadId) {
+    const threadUrl = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}`);
+    threadUrl.searchParams.set("format", "metadata");
+    threadUrl.searchParams.append("metadataHeaders", "Message-ID");
+    threadUrl.searchParams.append("metadataHeaders", "References");
+    const threadResponse = await fetchFn(threadUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!threadResponse.ok) {
+      throw await apiError(threadResponse);
+    }
+    const threadBody = (await threadResponse.json()) as {
+      messages?: { payload?: { headers?: { name: string; value: string }[] } }[];
+    };
+    const lastMessage = threadBody.messages?.[threadBody.messages.length - 1];
+    const lastHeaders = lastMessage?.payload?.headers ?? [];
+    const lastMessageId = getHeaderValue(lastHeaders, "Message-ID");
+    const priorReferences = getHeaderValue(lastHeaders, "References");
+    const references = [priorReferences, lastMessageId].filter(Boolean).join(" ");
+    draftSubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`;
+    replyTo = lastMessageId ? { inReplyTo: lastMessageId, references } : undefined;
   }
-  const threadBody = (await threadResponse.json()) as {
-    messages?: { payload?: { headers?: { name: string; value: string }[] } }[];
-  };
-  const lastMessage = threadBody.messages?.[threadBody.messages.length - 1];
-  const lastHeaders = lastMessage?.payload?.headers ?? [];
-  const lastMessageId = getHeaderValue(lastHeaders, "Message-ID");
-  const priorReferences = getHeaderValue(lastHeaders, "References");
-  const references = [priorReferences, lastMessageId].filter(Boolean).join(" ");
-  const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`;
 
-  const raw = buildRawMessage(
-    to,
-    replySubject,
-    body,
-    lastMessageId ? { inReplyTo: lastMessageId, references } : undefined,
-  );
+  const raw = buildRawMessage(to, draftSubject, body, replyTo);
 
   const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/drafts");
   const response = await fetchFn(url, {
@@ -525,7 +527,7 @@ export async function createDraft(
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ message: { raw, threadId } }),
+    body: JSON.stringify({ message: threadId ? { raw, threadId } : { raw } }),
   });
   if (!response.ok) {
     throw await apiError(response);

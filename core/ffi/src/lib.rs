@@ -18,8 +18,11 @@ pub(crate) use api::util::now_unix_ms;
 use memory::Store;
 
 mod ask_sourced_ffi;
+mod backup_ffi;
+pub use backup_ffi::*;
 mod client_controls_ffi;
 mod cloud_routines_ffi;
+mod custom_routines_ffi;
 mod connectors_ffi;
 mod accounts_ffi;
 mod enrollment_ffi;
@@ -148,7 +151,8 @@ pub extern "C" fn whimbrel_memory_open_secondary(
     let Ok(key) = key_arg(key, key_len) else {
         return ptr::null_mut();
     };
-    let embedder = unsafe { &(*primary).0 }.embedder();
+    let primary = unsafe { &(*primary).0 };
+    let embedder = primary.embedder();
     let path = Path::new(&path);
     let opened = match key {
         None => memory::Store::open_with_embedder(path, embedder).ok(),
@@ -157,7 +161,11 @@ pub extern "C" fn whimbrel_memory_open_secondary(
             .flatten(),
     };
     match opened {
-        Some(store) => Box::into_raw(Box::new(StoreHandle(store))),
+        Some(mut store) => {
+            // One hosted-exclusion cache for every lane: computed in full once, not per connection.
+            store.share_exclusion_cache_with(primary);
+            Box::into_raw(Box::new(StoreHandle(store)))
+        }
         None => ptr::null_mut(),
     }
 }
@@ -2010,6 +2018,11 @@ pub extern "C" fn whimbrel_routines_list(handle: *mut StoreHandle) -> *mut c_cha
     let Ok(routines) = store.list_routines() else {
         return ptr::null_mut();
     };
+    // Custom routines stay out of the list the current screens read until the screens that show
+    // them ship (custom routines design, PR 2 of 2); a decoder that knows only the built-ins never
+    // meets one.
+    let routines: Vec<memory::Routine> =
+        routines.into_iter().filter(|r| r.template != memory::RoutineTemplate::Custom).collect();
     match serde_json::to_string(&routines) {
         Ok(json) => json_to_c_string(json),
         Err(_) => ptr::null_mut(),
@@ -2920,6 +2933,58 @@ pub extern "C" fn whimbrel_transcriber_transcribe_wav_lang(
     let language = cstr_to_string(language);
     let lang = language.as_deref().map_or(transcribe::Lang::Detect, transcribe::Lang::Force);
     let Ok(mut result) = transcriber.transcribe_wav_lang(Path::new(&wav_path), lang) else {
+        return ptr::null_mut();
+    };
+    result.language = transcribe::lock_language(language.as_deref(), result.segments.len(), result.language.as_deref());
+    match serde_json::to_string(&result) {
+        Ok(json) => json_to_c_string(json),
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// A recording decoded once to 16 kHz mono f32, shared read-only by whisper and diarization
+/// (perf review item 14): each used to decode its own copy of the whole track.
+pub struct AudioHandle(pub(crate) transcribe::audio::Audio);
+
+/// Decodes a 16 kHz WAV or 16-bit CAF recording into a shareable buffer. NULL on a null or
+/// unreadable path, an unsupported format, or a rate other than 16 kHz. Free with
+/// `whimbrel_audio_free`. The handle is read-only, so whisper and diarization may use it
+/// from two threads at once.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_audio_load(path: *const c_char) -> *mut AudioHandle {
+    let Some(path) = cstr_to_string(path) else {
+        return ptr::null_mut();
+    };
+    match transcribe::audio::read_audio(Path::new(&path)) {
+        Ok(audio) if audio.sample_rate == 16_000 => Box::into_raw(Box::new(AudioHandle(audio))),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// Frees a handle from `whimbrel_audio_load`. NULL is a no-op.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_audio_free(handle: *mut AudioHandle) {
+    if !handle.is_null() {
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}
+
+/// [`whimbrel_transcriber_transcribe_wav_lang`] on audio already decoded by
+/// `whimbrel_audio_load`; same JSON result.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_transcriber_transcribe_audio_lang(
+    handle: *mut LiveTranscriberHandle,
+    audio: *const AudioHandle,
+    language: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() || audio.is_null() {
+        return ptr::null_mut();
+    }
+    let transcriber = unsafe { &(*handle).transcriber };
+    let samples = unsafe { &(*audio).0.samples };
+    let language = cstr_to_string(language);
+    let lang = language.as_deref().map_or(transcribe::Lang::Detect, transcribe::Lang::Force);
+    let Ok(mut result) = transcriber.transcribe(samples, None, lang) else {
         return ptr::null_mut();
     };
     result.language = transcribe::lock_language(language.as_deref(), result.segments.len(), result.language.as_deref());

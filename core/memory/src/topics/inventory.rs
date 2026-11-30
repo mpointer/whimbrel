@@ -156,7 +156,7 @@ impl Store {
             "capture" => match id.strip_prefix("i:").and_then(|i| i.parse::<i64>().ok()) {
                 Some(n) => one("SELECT title FROM items WHERE id = ?1", n.into())?,
                 None => match num() {
-                    Some(n) => one("SELECT window_title FROM capture_item WHERE id = ?1", n.into())?,
+                    Some(n) => one("SELECT window_title FROM capture_item WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)", n.into())?,
                     None => None,
                 },
             },
@@ -228,7 +228,7 @@ impl Store {
             "mcp_item" => num.map_or(Ok(None), |n| row2("SELECT body_text, title FROM items WHERE id = ?1 AND kind = 'mcp_item'", n)),
             "capture" => match id.strip_prefix("i:").and_then(|i| i.parse::<i64>().ok()) {
                 Some(n) => row2("SELECT body_text, title FROM items WHERE id = ?1", n),
-                None => num.map_or(Ok(None), |n| row2("SELECT text, window_title FROM capture_item WHERE id = ?1", n)),
+                None => num.map_or(Ok(None), |n| row2("SELECT text, window_title FROM capture_item WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)", n)),
             },
             "conversation" => {
                 let Some(n) = num else { return Ok(None) };
@@ -260,7 +260,7 @@ impl Store {
         let Some(n) = id.parse::<i64>().ok() else { return Ok(None) };
         Ok(self
             .conn
-            .query_row("SELECT app_bundle_id FROM capture_item WHERE id = ?1", [n], |r| r.get::<_, Option<String>>(0))
+            .query_row("SELECT app_bundle_id FROM capture_item WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)", [n], |r| r.get::<_, Option<String>>(0))
             .optional()?
             .flatten()
             .filter(|a| !a.trim().is_empty()))
@@ -575,6 +575,9 @@ impl Store {
                 }
             }
             truncated |= n >= limit;
+            // Deliberately not filtered by `capture_item_quarantine`: this is the inventory a client forget
+            // deletes from, so a leftover that names the client must still be found. It returns ids only;
+            // the labels and excerpts shown for review (`client_item_label`, `client_item_find`) skip it.
             let mut stmt = self.conn.prepare(
                 "SELECT c.id, c.ts_unix_ms, c.window_title, c.text FROM capture_item_fts f \
                  CROSS JOIN capture_item c ON c.id = f.rowid \

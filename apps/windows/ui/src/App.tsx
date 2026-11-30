@@ -138,7 +138,7 @@ export function App() {
       ) : tab.id === "meetings" ? (
         <MeetingsView open={openMeeting} onOpenSettings={() => openSettings("ai")} />
       ) : tab.id === "library" ? (
-        <FindLibrary onOpenSettings={() => openSettings("ai")} />
+        <FindLibrary />
       ) : tab.id === "topics" ? (
         <TopicsView request={topicRequest} />
       ) : tab.id === "conversations" ? (
@@ -157,11 +157,10 @@ export function App() {
 
   /** The shell's Ask control, screen 6 (the Mac's `WhimbrelTab.askTarget`). P1, one main Ask: always a new conversation in Conversations,
    *  about the topic shown on a topic page and about everything anywhere else, asked under the chips that are showing. Enter always searches. */
-  const askFromHeader = (query: string, shown: RoutePreviewView | null, filtered: boolean): boolean => {
+  const askFromHeader = (query: string, shown: RoutePreviewView | null, filtered: boolean): void => {
     const topic = topicShownNow();
     const target = askTarget(tab.id, topic?.id ?? null, filtered);
     startConversation(target.scope, query, target.scope.kind === "topic" ? (topic?.name ?? null) : null, shown, filtered ? headerState().filter : null);
-    return true;
   };
 
   return (

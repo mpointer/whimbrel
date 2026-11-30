@@ -4,12 +4,14 @@ import com.mpointer.whimbrel.mobile.sync.SyncCredentials
 import com.mpointer.whimbrel.mobile.ask.AskWire
 import com.mpointer.whimbrel.mobile.ask.CitationCard
 import com.mpointer.whimbrel.mobile.ask.CitationRef
+import com.mpointer.whimbrel.mobile.ask.PhoneAskCalendar
 import com.mpointer.whimbrel.mobile.ask.PhoneAskStore
 import com.mpointer.whimbrel.mobile.ask.PrepareResult
 import com.mpointer.whimbrel.mobile.read.*
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import java.time.ZoneId
 
 /** The phone's content-sync surface; it is also the read side, so the store a model syncs is the one it reads. */
 interface MeetingSyncStore : PhoneReadStore, AutoCloseable {
@@ -40,7 +42,14 @@ private const val ASK_CONTEXT_LIMIT = 5L
 @kotlinx.serialization.Serializable
 private data class PendingDevices(@Suppress("PropertyName") val pending_devices: Int? = null)
 
-class CoreMemoryStore(private val store: CoreStore, private val native: CoreNative) : MeetingSyncStore, PhoneCaptureStore, PhoneAskStore {
+class CoreMemoryStore(
+    private val store: CoreStore,
+    private val native: CoreNative,
+    /** What Ask says to do when no computer has synced a calendar here (the string resource, in the user's language). */
+    private val askCalendarHint: String = PhoneAskCalendar.DEFAULT_CONNECT_HINT,
+    private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    private val clock: () -> Long = System::currentTimeMillis,
+) : MeetingSyncStore, PhoneCaptureStore, PhoneAskStore {
     override fun pullOnly(c: SyncCredentials, captureWindowDays: Int): Boolean {
         native.memorySetDeviceId(store.handle, c.deviceId)
         return native.syncContentPullOnly(store.handle, c.tursoDatabaseUrl, c.tursoToken, c.groupKeyBase64, c.deviceId, captureWindowDays)
@@ -82,8 +91,11 @@ class CoreMemoryStore(private val store: CoreStore, private val native: CoreNati
 
     // Ask (the iPhone's `CoreMemoryStore: PhoneAskStore`). Store thread only.
 
-    override fun prepareAsk(query: String, historyJson: String, routingJson: String): PrepareResult =
-        AskWire.prepareResult(native.llmPrepareAsk(h, query, ASK_CONTEXT_LIMIT, historyJson, routingJson))
+    override fun prepareAsk(query: String, historyJson: String, routingJson: String): PrepareResult {
+        // The meetings this phone holds travel with the question: the core answers a schedule question from them.
+        val routing = PhoneAskCalendar.routing(routingJson, PhoneAskCalendar.calendar(this, clock(), zone(), askCalendarHint))
+        return AskWire.prepareResult(native.llmPrepareAsk(h, query, ASK_CONTEXT_LIMIT, historyJson, routing))
+    }
 
     override fun finalizeAsk(prepareId: String, text: String, model: String, inputTokens: Long, outputTokens: Long): List<CitationCard>? =
         AskWire.citationRefs(native.llmFinalizeAsk(h, prepareId, text, model, inputTokens, outputTokens))?.let(::resolveCitations)

@@ -29,6 +29,9 @@ use tokio::runtime::Runtime;
 mod content;
 mod kind_backfill;
 mod outbox;
+mod restore_flush;
+#[cfg(test)]
+mod restore_tests;
 mod slice_backfill;
 mod tls;
 pub use kind_backfill::{
@@ -279,6 +282,8 @@ async fn content_round_from(
     content::ensure_content_schema(conn).await?;
     // Also here (already done before connecting in `sync_content`), for rounds driven on a connection.
     content::seal_client_cleanup(store, group_key, device_id);
+    // A restored library first sends what its former self had not pushed (backups, section 17.7).
+    restore_flush::flush_former_self(conn, group_key, store).await?;
     set("push");
     content::push_content(conn, group_key, store, device_id).await?;
     set("pull");
@@ -2120,3 +2125,20 @@ mod tests {
         );
     }
 }
+
+// Linux test builds only. The tests link libsql's bundled SQLite (a dev-dependency) and memory's
+// rusqlite-bundled SQLite into one binary. The linker keeps one copy of the sqlite3 symbols
+// (CI passes --allow-multiple-definition), so rusqlite and libsql share it. libsql's first open
+// sets SQLite's threading mode with sqlite3_config, which SQLite refuses (SQLITE_MISUSE) once
+// anything has opened a database; memory's rusqlite does that first in nearly every test. Opening
+// one libsql database before main puts libsql's setup first, so every later open is fine.
+#[cfg(all(test, target_os = "linux"))]
+#[used]
+#[link_section = ".init_array"]
+static LIBSQL_FIRST: extern "C" fn() = {
+    extern "C" fn init() {
+        #[allow(deprecated)]
+        let _ = libsql::Database::open_in_memory();
+    }
+    init
+};

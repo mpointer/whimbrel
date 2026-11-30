@@ -40,21 +40,28 @@ pub extern "C" fn whimbrel_connector_calendar_apply(
     account_email: *const c_char,
     result_json: *const c_char,
     existing_meetings_json: *const c_char,
+    existing_schedule_json: *const c_char,
     now_unix_ms: i64,
 ) -> *mut c_char {
     if handle.is_null() {
         return ptr::null_mut();
     }
-    let (Some(email), Some(result_json), Some(existing_json)) =
-        (cstr_to_string(account_email), cstr_to_string(result_json), cstr_to_string(existing_meetings_json))
-    else {
+    let (Some(email), Some(result_json), Some(existing_json), Some(schedule_json)) = (
+        cstr_to_string(account_email),
+        cstr_to_string(result_json),
+        cstr_to_string(existing_meetings_json),
+        cstr_to_string(existing_schedule_json),
+    ) else {
         return ptr::null_mut();
     };
     let Ok(existing) = serde_json::from_str::<Vec<QualifyingMeeting>>(&existing_json) else {
         return ptr::null_mut();
     };
+    let Ok(existing_schedule) = serde_json::from_str::<Vec<calendar::ScheduleEvent>>(&schedule_json) else {
+        return ptr::null_mut();
+    };
     let store = unsafe { &(*handle).0 };
-    match calendar::apply(store, &email, &result_json, &existing, now_unix_ms) {
+    match calendar::apply(store, &email, &result_json, &existing, &existing_schedule, now_unix_ms) {
         Ok(outcome) => encode(&outcome),
         Err(_) => ptr::null_mut(),
     }
@@ -296,7 +303,7 @@ mod tests {
         let req = take(whimbrel_connector_calendar_request(handle, email.as_ptr()));
         assert_eq!(req, serde_json::json!({"tool": "sync_events", "args_json": "{}"}));
         let result = CString::new(r#"{"items": [{"id": "evt-1", "summary": "Active", "start": {"dateTime": "2100-01-01T10:00:00Z"}, "end": {"dateTime": "2100-01-01T11:00:00Z"}, "hangoutLink": "https://meet.google.com/abc"}], "nextSyncToken": "tok-1"}"#).unwrap();
-        let out = take(whimbrel_connector_calendar_apply(handle, email.as_ptr(), result.as_ptr(), empty.as_ptr(), 0));
+        let out = take(whimbrel_connector_calendar_apply(handle, email.as_ptr(), result.as_ptr(), empty.as_ptr(), empty.as_ptr(), 0));
         assert_eq!(out["token_saved"], true);
         assert_eq!(out["meetings"][0]["id"], "evt-1");
         assert_eq!(out["meetings"][0]["source"], "googleCalendar");
@@ -310,7 +317,7 @@ mod tests {
         assert_eq!(out, serde_json::json!({"needs_full_resync": false, "deleted": 0, "upserted": 1, "applied": true, "history_saved": true}));
 
         let bad = CString::new("nope").unwrap();
-        assert!(whimbrel_connector_calendar_apply(handle, email.as_ptr(), result.as_ptr(), bad.as_ptr(), 0).is_null());
+        assert!(whimbrel_connector_calendar_apply(handle, email.as_ptr(), result.as_ptr(), bad.as_ptr(), empty.as_ptr(), 0).is_null());
         assert!(whimbrel_connector_gmail_apply(ptr::null_mut(), email.as_ptr(), device.as_ptr(), result.as_ptr()).is_null());
         crate::whimbrel_memory_close(handle);
     }

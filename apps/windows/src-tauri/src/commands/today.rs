@@ -415,6 +415,7 @@ mod tests {
             status: memory::RunStatus::Success,
             output_summary: "Three meetings today.".into(),
             output_json: "{}".into(),
+            routine_uid: None,
         };
         store.apply_synced_routine_run("MAC", &applied).unwrap().expect("applied");
         let runs = store.recent_routine_runs_across_all(50).unwrap();

@@ -18,8 +18,6 @@ final class LibraryListsController: ObservableObject {
     @Published var meetingPendingDeletion: CoreMeeting?
     private var meetings: [CoreMeeting] = []
     private var gateToken: UUID?
-    /// An ask is in flight on the Find page: a digest then waits, as on the old page where both shared one busy flag.
-    var isAskBusy: () -> Bool = { false }
 
     func attach(_ appState: AppState) { self.appState = appState }
 
@@ -86,7 +84,7 @@ final class LibraryListsController: ObservableObject {
 
     func digestModel(label: String, phrase: String) -> WLibraryDigestModel {
         var m = WLibraryDigestModel()
-        m.canGenerate = !isGeneratingDigest && !isAskBusy()
+        m.canGenerate = !isGeneratingDigest
         if isGeneratingDigest {
             m.state = .generating(line: String(localized: "Generating digest with \(label)…"))
         } else if let digestError {
@@ -113,7 +111,7 @@ final class LibraryListsController: ObservableObject {
     }
 
     func generateDigest(provider: RoutingSettings.Provider, modelLabel: String, ollamaModel: String) {
-        guard let appState, let store = appState.slowStore, !isGeneratingDigest, !isAskBusy() else { return }
+        guard let appState, let store = appState.slowStore, !isGeneratingDigest else { return }
         digest = nil
         digestError = nil
         let calendar = Calendar.current
@@ -143,8 +141,8 @@ final class LibraryListsController: ObservableObject {
 
 /// Library: Find (the default), Recent, Episodes and Digest. The shell's header field drives Find.
 ///
-/// Find's controller belongs to the bridge, which the shell keeps for the whole session, so an answer still arriving when another section is
-/// chosen is not lost with this screen: it goes on arriving, is saved, and is on the page when Library is chosen again.
+/// Find's controller belongs to the bridge, which the shell keeps for the whole session, so the search and the picker are still there when
+/// Library is chosen again.
 struct LibraryRedesignScreen: View {
     @Environment(\.findBridge) private var injected
     @StateObject private var ownBridge = FindBridge()
@@ -176,20 +174,13 @@ private struct LibraryRedesignContent: View {
         .onAppear {
             find.attach(appState: appState, bridge: bridge, openWindow: { openWindow(id: $0, value: $1) })
             lists.attach(appState)
-            // One thing at a time on the model, as on the old page: a digest holds off an ask, and an ask a digest.
-            find.isBusyElsewhere = { [weak lists] in lists?.isGeneratingDigest ?? false }
-            lists.isAskBusy = { [weak find] in (find?.isAsking ?? false) || (find?.isSaving ?? false) }
-            // A header Ask (Command Return) from Recent, Episodes or Digest comes to Find first.
-            find.showFind = { if view != .find { select(.find) } }
             NSApp.activate(ignoringOtherApps: true)
             appState.openTimeline = { openWindow(id: "timeline") }
             appState.setMeetingWindowOpener { openWindow(id: "meeting-detail", value: $0) }
             bridge.showsFilters = view == .find
             handlePending()
         }
-        .onDisappear { find.detach() }
         .onChange(of: appState.pendingLibrarySearch) { _, pending in if pending { handlePending() } }
-        .onChange(of: appState.pendingNewConversation) { _, pending in if pending { handlePending() } }
         .onChange(of: model.countText) { _, text in bridge.countText = view == .find ? text : nil }
         .onChange(of: appState.showScreenCaptures) { _, _ in if view == .recent { lists.refresh(.recent) } }
         .onReceive(NotificationCenter.default.publisher(for: MeetingLifecycle.meetingsDidChange)) { _ in
@@ -208,32 +199,18 @@ private struct LibraryRedesignContent: View {
         } message: {
             MeetingLifecycle.forgetConfirmationMessage
         }
-        .alert("Rename Conversation", isPresented: Binding(get: { find.renaming != nil }, set: { if !$0 { find.renaming = nil } })) {
-            TextField("Title", text: $find.renameText)
-            Button("Save") { find.commitRename() }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
     private func select(_ new: WLibraryView) {
         view = new
-        // The follow-up field exists on Find only; leaving it ends its claim on Command Return.
-        if new != .find { find.followUpFocusChanged(false) }
         bridge.showsFilters = new == .find
         bridge.countText = new == .find ? find.countText() : nil
         lists.refresh(new)
     }
 
-    /// Search Library (Command F) and New Conversation (Command N), and what Home's block Open and a header Ask leave for this screen.
+    /// Search Library (Command F), and what Home's block Open leaves for this screen.
     private func handlePending() {
-        if appState.pendingNewConversation {
-            appState.pendingNewConversation = false
-            let prompt = appState.pendingAskPrompt
-            appState.pendingAskPrompt = nil
-            select(.find)
-            find.newConversation(asking: prompt)
-            bridge.focusRequest += 1
-        } else if appState.pendingLibrarySearch {
+        if appState.pendingLibrarySearch {
             appState.pendingLibrarySearch = false
             select(.find)
             if let pending = appState.pendingLibraryFilter {
@@ -255,16 +232,16 @@ private struct LibraryRedesignContent: View {
 
     private var picker: some View {
         ProviderModelPicker(
-            selectedProvider: Binding(get: { find.selectedProvider }, set: { find.selectedProvider = $0; find.providerPickerTouched = true; find.refreshRoute() }),
-            ollamaModel: Binding(get: { find.ollamaModel }, set: { find.ollamaModel = $0; find.providerPickerTouched = true; find.refreshRoute() }),
-            selectedHostedModel: Binding(get: { find.selectedHostedModel }, set: { find.selectedHostedModel = $0; find.providerPickerTouched = true; find.refreshRoute() })
+            selectedProvider: Binding(get: { find.selectedProvider }, set: { find.selectedProvider = $0; find.providerPickerTouched = true }),
+            ollamaModel: Binding(get: { find.ollamaModel }, set: { find.ollamaModel = $0; find.providerPickerTouched = true }),
+            selectedHostedModel: Binding(get: { find.selectedHostedModel }, set: { find.selectedHostedModel = $0; find.providerPickerTouched = true })
         )
     }
 
     @ViewBuilder
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            PermissionCard(kind: .accessibility).environmentObject(appState.permissions)
+            LibraryPermissionCard().environmentObject(appState.permissions)
             LibraryStatusHeader(headphonesWarningDismissed: $headphonesWarningDismissed)
             if view == .digest { picker }
         }
@@ -274,12 +251,7 @@ private struct LibraryRedesignContent: View {
     private func content(_ model: WFindModel) -> some View {
         switch view {
         case .find:
-            WFindView(
-                model: model, actions: findActions(), stream: find.stream,
-                picker: { picker },
-                notices: { findNotices },
-                setup: { findSetup }
-            )
+            WFindView(model: model, actions: findActions(), notices: { findNotices })
         case .recent:
             WLibraryListView(
                 model: lists.recentModel(), actions: listActions(),
@@ -298,47 +270,20 @@ private struct LibraryRedesignContent: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if appState.routing.userDailyCapCents != 0, let spent = find.spendTodayCents {
                 let cap = appState.routing.userDailyCapCents.map(Int64.init) ?? RoutingSettings.defaultUserDailyCapCents
-                Text("\(spent)¢ / \(cap)¢ today").font(.whimbrelBody(.caption2)).foregroundStyle(Color.whimbrelTextSecondary)
+                LibrarySpendLine(spent: spent, cap: cap)
             }
-            if find.held.isEmpty { LocalModelCard(download: appState.localModelDownload) }
-            ForEach(find.namedTopics, id: \.topicId) { TopicPageLink(topic: $0) }
-        }
-    }
-
-    private var findSetup: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
             LocalModelCard(download: appState.localModelDownload)
-            Button(String(localized: "Set up an AI provider")) { appState.openSettingsWindow?() }.buttonStyle(.whimbrelPrimary)
+            ForEach(find.namedTopics, id: \.topicId) { TopicPageLink(topic: $0) }
         }
     }
 
     private func findActions() -> WFindActions {
         var a = WFindActions()
         a.open = { find.open($0) }
-        a.ask = { find.askFromHeader() }
-        a.askFollowUp = { find.askFollowUp($0) }
-        a.stop = { find.stop() }
-        a.copyAnswer = { text in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        }
-        a.focusExchange = { find.focus($0) }
         a.setOrder = { find.setOrder($0) }
         a.loadMore = { find.loadMore() }
-        a.starter = { find.useStarter($0) }
         a.clearFilters = { find.clearFilters() }
         a.retry = { find.search() }
-        a.failureButton = { find.openAISettings() }
-        a.newConversation = { find.newConversation(asking: nil) }
-        a.openConversation = { find.openConversation($0) }
-        a.toggleStar = { find.toggleStar($0) }
-        a.rename = { find.beginRename($0) }
-        a.deleteConversation = { find.deleteConversation($0) }
-        a.toggleConversations = {
-            find.showConversations.toggle()
-            if find.showConversations { find.refreshConversationList() }
-        }
-        a.followUpFocus = { find.followUpFocusChanged($0) }
         return a
     }
 
@@ -352,64 +297,99 @@ private struct LibraryRedesignContent: View {
     }
 }
 
+/// Library's Accessibility card, kept from the old page (docs/ui-redesign/screens/ask.md, "Kept from today") and drawn as
+/// the redesign's permission row: the same reason as the permission screens (no dash), Allow and Open System Settings. Not
+/// drawn once access is granted.
+private struct LibraryPermissionCard: View {
+    @EnvironmentObject var permissions: PermissionsManager
+    @State private var requested: Set<PermissionKind> = []
+
+    var body: some View {
+        if !permissions.granted(for: .accessibility),
+           let row = PermissionRedesign.rows([.accessibility], permissions: permissions, requested: requested, didAsk: { requested.insert($0) }).first {
+            // WPermissionRow draws its own card.
+            WPermissionRow(row)
+        }
+    }
+}
+
+/// Today's hosted model spend against the daily cap, in the redesign's caption style.
+private struct LibrarySpendLine: View {
+    @Environment(\.wTheme) private var theme
+    let spent: Int64
+    let cap: Int64
+
+    var body: some View {
+        Text("\(spent)¢ / \(cap)¢ today").wFont(.caption).foregroundStyle(theme.textSecondary)
+    }
+}
+
 /// Library's status header: the capture toggle and state, the speakers warning, Start Meeting or the notes of the meeting in progress.
+/// Kept from the old page in the same words (docs/ui-redesign/screens/ask.md), drawn with the redesign's card, type and buttons.
+/// Nothing here is hidden or made smaller: the capture switch and the recording state stay on the page.
 struct LibraryStatusHeader: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.wTheme) private var theme
     @Binding var headphonesWarningDismissed: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+        VStack(alignment: .leading, spacing: theme.space(8)) {
             HStack {
-                Toggle("Activity capture", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { appState.activityCaptureEnabled },
                     // Deferred a turn, as the old header does: see the identical toggle in the menu bar content.
                     set: { _ in Task { @MainActor in appState.toggleActivityCapture() } }
-                ))
-                .tint(Color.whimbrelAccentPrimary)
+                )) {
+                    Text("Activity capture").wFont(.bodyStrong).foregroundStyle(theme.textPrimary)
+                }
+                .tint(theme.accentPrimary)
                 .recordingControl()
                 Spacer()
             }
             Text(FindAdapter.statusLine(
                 recordingPaused: appState.recordingPaused, meetingTitle: appState.activeMeetingTitle, systemAudio: appState.audio.systemAudioActive,
-                mic: appState.audio.micActive, screenText: appState.screenText.isRunning, captureEnabled: appState.activityCaptureEnabled)).font(.whimbrelBody(.caption)).foregroundStyle(Color.whimbrelTextSecondary)
+                mic: appState.audio.micActive, screenText: appState.screenText.isRunning, captureEnabled: appState.activityCaptureEnabled))
+                .wFont(.secondary).foregroundStyle(theme.textSecondary)
             if let stage = appState.processingStage {
-                HStack(spacing: Spacing.xs) {
+                HStack(spacing: theme.space(6)) {
                     ProgressView().controlSize(.small)
-                    Text(stage).font(.whimbrelBody(.caption2)).foregroundStyle(Color.whimbrelTextSecondary)
+                    Text(stage).wFont(.caption).foregroundStyle(theme.textSecondary)
                 }
             }
             if appState.activeMeetingId != nil, appState.audio.recordingOnBuiltInSpeakers, !headphonesWarningDismissed {
-                HStack(alignment: .top, spacing: Spacing.xs) {
+                HStack(alignment: .top, spacing: theme.space(8)) {
                     Text(String(localized: "Recording on speakers. The mic may pick up meeting audio. Headphones reduce this.", comment: "Warning on Library's status header while a meeting records on the built-in speakers."))
-                        .font(.whimbrelBody(.caption2)).foregroundStyle(Color.whimbrelTextSecondary).fixedSize(horizontal: false, vertical: true)
+                        .wFont(.caption).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Dismiss") { headphonesWarningDismissed = true }.buttonStyle(.whimbrelSecondary).controlSize(.small)
+                    WButton(String(localized: "Dismiss"), kind: .quiet) { headphonesWarningDismissed = true }.fixedSize()
                 }
             }
             if appState.activeMeetingId != nil {
-                VStack(alignment: .leading, spacing: Spacing.sm) {
+                VStack(alignment: .leading, spacing: theme.space(8)) {
                     HStack {
                         Text("Recording: \(appState.activeMeetingTitle ?? "Meeting")\(appState.activeMeetingIsContinued ? " \u{00B7} Continued" : "")")
-                            .font(.whimbrelBody(.callout).bold()).foregroundStyle(Color.whimbrelTextPrimary)
+                            .wFont(.bodyStrong).foregroundStyle(theme.textPrimary)
                         Spacer()
-                        Button("End Meeting") { Task { @MainActor in appState.endActiveMeetingIfNeeded() } }.buttonStyle(.whimbrelSecondary)
+                        WButton(String(localized: "End Meeting"), kind: .secondary) { Task { @MainActor in appState.endActiveMeetingIfNeeded() } }.fixedSize()
                     }
-                    Text("Notes").font(.whimbrelBody(.caption)).foregroundStyle(Color.whimbrelTextSecondary)
+                    Text("Notes").wFont(.caption).foregroundStyle(theme.textSecondary)
                     TextEditor(text: Binding(get: { appState.meetingNotes }, set: { appState.meetingNotes = $0 }))
-                        .font(.whimbrelBody(.callout)).frame(height: 80).padding(Spacing.xs)
-                        .background(Color.whimbrelBackgroundCard).clipShape(RoundedRectangle(cornerRadius: Radius.control))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Color.whimbrelBorder, lineWidth: 1))
+                        .wFont(.body).scrollContentBackground(.hidden).frame(height: 80).padding(theme.space(6))
+                        .background(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous).fill(theme.backgroundPage))
+                        .overlay(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous).stroke(theme.controlBorder, lineWidth: 1))
                 }
             } else {
                 HStack {
                     RecordingOffCaption()
                     Spacer()
-                    Button("Start Meeting") { Task { @MainActor in appState.startManualMeeting() } }.buttonStyle(.whimbrelPrimary).recordingControl()
+                    WButton(String(localized: "Start Meeting"), kind: .primary) { Task { @MainActor in appState.startManualMeeting() } }
+                        .fixedSize()
+                        .recordingControl()
                 }
             }
         }
-        .padding(Spacing.md)
-        .background(Color.whimbrelBackgroundCard)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.control))
+        .padding(theme.space(14))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .wContentCard()
     }
 }

@@ -7,7 +7,6 @@ import { chatDeleteConversation, chatRenameConversation, chatStarConversation, c
 import { conversationActionLabels } from "../chat/chatModel";
 import type { ConversationListRow } from "../generated/types";
 import { t, useL10n } from "../l10n";
-import { useAsk } from "../library/redesign/askStore";
 import { WButton, WIcon, WIconButton, WNotice } from "../system";
 import { ChatStart } from "./ChatStart";
 import { ConversationPage } from "./ConversationPage";
@@ -42,9 +41,6 @@ function ConversationsList({ version }: { version: number }) {
   const [confirming, setConfirming] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const session = useAsk();
-  // A conversation an answer is being written in (on the Find page) is not deleted under its stream.
-  const answering = session.inFlight?.conversationId ?? null;
 
   const load = useCallback(() => {
     conversationsList().then(
@@ -124,7 +120,6 @@ function ConversationsList({ version }: { version: number }) {
               row={row}
               now={now}
               locale={locale}
-              answering={row.id === answering}
               renaming={renaming === row.id}
               confirming={confirming === row.id}
               onRename={(on) => {
@@ -150,7 +145,6 @@ interface RowProps {
   row: ConversationListRow;
   now: number;
   locale: string;
-  answering: boolean;
   renaming: boolean;
   confirming: boolean;
   onRename: (on: boolean) => void;
@@ -160,7 +154,7 @@ interface RowProps {
   onDelete: () => void;
 }
 
-function Row({ row, now, locale, answering, renaming, confirming, onRename, onSaveTitle, onStar, onConfirm, onDelete }: RowProps) {
+function Row({ row, now, locale, renaming, confirming, onRename, onSaveTitle, onStar, onConfirm, onDelete }: RowProps) {
   const [title, setTitle] = useState(row.title);
   useEffect(() => {
     if (!renaming) setTitle(row.title);
@@ -190,7 +184,7 @@ function Row({ row, now, locale, answering, renaming, confirming, onRename, onSa
       <li className="th-cv-row">
         <div className="th-conv-edit" role="group" aria-label={t("Delete this conversation?")}>
           <span>{t("Delete this conversation?")}</span>
-          <WButton variant="destructive" disabled={answering} onClick={onDelete}>
+          <WButton variant="destructive" onClick={onDelete}>
             {t("Delete")}
           </WButton>
           <WButton onClick={() => onConfirm(false)}>{t("Cancel")}</WButton>
@@ -214,13 +208,7 @@ function Row({ row, now, locale, answering, renaming, confirming, onRename, onSa
       <span className="th-cv-actions-row">
         <WIconButton icon="star" label={names.star} aria-pressed={row.starred} onClick={onStar} />
         <WIconButton icon="pencil" label={names.rename} onClick={() => onRename(true)} />
-        <WIconButton
-          icon="close"
-          label={names.delete}
-          disabled={answering}
-          title={answering ? t("An answer is being written in this conversation. Delete it when the answer is done.") : undefined}
-          onClick={() => onConfirm(true)}
-        />
+        <WIconButton icon="close" label={names.delete} onClick={() => onConfirm(true)} />
       </span>
     </li>
   );

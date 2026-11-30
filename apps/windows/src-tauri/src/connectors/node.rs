@@ -7,11 +7,14 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::Duration;
 
-use mcp_host::McpHost;
+use mcp_host::{ConnectorId, McpHost, McpHostError};
 
 use crate::error::CommandError;
 use crate::l10n::tr;
+
+use super::pool::{Backend, CallError, Config, Pool, PoolError};
 
 /// The connector's directory name and the environment variable it reads its token from.
 pub const GOOGLE_CALENDAR: (&str, &str) = ("google-calendar", "GOOGLE_CALENDAR_ACCESS_TOKEN");
@@ -99,36 +102,113 @@ pub fn ready(root: &Path, connector: &str) -> Result<(), CommandError> {
     script(root, connector).map(|_| ())
 }
 
-/// One connector call: spawn, list tools, call, disconnect. The token goes in the
-/// environment, never on the command line, where other processes could read it. `label`
-/// names the connector in messages ("calendar", "Gmail").
+/// How long a child gets to start and answer `tools/list`, and to answer one call. A child that
+/// takes longer is hung: it is killed and the next poll starts a new one.
+const START_WITHIN: Duration = Duration::from_secs(30);
+const CALL_WITHIN: Duration = Duration::from_secs(120);
+
+/// The real children: `node <script>` with the token in the environment, through `core/mcp-host`.
+struct NodeBackend {
+    host: McpHost,
+    root: OnceLock<PathBuf>,
+}
+
+impl Backend for NodeBackend {
+    type Id = ConnectorId;
+
+    fn connect(&self, connector: &str, token: &str) -> Result<(ConnectorId, Vec<String>), String> {
+        let (_, token_env) = [GOOGLE_CALENDAR, GMAIL].into_iter().find(|(name, _)| *name == connector).ok_or("unknown connector")?;
+        let node = node_path().ok_or_else(|| missing_node().to_string())?;
+        let root = self.root.get().ok_or("connector folder unknown")?;
+        let script = script(root, connector).map_err(|e| e.to_string())?;
+        // The token goes in the environment, never on the command line, where other processes could read it.
+        let started = self
+            .host
+            .connect_checked(&node.to_string_lossy(), &[script.to_string_lossy().into_owned()], &[(token_env.to_string(), token.to_string())], START_WITHIN)
+            .map_err(|e| e.to_string())?;
+        tracing::info!(connector, "started a connector process (kept for the next polls)");
+        Ok(started)
+    }
+
+    fn call(&self, id: ConnectorId, tool: &str, args_json: &str) -> Result<String, CallError> {
+        self.host.call_tool_timeout(id, tool, args_json, CALL_WITHIN).map_err(|e| match e {
+            // The connector answered, with an error or something unusable: the child itself is fine.
+            e @ (McpHostError::ToolError(_) | McpHostError::MalformedArguments(_) | McpHostError::MalformedToolResult(_)) => CallError::Tool(e.to_string()),
+            // Dead pipe, protocol failure, no answer in time: the child goes.
+            other => CallError::Transport(other.to_string()),
+        })
+    }
+
+    fn kill(&self, id: ConnectorId) {
+        self.host.kill(id);
+    }
+
+    fn kill_all(&self) {
+        self.host.disconnect_all(Duration::from_secs(2));
+    }
+}
+
+static POOL: OnceLock<Pool<NodeBackend>> = OnceLock::new();
+
+fn pool(root: &Path) -> &'static Pool<NodeBackend> {
+    let pool = POOL.get_or_init(|| {
+        // Stops children nobody has polled for a while (the PC was locked or asleep, an account was
+        // removed, a token rotated), so an idle Whimbrel holds no node.exe.
+        let spawned = std::thread::Builder::new().name("whimbrel-connector-reaper".into()).spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(60));
+            if let Some(pool) = POOL.get() {
+                pool.reap_idle();
+            }
+        });
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "could not start the connector reaper");
+        }
+        Pool::new(NodeBackend { host: McpHost::new(), root: OnceLock::new() }, Config::default())
+    });
+    let _ = pool.backend().root.set(root.to_path_buf());
+    pool
+}
+
+/// Stops every connector process and refuses new calls: on quit.
+pub fn shutdown() {
+    if let Some(pool) = POOL.get() {
+        pool.shutdown();
+    }
+}
+
+/// Stops every connector process, and starts none for a minute: before an update's installer
+/// overwrites the bundled `node.exe`, which a running child would lock.
+pub fn stop_children() {
+    if let Some(pool) = POOL.get() {
+        pool.stop_all(Duration::from_secs(60));
+    }
+}
+
+/// One connector call, on the long-lived child for this connector and token (started on first use,
+/// replaced after a crash or hang, see `pool`). The token goes in the child's environment, never on
+/// the command line. `label` names the connector in messages ("calendar", "Gmail").
 pub fn call_connector(
-    host: &McpHost,
     root: &Path,
-    (connector, token_env): (&str, &str),
+    (connector, _token_env): (&str, &str),
     label: &str,
     tool: &str,
     args_json: &str,
     token: &str,
 ) -> Result<String, CommandError> {
-    let node = node_path().ok_or_else(missing_node)?;
-    let script = script(root, connector)?;
-    let id = host
-        .connect(
-            &node.to_string_lossy(),
-            &[script.to_string_lossy().into_owned()],
-            &[(token_env.to_string(), token.to_string())],
-        )
-        .map_err(|e| CommandError::network(tr("The {label} connector didn't start: {error}", &[("label", &label.to_string()), ("error", &e.to_string())])))?;
-    let call = (|| {
-        let tools = host.list_tools(id).map_err(|e| tr("The connector didn't list its tools: {error}", &[("error", &e.to_string())]))?;
-        if !tools.iter().any(|t| t.name == tool) {
-            return Err(tr("The connector has no {tool} tool.", &[("tool", tool)]));
-        }
-        host.call_tool(id, tool, args_json).map_err(|e| tr("{tool} failed: {error}", &[("tool", tool), ("error", &e.to_string())]))
-    })();
-    let _ = host.disconnect(id);
-    call.map_err(CommandError::network)
+    // Not installed is its own message, as before, rather than a failed start.
+    node_path().ok_or_else(missing_node)?;
+    script(root, connector)?;
+    pool(root).call(connector, token, tool, args_json).map_err(|e| match e {
+        PoolError::Start(error) => CommandError::network(tr("The {label} connector didn't start: {error}", &[("label", &label.to_string()), ("error", &error)])),
+        PoolError::Tool(error) => CommandError::network(tr("{tool} failed: {error}", &[("tool", tool), ("error", &error)])),
+        PoolError::NoSuchTool(tool) => CommandError::network(tr("The connector has no {tool} tool.", &[("tool", &tool)])),
+        PoolError::Transport(error) => CommandError::network(tr("The {label} connector stopped responding: {error}", &[("label", &label.to_string()), ("error", &error)])),
+        PoolError::Backoff(wait) => CommandError::network(tr(
+            "The {label} connector had a problem and is paused for {seconds} seconds before trying again.",
+            &[("label", &label.to_string()), ("seconds", &wait.as_secs().max(1).to_string())],
+        )),
+        PoolError::Closed => CommandError::network(tr("Whimbrel is quitting.", &[])),
+    })
 }
 
 #[cfg(test)]

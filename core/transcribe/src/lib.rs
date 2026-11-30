@@ -6,6 +6,7 @@
 //! the caller's job — transcribe the mic and system-audio files separately and label
 //! accordingly; this crate only turns one 16kHz mono WAV into text.
 
+pub mod audio;
 pub mod engine;
 pub mod live;
 pub mod postprocess;
@@ -142,37 +143,16 @@ impl Transcriber {
     }
 }
 
-/// A 16 kHz i16 PCM WAV as mono f32 samples (stereo is downmixed).
+/// A 16 kHz recording (WAV or CAF) as mono f32 samples (stereo is downmixed).
 fn read_wav(wav_path: &Path) -> Result<Vec<f32>, TranscribeError> {
-        let reader =
-            hound::WavReader::open(wav_path).map_err(|e| TranscribeError::Io(e.to_string()))?;
-        let spec = reader.spec();
-        if spec.sample_rate != 16_000 {
-            return Err(TranscribeError::Audio(format!(
-                "expected 16kHz audio, got {}Hz — resample before calling transcribe_wav",
-                spec.sample_rate
-            )));
-        }
-
-        let samples: Vec<i16> = reader
-            .into_samples::<i16>()
-            .collect::<Result<_, _>>()
-            .map_err(|e| TranscribeError::Audio(e.to_string()))?;
-
-        let mut float_samples = vec![0f32; samples.len()];
-        whisper_rs::convert_integer_to_float_audio(&samples, &mut float_samples)
-            .map_err(|e| TranscribeError::Audio(e.to_string()))?;
-
-        let mono_samples = if spec.channels == 2 {
-            let mut mono = vec![0f32; float_samples.len() / 2];
-            whisper_rs::convert_stereo_to_mono_audio(&float_samples, &mut mono)
-                .map_err(|e| TranscribeError::Audio(e.to_string()))?;
-            mono
-        } else {
-            float_samples
-        };
-
-        Ok(mono_samples)
+    let audio = audio::read_audio(wav_path)?;
+    if audio.sample_rate != 16_000 {
+        return Err(TranscribeError::Audio(format!(
+            "expected 16kHz audio, got {}Hz — resample before calling transcribe_wav",
+            audio.sample_rate
+        )));
+    }
+    Ok(audio.samples)
 }
 
 impl Transcriber {

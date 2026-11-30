@@ -386,7 +386,7 @@ struct MeetingAskBar: View {
                                     Button("Copy as plain text") { Self.copy(AskMarkdown.plainText(exchange.answer)) }
                                     // Not during a live meeting (it would leave the live screen).
                                     if !liveContext {
-                                        Button(String(localized: "Continue as a conversation", comment: "Button under the answer on Today: keeps the question and answer as a conversation and opens it.")) {
+                                        Button(String(localized: "Continue as a conversation", comment: "Button under an answer in a meeting's Ask: keeps the question and answer as a conversation and opens it.")) {
                                             session.continueAsConversation(index, meetingId: meeting.id, appState: appState)
                                         }
                                         .disabled(MeetingAskSession.continuable(exchange) == nil)

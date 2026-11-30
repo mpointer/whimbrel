@@ -141,8 +141,6 @@ struct WShellHeaderRow<Choices: View>: View {
     let choices: Choices
     /// A button beside the field that asks with its text ("Ask", with the Command Return keycap). Nil draws none.
     let onAskButton: ((String, WHomeFilter) -> Void)?
-    /// An answer is being written: the Ask button stays, switched off, and says why to assistive technology.
-    let askBusy: Bool
     /// The Command K keycap on the field: off where Command K goes somewhere else (Home's pinned Ask bar).
     var showsShortcut = true
     @Environment(\.wStrings) private var strings
@@ -159,27 +157,39 @@ struct WShellHeaderRow<Choices: View>: View {
             Group {
                 switch header.ask {
                 case .available(let placeholder):
-                    if askStyle == .prompt {
-                        WPromptField(text: $query, placeholder: placeholder, focus: focus, showsKeycap: showsShortcut, onSubmit: submit)
-                    } else {
-                        WSearchBar(text: $query, placeholder: placeholder, shortcutHint: showsShortcut ? "\u{2318}K" : nil, focus: focus, onSubmit: submit)
+                    // The section's placeholder when it fits whole; in a narrow window, a short one, never a cut-off one.
+                    ViewThatFits(in: .horizontal) {
+                        field(placeholder)
+                            .modifier(WFitsWhole(placeholder: placeholder, showsKeycap: showsShortcut))
+                        field(strings.find.askPlaceholderShort)
+                            .modifier(WFitsWhole(placeholder: strings.find.askPlaceholderShort, showsKeycap: showsShortcut))
+                        field(strings.find.askPlaceholderShort)
                     }
                 case .needsSetup(let title):
                     WAction(title, glyph: "sparkles", kind: .secondary, action: onSetUpAsk)
                 }
             }
             .frame(maxWidth: 520 * k)
+            .layoutPriority(1)
             if let onAskButton, case .available = header.ask {
                 let empty = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 WButton(strings.find.askButton, glyph: "sparkles", shortcutHint: strings.find.askShortcutHint, kind: .secondary) {
                     onAskButton(query.trimmingCharacters(in: .whitespacesAndNewlines), filter)
                 }
-                .disabled(empty || askBusy)
-                .accessibilityHint(askBusy ? strings.find.askBusyReason : "")
-                .help(askBusy ? strings.find.askBusyReason : "")
+                .disabled(empty)
+                // Never squeezed: the field gives up width first, so "Ask" and its keycap always show whole.
+                .fixedSize()
             }
             Spacer(minLength: 0)
             WCaptureState(state: memory, onWhatIsCaptured: onWhatIsCaptured) { choices }
+        }
+    }
+
+    @ViewBuilder private func field(_ placeholder: String) -> some View {
+        if askStyle == .prompt {
+            WPromptField(text: $query, placeholder: placeholder, focus: focus, showsKeycap: showsShortcut, onSubmit: submit)
+        } else {
+            WSearchBar(text: $query, placeholder: placeholder, shortcutHint: showsShortcut ? "\u{2318}K" : nil, focus: focus, onSubmit: submit)
         }
     }
 
@@ -187,6 +197,28 @@ struct WShellHeaderRow<Choices: View>: View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !filter.isEmpty else { return }
         onSubmit(trimmed, filter)
+    }
+}
+
+/// Gives a header field the ideal width its placeholder needs to show whole (the glyph, the text, the keycap and the
+/// padding, laid out as the field lays them out), so `ViewThatFits` only picks it where the placeholder is not cut off.
+private struct WFitsWhole: ViewModifier {
+    @Environment(\.wTheme) private var theme
+    let placeholder: String
+    let showsKeycap: Bool
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .leading) {
+            HStack(spacing: theme.space(8)) {
+                WGlyph(name: "magnifyingglass", size: 13)
+                Text(placeholder).wFont(.body).lineLimit(1).fixedSize()
+                if showsKeycap { WKeycap(text: "\u{2318}K") }
+            }
+            .padding(.horizontal, theme.space(12))
+            .hidden()
+            .accessibilityHidden(true)
+            content
+        }
     }
 }
 
@@ -236,8 +268,6 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
     let askKeyActive: Bool
     /// Draws an Ask button beside the field (Home and the other sections, where Enter only searches).
     let showsAskButton: Bool
-    /// An answer is being written on Find: the Ask button beside the field is off, with the reason available to assistive technology.
-    let askBusy: Bool
     /// What Command K does instead of putting the keyboard in the header field: on Home, the pinned Ask bar. Nil: the field.
     let onCommandK: (() -> Void)?
 
@@ -254,9 +284,8 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
         initialQuery: String = "", initialFilter: WHomeFilter = WHomeFilter(),
         onQueryChange: ((String) -> Void)? = nil, onFilterChange: ((WHomeFilter) -> Void)? = nil, push: WShellPush? = nil,
         onAsk: ((String, WHomeFilter) -> Void)? = nil, focusRequest: Int = 0, filterTrailing: String? = nil,
-        askKeyActive: Bool = false, showsAskButton: Bool = false, askBusy: Bool = false, onCommandK: (() -> Void)? = nil
+        askKeyActive: Bool = false, showsAskButton: Bool = false, onCommandK: (() -> Void)? = nil
     ) {
-        self.askBusy = askBusy
         self.onCommandK = onCommandK
         self.askKeyActive = askKeyActive
         self.showsAskButton = showsAskButton
@@ -331,7 +360,7 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
                     WShellHeaderRow(
                         header: header, askStyle: elements.ask, memory: memory, onWhatIsCaptured: onWhatIsCaptured,
                         onSetUpAsk: onSetUpAsk, onSubmit: onSubmit, query: query, filter: filter, focus: $fieldFocused, choices: choices,
-                        onAskButton: showsAskButton ? onAsk : nil, askBusy: askBusy, showsShortcut: onCommandK == nil)
+                        onAskButton: showsAskButton ? onAsk : nil, showsShortcut: onCommandK == nil)
                     if showsFilters && searchAvailable { WHomeFilterChips(people: people, apps: appChoices, filter: filter, trailing: filterTrailing) }
                 }
                 .padding(.horizontal, theme.space(20))

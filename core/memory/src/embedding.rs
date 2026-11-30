@@ -87,7 +87,9 @@ pub fn prune_stale_embedding_models(models_dir: &Path) {
 use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
 use candle_transformers::models::bert::{BertModel, Config};
-use tokenizers::{Tokenizer, TruncationParams};
+
+use crate::compact_tokenizer::{load_tokenizer_with_max_length, CompactTokenizer};
+use crate::mapped_bert::MappedBert;
 
 pub const EMBEDDING_OUTPUT_DIM: usize = 384;
 
@@ -99,9 +101,25 @@ pub enum EmbeddingError {
     InferenceFailed(String),
 }
 
+/// The BERT forward pass: normally [`MappedBert`] (word embeddings stay in the model file); the stock candle model
+/// only for a weights file that is not plain f32 BERT.
+enum Backbone {
+    Mapped(MappedBert),
+    Stock(BertModel),
+}
+
+impl Backbone {
+    fn forward(&self, ids: &Tensor, type_ids: &Tensor, mask: &Tensor) -> candle_core::Result<Tensor> {
+        match self {
+            Backbone::Mapped(m) => m.forward(ids, type_ids, mask),
+            Backbone::Stock(m) => m.forward(ids, type_ids, Some(mask)),
+        }
+    }
+}
+
 pub struct EmbeddingModel {
-    model: BertModel,
-    tokenizer: Tokenizer,
+    model: Backbone,
+    tokenizer: CompactTokenizer,
     device: Device,
     prefixes: EmbeddingPrefixes,
 }
@@ -129,28 +147,33 @@ impl EmbeddingModel {
         let config: Config = serde_json::from_str(&config_str)
             .map_err(|e| EmbeddingError::ModelLoadFailed(format!("parsing config.json: {e}")))?;
 
-        let mut tokenizer = Tokenizer::from_file(&tokenizer_path)
-            .map_err(|e| EmbeddingError::TokenizerLoadFailed(e.to_string()))?;
         // No fixed-length padding: we embed one text at a time (no batching), so
         // natural-length sequences are both correct and ~5x faster for short text
         // than padding every input out to a fixed length (spiked: 36ms -> 7.5ms for
         // a 12-token sentence). Truncate at the model's own position-embedding limit
         // so overlong `capture_item` text (this app's real data averages 1826 chars,
-        // some rows hit 2000) doesn't panic the forward pass.
-        tokenizer.with_padding(None);
-        tokenizer
-            .with_truncation(Some(TruncationParams {
-                max_length: config.max_position_embeddings,
-                ..Default::default()
-            }))
-            .map_err(|e| EmbeddingError::TokenizerLoadFailed(e.to_string()))?;
+        // some rows hit 2000) doesn't panic the forward pass. The tokenizer is the
+        // `tokenizers` pipeline around a compact Unigram model (see compact_tokenizer.rs):
+        // the stock model's trie alone would take ~290 MB.
+        let tokenizer = load_tokenizer_with_max_length(&tokenizer_path, config.max_position_embeddings)
+            .map_err(EmbeddingError::TokenizerLoadFailed)?;
 
-        let vb = unsafe {
-            VarBuilder::from_mmaped_safetensors(&[&weights_path], DType::F32, &device)
-                .map_err(|e| EmbeddingError::ModelLoadFailed(format!("loading safetensors: {e}")))?
+        // The word-embedding matrix (366 MB of the 449 MB file) stays in the file; see mapped_bert.rs.
+        let mapped = MappedBert::load(&weights_path, &config, &device, !cfg!(windows))
+            .map_err(|e| EmbeddingError::ModelLoadFailed(format!("loading safetensors: {e}")))?;
+        let model = match mapped {
+            Some(m) => Backbone::Mapped(m),
+            None => {
+                let vb = unsafe {
+                    VarBuilder::from_mmaped_safetensors(&[&weights_path], DType::F32, &device)
+                        .map_err(|e| EmbeddingError::ModelLoadFailed(format!("loading safetensors: {e}")))?
+                };
+                Backbone::Stock(
+                    BertModel::load(vb, &config)
+                        .map_err(|e| EmbeddingError::ModelLoadFailed(format!("constructing BertModel: {e}")))?,
+                )
+            }
         };
-        let model = BertModel::load(vb, &config)
-            .map_err(|e| EmbeddingError::ModelLoadFailed(format!("constructing BertModel: {e}")))?;
 
         Ok(Self {
             model,
@@ -192,43 +215,48 @@ impl EmbeddingModel {
 
         let output = self
             .model
-            .forward(&token_ids, &token_type_ids, Some(&attention_mask))
+            .forward(&token_ids, &token_type_ids, &attention_mask)
             .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
 
-        let mask_f32 = attention_mask
-            .to_dtype(DType::F32)
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-        let mask_expanded = mask_f32
-            .unsqueeze(2)
-            .and_then(|m| m.broadcast_as(output.shape()))
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-        let masked = (output * &mask_expanded)
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-        let summed = masked
-            .sum(1)
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-        let counts = mask_f32
-            .sum(1)
-            .and_then(|c| c.unsqueeze(1))
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-        let pooled = summed
-            .broadcast_div(&counts)
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-
-        let norm = pooled
-            .sqr()
-            .and_then(|s| s.sum_keepdim(1))
-            .and_then(|s| s.sqrt())
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-        let normalized = pooled
-            .broadcast_div(&norm)
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-
-        normalized
-            .squeeze(0)
-            .and_then(|v| v.to_vec1::<f32>())
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))
+        pool_and_normalize(&output, &attention_mask)
     }
+}
+
+/// Masked mean pooling then L2 normalization of one sequence's hidden states; see [`EmbeddingModel::embed`].
+fn pool_and_normalize(output: &Tensor, attention_mask: &Tensor) -> Result<Vec<f32>, EmbeddingError> {
+    let mask_f32 = attention_mask
+        .to_dtype(DType::F32)
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+    let mask_expanded = mask_f32
+        .unsqueeze(2)
+        .and_then(|m| m.broadcast_as(output.shape()))
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+    let masked = (output * &mask_expanded)
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+    let summed = masked
+        .sum(1)
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+    let counts = mask_f32
+        .sum(1)
+        .and_then(|c| c.unsqueeze(1))
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+    let pooled = summed
+        .broadcast_div(&counts)
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+
+    let norm = pooled
+        .sqr()
+        .and_then(|s| s.sum_keepdim(1))
+        .and_then(|s| s.sqrt())
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+    let normalized = pooled
+        .broadcast_div(&norm)
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+
+    normalized
+        .squeeze(0)
+        .and_then(|v| v.to_vec1::<f32>())
+        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))
 }
 
 /// Abstraction over "turn text into a vector," so `Store` (core/memory/src/lib.rs)
@@ -248,6 +276,26 @@ pub trait Embedder: Send + Sync + std::any::Any {
     fn embed_query(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
         self.embed(text)
     }
+    /// Whether the model is in memory right now. Never loads it. An embedder with nothing to
+    /// load (every fake) is always resident.
+    fn is_resident(&self) -> bool {
+        true
+    }
+    /// Embeds a passage only when the model is already in memory, without loading it and without
+    /// counting as use: `None` means "cold, leave it for a batch". Ambient capture ingest goes
+    /// through here so a capture every few seconds can never keep the model warm on its own.
+    fn embed_passage_if_resident(&self, text: &str) -> Option<Result<Vec<f32>, EmbeddingError>> {
+        Some(self.embed_passage(text))
+    }
+    /// [`embed_passage`](Self::embed_passage) for a background batch: loads the model if needed,
+    /// but does not count as use, so a batch that loaded the model does not keep it
+    /// for the idle limit (pair it with [`release_background_load`](Self::release_background_load)).
+    fn embed_passage_background(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
+        self.embed_passage(text)
+    }
+    /// Drops the model right away if only background batches have used it since it loaded (a
+    /// search or other interactive embed keeps it for the idle limit instead).
+    fn release_background_load(&self) {}
     /// Downcast hook, used by `Store::embedding_model_loaded()` (Task 2) to probe a
     /// `LazyModelEmbedder`-backed store specifically — every `impl Embedder` returns
     /// exactly `self` here, no other behavior.
@@ -269,10 +317,29 @@ impl Embedder for EmbeddingModel {
     }
 }
 
-/// How long the embedder may sit unused before its weights are dropped (about 85 MB of encoder
-/// plus the touched vocabulary pages). The next embed loads it again, which takes a fraction
-/// of a second, so only an app that has stopped capturing and searching ever notices.
-pub const EMBEDDER_IDLE_UNLOAD: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// How long the embedder may sit unused before it is dropped. Loaded it holds about 110 MB: the
+/// 86 MB of encoder weights (candle copies those to the heap) and the tokenizer; the 366 MB
+/// word-embedding matrix stays in the model file (mapped_bert.rs). Reloading takes about a
+/// tenth of a second. Two minutes keeps a run of searches or a chat warm and frees the memory
+/// soon after the person stops. Only searches, queries and the backlog sweep count as use;
+/// ambient capture ingest does not (see `Embedder::embed_passage_if_resident`).
+pub const EMBEDDER_IDLE_UNLOAD: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+
+/// Hands freed heap pages back to the operating system. On Apple platforms small blocks
+/// (the tokenizer's) can stay mapped after `free`, so the footprint would stay high
+/// without this. Nothing to do elsewhere: Windows and Linux return big blocks on free.
+pub fn release_freed_memory() {
+    #[cfg(target_vendor = "apple")]
+    {
+        extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+        }
+        // SAFETY: documented libmalloc call; a null zone means every zone, goal 0 means as much as possible.
+        unsafe {
+            malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+        }
+    }
+}
 
 /// A lazily loaded value that is dropped again after `idle_limit` without use, and loaded again
 /// on the next [`get`](Self::get). A value that a caller still holds (an embed in flight) is never
@@ -287,6 +354,8 @@ pub(crate) struct IdleCache<M: Send + Sync + 'static, E: Clone + Send + 'static>
 struct IdleSlot<M, E> {
     cached: Option<Result<std::sync::Arc<M>, E>>,
     last_used: std::time::Instant,
+    /// Whether anything but a background batch has used the value since it loaded.
+    interactive: bool,
     sweeping: bool,
 }
 
@@ -296,6 +365,7 @@ impl<M: Send + Sync + 'static, E: Clone + Send + 'static> IdleCache<M, E> {
             slot: std::sync::Arc::new(std::sync::Mutex::new(IdleSlot {
                 cached: None,
                 last_used: std::time::Instant::now(),
+                interactive: false,
                 sweeping: false,
             })),
             idle_limit,
@@ -309,6 +379,59 @@ impl<M: Send + Sync + 'static, E: Clone + Send + 'static> IdleCache<M, E> {
         retry: impl Fn(&E) -> bool,
         load: impl FnOnce() -> Result<M, E>,
     ) -> Result<std::sync::Arc<M>, E> {
+        self.fetch(true, retry, load)
+    }
+
+    /// Like [`get`](Self::get) for a background batch: loads when needed, but only a load starts
+    /// the idle clock, and the value is not marked as used by anyone who matters
+    /// ([`release_if_background_only`](Self::release_if_background_only)).
+    pub(crate) fn get_background(
+        &self,
+        retry: impl Fn(&E) -> bool,
+        load: impl FnOnce() -> Result<M, E>,
+    ) -> Result<std::sync::Arc<M>, E> {
+        self.fetch(false, retry, load)
+    }
+
+    /// The loaded value if there is one. Does not load and does not count as use.
+    pub(crate) fn peek(&self) -> Option<std::sync::Arc<M>> {
+        match &self.slot.lock().unwrap_or_else(|e| e.into_inner()).cached {
+            Some(Ok(m)) => Some(m.clone()),
+            _ => None,
+        }
+    }
+
+    /// Whether a load was tried and failed for good (a failure the caller asked to keep).
+    pub(crate) fn failed(&self, retry: impl Fn(&E) -> bool) -> bool {
+        matches!(&self.slot.lock().unwrap_or_else(|e| e.into_inner()).cached, Some(Err(e)) if !retry(e))
+    }
+
+    /// Drops the value now when nothing but background batches has used it since it loaded and no
+    /// caller holds it. Returns whether it dropped.
+    pub(crate) fn release_if_background_only(&self) -> bool {
+        let taken = {
+            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            let idle = matches!(&slot.cached, Some(Ok(m)) if std::sync::Arc::strong_count(m) == 1);
+            if idle && !slot.interactive {
+                slot.cached.take()
+            } else {
+                None
+            }
+        };
+        let dropped = taken.is_some();
+        drop(taken);
+        if dropped {
+            release_freed_memory();
+        }
+        dropped
+    }
+
+    fn fetch(
+        &self,
+        interactive: bool,
+        retry: impl Fn(&E) -> bool,
+        load: impl FnOnce() -> Result<M, E>,
+    ) -> Result<std::sync::Arc<M>, E> {
         let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         let reload = match &slot.cached {
             None => true,
@@ -317,8 +440,13 @@ impl<M: Send + Sync + 'static, E: Clone + Send + 'static> IdleCache<M, E> {
         };
         if reload {
             slot.cached = Some(load().map(std::sync::Arc::new));
+            slot.interactive = false;
+            slot.last_used = std::time::Instant::now();
         }
-        slot.last_used = std::time::Instant::now();
+        if interactive {
+            slot.interactive = true;
+            slot.last_used = std::time::Instant::now();
+        }
         let out = slot.cached.clone().expect("set above");
         if out.is_ok() && !slot.sweeping {
             slot.sweeping = true;
@@ -329,18 +457,21 @@ impl<M: Send + Sync + 'static, E: Clone + Send + 'static> IdleCache<M, E> {
                 std::thread::sleep(tick);
                 let Some(slot) = weak.upgrade() else { return };
                 let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-                match &slot.cached {
-                    Some(Ok(model)) => {
-                        if slot.last_used.elapsed() >= limit && std::sync::Arc::strong_count(model) == 1 {
-                            slot.cached = None;
-                            slot.sweeping = false;
-                            return;
-                        }
-                    }
+                let drop_it = match &slot.cached {
+                    Some(Ok(model)) => slot.last_used.elapsed() >= limit && std::sync::Arc::strong_count(model) == 1,
                     _ => {
                         slot.sweeping = false;
                         return;
                     }
+                };
+                if drop_it {
+                    // Dropped outside the lock, so a caller waiting for it is not held up by the free.
+                    let taken = slot.cached.take();
+                    slot.sweeping = false;
+                    drop(slot);
+                    drop(taken);
+                    release_freed_memory();
+                    return;
                 }
             });
         }
@@ -379,10 +510,24 @@ impl LazyModelEmbedder {
         )
     }
 
-    /// Whether the model is loaded and usable right now, attempting the lazy load if
-    /// it hasn't happened yet. Backs `Store::embedding_model_loaded()`.
+    fn model_background(&self) -> Result<std::sync::Arc<EmbeddingModel>, EmbeddingError> {
+        self.cached.get_background(
+            |e| matches!(e, EmbeddingError::ModelFilesMissing(_)),
+            || EmbeddingModel::load(&self.models_dir),
+        )
+    }
+
+    /// Whether the model can be used: in memory, or not yet loaded with its files in place. Never
+    /// loads it and does not count as use, so a status check cannot keep it in memory.
+    /// `false` after a load failed (a corrupt file) or while files are missing.
     pub fn is_loaded(&self) -> bool {
-        self.model().is_ok()
+        if self.cached.is_resident() {
+            return true;
+        }
+        if self.cached.failed(|e| matches!(e, EmbeddingError::ModelFilesMissing(_))) {
+            return false;
+        }
+        EMBEDDING_MODEL_FILES.iter().all(|f| self.models_dir.join(f).is_file())
     }
 
     /// Whether the weights are in memory at this moment (no load attempt).
@@ -400,6 +545,19 @@ impl Embedder for LazyModelEmbedder {
     }
     fn embed_query(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
         Embedder::embed_query(&*self.model()?, text)
+    }
+    fn is_resident(&self) -> bool {
+        self.cached.is_resident()
+    }
+    fn embed_passage_if_resident(&self, text: &str) -> Option<Result<Vec<f32>, EmbeddingError>> {
+        let model = self.cached.peek()?;
+        Some(Embedder::embed_passage(&*model, text))
+    }
+    fn embed_passage_background(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
+        Embedder::embed_passage(&*self.model_background()?, text)
+    }
+    fn release_background_load(&self) {
+        self.cached.release_if_background_only();
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -443,6 +601,172 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(!cache.is_resident());
+    }
+
+    /// Stands in for the real model: "loading" happens on the first embed after a drop, and the
+    /// counters say how often the 740 MB would have been loaded and how often it was used.
+    #[derive(Default)]
+    struct Cold {
+        resident: std::sync::atomic::AtomicBool,
+        loads: std::sync::atomic::AtomicUsize,
+        embeds: std::sync::atomic::AtomicUsize,
+        interactive: std::sync::atomic::AtomicBool,
+    }
+    impl Cold {
+        fn use_model(&self, interactive: bool) -> Vec<f32> {
+            use std::sync::atomic::Ordering::SeqCst;
+            if !self.resident.swap(true, SeqCst) {
+                self.loads.fetch_add(1, SeqCst);
+                self.interactive.store(false, SeqCst);
+            }
+            if interactive {
+                self.interactive.store(true, SeqCst);
+            }
+            self.embeds.fetch_add(1, SeqCst);
+            vec![0.5; EMBEDDING_OUTPUT_DIM]
+        }
+        fn loads(&self) -> usize {
+            self.loads.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn embeds(&self) -> usize {
+            self.embeds.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+    impl Embedder for Cold {
+        fn embed(&self, _: &str) -> Result<Vec<f32>, EmbeddingError> {
+            Ok(self.use_model(true))
+        }
+        fn is_resident(&self) -> bool {
+            self.resident.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn embed_passage_if_resident(&self, _: &str) -> Option<Result<Vec<f32>, EmbeddingError>> {
+            self.is_resident().then(|| Ok(vec![0.5; EMBEDDING_OUTPUT_DIM]))
+        }
+        fn embed_passage_background(&self, _: &str) -> Result<Vec<f32>, EmbeddingError> {
+            Ok(self.use_model(false))
+        }
+        fn release_background_load(&self) {
+            use std::sync::atomic::Ordering::SeqCst;
+            if !self.interactive.load(SeqCst) {
+                self.resident.store(false, SeqCst);
+            }
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    fn cold_store(dir: &tempfile::TempDir) -> (crate::Store, std::sync::Arc<Cold>) {
+        let cold = std::sync::Arc::new(Cold::default());
+        (crate::test_store::open_with_embedder(&dir.path().join("c.db"), cold.clone()), cold)
+    }
+
+    /// The finding behind this change: the sweep job that every calendar or email write wakes
+    /// used to embed an empty string before looking for rows, so it loaded the whole model to
+    /// find nothing to do.
+    #[test]
+    fn a_caught_up_sweep_does_not_load_the_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let (s, cold) = cold_store(&dir);
+        assert_eq!(s.reindex_batch(1).unwrap(), 0);
+        assert_eq!(s.reindex_batch(50).unwrap(), 0);
+        assert_eq!(cold.loads(), 0, "nothing to embed, nothing loaded");
+        assert_eq!(cold.embeds(), 0);
+    }
+
+    #[test]
+    fn the_status_check_does_not_load_or_keep_the_model() {
+        let dir = tempfile::tempdir().unwrap();
+        for f in EMBEDDING_MODEL_FILES {
+            std::fs::write(dir.path().join(f), b"x").unwrap();
+        }
+        let lazy = LazyModelEmbedder::new(dir.path().to_path_buf());
+        assert!(lazy.is_loaded(), "usable: the files are there");
+        assert!(!lazy.is_resident(), "and checking did not load anything");
+        let missing = LazyModelEmbedder::new(dir.path().join("nope"));
+        assert!(!missing.is_loaded());
+        // Corrupt files: the load fails, and the status says unusable from then on.
+        assert!(lazy.embed("x").is_err());
+        assert!(!lazy.is_loaded());
+    }
+
+    #[test]
+    fn captures_while_the_model_is_unloaded_wait_for_a_batch_and_do_not_load_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (s, cold) = cold_store(&dir);
+        let vectors = || -> i64 { s.conn.query_row("SELECT COUNT(*) FROM items_vec", [], |r| r.get(0)).unwrap() };
+        for n in 1..=5 {
+            crate::cards::tests::capture(&s, n, n * 1_000, "com.notes", "Bake sale", &format!("Cookies are a dollar each, batch {n}"));
+        }
+        assert_eq!((cold.loads(), cold.embeds(), vectors()), (0, 0, 0), "stored, not embedded, model never loaded");
+        let items: i64 = s.conn.query_row("SELECT COUNT(*) FROM items WHERE kind = 'capture'", [], |r| r.get(0)).unwrap();
+        assert_eq!(items, 5, "every capture is stored whole");
+        // The sweep is woken, so the rows are embedded even if no capture ever follows.
+        let status: String = s.conn.query_row("SELECT status FROM jobs WHERE job_type = 'reindex_sweep'", [], |r| r.get(0)).unwrap();
+        assert_eq!(status, "pending");
+        while s.run_jobs_batch(10, 0).unwrap() > 0 {}
+        assert_eq!(vectors(), 5, "the sweep embedded what was waiting");
+    }
+
+    #[test]
+    fn ambient_captures_are_embedded_in_one_batch_and_the_model_is_released_after() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let dir = tempfile::tempdir().unwrap();
+        let (s, cold) = cold_store(&dir);
+        let vectors = || -> i64 { s.conn.query_row("SELECT COUNT(*) FROM items_vec", [], |r| r.get(0)).unwrap() };
+        for n in 1..=4 {
+            crate::cards::tests::capture(&s, n, n * 1_000, "com.notes", "Bake sale", &format!("Pies are twelve dollars, batch {n}"));
+        }
+        assert_eq!((cold.loads(), vectors()), (0, 0));
+        // Ten minutes after the first waiting capture, the next one triggers the batch.
+        s.ambient_batch_since.set(Some(std::time::Instant::now() - AMBIENT_BATCH_PLUS));
+        crate::cards::tests::capture(&s, 5, 5_000, "com.notes", "Bake sale", "Pies are twelve dollars, batch 5");
+        assert_eq!(vectors(), 5, "all five embedded by the batch");
+        assert_eq!(cold.loads(), 1, "one load for the whole batch");
+        assert!(!cold.resident.load(SeqCst), "and the model is dropped again straight after");
+        // A search in between keeps it for the idle limit instead, and captures then embed inline without reloading.
+        s.embed_query("pies").unwrap();
+        assert!(cold.resident.load(SeqCst));
+        let before = cold.loads();
+        crate::cards::tests::capture(&s, 6, 6_000, "com.notes", "Bake sale", "Pies are twelve dollars, batch 6");
+        assert_eq!((cold.loads(), vectors()), (before, 6));
+    }
+
+    const AMBIENT_BATCH_PLUS: std::time::Duration = std::time::Duration::from_secs(11 * 60);
+
+    #[test]
+    fn a_background_load_is_released_but_an_interactive_one_is_kept() {
+        let cache: IdleCache<u32, String> = IdleCache::new(std::time::Duration::from_secs(60));
+        drop(cache.get_background(|_| false, || Ok(1u32)).unwrap());
+        assert!(cache.release_if_background_only(), "only a batch used it");
+        assert!(!cache.is_resident());
+        drop(cache.get_background(|_| false, || Ok(1u32)).unwrap());
+        drop(cache.get(|_| false, || Ok(1u32)).unwrap());
+        assert!(!cache.release_if_background_only(), "a search used it, so it stays for the idle limit");
+        assert!(cache.is_resident());
+        let held = cache.peek().unwrap();
+        assert!(!cache.release_if_background_only(), "never from under a caller");
+        drop(held);
+    }
+
+    /// The real model, through the real lazy loader: drops after idle, loads again on the next
+    /// use, and the vectors are bit-identical. Needs the model files (WHIMBREL_EMBEDDING_MODELS_DIR).
+    #[test]
+    #[ignore] // needs real model files
+    fn the_shipped_model_drops_after_idle_and_reloads_with_identical_vectors() {
+        let embedder = LazyModelEmbedder::with_idle_unload(multilingual_dir(), std::time::Duration::from_millis(400));
+        let texts = ["What did we decide about the budget?", "¿Qué decidimos sobre el presupuesto?", ""];
+        let before: Vec<_> = texts.iter().map(|t| Embedder::embed_passage(&embedder, t).unwrap()).collect();
+        assert!(embedder.is_resident());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while embedder.is_resident() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(!embedder.is_resident(), "dropped after idle");
+        assert!(embedder.is_loaded(), "still usable, and the check did not load it");
+        assert!(!embedder.is_resident());
+        let after: Vec<_> = texts.iter().map(|t| Embedder::embed_passage(&embedder, t).unwrap()).collect();
+        assert_eq!(before, after, "bit-identical after a reload");
     }
 
     #[test]
@@ -565,8 +889,8 @@ mod tests {
             assert!(!roles.is_empty() && roles.iter().all(|r| *r == "query"), "{q}: {roles:?}");
         }
 
-        // The reindex sweep re-embeds stored rows as passages too.
-        s.conn.execute("UPDATE kv_meta SET value = '0' WHERE key = 'embedding_reindex_cursor'", []).unwrap();
+        // The reindex sweep embeds stored rows that lack a vector as passages too.
+        s.conn.execute_batch("DELETE FROM items_vec; UPDATE kv_meta SET value = '0' WHERE key = 'embedding_reindex_cursor';").unwrap();
         rec.0.lock().unwrap().clear();
         while s.reindex_batch(100).unwrap() > 0 {}
         let roles = rec.roles_of(row);
@@ -874,6 +1198,110 @@ mod tests {
                 assert!(best(3000) < short, "{q} passes the one-word floor: {}", best(3000));
             }
         }
+    }
+
+    /// The fixture rows: multilingual text, emoji, code and random Unicode (core/memory/testdata/tokenizer_corpus.jsonl).
+    fn corpus() -> Vec<String> {
+        let path = std::env::var_os("WHIMBREL_TOKENIZER_CORPUS")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/tokenizer_corpus.jsonl"));
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str::<String>(l).unwrap())
+            .collect()
+    }
+
+    /// The model as it was before the compact tokenizer and the mapped word embeddings: stock `Tokenizer` and `BertModel`.
+    struct StockModel {
+        model: BertModel,
+        tokenizer: tokenizers::Tokenizer,
+    }
+
+    impl StockModel {
+        fn load(dir: &Path) -> Self {
+            let config: Config = serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).unwrap()).unwrap();
+            let mut tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).unwrap();
+            tokenizer.with_padding(None);
+            tokenizer
+                .with_truncation(Some(tokenizers::TruncationParams { max_length: config.max_position_embeddings, ..Default::default() }))
+                .unwrap();
+            let vb = unsafe { VarBuilder::from_mmaped_safetensors(&[dir.join("model.safetensors")], DType::F32, &Device::Cpu).unwrap() };
+            Self { model: BertModel::load(vb, &config).unwrap(), tokenizer }
+        }
+
+        fn embed(&self, text: &str) -> Vec<f32> {
+            let enc = self.tokenizer.encode(text, true).unwrap();
+            let ids = Tensor::new(enc.get_ids(), &Device::Cpu).unwrap().unsqueeze(0).unwrap();
+            let mask = Tensor::new(enc.get_attention_mask(), &Device::Cpu).unwrap().unsqueeze(0).unwrap();
+            let out = self.model.forward(&ids, &ids.zeros_like().unwrap(), Some(&mask)).unwrap();
+            pool_and_normalize(&out, &mask).unwrap()
+        }
+    }
+
+    /// The compact tokenizer gives the stock tokenizer's ids, mask, offsets and tokens on every fixture row.
+    /// `WHIMBREL_TOKENIZER_CORPUS=<jsonl of strings>` runs a bigger corpus.
+    #[test]
+    #[ignore] // needs real model files
+    fn compact_tokenizer_matches_the_stock_tokenizer_on_a_multilingual_corpus() {
+        let dir = multilingual_dir();
+        let stock = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).unwrap();
+        let compact = crate::compact_tokenizer::load_tokenizer(&dir.join("tokenizer.json")).unwrap();
+        let rows = corpus();
+        assert!(rows.len() > 500);
+        let mut tokens = 0;
+        for text in &rows {
+            let a = stock.encode(text.as_str(), true).unwrap();
+            let b = compact.encode(text.as_str(), true).unwrap();
+            assert_eq!(a.get_ids(), b.get_ids(), "ids differ for {text:?}");
+            assert_eq!(a.get_tokens(), b.get_tokens(), "tokens differ for {text:?}");
+            assert_eq!(a.get_offsets(), b.get_offsets(), "offsets differ for {text:?}");
+            assert_eq!(a.get_attention_mask(), b.get_attention_mask());
+            assert_eq!(a.get_special_tokens_mask(), b.get_special_tokens_mask());
+            assert_eq!(a.get_type_ids(), b.get_type_ids());
+            tokens += a.get_ids().len();
+        }
+        eprintln!("{} rows, {tokens} tokens identical", rows.len());
+    }
+
+    /// The vectors are bit-for-bit those of the stock path: same tokens, same gathered word-embedding rows, same candle ops.
+    #[test]
+    #[ignore] // needs real model files
+    fn mapped_embeddings_are_bit_identical_to_the_stock_model() {
+        let dir = multilingual_dir();
+        let model = EmbeddingModel::load(&dir).unwrap();
+        assert!(matches!(model.model, Backbone::Mapped(_)), "the shipped model must take the mapped path");
+        let stock = StockModel::load(&dir);
+        let rows = corpus();
+        let mut texts: Vec<&str> = rows.iter().step_by(12).map(|s| s.as_str()).collect();
+        texts.extend(["", "What did we decide about the budget?"]);
+        let mut n = 0;
+        for text in texts {
+            let a = model.embed(text).unwrap();
+            let b = stock.embed(text);
+            assert_eq!(a.len(), EMBEDDING_OUTPUT_DIM);
+            let same = a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits());
+            assert!(same, "vector differs for {text:?}");
+            n += 1;
+        }
+        eprintln!("{n} vectors bit-identical");
+    }
+
+    /// The Windows read path gives the same vectors as the map.
+    #[test]
+    #[ignore] // needs real model files
+    fn positional_reads_and_the_map_give_the_same_embeddings() {
+        let dir = multilingual_dir();
+        let config: Config = serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).unwrap()).unwrap();
+        let weights = dir.join("model.safetensors");
+        let mapped = MappedBert::load(&weights, &config, &Device::Cpu, true).unwrap().unwrap();
+        let read = MappedBert::load(&weights, &config, &Device::Cpu, false).unwrap().unwrap();
+        let ids = Tensor::new(&[0u32, 4865, 6777, 642, 28288, 250_001, 2][..], &Device::Cpu).unwrap().unsqueeze(0).unwrap();
+        let zeros = ids.zeros_like().unwrap();
+        let mask = ids.ones_like().unwrap();
+        let a = mapped.forward(&ids, &zeros, &mask).unwrap().flatten_all().unwrap().to_vec1::<f32>().unwrap();
+        let b = read.forward(&ids, &zeros, &mask).unwrap().flatten_all().unwrap().to_vec1::<f32>().unwrap();
+        assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
     }
 
     /// Rough throughput for a model folder (manual: compares the re-embed cost of two models).

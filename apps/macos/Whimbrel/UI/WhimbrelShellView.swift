@@ -29,17 +29,17 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The Go menu's ⌘ number. Topics came later, so it takes the next free one.
+    /// The Go menu's ⌘ number: ⌘1 to ⌘8 in sidebar order (owner decision, 2026-11-29). Windows uses the same numbers with Ctrl.
     var goKey: Character {
         switch self {
         case .today: "1"
         case .meetings: "2"
         case .library: "3"
-        case .automations: "4"
-        case .settings: "5"
-        case .topics: "6"
-        case .conversations: "7"
-        case .integrations: "8"
+        case .topics: "4"
+        case .conversations: "5"
+        case .automations: "6"
+        case .integrations: "7"
+        case .settings: "8"
         }
     }
 
@@ -122,7 +122,13 @@ struct WhimbrelShellView: View {
                 defaults: .standard,
                 microphoneGranted: appState.permissions.microphoneGranted,
                 screenGranted: appState.permissions.screenRecordingGranted)
-            if !KeychainAccess.isTestHost {
+            #if DEBUG
+            let proofRun = ProofMode.isActive
+            #else
+            let proofRun = false
+            #endif
+            // A proof run starts no model download and no benchmark: nobody is there and the numbers should be the app's own.
+            if !KeychainAccess.isTestHost, !proofRun {
                 LocalModel.configure()
                 DispatchQueue.global(qos: .utility).async { AudioConversion.sweepOrphanedTempWAVs() }
                 TranscriptionQuality.migrate(modelExists: FileManager.default.fileExists(atPath: TranscriptionService.modelPath.path))
@@ -262,7 +268,6 @@ struct WhimbrelShellView: View {
                 askKeyActive: appState.selectedTab == .library && findBridge.showsFilters,
                 // Not on Today: the bar pinned at Home's foot is Today's one Ask. On Library it asks in Conversations like anywhere else.
                 showsAskButton: !(onHome && appState.activeMeetingId == nil),
-                askBusy: findBridge.askBusy,
                 // On Today, Command K goes to the Ask bar pinned at Home's foot (while no meeting records over Home).
                 onCommandK: onHome && appState.activeMeetingId == nil ? { appState.homeAskFocus += 1 } : nil
             )

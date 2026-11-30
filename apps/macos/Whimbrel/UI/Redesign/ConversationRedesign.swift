@@ -727,15 +727,17 @@ private struct ConversationHeader: View {
     var body: some View {
         // The layout and the scope lines are WhimbrelUI's (WConversationHeader), so the gallery draws this header too.
         WConversationHeader(scopeLine: page.scopeLine, note: page.filterNote) {
-            HStack(spacing: theme.space(10)) {
+            // A long title wraps to a second line rather than being cut off; the controls stay whole beside its first line.
+            HStack(alignment: .firstTextBaseline, spacing: theme.space(10)) {
                 if page.isDraft {
                     // Not stored yet: nothing to rename, star, file or delete.
-                    Text(verbatim: page.title).wFont(.pageTitle).foregroundStyle(theme.textPrimary).lineLimit(1)
+                    Text(verbatim: page.title).wFont(.pageTitle).foregroundStyle(theme.textPrimary).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 } else {
-                    titleView
-                    star
-                    chip
+                    titleView.layoutPriority(1)
+                    star.fixedSize()
+                    chip.fixedSize()
                     Spacer(minLength: 0)
                     menu
                 }
@@ -769,7 +771,8 @@ private struct ConversationHeader: View {
                 draft = page.title
                 renaming = true
             } label: {
-                Text(verbatim: page.title).wFont(.pageTitle).foregroundStyle(theme.textPrimary).lineLimit(1)
+                Text(verbatim: page.title).wFont(.pageTitle).foregroundStyle(theme.textPrimary).lineLimit(2)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(.plain)
             .help(String(localized: "Rename"))

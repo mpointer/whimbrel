@@ -204,26 +204,25 @@ impl OcrLimiter {
     }
 }
 
-/// Simhash distance at or under which two reads of the same window count as the same
-/// text (a ticking clock or a blinking cursor, not new content).
-pub const UNCHANGED_MAX_DISTANCE: u32 = 3;
-
-/// Skips storing a read whose text is near-identical to the last stored read of the
-/// same window.
+/// Skips storing a read of a window whose text is identical to the last stored read of the same
+/// window apart from recognised volatile noise (a clock reading the capture's own time, a cursor,
+/// a spinner, loading dots, a relative age). The key is `ingest::dedupe_key`: an exact hash of the
+/// text with that noise masked, never a fuzzy distance, so a changed number, name or status always
+/// gives a different key and is stored.
 #[derive(Default)]
 pub struct ChangeFilter {
     last: Option<(WindowKey, u64)>,
 }
 
 impl ChangeFilter {
-    /// `true` if this read should be stored; remembers it if so.
-    pub fn is_new(&mut self, window: &WindowKey, simhash: u64) -> bool {
+    /// `true` if this read should be stored; remembers it if so. `key` is `ingest::dedupe_key`.
+    pub fn is_new(&mut self, window: &WindowKey, key: u64) -> bool {
         if let Some((w, h)) = &self.last {
-            if w == window && ingest::hamming_distance(*h, simhash) <= UNCHANGED_MAX_DISTANCE {
+            if w == window && *h == key {
                 return false;
             }
         }
-        self.last = Some((window.clone(), simhash));
+        self.last = Some((window.clone(), key));
         true
     }
 
@@ -331,13 +330,78 @@ mod tests {
         assert!(l.allow(&key(1), t0 + ms(31_000), Reason::IdleRepoll, 9), "idle, UIA text changed");
     }
 
+    /// A unix ms for a local wall-clock time, so the clock tests hold in any time zone.
+    fn at(hour: u32, minute: u32, second: u32) -> i64 {
+        use chrono::TimeZone;
+        chrono::Local.with_ymd_and_hms(2026, 11, 3, hour, minute, second).unwrap().timestamp_millis()
+    }
+
+    const PAGE: &str = "Quarterly revenue dashboard. Revenue 1,204,550 dollars. Open tickets 17. Build passing. Owner Priya Raman.";
+
+    /// Whether a second read of window 1 is stored after the first, as the capture service decides it.
+    fn second_is_new(first: (i64, &str), second: (i64, &str)) -> bool {
+        let mut f = ChangeFilter::default();
+        let k = |(ts, text): (i64, &str)| ingest::dedupe_key(&ingest::normalize(text), ts);
+        assert!(f.is_new(&key(1), k(first)));
+        f.is_new(&key(1), k(second))
+    }
+
     #[test]
-    fn near_identical_text_from_the_same_window_is_not_new() {
+    fn identical_text_from_the_same_window_is_not_new() {
         let mut f = ChangeFilter::default();
         assert!(f.is_new(&key(1), 0b1010));
-        assert!(!f.is_new(&key(1), 0b1011), "one bit apart");
-        assert!(f.is_new(&key(1), 0xFFFF), "far apart");
-        assert!(f.is_new(&key(2), 0xFFFF), "same text, different window");
+        assert!(!f.is_new(&key(1), 0b1010));
+        assert!(f.is_new(&key(1), 0b1011), "one bit apart is a different key, not a near-duplicate");
+        assert!(f.is_new(&key(2), 0b1011), "same text, different window");
+    }
+
+    #[test]
+    fn a_changed_number_name_or_status_is_captured() {
+        let t = at(10, 0, 0);
+        for changed in [
+            PAGE.replace("1,204,550", "1,204,560"),
+            PAGE.replace("tickets 17", "tickets 18"),
+            PAGE.replace("Priya", "Priyal"),
+            PAGE.replace("passing", "failing"),
+            format!("{PAGE} Overdue"),
+        ] {
+            assert!(second_is_new((t, PAGE), (t + 5_000, &changed)), "{changed}");
+        }
+    }
+
+    #[test]
+    fn a_changed_value_on_a_very_long_screen_is_captured() {
+        // One changed value in 3,000 rows moves a simhash by a bit or two, so a Hamming rule dropped it.
+        let body: String = (0..3000).map(|i| format!("row{i} value{} ", i % 97)).collect();
+        let (a, b) = (format!("{body} total 4081"), format!("{body} total 4082"));
+        assert!(ingest::hamming_distance(ingest::simhash(&ingest::normalize(&a)), ingest::simhash(&ingest::normalize(&b))) <= 3);
+        assert!(second_is_new((at(10, 0, 0), &a), (at(10, 0, 5), &b)));
+    }
+
+    #[test]
+    fn a_clock_cursor_or_spinner_alone_is_skipped() {
+        // The clock reads each capture's own local time.
+        assert!(!second_is_new((at(10, 42, 5), &format!("{PAGE} 10:42 AM")), (at(10, 43, 8), &format!("{PAGE} 10:43 AM"))));
+        assert!(!second_is_new((at(16, 5, 1), &format!("{PAGE} 16:05:01")), (at(16, 5, 2), &format!("{PAGE} 16:05:02"))));
+        // Cursor on, then off.
+        assert!(!second_is_new((at(9, 0, 0), &format!("{PAGE} Reply: thanks\u{2588}")), (at(9, 0, 1), &format!("{PAGE} Reply: thanks"))));
+        // Spinner frame and loading dots.
+        assert!(!second_is_new((at(9, 0, 0), &format!("\u{280B} Loading... {PAGE}")), (at(9, 0, 1), &format!("\u{2819} Loading.. {PAGE}"))));
+        // Relative age.
+        assert!(!second_is_new((at(9, 0, 0), &format!("{PAGE} Updated 5 minutes ago")), (at(9, 1, 0), &format!("{PAGE} Updated 6 minutes ago"))));
+    }
+
+    #[test]
+    fn a_real_change_next_to_noise_is_captured() {
+        let a = format!("10:42 AM {PAGE} updated 1 min ago");
+        let b = format!("10:43 AM {} updated 2 min ago", PAGE.replace("17", "19"));
+        assert!(second_is_new((at(10, 42, 5), &a), (at(10, 43, 5), &b)));
+    }
+
+    #[test]
+    fn a_time_that_is_data_is_captured_when_it_changes() {
+        let t = at(10, 0, 0);
+        assert!(second_is_new((t, &format!("{PAGE} Standup at 14:30")), (t + 5_000, &format!("{PAGE} Standup at 15:45"))));
     }
 
     /// Issue 850 review, I5: text the store refused is new again at the next read.

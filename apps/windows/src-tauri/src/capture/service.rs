@@ -309,7 +309,10 @@ impl Service {
         let document_found = pattern.as_ref().is_ok_and(|e| e.document_found) || walk.as_ref().is_ok_and(|e| e.document_found);
         let mut text = merge::union_text(text_pattern, walk_text);
         let mut source = "uia";
-        let uia_hash = ingest::simhash(&ingest::normalize(&text));
+        let ts_unix_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        // Exact over everything but recognised noise: an idle re-poll skips OCR only when the
+        // UIA text is the same apart from a clock, cursor, spinner or relative age.
+        let uia_hash = ingest::dedupe_key(&ingest::normalize(&text), ts_unix_ms);
 
         let wants_ocr = policy::should_ocr(&policy::FallbackInput {
             app_id: &app,
@@ -358,12 +361,11 @@ impl Service {
             return;
         }
         let normalized = ingest::normalize(&text);
-        if !self.changes.is_new(&key, ingest::simhash(&normalized)) {
+        if !self.changes.is_new(&key, ingest::dedupe_key(&normalized, ts_unix_ms)) {
             self.status.lock().unwrap().unchanged += 1;
             return;
         }
 
-        let ts_unix_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let record = ingest::CaptureRecord {
             ts_unix_ms,
             bundle_id: app.clone(),

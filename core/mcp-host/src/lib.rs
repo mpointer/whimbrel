@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use rmcp::model::CallToolRequestParams;
 use rmcp::service::{RoleClient, RunningService};
@@ -44,6 +45,8 @@ pub enum McpHostError {
     UnknownConnector,
     MalformedArguments(String),
     MalformedToolResult(String),
+    /// A bounded call did not finish in time. The connector may be hung: drop it with `kill`.
+    TimedOut(String),
 }
 
 impl fmt::Display for McpHostError {
@@ -57,6 +60,7 @@ impl fmt::Display for McpHostError {
                 write!(f, "malformed tool arguments JSON: {msg}")
             }
             McpHostError::MalformedToolResult(msg) => write!(f, "malformed tool result: {msg}"),
+            McpHostError::TimedOut(what) => write!(f, "timed out: {what}"),
         }
     }
 }
@@ -99,6 +103,35 @@ fn hide_console(cmd: &mut Command) {
 
 #[cfg(not(windows))]
 fn hide_console(_cmd: &mut Command) {}
+
+
+/// One tool call on a connector's peer: arguments in, the first text content out.
+async fn call_on_peer(
+    peer: &rmcp::service::Peer<RoleClient>,
+    tool_name: &str,
+    arguments: serde_json::Map<String, serde_json::Value>,
+) -> Result<String, McpHostError> {
+    let params = CallToolRequestParams::new(tool_name.to_string()).with_arguments(arguments);
+    let result = peer
+        .call_tool(params)
+        .await
+        .map_err(|e| McpHostError::ProtocolError(e.to_string()))?;
+
+    if result.is_error == Some(true) {
+        let message = result
+            .content
+            .iter()
+            .find_map(|c| c.as_text().map(|t| t.text.clone()))
+            .unwrap_or_else(|| "tool returned an error with no text content".to_string());
+        return Err(McpHostError::ToolError(message));
+    }
+
+    result
+        .content
+        .iter()
+        .find_map(|c| c.as_text().map(|t| t.text.clone()))
+        .ok_or_else(|| McpHostError::MalformedToolResult("tool result had no text content".to_string()))
+}
 
 impl McpHost {
     pub fn new() -> Self {
@@ -183,31 +216,90 @@ impl McpHost {
             service.peer().clone()
         };
 
+        runtime().block_on(call_on_peer(&peer, tool_name, arguments))
+    }
+
+    /// Like `connect` then `list_tools`, but bounded: the spawn, the handshake and the tool list
+    /// together must finish within `timeout`, or the child is killed and `TimedOut` returned. For a
+    /// connector kept running between calls, where a child that never answers must not wedge the caller.
+    pub fn connect_checked(
+        &self,
+        command: &str,
+        args: &[String],
+        env: &[(String, String)],
+        timeout: Duration,
+    ) -> Result<(ConnectorId, Vec<String>), McpHostError> {
         runtime().block_on(async {
-            let params =
-                CallToolRequestParams::new(tool_name.to_string()).with_arguments(arguments);
-            let result = peer
-                .call_tool(params)
+            let started = async {
+                let mut cmd = Command::new(command);
+                cmd.args(args);
+                for (key, value) in env {
+                    cmd.env(key, value);
+                }
+                hide_console(&mut cmd);
+                let transport =
+                    TokioChildProcess::new(cmd).map_err(|e| McpHostError::Spawn(e.to_string()))?;
+                let service =
+                    ().serve(transport)
+                        .await
+                        .map_err(|e| McpHostError::ProtocolError(e.to_string()))?;
+                let tools = service
+                    .peer()
+                    .list_tools(None)
+                    .await
+                    .map_err(|e| McpHostError::ProtocolError(e.to_string()))?;
+                Ok::<_, McpHostError>((service, tools.tools.into_iter().map(|t| t.name.to_string()).collect::<Vec<_>>()))
+            };
+            // On timeout the future (and the child it owns) is dropped, which kills the process.
+            let (service, names) = tokio::time::timeout(timeout, started)
                 .await
-                .map_err(|e| McpHostError::ProtocolError(e.to_string()))?;
-
-            if result.is_error == Some(true) {
-                let message = result
-                    .content
-                    .iter()
-                    .find_map(|c| c.as_text().map(|t| t.text.clone()))
-                    .unwrap_or_else(|| "tool returned an error with no text content".to_string());
-                return Err(McpHostError::ToolError(message));
-            }
-
-            result
-                .content
-                .iter()
-                .find_map(|c| c.as_text().map(|t| t.text.clone()))
-                .ok_or_else(|| {
-                    McpHostError::MalformedToolResult("tool result had no text content".to_string())
-                })
+                .map_err(|_| McpHostError::TimedOut("the connector did not start in time".to_string()))??;
+            let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+            self.connectors.lock().unwrap().insert(id, service);
+            Ok((id, names))
         })
+    }
+
+    /// `call_tool`, but giving up after `timeout` with `TimedOut`. The call is abandoned, not
+    /// cancelled in the child: the caller should `kill` the connector, since it may be hung.
+    pub fn call_tool_timeout(
+        &self,
+        id: ConnectorId,
+        tool_name: &str,
+        arguments_json: &str,
+        timeout: Duration,
+    ) -> Result<String, McpHostError> {
+        let arguments: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(arguments_json)
+                .map_err(|e| McpHostError::MalformedArguments(e.to_string()))?;
+        let peer = {
+            let connectors = self.connectors.lock().unwrap();
+            let service = connectors.get(&id).ok_or(McpHostError::UnknownConnector)?;
+            service.peer().clone()
+        };
+        runtime().block_on(async {
+            tokio::time::timeout(timeout, call_on_peer(&peer, tool_name, arguments))
+                .await
+                .map_err(|_| McpHostError::TimedOut(format!("{tool_name} did not answer in time")))?
+        })
+    }
+
+    /// Drops the connector at `id` without waiting for it to say goodbye; dropping the service
+    /// cancels it and kills the child process. For a connector that is hung or already dead.
+    pub fn kill(&self, id: ConnectorId) {
+        let service = self.connectors.lock().unwrap().remove(&id);
+        drop(service);
+    }
+
+    /// Disconnects every connector, each bounded by `per_connector`, killing any that does not
+    /// close in time. For exit.
+    pub fn disconnect_all(&self, per_connector: Duration) {
+        let all: Vec<_> = self.connectors.lock().unwrap().drain().map(|(_, s)| s).collect();
+        runtime().block_on(async {
+            for service in all {
+                let _ = tokio::time::timeout(per_connector, service.cancel()).await;
+            }
+        });
     }
 
     /// Disconnects the connector at `id`, killing its child process.

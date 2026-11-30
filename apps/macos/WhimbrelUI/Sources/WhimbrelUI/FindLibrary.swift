@@ -141,7 +141,7 @@ public struct WLibraryListView: View {
 
     private func rowView(_ row: WLibraryRow) -> some View {
         VStack(alignment: .leading, spacing: theme.space(4)) {
-            WFindCardView(card: row.card, isSelected: false, onOpen: actions.open, tag: row.isHidden ? strings.find.hiddenEpisode : nil, status: row.statusLine)
+            WFindCardView(card: row.card, onOpen: actions.open, tag: row.isHidden ? strings.find.hiddenEpisode : nil, status: row.statusLine)
             if row.canOpenInNewWindow || row.canForget {
                 HStack(spacing: theme.space(8)) {
                     if row.canOpenInNewWindow {

@@ -92,4 +92,20 @@ class CoreMemoryStoreTest {
         assertEquals(listOf("T"), s.recentMeetings(10).map { it.title })
         assertEquals(true, s.routineRuns(10).single().succeeded)
     }
+
+    @Test
+    fun prepareAskCarriesTheSyncedMeetingsAsTheCalendar() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = java.time.ZonedDateTime.of(2026, 11, 29, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val tomorrow = now + 24 * 3_600_000L
+        native.upcomingReply = """[{"row_id":1,"external_id":"e1","source":"google_calendar","title":"Planning","start_unix_ms":$tomorrow,"attendees":["Ann Lee"]}]"""
+        val opener = object : FakeSyncNative() { override fun memoryOpen(path: String) = 9L }
+        val store = CoreMemoryStore(CoreStore.open(File("x"), opener)!!, native, askCalendarHint = "Connect one.", zone = { zone }, clock = { now })
+        store.prepareAsk("what meetings do I have tomorrow?", "[]", """{"sensitive":false}""")
+        val routing = kotlinx.serialization.json.Json.parseToJsonElement(native.prepareRoutings.single()) as kotlinx.serialization.json.JsonObject
+        val calendar = routing["calendar"] as kotlinx.serialization.json.JsonObject
+        assertEquals("true", calendar["connected"].toString())
+        assertEquals("\"Connect one.\"", calendar["connect_hint"].toString())
+        assertEquals(1, (calendar["events"] as kotlinx.serialization.json.JsonArray).size)
+    }
 }

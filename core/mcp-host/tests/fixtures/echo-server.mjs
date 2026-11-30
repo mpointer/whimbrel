@@ -14,6 +14,19 @@ server.registerTool(
     if (message === "fail") {
       throw new Error("intentional failure for testing");
     }
+    if (message === "hang") {
+      await new Promise(() => {});
+    }
+    if (message === "pid") {
+      return { content: [{ type: "text", text: String(process.pid) }] };
+    }
+    if (message === "spin") {
+      // A child that is stuck and cannot even read stdin: only killing it ends it.
+      for (;;) {}
+    }
+    if (message === "crash") {
+      process.exit(1);
+    }
     const prefix = process.env.MCP_HOST_TEST_ENV_VAR ? `${process.env.MCP_HOST_TEST_ENV_VAR}:` : "";
     return { content: [{ type: "text", text: `${prefix}${message}` }] };
   },

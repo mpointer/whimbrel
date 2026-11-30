@@ -1154,9 +1154,9 @@ char *whimbrel_memory_open_followups(StoreHandle *handle);
 /* Marks a follow-up done. */
 bool whimbrel_memory_complete_followup(StoreHandle *handle, int64_t id, int64_t now_unix_ms);
 
-/* Lists every routine (bare JSON array, not the LB0-5 envelope -- plain convention,
- * see e.g. whimbrel_mcp_list_client_tokens). Returns NULL on a null/invalid handle
- * or a DB error. */
+/* Lists every built-in routine (bare JSON array, not the LB0-5 envelope -- plain convention,
+ * see e.g. whimbrel_mcp_list_client_tokens). Custom routines are left out until the screens that
+ * show them ship. Returns NULL on a null/invalid handle or a DB error. */
 char *whimbrel_routines_list(StoreHandle *handle);
 
 /* FR-RTN-8 final-review fix: the most recent routine runs across every routine, newest
@@ -1238,6 +1238,30 @@ bool whimbrel_routines_set_schedule(StoreHandle *handle, int64_t id, const char 
  * its fallbacks), "cheapest" (the light chain), or "<provider>/<model>" pinned first.
  * Returns false on a null/invalid handle, a value outside those shapes, or a DB error. */
 bool whimbrel_routines_set_model_pref(StoreHandle *handle, int64_t id, const char *model_pref);
+
+/* Custom routines (docs/superpowers/specs/2026-11-29-custom-routines-design.md). Creates (id 0) or
+ * edits (id of a live custom routine) one from input_json, a CustomRoutineInput:
+ * {"name","instructions","cadence":{"kind":"daily"|"weekdays","days":[1..7]|"weekly","day":1..7|
+ * "after_meeting"},"schedule_hhmm","sources":[...]?,"window"?,"notify"?,"propose_gmail_draft"?,
+ * "enabled"?}. Returns {"ok":true,"data":{"id":N}} or {"ok":false,"error":{"kind":code}}, code one of
+ * limit_reached, name_empty, name_too_long, instructions_empty, instructions_too_long, bad_time,
+ * bad_days, no_sources, not_found, db, bad_input. NULL on a null handle or null input_json. Free the
+ * result with whimbrel_core_free_string. */
+char *whimbrel_routine_custom_save(StoreHandle *handle, int64_t id, const char *input_json);
+
+/* Deletes a custom routine; its past results stay. Same envelope as whimbrel_routine_custom_save
+ * ("not_found" for a built-in or unknown id). NULL on a null handle. */
+char *whimbrel_routine_custom_delete(StoreHandle *handle, int64_t id);
+
+/* Runs one routine (built-in or custom) once, now, on this device: no schedule, once-a-day,
+ * switch or primary-device check; the spend cap, budgets, client exclusions and Limited Use apply.
+ * Arguments as whimbrel_routines_tick without gate. Returns
+ * {"ok":true,"data":{"outcome":"ran"|"recording"|"not_runnable"|"not_found","runs":[...]}}; NULL on
+ * a null handle, bad arguments or a DB error. */
+char *whimbrel_routine_run_now(StoreHandle *handle, int64_t id, int64_t now_unix_ms,
+                               const char *ollama_model, const char *routing_config_json,
+                               const char *today_events_json, bool gmail_connected,
+                               const char *recipient_email);
 
 /* FR-RTN-5..7 (Phase B approval gate): every routine run currently sitting in
  * PendingApproval, newest first, each with its routine's name joined in. Bare JSON
@@ -1375,6 +1399,16 @@ char *whimbrel_transcribe_wav_lang(const char *model_path, const char *wav_path,
  * changed. NULL on a NULL handle or path, or as whimbrel_transcribe_wav does. */
 char *whimbrel_transcriber_transcribe_wav_lang(LiveTranscriberHandle *handle, const char *wav_path, const char *language);
 
+/* A recording decoded once to 16 kHz mono f32 and shared read-only by whisper and diarization.
+ * whimbrel_audio_load reads a 16 kHz WAV or a 16-bit linear PCM CAF (what the Mac records), so
+ * no temp WAV copy is needed. NULL on a bad path, another format or another rate. Free it with
+ * whimbrel_audio_free (NULL is a no-op). Safe to use from two threads at once. */
+typedef struct AudioHandle AudioHandle;
+AudioHandle *whimbrel_audio_load(const char *path);
+void whimbrel_audio_free(AudioHandle *handle);
+/* whimbrel_transcriber_transcribe_wav_lang on audio already decoded by whimbrel_audio_load. */
+char *whimbrel_transcriber_transcribe_audio_lang(LiveTranscriberHandle *handle, const AudioHandle *audio, const char *language);
+
 /* whimbrel_diarize_wav and whimbrel_label_speakers exist only when core/ffi is built
  * with the `diarize` cargo feature (default on; off for iOS/Android).
  *
@@ -1393,6 +1427,9 @@ char *whimbrel_label_speakers(const char *transcript_segments_json, const char *
  * {"segments":[SpeakerSegment],"voices":[{"speaker_id","embedding":[f32],"speech_cs"}]},
  * or NULL on any failure. */
 char *whimbrel_diarize_wav_voices(const char *segmentation_model_path, const char *embedding_model_path, const char *wav_path, int32_t expected_speaker_count);
+
+/* whimbrel_diarize_wav_voices on audio already decoded by whimbrel_audio_load (diarize feature only). */
+char *whimbrel_diarize_audio_voices(const char *segmentation_model_path, const char *embedding_model_path, const AudioHandle *audio, int32_t expected_speaker_count);
 
 /* Write-time transcript post-processing (core/transcribe::postprocess). Both inputs
  * are JSON arrays of {"speaker_label","start_cs","text"}: the mic channel (labeled
@@ -2512,14 +2549,16 @@ char *whimbrel_connector_calendar_request(StoreHandle *handle, const char *accou
  * unmarked). The new sync token is saved only if that write succeeded, and the
  * account's known meetings (existing_meetings_json, an array of QualifyingMeeting) are
  * folded with the incremental result (cancelled removed, active replaced/added, ended
- * pruned against now_unix_ms). A needsFullResync response clears the stored token and
+ * pruned against now_unix_ms). existing_schedule_json (an array of ScheduleEvent) is the
+ * account's every event, meeting or not, folded the same way into "schedule" in the result
+ * (Ask answers schedule questions from it). A needsFullResync response clears the stored token and
  * returns the existing list unchanged with "needs_full_resync": true, so the shell
  * re-requests once. Returns JSON {"needs_full_resync": bool, "meetings": [...],
  * "cancelled_count": n, "deletion_failed": bool (the presence write failed), "token_saved":
  * bool, "marked": n, "unmarked": n}; NULL on a null
  * handle/pointer, malformed existing_meetings_json, or a DB error. A malformed result
  * decodes as an empty, non-resync result (a background poll never crashes). */
-char *whimbrel_connector_calendar_apply(StoreHandle *handle, const char *account_email, const char *result_json, const char *existing_meetings_json, int64_t now_unix_ms);
+char *whimbrel_connector_calendar_apply(StoreHandle *handle, const char *account_email, const char *result_json, const char *existing_meetings_json, const char *existing_schedule_json, int64_t now_unix_ms);
 
 /* Classifies a Google Calendar connector failure: message is McpHost's last error text
  * (e.g. "tool call failed: Google Calendar API returned 403 (insufficientPermissions)").
@@ -2913,5 +2952,57 @@ uint32_t whimbrel_client_jobs_running(void);
  * expiry is running, skip the tick. */
 bool whimbrel_client_job_begin(void);
 void whimbrel_client_job_end(void);
+
+/* ---- Backups and restore (docs/superpowers/specs/2026-11-29-backups-restore-design.md) ----
+ * Every call returns a JSON string; free it with whimbrel_core_free_string (the two that return a secret:
+ * whimbrel_core_free_secret_string). {"ok":true,...} or {"ok":false,"code":"...","message":"..."} with the
+ * pinned codes wrong_passphrase, newer_than_this_app, damaged, incomplete, source_corrupt, incompatible, io,
+ * invalid, cancelled. Secrets cross as (pointer, 32) bytes and a C string passphrase; give a sync key OR a
+ * passphrase, never both. */
+
+/* Backs the library up into one file. request_json: library, scratch_dir, out (must not exist), device_id,
+ * device_name, app_version, created_at_unix_ms, account_id (group-key mode). library_key: 32 bytes when the
+ * library is encrypted, else NULL/0. Result carries "manifest" and "stats". */
+char *whimbrel_backup_to_file(
+    const char *request_json, const uint8_t *group_key, size_t group_key_len,
+    const char *passphrase, const uint8_t *library_key, size_t library_key_len);
+
+/* What a backup file holds, for the restore screen ("manifest": created_at_unix_ms, device_name,
+ * old_device_id, app_version, rows, tables, chunks). */
+char *whimbrel_backup_inspect_file(
+    const char *path, const char *app_version, const uint8_t *group_key, size_t group_key_len,
+    const char *passphrase);
+
+/* Restores a backup file into a NEW library under a NEW device id. request_json: file, dest_library (must
+ * not exist), models_dir, new_device_id, app_version. new_library_key (32 bytes): encrypt the new library,
+ * else NULL/0. The current library is not touched. The first sync round of the new library sends what the old
+ * computer had not pushed, under the old computer's id, before anything of its own. */
+char *whimbrel_backup_restore_file(
+    const char *request_json, const uint8_t *group_key, size_t group_key_len,
+    const char *passphrase, const uint8_t *new_library_key, size_t new_library_key_len);
+
+/* "Go back" on a working computer: keep the (closed) library aside for 30 days, list, delete the expired,
+ * and put it back ("Go back to what I had"). */
+char *whimbrel_backup_set_aside(const char *library, const char *aside_root, int64_t now_unix_ms);
+char *whimbrel_backup_list_aside(const char *aside_root);
+char *whimbrel_backup_purge_expired(const char *aside_root, int64_t now_unix_ms);
+char *whimbrel_backup_put_back(const char *aside_folder, const char *library);
+
+/* Which snapshots a series keeps: 14 daily, 8 weekly, 12 monthly. snapshots_json: [{"id","created_at_unix_ms"}]. */
+char *whimbrel_backup_retention_keep(const char *snapshots_json);
+
+/* After a restore: {"done","total"} of the embedding rebuild, and "flush_owed" (the old computer's id until
+ * its unpushed rows reached the relay, else null). NULL for a null store. */
+char *whimbrel_backup_restore_state(StoreHandle *store);
+
+/* The account recovery key: 24 words (free with whimbrel_core_free_secret_string), three positions to type
+ * back, the check (1 = right), and locking/unlocking the group key under the words. */
+char *whimbrel_recovery_key_generate(void);
+char *whimbrel_recovery_check_positions(void);
+int32_t whimbrel_recovery_check_words(const char *words_json, const char *positions_json, const char *typed_json);
+char *whimbrel_recovery_wrap_group_key(
+    const char *words_json, const uint8_t *group_key, size_t group_key_len, const char *account_id);
+char *whimbrel_recovery_unwrap_group_key(
+    const char *words_json, const char *blob_base64, const char *account_id);
 
 #endif /* WHIMBREL_CORE_H */

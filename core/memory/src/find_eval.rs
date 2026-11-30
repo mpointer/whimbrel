@@ -82,16 +82,14 @@ pub(super) fn library() -> Library {
     library_with(s_embedder, crate::embedding::EMBEDDING_OUTPUT_DIM)
 }
 
-/// Builds the library with `embedder`, whose vectors are `dim` wide (the vector tables are made that wide first).
+/// Builds the library with `embedder`, whose vectors are `dim` wide (the vector table is made that wide first).
 pub(super) fn library_with(embedder: std::sync::Arc<dyn crate::Embedder>, dim: usize) -> Library {
     let dir = tempfile::tempdir().unwrap();
     let s = crate::test_store::open_with_embedder(&dir.path().join("eval.db"), embedder);
     if dim != crate::embedding::EMBEDDING_OUTPUT_DIM {
         s.conn
             .execute_batch(&format!(
-                "DROP TABLE capture_item_vec; DROP TABLE transcript_segment_vec; DROP TABLE items_vec;
-                 CREATE VIRTUAL TABLE capture_item_vec USING vec0(embedding float[{dim}]);
-                 CREATE VIRTUAL TABLE transcript_segment_vec USING vec0(embedding float[{dim}]);
+                "DROP TABLE items_vec;
                  CREATE VIRTUAL TABLE items_vec USING vec0(embedding float[{dim}]);"
             ))
             .unwrap();

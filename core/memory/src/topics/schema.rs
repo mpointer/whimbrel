@@ -125,6 +125,9 @@ pub(crate) fn ensure_topic_tables(conn: &Connection) -> rusqlite::Result<()> {
             PRIMARY KEY (topic_id, source_id)
         );
         CREATE INDEX IF NOT EXISTS idx_topic_member_source ON topic_member(source_id);
+        -- Counts a topic's live members from the index alone (primary_topic_for_source runs
+        -- that count per candidate topic, for every upcoming event on every topic page).
+        CREATE INDEX IF NOT EXISTS idx_topic_member_topic_origin ON topic_member(topic_id, origin);
         -- Any other change to what is excluded (exclusion turned off, an excluded client's
         -- members, name or aliases) also drops the digest cache; readers also check a version.
         CREATE TRIGGER IF NOT EXISTS client_control_changed AFTER UPDATE OF exclude_hosted ON client_control
@@ -481,6 +484,24 @@ mod tests {
 
     fn count(s: &Store, sql: &str) -> i64 {
         s.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    /// A topic's live-member count reads only the (topic_id, origin) index, never the table.
+    #[test]
+    fn topic_member_count_by_origin_is_answered_from_the_index() {
+        let s = Store::open_in_memory().unwrap();
+        let plan: Vec<String> = s
+            .conn
+            .prepare("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM topic_member x WHERE x.topic_id = 1 AND x.origin != 'removed'")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(|p| p.contains("COVERING INDEX idx_topic_member_topic_origin")),
+            "{plan:?}"
+        );
     }
 
     /// The column is already there (added by another connection after any check): no error.

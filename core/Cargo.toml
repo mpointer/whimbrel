@@ -20,11 +20,12 @@ members = [
     # tests can run on SQLCipher. See its Cargo.toml.
     "phone-tests",
     "sealed",
+    "backup",
     "cloud-runner",
 ]
 
 [workspace.package]
-version = "0.9.86"
+version = "0.9.87"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

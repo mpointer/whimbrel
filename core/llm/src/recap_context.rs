@@ -21,7 +21,7 @@
 
 use crate::{context_window_tokens, ContextFilter, ContextItem, Provider};
 use chrono::{DateTime, Local, TimeZone};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Characters one token is assumed to cost. Screen text (terminals, code) tokenizes worse than
 /// prose, so this is the conservative figure ([`crate::CONTEXT_CHARS_PER_TOKEN_ESTIMATE`]).
@@ -64,6 +64,37 @@ pub struct RecapPlan {
     pub max_routine_runs: usize,
     /// Label a capture's time with its weekday too (a week's sample).
     pub weekday_labels: bool,
+    /// Which kinds of material are read at all. Everything for the built-in routines; a custom
+    /// routine reads only what the person chose, and an unchosen kind is never queried.
+    pub sources: RecapSources,
+    /// When set, only these meetings (and their transcripts) are read: an after-meeting routine's.
+    pub only_meetings: Option<Vec<i64>>,
+}
+
+/// The kinds of material [`gather_recap_context`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecapSources {
+    /// Meeting summaries, decisions, action items and open questions.
+    pub meetings: bool,
+    /// Transcript excerpts of the window's meetings.
+    pub transcripts: bool,
+    /// Screen activity: episode summaries and the capture sample.
+    pub screen: bool,
+    /// Waiting email threads.
+    pub threads: bool,
+    /// Earlier routine results.
+    pub routine_runs: bool,
+}
+
+impl RecapSources {
+    pub const ALL: RecapSources = RecapSources { meetings: true, transcripts: true, screen: true, threads: true, routine_runs: true };
+    pub const NONE: RecapSources = RecapSources { meetings: false, transcripts: false, screen: false, threads: false, routine_runs: false };
+}
+
+impl Default for RecapSources {
+    fn default() -> Self {
+        Self::ALL
+    }
 }
 
 impl RecapPlan {
@@ -79,6 +110,8 @@ impl RecapPlan {
             max_episodes: 30,
             max_routine_runs: 6,
             weekday_labels: false,
+            sources: RecapSources::ALL,
+            only_meetings: None,
         }
     }
 
@@ -94,6 +127,8 @@ impl RecapPlan {
             max_episodes: 70,
             max_routine_runs: 21,
             weekday_labels: true,
+            sources: RecapSources::ALL,
+            only_meetings: None,
         }
     }
 }
@@ -121,21 +156,44 @@ pub fn gather_recap_context(store: &memory::Store, plan: &RecapPlan, filter: &Co
     let structured_cap = budget * STRUCTURED_SHARE_PERCENT / 100;
     let mut structured_used = 0usize;
 
-    // 1. Every meeting of the window.
-    let meetings = meeting_summaries(store, plan, filter);
-    let meeting_items = take_within(meetings.items, structured_cap, &mut structured_used);
+    let src = plan.sources;
+    // 1. Every meeting of the window. The meetings are looked up for transcripts too; their summaries
+    // go in only when meetings are a source.
+    let meetings = if src.meetings || src.transcripts {
+        meeting_summaries(store, plan, filter)
+    } else {
+        Meetings { items: Vec::new(), without_summary: HashSet::new(), all_ids: Vec::new() }
+    };
+    let meeting_items = if src.meetings {
+        take_within(meetings.items, structured_cap, &mut structured_used)
+    } else {
+        Vec::new()
+    };
 
     // 3. Episodes, waiting threads, routine results.
     let mut background: Vec<ContextItem> = Vec::new();
-    background.extend(take_within(episode_items(store, plan, filter), structured_cap, &mut structured_used));
-    background.extend(take_within(thread_items(store, plan, filter), structured_cap, &mut structured_used));
-    background.extend(take_within(routine_run_items(store, plan, filter), structured_cap, &mut structured_used));
+    if src.screen {
+        background.extend(take_within(episode_items(store, plan, filter), structured_cap, &mut structured_used));
+    }
+    if src.threads {
+        background.extend(take_within(thread_items(store, plan, filter), structured_cap, &mut structured_used));
+    }
+    if src.routine_runs {
+        background.extend(take_within(routine_run_items(store, plan, filter), structured_cap, &mut structured_used));
+    }
 
     // 2 and 4 share what is left.
     let remaining = budget.saturating_sub(structured_used);
-    let transcripts = transcript_candidates(store, plan, &meetings.without_summary, &meetings.all_ids, filter);
+    let transcripts = if src.transcripts {
+        // A meeting with no summary in the prompt (none written, or summaries not chosen) gets more room.
+        let without_summary: HashSet<i64> =
+            if src.meetings { meetings.without_summary.clone() } else { meetings.all_ids.iter().copied().collect() };
+        transcript_candidates(store, plan, &without_summary, &meetings.all_ids, filter)
+    } else {
+        Vec::new()
+    };
     let capture_budget = if transcripts.is_empty() { remaining } else { remaining * CAPTURE_SHARE_PERCENT / 100 };
-    let (captures, captures_used) = sample_captures(store, plan, filter, capture_budget);
+    let (captures, captures_used) = if src.screen { sample_captures(store, plan, filter, capture_budget) } else { (Vec::new(), 0) };
     let transcript_items = pack_transcripts(transcripts, remaining.saturating_sub(captures_used), filter);
 
     let mut out = meeting_items;
@@ -216,6 +274,9 @@ fn meeting_summaries(store: &memory::Store, plan: &RecapPlan, filter: &ContextFi
 
     let mut out = Meetings { items: Vec::new(), without_summary: HashSet::new(), all_ids: Vec::new() };
     for m in found {
+        if plan.only_meetings.as_ref().is_some_and(|only| !only.contains(&m.id)) {
+            continue;
+        }
         if filter.excludes_meeting(m.id, &m.title, &m.attendees) {
             continue;
         }
@@ -530,9 +591,9 @@ struct Candidate {
 /// The sampled captures, in time order, and the characters they use.
 fn sample_captures(store: &memory::Store, plan: &RecapPlan, filter: &ContextFilter, budget: usize) -> (Vec<ContextItem>, usize) {
     let bucket_ms = plan.bucket_ms.max(1);
-    let buckets = (((plan.end_unix_ms - plan.start_unix_ms).max(0) / bucket_ms) + 1) as usize;
-    // bucket -> (app, window) -> (uses, the richest capture)
-    let mut grouped: Vec<HashMap<(String, String), (usize, Candidate)>> = (0..buckets).map(|_| HashMap::new()).collect();
+    // bucket -> (app, window) -> (uses, the richest capture). Only buckets that hold a capture
+    // exist, so a window as wide as "everything" (start 0, end i64::MAX) costs nothing extra.
+    let mut grouped: BTreeMap<usize, HashMap<(String, String), (usize, Candidate)>> = BTreeMap::new();
 
     for c in store.timeline_range(plan.start_unix_ms, plan.end_unix_ms).unwrap_or_default() {
         let Some(cleaned) = recap_text_of(&c) else { continue };
@@ -542,9 +603,9 @@ fn sample_captures(store: &memory::Store, plan: &RecapPlan, filter: &ContextFilt
             continue;
         }
         let ContextItem::Capture(c) = item else { continue };
-        let bucket = (((c.ts_unix_ms - plan.start_unix_ms).max(0) / bucket_ms) as usize).min(buckets - 1);
+        let bucket = ((c.ts_unix_ms - plan.start_unix_ms).max(0) / bucket_ms) as usize;
         let key = (c.app_bundle_id.clone(), c.window_title.trim().to_lowercase());
-        match grouped[bucket].entry(key) {
+        match grouped.entry(bucket).or_default().entry(key) {
             std::collections::hash_map::Entry::Vacant(v) => {
                 v.insert((1, Candidate { capture: c, cleaned }));
             }
@@ -560,7 +621,7 @@ fn sample_captures(store: &memory::Store, plan: &RecapPlan, filter: &ContextFilt
 
     // Per bucket: the most-used windows first (time spent), ties by time.
     let ranked: Vec<Vec<Candidate>> = grouped
-        .into_iter()
+        .into_values()
         .map(|g| {
             let mut v: Vec<(usize, Candidate)> = g.into_values().collect();
             v.sort_by(|a, b| {
@@ -965,5 +1026,38 @@ mod tests {
         for d in 0..7 {
             assert!(all.contains(&format!("day {d} edit")), "day {d} is in the week's sample: {all}");
         }
+    }
+
+    #[test]
+    fn a_window_as_wide_as_everything_is_sampled_without_allocating_a_bucket_per_hour() {
+        let store = memory::Store::open_in_memory().unwrap();
+        capture(&store, local_ms(9, 0), "com.apple.Xcode", "A.swift", "early work on the A module", 1);
+        capture(&store, local_ms(16, 0), "com.apple.Xcode", "B.swift", "late work on the B module", 2);
+        let p = RecapPlan::day(0, i64::MAX, 4_000);
+        let all = texts(&gather_recap_context(&store, &p, &ContextFilter::none()));
+        assert!(all.contains("early work on the A module") && all.contains("late work on the B module"), "{all}");
+    }
+
+    #[test]
+    fn the_brief_and_the_digest_share_the_recaps_voice_and_differ_only_in_framing() {
+        let items = vec![ContextItem::Transcript(memory::MeetingTranscriptSegment {
+            id: -1,
+            meeting_id: 1,
+            meeting_title: "Sync".to_string(),
+            start_cs: 0,
+            speaker_label: "summary".to_string(),
+            text: "[08:00] Agreed things.".to_string(),
+        })];
+        let (s, _) = day();
+        let eod = crate::day_log_prompt(&items, "", s, crate::DayLog::EndOfDay);
+        let brief = crate::day_log_prompt(&items, "", s, crate::DayLog::Yesterday);
+        let today = crate::day_log_prompt(&items, "", s, crate::DayLog::Today);
+        for p in [&eod, &brief, &today] {
+            assert!(p.contains("second person throughout") && p.contains("Never write \"the user\""));
+            assert!(p.contains("lead with the most important outcomes") && p.contains("Ignore screen chrome"));
+            assert!(p.contains("usually 120 to 250 words"));
+        }
+        assert!(eod.contains("end-of-day recap") && brief.contains("morning brief about yesterday") && today.contains("your day so far"));
+        assert!(!eod.contains("morning brief") && !brief.contains("end-of-day recap"));
     }
 }

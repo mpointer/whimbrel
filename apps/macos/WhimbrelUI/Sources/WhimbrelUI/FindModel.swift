@@ -2,10 +2,10 @@ import Foundation
 
 // Library's Find page as plain values (docs/ui-redesign/screens/ask.md). A model says what to show; text that belongs
 // to the screen arrives in it, already in the person's language. `WFindActions` says what each control does. Nothing
-// here knows the app. The pure rules (where a source mark goes, how results group into days, what the Ask button is
-// called, what a finished stream does) live here too, so `swift test` covers them. The views are in FindViews.swift.
+// here knows the app. The pure rules (how results group into days, which order a search opens on, what a finished stream does)
+// live here too, so `swift test` covers them. The views are in FindViews.swift. Questions are asked in Conversations, not here.
 
-/// An id built from a kind and a value ("source.2"): the parts joined by a dot.
+/// An id built from a kind and a value ("day.undated"): the parts joined by a dot.
 func wid(_ kind: String, _ value: Any) -> String { kind + "." + String(describing: value) }
 
 // MARK: Kinds and opening
@@ -47,13 +47,11 @@ extension WSourceKind {
 
 // MARK: Cards
 
-/// One result, or one numbered source. A card whose row is gone says so and holds no text.
+/// One result. A card whose row is gone says so and holds no text.
 public struct WFindCard: Identifiable, Equatable, Sendable {
     public var id: String
-    /// What the card is, "capture-12": the same for a result and for that row as a numbered source, so a source is not listed twice.
+    /// What the card is, "capture-12".
     public var entityKey: String
-    /// The number the model saw, on a source of an answer.
-    public var number: Int?
     public var kind: WSourceKind
     public var appGlyph: String
     /// The app's name for a capture or an episode; for a transcript moment, a slide and a meeting, what they come from.
@@ -80,13 +78,12 @@ public struct WFindCard: Identifiable, Equatable, Sendable {
     public var openHint: String?
 
     public init(
-        id: String, number: Int? = nil, kind: WSourceKind, appGlyph: String? = nil, appName: String? = nil, appDot: WAppKind? = nil,
+        id: String, kind: WSourceKind, appGlyph: String? = nil, appName: String? = nil, appDot: WAppKind? = nil,
         title: String, timeMs: Int64? = nil, time: String = "", device: String? = nil, text: String? = nil, speaker: String? = nil,
         lineTime: String? = nil, via: String? = nil, isGone: Bool = false, isUnreadable: Bool = false, open: WFindOpen? = nil, openHint: String? = nil
     ) {
         self.id = id
         self.entityKey = id
-        self.number = number
         self.kind = kind
         self.appGlyph = appGlyph ?? kind.glyph
         self.appName = appName
@@ -103,14 +100,6 @@ public struct WFindCard: Identifiable, Equatable, Sendable {
         self.isUnreadable = isUnreadable
         self.open = open
         self.openHint = openHint
-    }
-
-    /// The same card as the numbered source `n`.
-    public func numbered(_ n: Int) -> WFindCard {
-        var copy = self
-        copy.number = n
-        copy.id = wid("source", n)
-        return copy
     }
 }
 
@@ -143,7 +132,7 @@ public enum WFindOrder: String, CaseIterable, Sendable {
     }
 }
 
-// MARK: Days and source order (pure)
+// MARK: Days (pure)
 
 public enum WFindDays {
     /// Groups cards under days, in the order they come, so a newest-first list stays newest-first. A card with no time
@@ -188,170 +177,6 @@ public enum WFindDays {
         let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
         formatter.setLocalizedDateFormatFromTemplate(sameYear ? WFindStrings.dayTemplate : WFindStrings.dayTemplateWithYear)
         return formatter.string(from: date)
-    }
-
-    /// An answer's sources as evidence: oldest first, so the time line reads forward; a source with no time (gone) last. Ties
-    /// keep their numbers' order.
-    public static func sourcesInTimeOrder(_ sources: [WFindCard]) -> [WFindCard] {
-        let indexed = sources.enumerated().map { (index: $0.offset, card: $0.element) }
-        return indexed.sorted { a, b in
-            switch (a.card.timeMs, b.card.timeMs) {
-            case let (x?, y?): return x != y ? x < y : a.index < b.index
-            case (nil, nil): return a.index < b.index
-            case (nil, _): return false
-            case (_, nil): return true
-            }
-        }.map(\.card)
-    }
-}
-
-// MARK: Source marks in an answer (pure)
-
-/// One run of an answer: words, or the mark of a source.
-public enum WAnswerPart: Equatable, Sendable {
-    case text(String)
-    case mark(Int)
-}
-
-public enum WAnswerMarks {
-    /// Finds the `[n]` markers of an answer's words: a `[`, ASCII digits only, then `]`. `[1, 2]`, `[x]` and `[3 and` are not markers and
-    /// stay in the words. Which markers are drawn as source marks is `cited`'s to say, and nothing else's: the numbers the core returned
-    /// for this very answer (`cited`, or the saved sources of a reopened one). A marker whose number is not in it stays in the words as
-    /// plain text, so the page never marks something the core did not count as a citation. The core reads citations with a stricter
-    /// grammar than this scan (it skips fenced code with backticks or tildes, inline code and a bracket followed by "("). The answer's
-    /// blocks and Markdown cover the same cases, so the two agree; the one disagreement left is a number the core cited once that the
-    /// answer also writes inside code this page does not recognise as code, which then also gets a mark there.
-    public static func parts(_ text: String, cited: Set<Int>) -> [WAnswerPart] {
-        var parts: [WAnswerPart] = []
-        var pending = ""
-        let chars = Array(text)
-        var i = 0
-        func flush() { if !pending.isEmpty { parts.append(.text(pending)); pending = "" } }
-        while i < chars.count {
-            if chars[i] == "[" {
-                var j = i + 1
-                var digits = ""
-                while j < chars.count, chars[j].isASCII, chars[j].isNumber { digits.append(chars[j]); j += 1 }
-                if !digits.isEmpty, j < chars.count, chars[j] == "]", let n = Int(digits), cited.contains(n) {
-                    flush()
-                    parts.append(.mark(n))
-                    i = j + 1
-                    continue
-                }
-            }
-            pending.append(chars[i])
-            i += 1
-        }
-        flush()
-        return parts
-    }
-
-    /// The numbers the answer marks among `cited`, in first-marked order without repeats.
-    public static func numbers(in text: String, cited: Set<Int>) -> [Int] {
-        var out: [Int] = []
-        for case .mark(let n) in parts(text, cited: cited) where !out.contains(n) { out.append(n) }
-        return out
-    }
-
-    /// The answer as words only, for Copy answer and for a screen reader: markers of a cited source are dropped, with the space
-    /// before them, so "Fridays [1]." reads "Fridays." Other bracketed text stays.
-    public static func plain(_ text: String, cited: Set<Int>) -> String {
-        var out = ""
-        for part in parts(text, cited: cited) {
-            switch part {
-            case .text(let words): out += words
-            case .mark:
-                while out.last == " " { out.removeLast() }
-            }
-        }
-        return out
-    }
-}
-
-// MARK: The Ask button's promise (pure)
-
-/// Where the core's preview says an answer will come from, as raw facts. The words on the button come from `WFindAskButton.make`.
-public struct WFindRoute: Equatable, Sendable {
-    public enum Destination: String, Equatable, Sendable { case local, hosted, refused, unknown }
-    public var destination: Destination
-    /// The provider's id as the core names it ("anthropic", "ollama"), for a hosted or a local answer.
-    public var provider: String?
-    /// For a hosted answer, the provider's name as a person knows it ("Anthropic").
-    public var providerName: String?
-    /// A failure may move the answer to another provider (the core says so for every streamed hosted answer). Unknown counts as true.
-    public var mayFallBack: Bool
-    public init(destination: Destination, provider: String? = nil, providerName: String? = nil, mayFallBack: Bool = true) {
-        self.destination = destination
-        self.provider = provider
-        self.providerName = providerName
-        self.mayFallBack = mayFallBack
-    }
-}
-
-public struct WFindAskButton: Equatable, Sendable {
-    public var title: String
-    public var isEnabled: Bool
-    /// The button promised this Mac. The ask must then pass `require_local` and never reach a hosted model.
-    public var promisesLocal: Bool
-    /// The button named the provider that will answer ("Anthropic"). Only when the preview says one hosted provider and no fallback.
-    public var namesProvider: String?
-
-    public init(title: String, isEnabled: Bool = true, promisesLocal: Bool = false, namesProvider: String? = nil) {
-        self.title = title
-        self.isEnabled = isEnabled
-        self.promisesLocal = promisesLocal
-        self.namesProvider = namesProvider
-    }
-
-    /// The same button with a different enabled state (the words are a promise and do not change with it).
-    public func enabled(_ canAsk: Bool) -> WFindAskButton {
-        var copy = self
-        copy.isEnabled = canAsk
-        return copy
-    }
-
-    /// "Ask, on this Mac" only when the core's preview said local. "Ask Anthropic" only when the preview says a hosted answer from one
-    /// named provider that cannot move to another: a streamed hosted answer can (a failed stream, or a spent budget, answers through
-    /// the whole provider chain), so it says plain "Ask", and the "Asking ..." line and the model line name who answered. An Ollama
-    /// model that leaves this Mac (a cloud model) is hosted too: it never reads as local, and is not named. Plain "Ask" when the route
-    /// cannot be known before sending (no preview yet, unknown, refused: the ask then fails with its own message).
-    public static func make(route: WFindRoute?, canAsk: Bool, strings: WFindStrings) -> WFindAskButton {
-        guard let route else { return WFindAskButton(title: strings.askButton, isEnabled: canAsk) }
-        switch route.destination {
-        case .local:
-            return WFindAskButton(title: strings.askOnThisMac, isEnabled: canAsk, promisesLocal: true)
-        case .hosted:
-            guard !route.mayFallBack, route.provider != "ollama", let name = route.providerName, !name.isEmpty else {
-                return WFindAskButton(title: strings.askButton, isEnabled: canAsk)
-            }
-            return WFindAskButton(title: strings.askProvider(name), isEnabled: canAsk, namesProvider: name)
-        case .refused, .unknown:
-            return WFindAskButton(title: strings.askButton, isEnabled: canAsk)
-        }
-    }
-}
-
-/// The decision at the moment of sending: the label the person saw, against a preview made for the exact question, history, filters
-/// and mode that are about to be sent. Pure, so `swift test` covers it.
-public enum WFindSendDecision: Equatable, Sendable {
-    /// Send it. `requireLocal` is passed to every call of the ask, the streamed one's blocking fallback included.
-    case send(requireLocal: Bool)
-    /// The label made a promise the fresh preview no longer keeps: send nothing, say so, and refresh the label.
-    case changed
-
-    /// - label: what the Ask button said when it was pressed; nil when no button was on screen (Command Return from another tab, a hand-off
-    ///   from Today, a follow-up, a New Conversation prompt): such an ask promised nothing.
-    /// - fresh: the preview of what is about to be sent; nil when the core could not say.
-    public static func decide(label: WFindAskButton?, fresh: WFindRoute?) -> WFindSendDecision {
-        if label?.promisesLocal == true {
-            return fresh?.destination == .local ? .send(requireLocal: true) : .changed
-        }
-        if let named = label?.namesProvider {
-            if let fresh, fresh.destination == .hosted, !fresh.mayFallBack, fresh.provider != "ollama", fresh.providerName == named { return .send(requireLocal: false) }
-            return .changed
-        }
-        // No promise: a question the core would answer on this Mac stays on it, whatever the stream route says.
-        return .send(requireLocal: fresh?.destination == .local)
     }
 }
 
@@ -404,119 +229,6 @@ public enum WAskStreamEnd: Equatable, Sendable {
 
 // MARK: The page
 
-/// The legacy chip of an answer saved before numbered sources.
-public struct WFindLegacyChip: Identifiable, Equatable, Sendable {
-    public var id: String
-    public var glyph: String
-    public var text: String
-    public var tooltip: String
-    public var open: WFindOpen?
-    public init(id: String, glyph: String, text: String, tooltip: String, open: WFindOpen? = nil) {
-        self.id = id
-        self.glyph = glyph
-        self.text = text
-        self.tooltip = tooltip
-        self.open = open
-    }
-}
-
-/// One question and its answer.
-public struct WFindExchange: Identifiable, Equatable, Sendable {
-    public enum Body: Equatable, Sendable {
-        case answered(text: String)
-        /// A failed ask: its message, and the name of the button that goes with it (open AI settings) when there is one.
-        case failed(message: String, buttonTitle: String?)
-        /// Saved before numbered sources: today's plain chips.
-        case legacy(text: String, chips: [WFindLegacyChip])
-    }
-
-    public var id: String
-    public var question: String
-    /// "From your work memory, Nov 9 to Nov 15".
-    public var scope: String
-    public var body: Body
-    /// "Answered by claude-sonnet" and so on, below the answer.
-    public var modelLine: String?
-    /// Answered locally, left out N items, fallback: each in its existing words.
-    public var notes: [String]
-    /// The numbered sources the model saw and the answer cited; each card carries its number.
-    public var sources: [WFindCard]
-    /// The numbers the core returned as cited for this answer (a reopened answer: its saved sources). The only numbers drawn as marks.
-    public var cited: [Int]
-
-    /// - cited: nil takes the numbers of `sources`, which are the cited ones (the sources of an answer are only the cited ones).
-    public init(
-        id: String, question: String, scope: String, body: Body, modelLine: String? = nil, notes: [String] = [], sources: [WFindCard] = [], cited: [Int]? = nil
-    ) {
-        self.cited = cited ?? sources.compactMap(\.number)
-        self.id = id
-        self.question = question
-        self.scope = scope
-        self.body = body
-        self.modelLine = modelLine
-        self.notes = notes
-        self.sources = sources
-    }
-
-    public var citedNumbers: Set<Int> { Set(cited) }
-}
-
-public struct WFindConversation: Identifiable, Equatable, Sendable {
-    public var id: Int64
-    public var title: String
-    public var starred: Bool
-    public var isActive: Bool
-    /// False while an answer is being made in this conversation: deleting it then would drop the answer. Rename stays.
-    public var canDelete: Bool
-    public init(id: Int64, title: String, starred: Bool, isActive: Bool, canDelete: Bool = true) {
-        self.id = id
-        self.title = title
-        self.starred = starred
-        self.isActive = isActive
-        self.canDelete = canDelete
-    }
-}
-
-public struct WFindStarter: Identifiable, Equatable, Sendable {
-    public var id: String { title }
-    public var title: String
-    public var query: String
-    public init(title: String, query: String) {
-        self.title = title
-        self.query = query
-    }
-}
-
-/// What the ask is doing now.
-public enum WFindAsking: Equatable, Sendable {
-    case idle
-    /// Before any text: the stage words that exist today ("Asking ..."). `canStop` is true while something can still be cancelled (the
-    /// sign-in refresh, the preview, the preparing of the prompt); the blocking model call cannot be, as today.
-    case waiting(line: String, canStop: Bool)
-    /// The answer is arriving. Its text goes to `WFindStream`, not through the model.
-    case streaming(question: String, line: String)
-}
-
-/// Which field a question was typed in.
-public enum WFindField: Equatable, Sendable { case header, followUp }
-
-/// A question going back to the field it came from. The counter makes a repeat of the same text a new request.
-public struct WFindRestore: Equatable, Sendable {
-    public var token: Int
-    public var field: WFindField
-    public var text: String
-    public init(token: Int, field: WFindField, text: String) {
-        self.token = token
-        self.field = field
-        self.text = text
-    }
-}
-
-/// The follow-up field's rule: the text leaves the field only once the ask has really started.
-public enum WFollowUpField {
-    public static func textAfterSending(_ text: String, started: Bool) -> String { started ? "" : text }
-}
-
 public enum WFindStage: Equatable, Sendable {
     /// Nothing typed, nothing asked.
     case empty
@@ -533,30 +245,13 @@ public struct WFindModel: Equatable, Sendable {
     public var filterSummary: String?
     /// The filters in words under the field, one line each ("Meetings with Sam Okafor, and captures that mention Sam Okafor.").
     public var filterLines: [String] = []
-    /// "3 results" or "12 sources found"; nil when there is nothing to count.
+    /// "Results: 3"; nil when there is nothing to count.
     public var countText: String?
     public var order: WFindOrder = .byDay
     public var capped: Bool = false
     public var noMeaningSearch: Bool = false
-    public var starters: [WFindStarter] = []
-    public var askButton: WFindAskButton = WFindAskButton(title: "")
-    /// The ask can run at all (a provider is set up). False shows the app's set-up slot where the Ask row is.
-    public var canAsk: Bool = true
-    public var asking: WFindAsking = .idle
-    public var exchanges: [WFindExchange] = []
-    /// The exchange whose sources the time line shows; the latest unless a mark of an earlier one was chosen.
-    public var focusedExchangeId: String?
-    /// Set to an exchange's id when an ask finishes (answer or failure), never when a saved conversation is opened: the page says the
-    /// answer aloud once per new value.
-    public var announceToken: String?
-    /// A question that did not go (stopped, failed, held back) and the field it belongs in; a new `token` puts the text back there.
-    public var restore: WFindRestore?
-    /// A new value moves the keyboard and the screen reader to the latest answer (a saved conversation was opened).
-    public var focusToken: Int = 0
     /// Any filter is on: the page then keeps a Clear filters button.
     public var hasFilters: Bool = false
-    /// "Stopped. ..." or "You changed the filters ..." for one moment after it happens.
-    public var notice: String?
     /// Results of the current search, in the chosen order (by time, newest first, for by day).
     public var results: [WFindCard] = []
     public var mentions: [WFindCard] = []
@@ -564,54 +259,19 @@ public struct WFindModel: Equatable, Sendable {
     public var mentionsTotal: Int = 0
     public var more: Bool = false
     public var loadingMore: Bool = false
-    public var conversations: [WFindConversation] = []
-    public var showsConversations: Bool = true
-    public var followUpAvailable: Bool = true
-    /// The page asks questions itself: its Ask button, model picker, conversation list and follow-up field. False (P1, one main Ask:
-    /// Library is search only) leaves search, the order switch and the filters; questions are asked in Conversations.
-    public var asksHere: Bool = true
-    /// A new value sends the follow-up field's text, as Return does (Command Return while that field has the keyboard).
-    public var submitFollowUpToken: Int = 0
 
     public init() {}
-
-    public var focusedExchange: WFindExchange? {
-        exchanges.first { $0.id == focusedExchangeId } ?? exchanges.last
-    }
 }
 
 /// What each control does. Every closure has an empty default, so a gallery needs none.
 public struct WFindActions {
     public var open: (WFindOpen) -> Void = { _ in }
-    public var ask: () -> Void = {}
-    /// Returns whether the ask started: the follow-up field keeps its text when it did not (busy, empty).
-    public var askFollowUp: (String) -> Bool = { _ in false }
-    public var stop: () -> Void = {}
-    public var copyAnswer: (String) -> Void = { _ in }
-    public var focusExchange: (String) -> Void = { _ in }
     public var setOrder: (WFindOrder) -> Void = { _ in }
     public var loadMore: () -> Void = {}
-    public var starter: (WFindStarter) -> Void = { _ in }
     public var clearFilters: () -> Void = {}
     public var retry: () -> Void = {}
-    public var failureButton: () -> Void = {}
-    public var newConversation: () -> Void = {}
-    public var openConversation: (Int64) -> Void = { _ in }
-    public var toggleStar: (Int64) -> Void = { _ in }
-    public var rename: (Int64) -> Void = { _ in }
-    public var deleteConversation: (Int64) -> Void = { _ in }
-    public var toggleConversations: () -> Void = {}
-    /// The follow-up field gained or lost the keyboard: the app sends Command Return to it while it has it.
-    public var followUpFocus: (Bool) -> Void = { _ in }
 
     public init() {}
-}
-
-/// The answer as it streams in. Only the answer card reads it, so a streamed token redraws that card and nothing else.
-@MainActor
-public final class WFindStream: ObservableObject {
-    @Published public var text: String = ""
-    public init(text: String = "") { self.text = text }
 }
 
 // MARK: Library views

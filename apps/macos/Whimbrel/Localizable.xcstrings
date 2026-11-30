@@ -3408,119 +3408,6 @@
         }
       }
     },
-    "%lld sources found" : {
-      "comment" : "Count at the right of the filter chips once an answer is shown, in singular and plural. The placeholder is the number of sources the answer used.",
-      "localizations" : {
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld Quelle gefunden"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld Quellen gefunden"
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld source found"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld sources found"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld fuente encontrada"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld fuentes encontradas"
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld source trouvée"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld sources trouvées"
-                }
-              }
-            }
-          }
-        },
-        "fr-CA" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld source trouvée"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld sources trouvées"
-                }
-              }
-            }
-          }
-        },
-        "pt" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld fonte encontrada"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld fontes encontradas"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld steps" : {
       "localizations" : {
         "de" : {
@@ -7301,76 +7188,6 @@
       "comment" : "A cited source in an answer: an item a local MCP client (such as Claude) added. It opens nothing yet.",
       "shouldTranslate" : false
     },
-    "An answer is being written in this conversation. Delete it when the answer is done." : {
-      "comment" : "Spoken hint on the Delete control of a conversation in Library's Find page while an answer is being written in it. Delete is off until the answer is done.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "In dieser Unterhaltung wird gerade eine Antwort geschrieben. Löschen Sie sie, wenn die Antwort fertig ist."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Se está escribiendo una respuesta en esta conversación. Elimínala cuando termine."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une réponse est en cours de rédaction dans cette conversation. Supprimez-la une fois la réponse terminée."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une réponse est en cours de rédaction dans cette conversation. Supprimez-la une fois la réponse terminée."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Uma resposta está sendo escrita nesta conversa. Exclua-a quando ela terminar."
-          }
-        }
-      }
-    },
-    "An answer is being written. Ask again when it is done." : {
-      "comment" : "Spoken hint on the header's Ask button while an answer is being written on Library's Find page. The button is off until the answer is done.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Es wird gerade eine Antwort geschrieben. Fragen Sie erneut, wenn sie fertig ist."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Se está escribiendo una respuesta. Vuelve a preguntar cuando termine."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une réponse est en cours de rédaction. Redemandez une fois qu'elle est terminée."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une réponse est en cours de rédaction. Redemandez une fois qu'elle est terminée."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Uma resposta está sendo escrita. Pergunte de novo quando ela terminar."
-          }
-        }
-      }
-    },
     "An item shared with another client is left out if either client is excluded. Colleagues who mainly email this client may be left out too. A calendar series once filed under this client stays left out after you unfile it." : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -7750,146 +7567,6 @@
         }
       }
     },
-    "Answer" : {
-      "comment" : "Heading of the answer card on Library's Find page.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antwort"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respuesta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Resposta"
-          }
-        }
-      }
-    },
-    "Answer copied" : {
-      "comment" : "Shown on the answer card for a moment after Copy answer.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antwort kopiert"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respuesta copiada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse copiée"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse copiée"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Resposta copiada"
-          }
-        }
-      }
-    },
-    "Answer: %@" : {
-      "comment" : "Spoken once when an answer is finished. The placeholder is the answer's text.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antwort: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respuesta: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse : %@"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse : %@"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Resposta: %@"
-          }
-        }
-      }
-    },
-    "Answered by a local model." : {
-      "comment" : "Note under an answer opened from a saved conversation that was made by a model on this computer. Only the saved flag is known, so it does not say which computer.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Von einem lokalen Modell beantwortet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respondida por un modelo local."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse donnée par un modèle local."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse donnée par un modèle local."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respondida por um modelo local."
-          }
-        }
-      }
-    },
     "Answered from the most relevant parts of a long transcript." : {
       "localizations" : {
         "de" : {
@@ -7927,41 +7604,6 @@
     "Answered locally: this question involves a client excluded from hosted models." : {
       "comment" : "Ask answer note: the question involves a client (its name, an alias or a known contact's address) excluded from hosted models, so a model on this Mac answered it. Never names the client.",
       "shouldTranslate" : false
-    },
-    "Answered on this Mac." : {
-      "comment" : "Note under an answer that was made on this Mac.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Auf diesem Mac beantwortet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respondida en este Mac."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse produite sur ce Mac."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse produite sur ce Mac."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respondida neste Mac."
-          }
-        }
-      }
     },
     "Answering" : {
       "comment" : "Spoken name of the progress indicator in the Ask about this window panel while the answer is being written.",
@@ -8001,41 +7643,6 @@
     "Answering on this Mac: this question involves a client excluded from hosted models…" : {
       "comment" : "Ask spinner text while a question that involves a client (its name, an alias or a known contact's address) excluded from hosted models is answered by a model on this Mac. Never names the client.",
       "shouldTranslate" : false
-    },
-    "Answers can be wrong. Open the sources to check." : {
-      "comment" : "Line under every answer.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antworten können falsch sein. Öffnen Sie die Quellen, um sie zu prüfen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Las respuestas pueden ser incorrectas. Abre las fuentes para comprobarlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les réponses peuvent être fausses. Ouvrez les sources pour vérifier."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les réponses peuvent être fausses. Ouvrez les sources pour vérifier."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "As respostas podem estar erradas. Abra as fontes para conferir."
-          }
-        }
-      }
     },
     "Anthropic API Key" : {
       "localizations" : {
@@ -8729,41 +8336,6 @@
     "Ask" : {
       "shouldTranslate" : false
     },
-    "Ask %@" : {
-      "comment" : "Ask button when the answer is made by a hosted provider. The placeholder is the provider's name, for example Anthropic.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask über %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask con %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask avec %@"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask avec %@"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask com %@"
-          }
-        }
-      }
-    },
     "Ask Whimbrel about your meetings" : {
       "localizations" : {
         "de" : {
@@ -8794,41 +8366,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pergunte ao Whimbrel sobre suas reuniões"
-          }
-        }
-      }
-    },
-    "Ask a follow-up question" : {
-      "comment" : "Placeholder of the field under an answer that continues the conversation.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Folgefrage stellen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Haz una pregunta de seguimiento"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Poser une question de suivi"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Poser une question de suivi"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Faça uma pergunta de acompanhamento"
           }
         }
       }
@@ -9244,41 +8781,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O Ask precisa de um modelo."
-          }
-        }
-      }
-    },
-    "Ask, on this Mac" : {
-      "comment" : "Ask button when the answer is made on this Mac and nothing leaves it.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask, auf diesem Mac"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask, en este Mac"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask, sur ce Mac"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask, sur ce Mac"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask, neste Mac"
           }
         }
       }
@@ -14563,7 +14065,7 @@
       }
     },
     "Continue as a conversation" : {
-      "comment" : "Button under the answer on Today: keeps the question and answer as a conversation and opens it.",
+      "comment" : "Button under an answer in a meeting's Ask: keeps the question and answer as a conversation and opens it.",
       "shouldTranslate" : false
     },
     "Continue without exporting" : {
@@ -15349,41 +14851,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Copie uma mensagem curta com um link para o Whimbrel e cole onde quiser. Nada é enviado a partir daqui."
-          }
-        }
-      }
-    },
-    "Copy answer" : {
-      "comment" : "Button on the answer card that copies the answer's text.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antwort kopieren"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Copiar respuesta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Copier la réponse"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Copier la réponse"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Copiar resposta"
           }
         }
       }
@@ -23777,41 +23244,6 @@
         }
       }
     },
-    "Enter searches. Ask writes an answer from what it finds." : {
-      "comment" : "Line under the Ask button on Library's Find page. Pressing Enter only searches this device; the Ask button sends the question to the model it names.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Die Eingabetaste sucht. Ask schreibt eine Antwort aus den Treffern."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Intro busca. Ask escribe una respuesta con lo que encuentra."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Entrée lance la recherche. Ask rédige une réponse à partir des résultats."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Entrée lance la recherche. Ask rédige une réponse à partir des résultats."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Enter faz a busca. Ask escreve uma resposta com o que encontra."
-          }
-        }
-      }
-    },
     "Enter something to add." : {
       "comment" : "Tooltip on a disabled Add button in Settings: the field is empty.",
       "localizations" : {
@@ -25985,76 +25417,6 @@
         }
       }
     },
-    "From your work memory" : {
-      "comment" : "Line beside the answer heading: what the answer drew on.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Aus Ihrem Arbeitsgedächtnis"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "De tu memoria de trabajo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "De votre mémoire de travail"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "De votre mémoire de travail"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Da sua memória de trabalho"
-          }
-        }
-      }
-    },
-    "From your work memory, %@" : {
-      "comment" : "Line beside the answer heading when a date filter is on. The placeholder is a range of days, for example Nov 9 to Nov 15.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Aus Ihrem Arbeitsgedächtnis, %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "De tu memoria de trabajo, %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "De votre mémoire de travail, %@"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "De votre mémoire de travail, %@"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Da sua memória de trabalho, %@"
-          }
-        }
-      }
-    },
     "General" : {
       "localizations" : {
         "de" : {
@@ -27783,40 +27145,6 @@
         }
       }
     },
-    "Hide Conversations" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterhaltungen ausblenden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocultar conversaciones"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer les conversations"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer les conversations"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocultar conversas"
-          }
-        }
-      }
-    },
     "Hide brief" : {
       "localizations" : {
         "de" : {
@@ -28155,41 +27483,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Estou gravando esta reunião com o Whimbrel, no meu próprio computador, para minhas anotações."
-          }
-        }
-      }
-    },
-    "Ideas to start with" : {
-      "comment" : "Spoken name of the row of example questions on Library's Find page.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ideen für den Anfang"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ideas para empezar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Idées pour commencer"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Idées pour commencer"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ideias para começar"
           }
         }
       }
@@ -37434,41 +36727,6 @@
         }
       }
     },
-    "No conversations yet." : {
-      "comment" : "Shown in the conversations panel when there are none.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Noch keine Unterhaltungen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Todavía no hay conversaciones."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Pas encore de conversation."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Pas encore de conversation."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ainda não há conversas."
-          }
-        }
-      }
-    },
     "No device that has updated is still waiting to apply this delete. A device on an older version, or one you removed from the count in Settings, may not have applied it." : {
       "comment" : "Client controls (X6). Delete receipt: the count of devices still to update is zero, but an old device is not counted.",
       "localizations" : {
@@ -40156,41 +39414,6 @@
         }
       }
     },
-    "Not sent: this question was to be answered on this Mac, and no model on this Mac could answer it. Set one up in Settings → AI Providers." : {
-      "comment" : "Shown when a question that was to stay on this Mac (the Ask button said so, or the caller requires it) could not be answered by any model on this Mac. Nothing went to a hosted model.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nicht gesendet: Diese Frage sollte auf diesem Mac beantwortet werden, und kein Modell auf diesem Mac konnte sie beantworten. Richten Sie eines unter Einstellungen → KI-Anbieter ein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se envió: esta pregunta debía responderse en este Mac y ningún modelo de este Mac pudo responderla. Configura uno en Ajustes → Proveedores de IA."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Non envoyé : cette question devait recevoir une réponse sur ce Mac, et aucun modèle sur ce Mac n’a pu y répondre. Configurez-en un dans Réglages → Fournisseurs d’IA."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Non envoyé : cette question devait recevoir une réponse sur ce Mac, et aucun modèle sur ce Mac n’a pu y répondre. Configurez-en un dans Réglages → Fournisseurs d’IA."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Não enviado: esta pergunta devia ser respondida neste Mac, e nenhum modelo neste Mac conseguiu respondê-la. Configure um em Configurações → Provedores de IA."
-          }
-        }
-      }
-    },
     "Not sent: this would have included material about a client you excluded from hosted models. Nothing went to the hosted model." : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -41025,41 +40248,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Nada foi removido. Tente novamente."
-          }
-        }
-      }
-    },
-    "Nothing was sent. The answer would no longer come from where the Ask button said. The button now shows where it would come from. Check it, then ask again." : {
-      "comment" : "Shown on Library's Find page when a question was held back: the Ask button had named where the answer would come from, and a fresh look at the route showed otherwise.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Es wurde nichts gesendet. Die Antwort käme nicht mehr von dort, wo die Schaltfläche „Ask“ es angegeben hatte. Die Schaltfläche zeigt jetzt, woher sie käme. Prüfen Sie das und fragen Sie dann erneut."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se envió nada. La respuesta ya no vendría de donde indicaba el botón Ask. El botón ahora muestra de dónde vendría. Compruébalo y vuelve a preguntar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Rien n’a été envoyé. La réponse ne viendrait plus d’où le bouton Ask l’indiquait. Le bouton montre maintenant d’où elle viendrait. Vérifiez, puis redemandez."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Rien n’a été envoyé. La réponse ne viendrait plus d’où le bouton Ask l’indiquait. Le bouton montre maintenant d’où elle viendrait. Vérifiez, puis redemandez."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nada foi enviado. A resposta não viria mais de onde o botão Ask indicava. O botão agora mostra de onde ela viria. Confira e pergunte de novo."
           }
         }
       }
@@ -44022,41 +43210,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Outros nomes pelos quais chamam você"
-          }
-        }
-      }
-    },
-    "Other results" : {
-      "comment" : "Heading above the search results that are not sources of the answer.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Weitere Ergebnisse"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Otros resultados"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Autres résultats"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Autres résultats"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Outros resultados"
           }
         }
       }
@@ -49048,40 +48201,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Renomear"
-          }
-        }
-      }
-    },
-    "Rename Conversation" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterhaltung umbenennen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Renombrar conversación"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Renommer la conversation"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Renommer la conversation"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Renomear conversa"
           }
         }
       }
@@ -54363,40 +53482,6 @@
         }
       }
     },
-    "Show Conversations" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterhaltungen anzeigen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar conversaciones"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afficher les conversations"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afficher les conversations"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar conversas"
-          }
-        }
-      }
-    },
     "Show Whimbrel" : {
       "localizations" : {
         "de" : {
@@ -56635,40 +55720,6 @@
         }
       }
     },
-    "Sources" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quellen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fuentes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sources"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sources"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fontes"
-          }
-        }
-      }
-    },
     "Sources are on the device that recorded this meeting." : {
       "localizations" : {
         "de" : {
@@ -56699,41 +55750,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "As fontes estão no dispositivo que gravou esta reunião."
-          }
-        }
-      }
-    },
-    "Sources for this answer" : {
-      "comment" : "Heading above the numbered sources of an answer on the time line.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Quellen für diese Antwort"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Fuentes de esta respuesta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sources de cette réponse"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sources de cette réponse"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Fontes desta resposta"
           }
         }
       }
@@ -58253,41 +57269,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Parado."
-          }
-        }
-      }
-    },
-    "Stopped. Your question is back in the field." : {
-      "comment" : "Note after the person stops an answer that was being written. The question returns to the search field.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Gestoppt. Ihre Frage steht wieder im Feld."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Detenido. Tu pregunta volvió al campo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Arrêté. Votre question est revenue dans le champ."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Arrêté. Votre question est revenue dans le champ."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Interrompido. Sua pergunta voltou ao campo."
           }
         }
       }
@@ -76327,41 +75308,6 @@
       "comment" : "Footer of the one-time Plus 'Use Whimbrel AI?' sheet. 'Exclude from hosted models' is the toggle in a client's Client section.",
       "shouldTranslate" : false
     },
-    "You changed the filters, so this is a new conversation." : {
-      "comment" : "Note when the person changes a search filter after an answer: an answer made under one set of filters is never used for a question under another.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sie haben die Filter geändert, daher ist dies eine neue Unterhaltung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Cambiaste los filtros, así que esta es una conversación nueva."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Vous avez changé les filtres : c'est donc une nouvelle conversation."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Vous avez changé les filtres : c'est donc une nouvelle conversation."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Você mudou os filtros, então esta é uma nova conversa."
-          }
-        }
-      }
-    },
     "You only need the recovery key if this Mac loses its own key. If that happens and you have neither the 24 words nor the recovery file and its passphrase, nobody can unlock the memory database, including Whimbrel. If you use sync, your other devices keep their own copies of what they synced, but not the key." : {
       "localizations" : {
         "de" : {
@@ -77681,41 +76627,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Seus dados anteriores foram excluídos. Esta é uma biblioteca nova e vazia."
-          }
-        }
-      }
-    },
-    "Your question: %@" : {
-      "comment" : "Spoken name of a question above its answer. The placeholder is the question.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ihre Frage: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tu pregunta: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question : %@"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question : %@"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sua pergunta: %@"
           }
         }
       }

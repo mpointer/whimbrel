@@ -1413,6 +1413,40 @@
         }
       }
     },
+    "Connect a calendar in Whimbrel on your computer. It shows up here after the next sync." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbinden Sie auf Ihrem Computer in Whimbrel einen Kalender. Er erscheint nach der nächsten Synchronisierung hier."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conecta un calendario en Whimbrel en tu ordenador. Aparecerá aquí tras la próxima sincronización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectez un calendrier dans Whimbrel sur votre ordinateur. Il apparaîtra ici après la prochaine synchronisation."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connectez un calendrier dans Whimbrel sur votre ordinateur. Il apparaîtra ici après la prochaine synchronisation."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conecte um calendário no Whimbrel no seu computador. Ele aparece aqui após a próxima sincronização."
+          }
+        }
+      }
+    },
     "Copy" : {
       "localizations" : {
         "de" : {

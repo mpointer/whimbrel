@@ -343,7 +343,6 @@ impl AppState {
             store.clone(),
             self.secrets.clone(),
             config.clone(),
-            Arc::new(mcp_host::McpHost::new()),
             self.paths.root.clone(),
             device_id,
         ));
@@ -353,7 +352,6 @@ impl AppState {
             store: store.clone(),
             secrets: self.secrets.clone(),
             config,
-            host: Arc::new(mcp_host::McpHost::new()),
             connectors_root: self.paths.root.clone(),
             device_id: self.identity.as_ref().map(|i| i.device_id.clone()).unwrap_or_default(),
         };

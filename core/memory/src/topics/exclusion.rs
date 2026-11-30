@@ -19,7 +19,9 @@
 //! terms and contacts (M5). New and changed meetings, emails, events, captures, transcripts,
 //! episodes, threads and routine runs do not move it: triggers note them in `exclusion_dirty`,
 //! and the next read checks only those rows and adds what they name or link to. A full
-//! recompute still happens every 30 minutes.
+//! recompute still happens every 30 minutes. A shell's lanes (connections opened from its main
+//! store, `Store::share_exclusion_cache_with`) share one cache, so that work is done once, not
+//! once per connection.
 //!
 //! Derived outputs carry provenance instead of being deleted (B3). Since fix round 4 (S2) an answer
 //! or a routine run records the inputs it was built from ([`input_refs_stamp`]): it is clean for
@@ -556,9 +558,21 @@ pub(crate) struct ExclusionCache {
     material: ExcludedMaterial,
     /// When the material was last computed in full (unix ms).
     full_at_ms: i64,
-    /// The newest `exclusion_dirty.seq` already applied. Each store keeps its own: the rows are
-    /// shared by every connection, so a read never deletes them (they age out).
+    /// The newest `exclusion_dirty.seq` already applied. The rows are shared by every
+    /// connection, so a read never deletes them (they age out).
     cursor: i64,
+}
+
+/// A store's [`ExclusionCache`] slot, shared by the stores opened on the same file from it.
+/// Held locked for a whole read, so two lanes reading at once compute once: the second waits
+/// and reuses the first's result.
+pub(crate) type SharedExclusionCache = std::sync::Arc<std::sync::Mutex<Option<ExclusionCache>>>;
+
+/// A store's exclusion cache and the file it belongs to, passed to a store opened on another
+/// thread (`Store::exclusion_cache_share`, `Store::join_exclusion_cache`). Opaque.
+pub struct ExclusionCacheShare {
+    pub(crate) file: Option<std::path::PathBuf>,
+    pub(crate) cache: SharedExclusionCache,
 }
 
 #[cfg(test)]
@@ -906,13 +920,18 @@ impl Store {
         if self.exclusion_unreadable() {
             return Err(rusqlite::Error::InvalidQuery);
         }
+        // Locked for the whole read: a lane reading while another computes waits for its result
+        // instead of computing the same thing. A panic while locked leaves the slot empty (taken
+        // below), so a poisoned lock is safe to reuse.
+        let slot = std::sync::Arc::clone(&self.exclusion_cache);
+        let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
         let generation: String = self
             .conn
             .query_row("SELECT value FROM kv_meta WHERE key = ?1", [GENERATION], |r| r.get(0))
             .optional()?
             .unwrap_or_default();
         // Taken out, so a failure leaves no half-updated cache: the next call computes in full.
-        let prior = self.exclusion_cache.borrow_mut().take();
+        let prior = slot.take();
         let now = crate::now_unix_ms();
         // Read before anything is computed: a row noted while this runs is applied next time.
         let upper: i64 = match upper {
@@ -928,9 +947,11 @@ impl Store {
                     self.prune_dirty(now);
                 }
                 if !full {
-                    cache.cursor = upper;
+                    // Never moved back: a lane whose read began before another lane applied newer
+                    // rows sees a lower `upper`, and those rows are already in the material.
+                    cache.cursor = cache.cursor.max(upper);
                     let out = cache.material.clone();
-                    *self.exclusion_cache.borrow_mut() = Some(cache);
+                    *slot = Some(cache);
                     return Ok(out);
                 }
             }
@@ -939,7 +960,7 @@ impl Store {
         if !m.is_empty() {
             self.prune_dirty(now);
         }
-        *self.exclusion_cache.borrow_mut() = Some(ExclusionCache {
+        *slot = Some(ExclusionCache {
             generation,
             material: m.clone(),
             full_at_ms: now,
@@ -2944,6 +2965,7 @@ mod tests {
             ("meeting_part", "audio and transcript file paths and times of a recording's parts"),
             ("meeting_speaker_pending", "a synced voice row waiting for its meeting: ids, a person key and a status"),
             ("meeting_summary_fallback", "content-free by design: provider ids, a model id and a reason code"),
+            ("routine_custom_meeting_run", "which meetings an after-meeting routine ran for: a uid, a meeting id and a time"),
             ("profile_suggestion", "a profile fact, not meeting text; `purge_client_text` scrubs it by name"),
             ("pushed_meeting_row", "which server rows a meeting was pushed under: ids and a row type"),
             ("sync_meeting_map", "the sync pairing of meeting ids with a peer device id"),
@@ -3010,14 +3032,69 @@ mod tests {
         assert!(other.excluded_material_with(&acme).unwrap().items.contains(&named), "the other connection's cache");
         assert_eq!(full_recomputes(), fulls);
         // A cursor, not a rescan: nothing new, nothing applied.
-        let cursor = s.exclusion_cache.borrow().as_ref().unwrap().cursor;
+        let cursor = s.exclusion_cache.lock().unwrap().as_ref().unwrap().cursor;
         s.excluded_material_with(&acme).unwrap();
-        assert_eq!(s.exclusion_cache.borrow().as_ref().unwrap().cursor, cursor);
+        assert_eq!(s.exclusion_cache.lock().unwrap().as_ref().unwrap().cursor, cursor);
         // Old rows age out.
         s.conn.execute("UPDATE exclusion_dirty SET at_unix_s = at_unix_s - 7200", []).unwrap();
         capture(&s, 600, None, "more");
         s.excluded_material_with(&acme).unwrap();
         assert!(dirty_rows(&s) < 50, "{}", dirty_rows(&s));
+    }
+
+    /// A lane opened from the main store shares its cache: one full computation serves both, and
+    /// each still sees what the other's connection wrote, a new name, and an expired cache.
+    #[test]
+    fn lanes_sharing_a_cache_compute_once_and_still_see_every_change() {
+        let (d, s) = store();
+        let a = s.create_seed_topic("Acme", &[], None).unwrap();
+        exclude(&s, &a.key);
+        let mut lane = crate::test_store::open_with_embedder(&d.path().join("t.db"), Arc::new(FakeEmbedder));
+        assert!(lane.share_exclusion_cache_with(&s));
+        let fulls = full_recomputes();
+        let base = s.excluded_material_with(&acme).unwrap();
+        assert_eq!(lane.excluded_material_with(&acme).unwrap(), base);
+        assert_eq!(full_recomputes(), fulls + 1, "one full computation for both");
+        // Content written on either connection reaches the other's next read, row by row.
+        let on_lane = capture(&lane, 100, None, "Acme deck");
+        assert!(s.excluded_material_with(&acme).unwrap().items.contains(&on_lane));
+        let on_main = capture(&s, 101, None, "Acme pricing");
+        assert!(lane.excluded_material_with(&acme).unwrap().items.contains(&on_main));
+        assert_eq!(full_recomputes(), fulls + 1);
+        // A new name, set on the lane, recomputes on the main store's next read.
+        let roadrunner = capture(&s, 102, None, "Roadrunner plans");
+        let names = |t: &str| acme(t) || t.to_lowercase().contains("roadrunner");
+        lane.update_seed_topic(&a.key, "Acme", &["Roadrunner".to_string()], None).unwrap();
+        assert!(s.excluded_material_with(&names).unwrap().items.contains(&roadrunner));
+        assert_eq!(full_recomputes(), fulls + 2);
+        assert!(lane.excluded_material_with(&names).unwrap().items.contains(&roadrunner));
+        assert_eq!(full_recomputes(), fulls + 2, "the lane reuses it");
+        // An expired cache is computed in full once, for both.
+        s.exclusion_cache.lock().unwrap().as_mut().unwrap().full_at_ms -= 31 * 60_000;
+        lane.excluded_material_with(&names).unwrap();
+        s.excluded_material_with(&names).unwrap();
+        assert_eq!(full_recomputes(), fulls + 3);
+    }
+
+    /// A cache read under an older dirty-queue position never moves the cursor back, and a store
+    /// on another file, or in memory, never shares.
+    #[test]
+    fn a_shared_cursor_never_moves_back_and_other_files_never_share() {
+        let (d, s) = store();
+        let a = s.create_seed_topic("Acme", &[], None).unwrap();
+        exclude(&s, &a.key);
+        s.excluded_material_with(&acme).unwrap();
+        capture(&s, 100, None, "Acme deck");
+        s.excluded_material_with(&acme).unwrap();
+        let cursor = s.exclusion_cache.lock().unwrap().as_ref().unwrap().cursor;
+        assert!(cursor > 0);
+        s.excluded_material_upto(&acme, Some(cursor - 1)).unwrap();
+        assert_eq!(s.exclusion_cache.lock().unwrap().as_ref().unwrap().cursor, cursor);
+        let mut elsewhere = crate::test_store::open_with_embedder(&d.path().join("other.db"), Arc::new(FakeEmbedder));
+        assert!(!elsewhere.share_exclusion_cache_with(&s));
+        let mut in_memory = Store::open_in_memory().unwrap();
+        assert!(!in_memory.share_exclusion_cache_with(&s));
+        assert!(elsewhere.exclusion_cache.lock().unwrap().is_none());
     }
 
     /// A change to who is excluded (a name, a contact, a filing) is a full recompute.
@@ -3062,7 +3139,7 @@ mod tests {
         assert!(s.excluded_material_with(&acme).unwrap().items.contains(&cap), "kept");
         assert_eq!(full_recomputes(), fulls);
         // A cache older than 30 minutes is computed in full again.
-        s.exclusion_cache.borrow_mut().as_mut().unwrap().full_at_ms -= 31 * 60_000;
+        s.exclusion_cache.lock().unwrap().as_mut().unwrap().full_at_ms -= 31 * 60_000;
         assert!(!s.excluded_material_with(&acme).unwrap().items.contains(&cap), "dropped by the full recompute");
         assert_eq!(full_recomputes(), fulls + 1);
         // So does a moved generation.

@@ -8,6 +8,10 @@ import os
 enum WhimbrelMain {
     static func main() {
         if KeychainAccess.isTestHost { TestHostApp.main(); return }
+        #if DEBUG
+        // The Mac proof run (an internal runbook covers it): checked first, so a wrong argument exits before anything opens.
+        guard ProofMode.prepare() else { exit(64) }
+        #endif
         // A second copy must not delete, migrate or open anything the running one uses.
         guard SingleInstance.mayStart() else { exit(0) }
         // "Delete everything" removes the data here, before anything opens the database.
@@ -64,6 +68,9 @@ final class AppHost: ObservableObject {
             appState = state
             for url in pendingURLs { state.handleOpenURL(url) }
             pendingURLs = []
+            #if DEBUG
+            ProofMode.begin(appState: state)
+            #endif
         }
     }
 

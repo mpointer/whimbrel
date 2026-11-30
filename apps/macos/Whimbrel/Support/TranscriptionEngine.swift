@@ -40,9 +40,18 @@ protocol TranscriptionEngine: AnyObject {
     var needsLanguage: Bool { get }
     /// A 16 kHz mono WAV. A nil `language` detects it. Returns the language used.
     func transcribe(wav: URL, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)?
+    /// `transcribe(wav:language:)` for a recording already decoded into `audio`, so whisper reuses the
+    /// buffer diarization is reading. An engine that doesn't take decoded audio reads `wav`.
+    func transcribe(wav: URL, audio: CoreAudio?, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)?
     func prepareLive(detectLanguage: Bool) -> Bool
     /// One live chunk: segments JSON with timestamps offset by `startOffsetCs`.
     func transcribe(samples: [Float], startOffsetCs: Int64, threads: Int32) -> String?
+}
+
+extension TranscriptionEngine {
+    func transcribe(wav: URL, audio: CoreAudio?, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
+        transcribe(wav: wav, language: language)
+    }
 }
 
 /// Whisper models loaded for one meeting's batch transcription, kept by file so the system track,
@@ -90,6 +99,13 @@ final class WhisperEngine: TranscriptionEngine {
     var isReady: Bool { FileManager.default.fileExists(atPath: model.path) }
     var needsLanguage: Bool { false }
 
+    func transcribe(wav: URL, audio: CoreAudio?, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
+        if let audio, let loaded = cache?.model(at: model) {
+            return loaded.transcribe(audio: audio, language: language)
+        }
+        return transcribe(wav: wav, language: language)
+    }
+
     func transcribe(wav: URL, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
         // The meeting's already-loaded model, when it has one.
         if let loaded = cache?.model(at: model) {
@@ -130,7 +146,11 @@ final class FallbackEngine: TranscriptionEngine {
     var needsLanguage: Bool { primary.needsLanguage }
 
     func transcribe(wav: URL, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
-        primary.transcribe(wav: wav, language: language) ?? fallback.transcribe(wav: wav, language: language)
+        transcribe(wav: wav, audio: nil, language: language)
+    }
+
+    func transcribe(wav: URL, audio: CoreAudio?, language: String?) -> (segments: [CoreTranscriptSegment], language: String?)? {
+        primary.transcribe(wav: wav, audio: audio, language: language) ?? fallback.transcribe(wav: wav, audio: audio, language: language)
     }
 
     func prepareLive(detectLanguage: Bool) -> Bool {

@@ -200,6 +200,9 @@ pub fn execute(store: &StoreHandle, run_id: i64, account: Option<&str>, lang: &s
     let plan = match planned {
         PlanResult::NotClaimable => return Ok(Executed::NotClaimable),
         PlanResult::Undecodable => return Ok(Executed::Unreadable),
+        // A custom routine's run held something other than a Gmail draft: core recorded it as failed and
+        // nothing is called.
+        PlanResult::Refused => return Ok(Executed::Unreadable),
         PlanResult::Planned { plan } => plan,
     };
 

@@ -114,7 +114,7 @@ export function Gallery() {
       ["meetings", "meetings", "Meetings", "Ctrl+2"],
       ["library", "library", "Library", "Ctrl+3"],
       ["topics", "topics", "Topics", "Ctrl+4"],
-      ["automations", "automations", "Automations", "Ctrl+5"],
+      ["automations", "automations", "Automations", "Ctrl+6"],
     ] as const
   ).map(([id, icon, label, key]) => (
     <WSidebarItem key={id} icon={icon} label={label} shortcut={key} selected={nav === id} onPress={() => setNav(id)} />

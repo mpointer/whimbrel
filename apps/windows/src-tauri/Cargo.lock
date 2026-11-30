@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "agent"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "serde",
  "serde_json",
@@ -169,7 +169,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "api"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "agent",
  "base64 0.22.1",
@@ -802,6 +802,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c89588d05638b5b4594a3348a2d6c20277e43a7f5c5202b05cc56888475a47b8"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex 2.0.1",
 ]
 
@@ -1424,7 +1426,7 @@ dependencies = [
 
 [[package]]
 name = "diarize"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "hound",
  "serde",
@@ -1882,6 +1884,12 @@ name = "fs_extra"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
+
+[[package]]
+name = "fst"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ab85b9b05e3978cc9a9cf8fea7f01b494e1a09ed3037e16ba39edc7a29eb61a"
 
 [[package]]
 name = "futures"
@@ -2962,7 +2970,7 @@ dependencies = [
 
 [[package]]
 name = "ingest"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "chrono",
  "memory",
@@ -3182,6 +3190,16 @@ checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jobserver"
+version = "0.1.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
 ]
 
 [[package]]
@@ -3412,7 +3430,7 @@ checksum = "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0"
 
 [[package]]
 name = "llm"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -3492,7 +3510,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-host"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "rmcp",
  "serde_json",
@@ -3526,17 +3544,19 @@ dependencies = [
 
 [[package]]
 name = "memory"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "base64 0.22.1",
  "candle-core",
  "candle-nn",
  "candle-transformers",
  "chrono",
+ "fst",
  "hex",
  "hmac",
  "icu_normalizer",
  "libc",
+ "memmap2",
  "rand 0.8.7",
  "regex",
  "rusqlite",
@@ -5067,7 +5087,7 @@ dependencies = [
 
 [[package]]
 name = "routines"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "agent",
  "chrono",
@@ -5337,7 +5357,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sealed"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -5691,7 +5711,7 @@ checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
 
 [[package]]
 name = "skins"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -5914,7 +5934,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -5923,11 +5943,12 @@ dependencies = [
  "sha2",
  "x25519-dalek",
  "zeroize",
+ "zstd",
 ]
 
 [[package]]
 name = "sync-engine"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "base64 0.22.1",
  "hyper 0.14.32",
@@ -6920,7 +6941,7 @@ dependencies = [
 
 [[package]]
 name = "transcribe"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "hound",
  "serde",
@@ -7432,7 +7453,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "whimbrel-windows"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "agent",
  "api",
@@ -8294,6 +8315,34 @@ dependencies = [
  "crc32fast",
  "log",
  "simd-adler32",
+]
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
 ]
 
 [[package]]

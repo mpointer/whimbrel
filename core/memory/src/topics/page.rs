@@ -12,8 +12,8 @@ use super::aliases::{alias_hits, live_seeds};
 use super::entities::parse_addresses;
 use super::index::calendar_series_key;
 use super::read::{
-    members, next_event, next_event_in, open_target, series_topic, upcoming_events, OpenTarget,
-    TopicMember,
+    members, next_event_in, open_target, series_topic, upcoming_events, OpenTarget, TopicMember,
+    UpcomingEvent,
 };
 use super::steps::{hash_completed, primary_topic_for_source};
 use crate::Store;
@@ -627,15 +627,14 @@ impl Store {
         Ok(out)
     }
 
-    /// Live seed topics by name, with what the list's hint needs.
-    pub fn topic_page_list(&self, now_ms: i64) -> rusqlite::Result<Vec<TopicListEntry>> {
-        let conn = &self.conn;
-        let mut stmt = conn.prepare(
+    /// Live seed topics by name, each with its kind: the topics the list and the phone show.
+    pub(crate) fn live_topic_refs(&self) -> rusqlite::Result<Vec<(TopicRef, Option<String>)>> {
+        let mut stmt = self.conn.prepare(
             "SELECT t.id, s.key, t.name, s.kind FROM topic_seed s JOIN topic t ON t.id = s.topic_id \
              WHERE s.deleted = 0 AND s.merged_into_key IS NULL AND t.merged_into IS NULL \
              ORDER BY t.name COLLATE NOCASE, t.id",
         )?;
-        let rows: Vec<(TopicRef, Option<String>)> = stmt
+        let rows = stmt
             .query_map([], |r| {
                 Ok((
                     TopicRef {
@@ -647,6 +646,13 @@ impl Store {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Live seed topics by name, with what the list's hint needs.
+    pub fn topic_page_list(&self, now_ms: i64) -> rusqlite::Result<Vec<TopicListEntry>> {
+        let conn = &self.conn;
+        let rows = self.live_topic_refs()?;
         let mut out = Vec::with_capacity(rows.len());
         // Read the coming events once for every topic, not once per topic.
         let events = upcoming_events(conn, now_ms)?;
@@ -673,6 +679,17 @@ impl Store {
 
     /// `None` unless `topic_id` is (or was merged into) a live seed topic.
     pub fn topic_page(&self, topic_id: i64, now_ms: i64) -> rusqlite::Result<Option<TopicPage>> {
+        self.topic_page_with_events(topic_id, now_ms, &upcoming_events(&self.conn, now_ms)?)
+    }
+
+    /// [`topic_page`](Self::topic_page) over coming events already read with `upcoming_events`
+    /// at the same `now_ms`, so a pass over every topic reads them once.
+    pub(crate) fn topic_page_with_events(
+        &self,
+        topic_id: i64,
+        now_ms: i64,
+        events: &[UpcomingEvent],
+    ) -> rusqlite::Result<Option<TopicPage>> {
         let conn = &self.conn;
         let Some((topic, kind)) = live_topic(conn, topic_id)? else {
             return Ok(None);
@@ -689,7 +706,7 @@ impl Store {
             }
         }
         let mine = self.my_addresses()?;
-        let next_meeting = match next_event(conn, topic.topic_id, now_ms)? {
+        let next_meeting = match next_event_in(conn, topic.topic_id, events)? {
             Some(ev) => {
                 let (attendees_by_org, me) = attendees_by_org(conn, ev.ref_id, &mine)?;
                 Some(NextMeeting {

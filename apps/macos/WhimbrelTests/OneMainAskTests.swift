@@ -45,5 +45,8 @@ final class OneMainAskTests: XCTestCase {
             .appendingPathComponent("Whimbrel/UI/WhimbrelShellView.swift"), encoding: .utf8)
         XCTAssertFalse(shell.contains("findBridge.askRequest += 1"), "Command Return on Library no longer asks on the Find page")
         XCTAssertFalse(shell.contains("askOnToday"), "Today no longer answers in place")
+        let find = try! String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Whimbrel/UI/Redesign/FindRedesign.swift"), encoding: .utf8)
+        XCTAssertFalse(find.contains("askRequest"), "the Find page has no Ask of its own")
     }
 }

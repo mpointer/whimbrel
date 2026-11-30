@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::entities::parse_addresses;
 use super::page::{NextMeeting, RoleView, StepView, SummaryLead};
-use super::read::TopicMember;
+use super::read::{upcoming_events, TopicMember, UpcomingEvent};
 use crate::redact::redact_secrets;
 use crate::skin_sync::sha256_hex;
 use crate::Store;
@@ -213,7 +213,20 @@ impl Store {
         built_by: &str,
         now_ms: i64,
     ) -> rusqlite::Result<Option<TopicPageSnapshot>> {
-        let Some(page) = self.topic_page(topic_id, now_ms)? else {
+        let events = upcoming_events(&self.conn, now_ms)?;
+        self.build_topic_page_snapshot_with_events(topic_id, built_by, now_ms, &events)
+    }
+
+    /// [`build_topic_page_snapshot`](Self::build_topic_page_snapshot) over coming events already
+    /// read with `upcoming_events` at the same `now_ms`.
+    fn build_topic_page_snapshot_with_events(
+        &self,
+        topic_id: i64,
+        built_by: &str,
+        now_ms: i64,
+        events: &[UpcomingEvent],
+    ) -> rusqlite::Result<Option<TopicPageSnapshot>> {
+        let Some(page) = self.topic_page_with_events(topic_id, now_ms, events)? else {
             return Ok(None);
         };
         let steps = |v: Vec<StepView>| {
@@ -278,9 +291,13 @@ impl Store {
         }
         let mut queued = 0;
         let mut named = std::collections::HashSet::new();
-        for entry in self.topic_page_list(now_ms)? {
-            named.insert(entry.topic.key.clone());
-            let Some(mut snap) = self.build_topic_page_snapshot(entry.topic.topic_id, built_by, now_ms)?
+        // Every page is rebuilt to compare hashes, so the coming events are read once for all of
+        // them, and the topics come from the plain live list, not the Topics list's hints.
+        let events = upcoming_events(&self.conn, now_ms)?;
+        for (topic, _) in self.live_topic_refs()? {
+            named.insert(topic.key.clone());
+            let Some(mut snap) =
+                self.build_topic_page_snapshot_with_events(topic.topic_id, built_by, now_ms, &events)?
             else {
                 continue;
             };
@@ -714,6 +731,35 @@ mod tests {
         step(&s, "two", &t.key, "Call back.", "mine", "open", sid);
         assert_eq!(s.publish_topic_page_snapshots("Mac", NOW + 7 * MIN).unwrap(), 1);
         assert_eq!(queued(&s, SNAP).len(), 2);
+    }
+
+    #[test]
+    fn a_published_page_is_the_page_built_on_its_own_next_meeting_included() {
+        // The publish pass reads the coming events once for every topic; what it queues must be
+        // exactly what a single build of the page gives.
+        let s = Store::open_in_memory().unwrap();
+        s.set_own_device_id("mac-1");
+        let (t, _) = seeded(&s);
+        let other = s.create_seed_topic("Penguin", &[], None).unwrap();
+        for (title, ext, days) in [("Maximus QBR", "q1", 2), ("Penguin sync", "p1", 1)] {
+            sql(
+                &s,
+                "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id) \
+                 VALUES ('d', 'calendar_event', 'google_calendar', ?1, '[]', ?2, '', ?3)",
+                params![NOW + days * DAY_MS, title, ext],
+            );
+        }
+        assert_eq!(s.publish_topic_page_snapshots("Mac", NOW).unwrap(), 2);
+        for (topic_id, key, meeting) in [
+            (t.topic_id, &t.key, "Maximus QBR"),
+            (other.topic_id, &other.key, "Penguin sync"),
+        ] {
+            let mut alone = s.build_topic_page_snapshot(topic_id, "Mac", NOW).unwrap().unwrap();
+            let published = s.topic_page_snapshot(key).unwrap().unwrap();
+            assert_eq!(published.next_meeting.as_ref().unwrap().title, meeting);
+            alone.built_at_unix_ms = published.built_at_unix_ms;
+            assert_eq!(published, alone);
+        }
     }
 
     #[test]

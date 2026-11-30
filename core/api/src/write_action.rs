@@ -7,7 +7,15 @@
 
 use agent::WriteActionPayload;
 use memory::l10n::{keys, text};
-use memory::{RunStatus, Store};
+use memory::{RoutineTemplate, RunStatus, Store};
+
+/// Stored on a custom routine's run whose drafted action is anything but a Gmail draft. Not translated
+/// yet: `memory::l10n::text` falls back to this English key.
+pub const CUSTOM_ACTION_REFUSED: &str = "A custom routine may only save a Gmail draft. Nothing was done.";
+/// Stored once a proposed Gmail draft is saved. Not translated yet (English fallback).
+pub const DRAFT_SAVED: &str = "Saved a Gmail draft \"{subject}\" to {to}. It was not sent.";
+/// Stored when Google refuses the draft. Not translated yet (English fallback).
+pub const DRAFT_REJECTED: &str = "Google rejected the draft.";
 
 /// Everything the shell needs to make one connector call, plus the strings the
 /// outcome is recorded with (kept here so both shells finalize identically).
@@ -33,6 +41,9 @@ pub enum PlanResult {
     NotClaimable,
     /// The draft was unreadable; the run has been finalized as failed.
     Undecodable,
+    /// A custom routine's run held an action other than a Gmail draft (sending email, any calendar
+    /// write): nothing is called and the run has been finalized as failed.
+    Refused,
     Planned { plan: PlannedAction },
 }
 
@@ -97,6 +108,14 @@ pub fn plan(store: &Store, run_id: i64, lang: &str) -> rusqlite::Result<PlanResu
         store.finalize_routine_run(run_id, RunStatus::Failed, text(lang, keys::ACTION_UNDECODABLE, &[]), "{}".into())?;
         return Ok(PlanResult::Undecodable);
     };
+    // A custom routine may only propose a Gmail draft: never a send, never a calendar write (design
+    // decision 4), whatever its run holds.
+    if store.routine_template_for_run(run_id)? == Some(RoutineTemplate::Custom)
+        && !matches!(payload, WriteActionPayload::CreateGmailDraft { .. })
+    {
+        store.finalize_routine_run(run_id, RunStatus::Failed, text(lang, CUSTOM_ACTION_REFUSED, &[]), "{}".into())?;
+        return Ok(PlanResult::Refused);
+    }
     Ok(PlanResult::Planned { plan: build_plan(run_id, &payload, lang) })
 }
 
@@ -123,6 +142,17 @@ fn build_plan(run_id: i64, payload: &WriteActionPayload, lang: &str) -> PlannedA
             no_token_message: text("", keys::GMAIL_NOT_CONNECTED, &[]),
             success_summary: text(lang, keys::EMAIL_SENT, &[("subject", subject), ("to", to)]),
             terminal_failure_summary: text(lang, keys::EMAIL_REJECTED, &[]),
+        },
+        // The connector's `create_draft` saves to Drafts and never sends. No `thread_id`: a new draft.
+        WriteActionPayload::CreateGmailDraft { to, subject, body } => PlannedAction {
+            run_id,
+            connector: "gmail".into(),
+            tool: "create_draft".into(),
+            args_json: serde_json::json!({ "to": to, "subject": subject, "body": body }).to_string(),
+            token_env: "GMAIL_ACCESS_TOKEN".into(),
+            no_token_message: text("", keys::GMAIL_NOT_CONNECTED, &[]),
+            success_summary: text(lang, DRAFT_SAVED, &[("subject", subject), ("to", to)]),
+            terminal_failure_summary: text(lang, DRAFT_REJECTED, &[]),
         },
     }
 }
@@ -179,6 +209,52 @@ mod tests {
 
     fn status(store: &Store, run_id: i64) -> RunStatus {
         fetch_run(store, run_id).status
+    }
+
+    fn seed_custom_pending_run(store: &Store, payload_json: &str) -> i64 {
+        let routine_id = store
+            .insert_custom_routine(&memory::custom_routine::CustomRoutineInput {
+                name: "Follow-ups".into(),
+                instructions: "Draft a follow-up.".into(),
+                cadence: memory::custom_routine::CustomCadence::AfterMeeting,
+                schedule_hhmm: "00:00".into(),
+                sources: None,
+                window: Default::default(),
+                notify: true,
+                propose_gmail_draft: true,
+                enabled: true,
+            })
+            .unwrap();
+        store
+            .insert_pending_routine_run(&NewPendingRoutineRun { routine_id, ran_at_unix_ms: 1, output_summary: "draft".into(), pending_action_json: payload_json.into() })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_custom_routine_may_only_save_a_gmail_draft() {
+        let store = Store::open_in_memory().unwrap();
+        for refused in [
+            r#"{"kind":"send_email","to":"a@b.c","subject":"s","body":"b"}"#,
+            r#"{"kind":"create_calendar_event","title":"t","start_unix_ms":1,"end_unix_ms":2}"#,
+        ] {
+            let run_id = seed_custom_pending_run(&store, refused);
+            assert_eq!(plan(&store, run_id, "").unwrap(), PlanResult::Refused, "{refused}");
+            assert_eq!(status(&store, run_id), RunStatus::Failed);
+            assert_eq!(fetch_run(&store, run_id).output_summary, CUSTOM_ACTION_REFUSED);
+        }
+        let run_id = seed_custom_pending_run(&store, r#"{"kind":"create_gmail_draft","to":"ana@example.com","subject":"The deck","body":"Here it is."}"#);
+        let p = planned(plan(&store, run_id, "").unwrap());
+        assert_eq!((p.connector.as_str(), p.tool.as_str(), p.token_env.as_str()), ("gmail", "create_draft", "GMAIL_ACCESS_TOKEN"));
+        let args: serde_json::Value = serde_json::from_str(&p.args_json).unwrap();
+        assert_eq!(args, serde_json::json!({ "to": "ana@example.com", "subject": "The deck", "body": "Here it is." }));
+        assert!(p.success_summary.contains("not sent"));
+    }
+
+    #[test]
+    fn a_built_in_routine_keeps_its_send_and_calendar_actions() {
+        let store = Store::open_in_memory().unwrap();
+        let run_id = seed_pending_run(&store, r#"{"kind":"send_email","to":"a@b.c","subject":"s","body":"b"}"#);
+        assert_eq!(planned(plan(&store, run_id, "").unwrap()).tool, "send_email");
     }
 
     fn planned(result: PlanResult) -> PlannedAction {

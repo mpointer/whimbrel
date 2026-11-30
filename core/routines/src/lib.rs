@@ -59,10 +59,26 @@ fn is_due_inner(
     {
         return false;
     }
+    if routine.template == memory::RoutineTemplate::Custom && !custom_day_matches(routine, now) {
+        return false;
+    }
     let Some((hour, minute)) = parse_hhmm(&routine.schedule_hhmm) else {
         return false;
     };
     now.hour() > hour || (now.hour() == hour && now.minute() >= minute)
+}
+
+/// Whether a custom routine's cadence runs on `now`'s local weekday. An after-meeting routine is never
+/// due by the clock (the tick runs it per meeting), and a custom routine without its part never runs.
+fn custom_day_matches(routine: &Routine, now: DateTime<Local>) -> bool {
+    use memory::custom_routine::CustomCadence;
+    let today = now.weekday().number_from_monday() as u8;
+    match routine.custom.as_ref().map(|c| &c.cadence) {
+        Some(CustomCadence::Daily) => true,
+        Some(CustomCadence::Weekdays { days }) => days.contains(&today),
+        Some(CustomCadence::Weekly { day }) => *day == today,
+        Some(CustomCadence::AfterMeeting) | None => false,
+    }
 }
 
 /// The earliest local hour a catch-up recap for yesterday is made: a machine that wakes for a
@@ -209,9 +225,11 @@ pub fn grant_for(t: &memory::RoutineTemplate) -> &'static [&'static str] {
         memory::RoutineTemplate::DailyBrief => DAILY_BRIEF_GRANT,
         memory::RoutineTemplate::EodRecap | memory::RoutineTemplate::WeeklyDigest => RECAP_GRANT,
         memory::RoutineTemplate::MeetingPrep => MEETING_PREP_GRANT,
+        // A custom routine never runs on the cloud runner in this version (owner decision 6).
         memory::RoutineTemplate::FocusTime
         | memory::RoutineTemplate::ReplyPriorities
-        | memory::RoutineTemplate::AwayFollowUp => &[],
+        | memory::RoutineTemplate::AwayFollowUp
+        | memory::RoutineTemplate::Custom => &[],
     }
 }
 
@@ -331,12 +349,17 @@ pub fn run_daily_brief(
     custom_instructions: &str,
     lang: &str,
 ) -> Result<RoutineRunOutcome, llm::LlmError> {
-    run_daily_brief_with(store, llm_client, filter, yesterday_start_unix_ms, yesterday_end_unix_ms, today_events, ran_at_unix_ms, custom_instructions, lang, false)
+    run_daily_brief_with(store, llm_client, filter, yesterday_start_unix_ms, yesterday_end_unix_ms, today_events, ran_at_unix_ms, custom_instructions, lang, false, llm::recap_context::RECAP_MAX_BUDGET_TOKENS)
 }
 
 /// [`run_daily_brief`] with Limited Use stated: `allow_google_data` is whether `llm_client`'s link
 /// may receive Gmail and Google Calendar text (`llm::limited_use`); when it may not, Gmail
-/// threads are left out of the context. [`run_daily_brief`] leaves them out.
+/// threads are left out of the context. [`run_daily_brief`] leaves them out. `budget_tokens` is how
+/// much input the brief may spend ([`llm::recap_context::recap_budget_tokens`] of the link that will
+/// write it).
+///
+/// Yesterday is read as a whole, like the End-of-day recap: every meeting first, then a sample of the
+/// screen spread over its hours ([`llm::recap_context`]), not the newest items of the window.
 #[allow(clippy::too_many_arguments)]
 pub fn run_daily_brief_with(
     store: &memory::Store,
@@ -349,24 +372,18 @@ pub fn run_daily_brief_with(
     custom_instructions: &str,
     lang: &str,
     allow_google_data: bool,
+    budget_tokens: usize,
 ) -> Result<RoutineRunOutcome, llm::LlmError> {
-    let items = llm::gather_and_assemble_context_for_window(
-        store,
-        "",
-        ran_at_unix_ms,
-        yesterday_start_unix_ms,
-        yesterday_end_unix_ms,
-        20,
-        true,
-        filter,
-    );
+    let plan = llm::recap_context::RecapPlan::day(yesterday_start_unix_ms, yesterday_end_unix_ms, budget_tokens);
+    let items = llm::recap_context::gather_recap_context(store, &plan, filter);
     let items = llm::limited_use::filter_context_in(store, &items, allow_google_data);
-    let digest = llm::generate_daily_digest_from_context_in(
+    let digest = llm::generate_day_digest_from_context(
         llm_client,
         &items,
         custom_instructions,
         yesterday_start_unix_ms,
         lang,
+        llm::DayLog::Yesterday,
     )?;
 
     let events_line = if today_events.is_empty() {
@@ -399,6 +416,140 @@ pub fn run_daily_brief_with(
             output_json,
         },
         token_usage: digest.token_usage,
+    })
+}
+
+/// A calendar event a custom routine may read, with whether it came from Google Calendar (Limited Use).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomEvent {
+    pub id: Option<String>,
+    pub title: String,
+    pub start_unix_ms: i64,
+    pub google: bool,
+}
+
+/// What one custom routine run reads: the person's part, the window, the calendar events (already
+/// without an excluded client's), and the one meeting of an after-meeting run.
+pub struct CustomRunInput<'a> {
+    pub custom: &'a memory::custom_routine::CustomRoutine,
+    pub window_start_unix_ms: i64,
+    pub window_end_unix_ms: i64,
+    pub events: &'a [CustomEvent],
+    pub meeting_id: Option<i64>,
+    /// The person's profile and language line ([`llm::profile::compose_instructions`] of no custom text).
+    pub extra_instructions: &'a str,
+}
+
+/// A custom routine run's outcome: the row to persist (routine_id left as `0`), a proposed Gmail
+/// draft as a pending write action, the token usage and what the run was built from.
+pub struct CustomRunOutcome {
+    pub new_run: memory::NewRoutineRun,
+    pub draft: Option<memory::NewPendingRoutineRun>,
+    pub token_usage: llm::TokenUsage,
+    pub input_refs: Vec<String>,
+}
+
+/// The recap reader's switches for a custom routine's sources. Calendar events are passed separately.
+pub fn recap_sources_for(custom: &memory::custom_routine::CustomRoutine, after_meeting: bool) -> llm::recap_context::RecapSources {
+    use memory::custom_routine::CustomSource as S;
+    let mut s = llm::recap_context::RecapSources {
+        meetings: custom.reads(S::Meetings),
+        transcripts: custom.reads(S::Transcripts),
+        screen: custom.reads(S::CapturedNotes),
+        threads: custom.reads(S::Gmail),
+        routine_runs: custom.reads(S::RoutineResults),
+    };
+    if after_meeting {
+        // "After each meeting" reads that meeting only.
+        s.screen = false;
+        s.threads = false;
+        s.routine_runs = false;
+    }
+    s
+}
+
+/// Runs a custom routine once. Only the chosen sources are read: an unchosen one is never queried.
+/// Every item passes `filter` (a chain that can reach a hosted model gets no excluded client's
+/// material), and unless `allow_google_data` Gmail threads and Google Calendar events are left out
+/// (`llm::limited_use`). The run's `output_json` lists the sources it used.
+pub fn run_custom_with(
+    store: &memory::Store,
+    llm_client: &dyn llm::LlmClient,
+    filter: &llm::ContextFilter,
+    input: &CustomRunInput,
+    ran_at_unix_ms: i64,
+    lang: &str,
+    allow_google_data: bool,
+    budget_tokens: usize,
+) -> Result<CustomRunOutcome, llm::LlmError> {
+    use memory::custom_routine::CustomSource as S;
+    let custom = input.custom;
+    let after_meeting = input.meeting_id.is_some();
+    let mut plan = llm::recap_context::RecapPlan::day(input.window_start_unix_ms, input.window_end_unix_ms, budget_tokens);
+    if input.window_end_unix_ms - input.window_start_unix_ms > 36 * 60 * 60 * 1000 {
+        plan = llm::recap_context::RecapPlan::week(input.window_start_unix_ms, input.window_end_unix_ms, budget_tokens);
+    }
+    plan.sources = recap_sources_for(custom, after_meeting);
+    plan.only_meetings = input.meeting_id.map(|id| vec![id]);
+    let reads_anything = plan.sources != llm::recap_context::RecapSources::NONE;
+    let items = if reads_anything { llm::recap_context::gather_recap_context(store, &plan, filter) } else { Vec::new() };
+    let items = llm::limited_use::filter_context_in(store, &items, allow_google_data);
+    let events: Vec<&CustomEvent> = if custom.reads(S::Calendar) && !after_meeting {
+        input.events.iter().filter(|e| allow_google_data || !e.google).collect()
+    } else {
+        Vec::new()
+    };
+    let prompt_events: Vec<llm::PromptEvent> =
+        events.iter().map(|e| llm::PromptEvent { title: e.title.clone(), start_unix_ms: e.start_unix_ms }).collect();
+    let out = llm::generate_custom_routine(
+        llm_client,
+        &items,
+        &prompt_events,
+        &custom.instructions,
+        input.extra_instructions,
+        input.window_start_unix_ms,
+        input.window_end_unix_ms,
+        custom.propose_gmail_draft,
+        lang,
+    )?;
+    let used: Vec<S> = custom
+        .sources
+        .iter()
+        .copied()
+        .filter(|s| !after_meeting || matches!(s, S::Meetings | S::Transcripts))
+        .collect();
+    let output_json = serde_json::json!({
+        "result": out.text,
+        "sources": used,
+        "window": { "start_unix_ms": input.window_start_unix_ms, "end_unix_ms": input.window_end_unix_ms },
+        "meeting_id": input.meeting_id,
+    })
+    .to_string();
+    let draft = out.draft.map(|d| {
+        let action = agent::PendingWriteAction::create_gmail_draft(&d.to, &d.subject, &d.body);
+        memory::NewPendingRoutineRun {
+            routine_id: 0,
+            ran_at_unix_ms,
+            output_summary: action.description,
+            pending_action_json: action.payload_json,
+        }
+    });
+    let input_refs = items
+        .iter()
+        .map(llm::exclusion::input_ref_of)
+        .chain(events.iter().map(|e| memory::topics::exclusion::input_ref("event", e.id.as_deref().unwrap_or_default())))
+        .collect();
+    Ok(CustomRunOutcome {
+        new_run: memory::NewRoutineRun {
+            routine_id: 0,
+            ran_at_unix_ms,
+            status: memory::RunStatus::Success,
+            output_summary: out.text,
+            output_json,
+        },
+        draft,
+        token_usage: out.token_usage,
+        input_refs,
     })
 }
 
@@ -844,6 +995,7 @@ mod tests {
             auto_approve_write_actions: false,
             model_pref: "default".to_string(),
             created_at_unix_ms: 0,
+            custom: None,
         }
     }
 
@@ -857,6 +1009,7 @@ mod tests {
             auto_approve_write_actions: false,
             model_pref: "default".to_string(),
             created_at_unix_ms: 0,
+            custom: None,
         }
     }
 
@@ -897,7 +1050,7 @@ mod tests {
         let prompt = |allow: Option<bool>| {
             let client = PromptRecorder(Default::default());
             match allow {
-                Some(allow) => run_daily_brief_with(&store, &client, &llm::ContextFilter::none(), 0, 2_000, &[], 50_000, "", "", allow).unwrap(),
+                Some(allow) => run_daily_brief_with(&store, &client, &llm::ContextFilter::none(), 0, 2_000, &[], 50_000, "", "", allow, llm::recap_context::RECAP_MAX_BUDGET_TOKENS).unwrap(),
                 None => run_daily_brief(&store, &client, &llm::ContextFilter::none(), 0, 2_000, &[], 50_000, "", "").unwrap(),
             };
             let joined = client.0.borrow().join("\n");
@@ -1715,5 +1868,171 @@ mod tests {
         for d in 0..7 {
             assert!(prompt.contains(&format!("work on day {d} of the week")), "day {d}: {prompt}");
         }
+    }
+
+    /// Fills a day with `n` newer, long afternoon captures after an 08:15 meeting and a 09:05 capture.
+    fn seed_a_morning_then_a_busy_afternoon(store: &memory::Store, day: u32) {
+        let morning = local(2026, 11, day, 8, 15).timestamp_millis();
+        let id = store
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "d".to_string(),
+                start_unix_ms: morning,
+                end_unix_ms: None,
+                title: "Pricing review".to_string(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: None,
+                status: memory::MeetingStatus::Recording,
+            })
+            .unwrap();
+        store.complete_meeting(id, morning + 1_800_000, None).unwrap();
+        store
+            .update_meeting_summary(id, "Agreed the new pricing tiers.", &["Launch Pro tier in December".to_string()], &[], &[], "p", "m")
+            .unwrap();
+        let mut put = |ts: i64, window: &str, text: String, hash: i64| {
+            store
+                .insert_capture_item(&memory::NewCaptureItem {
+                    device_id: "d".to_string(),
+                    ts_unix_ms: ts,
+                    app_bundle_id: "com.apple.Xcode".to_string(),
+                    window_title: window.to_string(),
+                    url: None,
+                    text,
+                    hash,
+                    source: "ax".to_string(),
+                })
+                .unwrap();
+        };
+        put(local(2026, 11, day, 9, 5).timestamp_millis(), "Router.swift", "early morning work on the Router refactor".to_string(), 9_999);
+        for i in 0..300i64 {
+            put(local(2026, 11, day, 15, 0).timestamp_millis() + i * 10_000, "Cursor", format!("late afternoon edit {i} {}", "word ".repeat(200)), i);
+        }
+    }
+
+    /// The Daily Brief read the newest 20 items of yesterday, so a brief written the next morning
+    /// saw only the evening. It reads the whole day now, meetings first.
+    #[test]
+    fn the_daily_brief_reads_all_of_yesterday_not_just_its_newest_captures() {
+        let store = memory::Store::open_in_memory().unwrap();
+        seed_a_morning_then_a_busy_afternoon(&store, 26);
+        let rec = PromptRecorder(std::cell::RefCell::new(Vec::new()));
+        let start = local(2026, 11, 26, 0, 0).timestamp_millis();
+        let end = local(2026, 11, 27, 0, 0).timestamp_millis();
+        let ran = local(2026, 11, 27, 7, 30).timestamp_millis();
+        run_daily_brief(&store, &rec, &llm::ContextFilter::none(), start, end, &[], ran, "", "").unwrap();
+        let prompt = rec.0.borrow()[0].clone();
+        assert!(prompt.contains("Pricing review") && prompt.contains("Agreed the new pricing tiers."), "{prompt}");
+        assert!(prompt.contains("Launch Pro tier in December"));
+        assert!(prompt.contains("early morning work on the Router refactor"), "the 09:05 capture is in: {prompt}");
+        assert!(prompt.contains("late afternoon edit"), "and so is the afternoon");
+        assert!(prompt.find("Pricing review") < prompt.find("late afternoon edit"), "meetings come first");
+        // One voice with the End-of-day recap: second person, framed as yesterday.
+        assert!(prompt.contains("second person throughout") && prompt.contains("morning brief about yesterday"));
+        assert!(prompt.contains("Thursday, November 26, 2026"));
+        assert!(!prompt.contains("the user's day"));
+    }
+
+    #[test]
+    fn the_daily_brief_still_short_circuits_on_an_empty_day() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let rec = PromptRecorder(std::cell::RefCell::new(Vec::new()));
+        run_daily_brief(&store, &rec, &llm::ContextFilter::none(), 0, 2_000, &[], 50_000, "", "").unwrap();
+        assert!(rec.0.borrow().is_empty(), "no model call for a day with nothing in it");
+    }
+
+    // ---- custom routines -------------------------------------------------------------------
+
+    fn custom(cadence: memory::custom_routine::CustomCadence, hhmm: &str) -> Routine {
+        Routine {
+            template: memory::RoutineTemplate::Custom,
+            custom: Some(memory::custom_routine::CustomRoutine {
+                uid: "u1".into(),
+                instructions: "x".into(),
+                cadence,
+                sources: memory::custom_routine::default_sources(),
+                window: Default::default(),
+                notify: true,
+                propose_gmail_draft: false,
+                updated_at_unix_ms: 0,
+            }),
+            ..routine(hhmm, true)
+        }
+    }
+
+    #[test]
+    fn a_custom_routine_is_due_on_its_cadence_once_a_day() {
+        use memory::custom_routine::CustomCadence;
+        // 2026-11-27 is a Friday (ISO 5); 2026-11-28 a Saturday.
+        let fri = local(2026, 11, 27, 16, 5);
+        let sat = local(2026, 11, 28, 16, 5);
+        let daily = custom(CustomCadence::Daily, "16:00");
+        assert!(is_due_inner(&daily, fri, None, false) && is_due_inner(&daily, sat, None, false));
+        assert!(!is_due_inner(&daily, local(2026, 11, 27, 15, 59), None, false), "before its time");
+        assert!(!is_due_inner(&daily, fri, Some(fri.date_naive()), false), "once a day");
+        let weekdays = custom(CustomCadence::Weekdays { days: vec![1, 3, 5] }, "16:00");
+        assert!(is_due_inner(&weekdays, fri, None, false));
+        assert!(!is_due_inner(&weekdays, sat, None, false));
+        let weekly = custom(CustomCadence::Weekly { day: 6 }, "16:00");
+        assert!(!is_due_inner(&weekly, fri, None, false));
+        assert!(is_due_inner(&weekly, sat, None, false));
+        let after = custom(CustomCadence::AfterMeeting, "00:00");
+        assert!(!is_due_inner(&after, fri, None, false), "never by the clock");
+        let missing = Routine { custom: None, ..daily.clone() };
+        assert!(!is_due_inner(&missing, fri, None, false), "no part, no run");
+        let off = Routine { enabled: false, ..daily };
+        assert!(!is_due_inner(&off, fri, None, false));
+    }
+
+    #[test]
+    fn a_custom_routine_is_not_cloud_or_failover_eligible() {
+        let r = custom(memory::custom_routine::CustomCadence::Daily, "00:00");
+        assert!(!cloud_eligible(&r.template));
+        assert!(grant_for(&r.template).is_empty());
+        let late = local(2026, 11, 27, 23, 0);
+        assert!(!failover_eligible(&r, late.timestamp_millis(), late));
+    }
+
+    /// Limited Use for a custom routine: Gmail threads and Google Calendar events reach only a link
+    /// that may receive them; a computer Calendar event always may. Gmail unchecked: never read.
+    #[test]
+    fn a_custom_routine_holds_google_data_only_when_the_link_may_receive_it() {
+        use memory::custom_routine::{CustomCadence, CustomSource};
+        let store = memory::Store::open_in_memory().unwrap();
+        store
+            .upsert_email_items(&[memory::NewEmailItem {
+                device_id: "dev-1".into(),
+                external_id: "m-1".into(),
+                ts_unix_ms: 1_000,
+                from: "Priya <priya@x.com>".into(),
+                to: "me@x.com".into(),
+                subject: "GMAILSUBJECT".into(),
+                body_text: "hi".into(),
+                gmail_thread_id: "t-1".into(),
+                account_email: "me@x.com".into(),
+                ..Default::default()
+            }])
+            .unwrap();
+        while store.run_thread_state_sync_job(1_500).unwrap() {}
+        let events = [
+            CustomEvent { id: Some("g".into()), title: "GOOGLEEVENT".into(), start_unix_ms: 1_500, google: true },
+            CustomEvent { id: Some("a".into()), title: "APPLEEVENT".into(), start_unix_ms: 1_600, google: false },
+        ];
+        let prompt = |sources: Vec<CustomSource>, allow: bool| {
+            let mut c = custom(CustomCadence::Daily, "00:00").custom.unwrap();
+            c.sources = sources;
+            let client = PromptRecorder(Default::default());
+            let input = CustomRunInput { custom: &c, window_start_unix_ms: 0, window_end_unix_ms: 2_000, events: &events, meeting_id: None, extra_instructions: "" };
+            run_custom_with(&store, &client, &llm::ContextFilter::none(), &input, 5_000, "", allow, llm::recap_context::RECAP_MAX_BUDGET_TOKENS).unwrap();
+            let joined = client.0.borrow().join("\n");
+            joined
+        };
+        let both = vec![CustomSource::Gmail, CustomSource::Calendar];
+        let allowed = prompt(both.clone(), true);
+        assert!(allowed.contains("GMAILSUBJECT") && allowed.contains("GOOGLEEVENT") && allowed.contains("APPLEEVENT"));
+        let held = prompt(both, false);
+        assert!(!held.contains("GMAILSUBJECT") && !held.contains("GOOGLEEVENT"));
+        assert!(held.contains("APPLEEVENT"), "a computer Calendar event is not Google data");
+        let unchecked = prompt(vec![CustomSource::Calendar], true);
+        assert!(!unchecked.contains("GMAILSUBJECT"), "Gmail not chosen: not read");
     }
 }

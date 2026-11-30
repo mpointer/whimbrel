@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 import AppKit
 @testable import Whimbrel
@@ -157,6 +158,55 @@ final class TempWavSweepTests: XCTestCase {
         XCTAssertTrue(AudioConversion.isTempWAVName(UUID().uuidString + ".wav"))
         XCTAssertFalse(AudioConversion.isTempWAVName("x.wav"))
         XCTAssertFalse(AudioConversion.isTempWAVName(UUID().uuidString + ".wav.bak"))
+    }
+}
+
+final class DirectAudioReadTests: XCTestCase {
+    private var dir: URL!
+
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("direct-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private func caf(_ name: String, rate: Double, channels: Int, float: Bool, frames: Int) throws -> URL {
+        let url = dir.appendingPathComponent(name)
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels,
+            AVLinearPCMBitDepthKey: float ? 32 : 16, AVLinearPCMIsFloatKey: float, AVLinearPCMIsBigEndianKey: false,
+        ]
+        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        if frames > 0 {
+            let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(frames))!
+            buffer.frameLength = AVAudioFrameCount(frames)
+            for c in 0..<channels { for i in 0..<frames { buffer.floatChannelData![c][i] = Float(i % 100) / 400 } }
+            try file.write(from: buffer)
+        }
+        return url
+    }
+
+    func testTheAppsOwnRecordingFormatIsReadDirectly() throws {
+        let url = try caf("a.caf", rate: 16_000, channels: 1, float: false, frames: 16_000)
+        XCTAssertTrue(AudioConversion.isDirectlyReadable(url))
+        let audio = try XCTUnwrap(CoreAudio(path: url), "core decodes the CAF itself")
+        _ = audio
+    }
+
+    func testOtherFormatsStillGoThroughConversion() throws {
+        XCTAssertFalse(AudioConversion.isDirectlyReadable(try caf("rate.caf", rate: 48_000, channels: 1, float: false, frames: 4800)))
+        XCTAssertFalse(AudioConversion.isDirectlyReadable(try caf("stereo.caf", rate: 16_000, channels: 2, float: false, frames: 1600)))
+        XCTAssertFalse(AudioConversion.isDirectlyReadable(try caf("float.caf", rate: 16_000, channels: 1, float: true, frames: 1600)))
+        XCTAssertFalse(AudioConversion.isDirectlyReadable(try caf("empty.caf", rate: 16_000, channels: 1, float: false, frames: 0)),
+                       "an empty recording must still fail in conversion, as before")
+        XCTAssertFalse(AudioConversion.isDirectlyReadable(dir.appendingPathComponent("missing.caf")))
+    }
+
+    func testAnUnreadableFileIsNotLoaded() {
+        XCTAssertNil(CoreAudio(path: dir.appendingPathComponent("missing.caf")))
     }
 }
 

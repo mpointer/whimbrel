@@ -185,6 +185,26 @@ pub fn unwrap_group_key(
 
 const PAYLOAD_FORMAT_VERSION: u8 = 1;
 
+/// Format 2: the plaintext is one zstd frame, compressed BEFORE it is encrypted (ciphertext does
+/// not compress). Builds that predate it reject any version byte but 1, and a row they reject is
+/// lost to them, so a writer only produces format 2 once every device on the account has announced
+/// it can read it (`zstd_capability`, see the sync engine). Every build from this one on reads both.
+const PAYLOAD_FORMAT_ZSTD: u8 = 2;
+
+/// The most a format 2 payload may expand to. Real rows are a few KB (a long transcript is well
+/// under a MB); this bound only stops a decompression bomb from a peer or a hostile relay.
+pub const MAX_DECOMPRESSED_PAYLOAD_BYTES: usize = 32 * 1024 * 1024;
+
+/// Plaintexts shorter than this are not worth a frame header and a CPU round trip.
+const MIN_COMPRESS_BYTES: usize = 256;
+
+/// Smallest padded frame: below this every compressed row looks the same size.
+const MIN_BUCKET_BYTES: usize = 128;
+
+/// zstd level 3 (the library default): about 3x faster than level 9 for roughly 5% worse ratio on
+/// JSON text, which matters on a phone.
+const ZSTD_LEVEL: i32 = 3;
+
 /// An opaque per-record tag the relay can use to compact superseded rows:
 /// HMAC-SHA256, keyed with an HKDF subkey of the group key, over
 /// `u32_be(len(device_id)) || device_id || u32_be(len(identity)) || identity`
@@ -329,22 +349,84 @@ pub fn slice_tag(
 /// bytes. Returns `version (1 byte) || nonce (12 bytes) || ciphertext`,
 /// ready to upload as one blob.
 pub fn encrypt_payload(group_key: &GroupKey, plaintext: &[u8], aad: &[u8]) -> Vec<u8> {
+    seal(group_key, PAYLOAD_FORMAT_VERSION, plaintext, aad)
+}
+
+/// [`encrypt_payload`], but compresses the plaintext with zstd first (format 2) when that makes
+/// the blob smaller. Short or incompressible input falls back to format 1, so the result is never
+/// larger than `encrypt_payload`'s. Call this only once every device that will read the row can
+/// decode format 2; older builds cannot (see [`PAYLOAD_FORMAT_ZSTD`]).
+///
+/// Threat model (CRIME / BREACH style length side channel). The relay sees every ciphertext
+/// length. An outsider can put text into a row that also holds a secret (an email they send, a
+/// page on screen, an invite title), so the compressed length would leak how well their guess
+/// matches the secret. Compression is therefore NOT applied to row types selectively: nearly
+/// every row Whimbrel syncs (captures, emails, transcripts, calendar, people) carries text an
+/// outsider can shape, so excluding them would leave nothing to compress. Instead the compressed
+/// frame is padded to the next power of two (a zstd skippable frame, ignored by the decoder)
+/// before encryption, so the relay learns only log2 of the compressed size, never the exact
+/// size. If padding would not leave the blob smaller than the plain form, format 1 is used
+/// (its length is the plaintext length, as before this change).
+///
+/// What this does not do: it blunts, it does not eliminate. An attacker who can also vary filler
+/// in the same row can still probe where a bucket boundary falls, which costs far more guesses and
+/// reveals far less per guess than exact lengths. Rows are compressed one at a time, so a guess
+/// can only be compared with the secrets inside the same row.
+pub fn encrypt_payload_compressed(group_key: &GroupKey, plaintext: &[u8], aad: &[u8]) -> Vec<u8> {
+    if plaintext.len() >= MIN_COMPRESS_BYTES {
+        if let Ok(mut frame) = zstd::bulk::compress(plaintext, ZSTD_LEVEL) {
+            pad_to_bucket(&mut frame);
+            if frame.len() < plaintext.len() {
+                return seal(group_key, PAYLOAD_FORMAT_ZSTD, &frame, aad);
+            }
+        }
+    }
+    seal(group_key, PAYLOAD_FORMAT_VERSION, plaintext, aad)
+}
+
+/// Appends a zstd skippable frame (magic, little-endian size, zeros) so the total is a power of
+/// two. A skippable frame is at least 8 bytes; when the gap is smaller the next bucket is used.
+fn pad_to_bucket(frame: &mut Vec<u8>) {
+    let len = frame.len();
+    let mut target = len.next_power_of_two().max(MIN_BUCKET_BYTES);
+    if target == len {
+        return;
+    }
+    if target - len < 8 {
+        target *= 2;
+    }
+    let body = (target - len - 8) as u32;
+    frame.extend_from_slice(&[0x50, 0x2A, 0x4D, 0x18]);
+    frame.extend_from_slice(&body.to_le_bytes());
+    frame.resize(target, 0);
+}
+
+/// The associated data actually authenticated: format 2 appends its version byte, so flipping the
+/// (unauthenticated) version byte of a stored blob fails the tag check instead of reaching the
+/// decompressor. Format 1 keeps the caller's AAD exactly, as older builds expect.
+fn effective_aad(version: u8, aad: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if version == PAYLOAD_FORMAT_VERSION {
+        std::borrow::Cow::Borrowed(aad)
+    } else {
+        let mut v = Vec::with_capacity(aad.len() + 1);
+        v.extend_from_slice(aad);
+        v.push(version);
+        std::borrow::Cow::Owned(v)
+    }
+}
+
+fn seal(group_key: &GroupKey, version: u8, body: &[u8], aad: &[u8]) -> Vec<u8> {
     let key_bytes = Zeroizing::new(group_key.to_bytes());
     let cipher = ChaCha20Poly1305::new(Key::from_slice(&*key_bytes));
     let mut nonce_bytes = [0u8; 12];
     OsRng.fill_bytes(&mut nonce_bytes);
     let nonce = Nonce::from_slice(&nonce_bytes);
+    let aad = effective_aad(version, aad);
     let ciphertext = cipher
-        .encrypt(
-            nonce,
-            Payload {
-                msg: plaintext,
-                aad,
-            },
-        )
+        .encrypt(nonce, Payload { msg: body, aad: &aad })
         .expect("ChaCha20Poly1305 encryption cannot fail for well-formed input");
     let mut out = Vec::with_capacity(1 + nonce_bytes.len() + ciphertext.len());
-    out.push(PAYLOAD_FORMAT_VERSION);
+    out.push(version);
     out.extend_from_slice(&nonce_bytes);
     out.extend_from_slice(&ciphertext);
     out
@@ -363,26 +445,169 @@ pub fn decrypt_payload(
         return Err(SyncCryptoError);
     }
     let (version, rest) = versioned_nonce_and_ciphertext.split_at(1);
-    if version[0] != PAYLOAD_FORMAT_VERSION {
+    let version = version[0];
+    if version != PAYLOAD_FORMAT_VERSION && version != PAYLOAD_FORMAT_ZSTD {
         return Err(SyncCryptoError);
     }
     let (nonce_bytes, ciphertext) = rest.split_at(12);
     let key_bytes = Zeroizing::new(group_key.to_bytes());
     let cipher = ChaCha20Poly1305::new(Key::from_slice(&*key_bytes));
     let nonce = Nonce::from_slice(nonce_bytes);
-    cipher
-        .decrypt(
-            nonce,
-            Payload {
-                msg: ciphertext,
-                aad,
-            },
-        )
-        .map_err(|_| SyncCryptoError)
+    let aad = effective_aad(version, aad);
+    let body = cipher
+        .decrypt(nonce, Payload { msg: ciphertext, aad: &aad })
+        .map_err(|_| SyncCryptoError)?;
+    if version == PAYLOAD_FORMAT_VERSION {
+        return Ok(body);
+    }
+    decompress_bounded(&body)
+}
+
+/// Inflates one zstd frame, refusing to produce more than [`MAX_DECOMPRESSED_PAYLOAD_BYTES`].
+/// Streams through a reader capped one byte past the limit, so a bomb is never fully allocated
+/// (the frame header's declared size is not trusted).
+fn decompress_bounded(frame: &[u8]) -> Result<Vec<u8>, SyncCryptoError> {
+    use std::io::Read;
+    let decoder = zstd::stream::read::Decoder::new(frame).map_err(|_| SyncCryptoError)?;
+    let mut out = Vec::new();
+    decoder
+        .take(MAX_DECOMPRESSED_PAYLOAD_BYTES as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|_| SyncCryptoError)?;
+    if out.len() > MAX_DECOMPRESSED_PAYLOAD_BYTES {
+        return Err(SyncCryptoError);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
+    fn sample_json() -> Vec<u8> {
+        let mut v = String::from("{\"body_text\":\"");
+        for i in 0..200 {
+            v.push_str(&format!("Meeting note {i}: we agreed to ship the sync change on Thursday. "));
+        }
+        v.push_str("\"}");
+        v.into_bytes()
+    }
+
+    #[test]
+    fn compressed_payload_round_trips_and_is_smaller() {
+        let key = crate::GroupKey::from_bytes([3; 32]);
+        let plain = sample_json();
+        let aad = b"dev|7|items";
+        let plain_blob = crate::encrypt_payload(&key, &plain, aad);
+        let blob = crate::encrypt_payload_compressed(&key, &plain, aad);
+        assert_eq!(blob[0], 2);
+        assert!(blob.len() * 3 < plain_blob.len(), "{} vs {}", blob.len(), plain_blob.len());
+        assert_eq!(crate::decrypt_payload(&key, &blob, aad).unwrap(), plain);
+        // Wrong AAD or key still fails.
+        assert!(crate::decrypt_payload(&key, &blob, b"dev|8|items").is_err());
+        assert!(crate::decrypt_payload(&crate::GroupKey::from_bytes([4; 32]), &blob, aad).is_err());
+    }
+
+    /// The padding that hides the exact compressed size: every format 2 blob body is a power of two,
+    /// so texts that compress differently land in the same bucket and the relay sees only the bucket.
+    #[test]
+    fn compressed_length_is_padded_to_a_power_of_two() {
+        let key = crate::GroupKey::from_bytes([3; 32]);
+        let overhead = 1 + 12 + 16; // version, nonce, tag
+        let mut lens = std::collections::BTreeSet::new();
+        for n in [256usize, 300, 500, 1000, 2000, 5000, 20_000] {
+            let text: String = (0..n).map(|i| char::from(b'a' + ((i * i / 7 + i / 3) % 26) as u8)).collect();
+            let blob = crate::encrypt_payload_compressed(&key, text.as_bytes(), b"a");
+            if blob[0] == 2 {
+                let body = blob.len() - overhead;
+                assert!(body.is_power_of_two(), "{n}: {body}");
+                lens.insert(body);
+            }
+            assert_eq!(crate::decrypt_payload(&key, &blob, b"a").unwrap(), text.as_bytes());
+        }
+        // Two secrets of different compressibility next to the same guess seal to the same size.
+        let guess = "password=hunter2 ".repeat(20);
+        let hit = format!("{guess}{}", "token: password=hunter2 ".repeat(2));
+        let miss = format!("{guess}{}", "token: pa55w0rd=zq8vk1 ".repeat(2));
+        let (h, m) = (
+            crate::encrypt_payload_compressed(&key, hit.as_bytes(), b"a"),
+            crate::encrypt_payload_compressed(&key, miss.as_bytes(), b"a"),
+        );
+        assert_eq!(h.len(), m.len(), "a better guess must not change the size");
+        // Padding is invisible to the reader, including the smallest bucket and the exact-fit case.
+        for n in 200..700usize {
+            let text: Vec<u8> = (0..n).map(|i| b"abcde fghij\n"[(i * 7 + i / 5) % 12]).collect();
+            let blob = crate::encrypt_payload_compressed(&key, &text, b"a");
+            assert_eq!(crate::decrypt_payload(&key, &blob, b"a").unwrap(), text, "{n}");
+        }
+    }
+
+    #[test]
+    fn short_or_incompressible_payloads_stay_format_one() {
+        let key = crate::GroupKey::from_bytes([3; 32]);
+        let short = crate::encrypt_payload_compressed(&key, b"1", b"a");
+        assert_eq!(short[0], 1);
+        let mut noise = vec![0u8; 4096];
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut noise);
+        let blob = crate::encrypt_payload_compressed(&key, &noise, b"a");
+        assert_eq!(blob[0], 1);
+        assert_eq!(crate::decrypt_payload(&key, &blob, b"a").unwrap(), noise);
+    }
+
+    #[test]
+    fn format_one_blobs_are_unchanged_for_older_readers() {
+        // Older builds accept only version byte 1 with the caller's AAD as is.
+        let key = crate::GroupKey::from_bytes([3; 32]);
+        let blob = crate::encrypt_payload(&key, b"hello", b"aad");
+        assert_eq!(blob[0], 1);
+        assert_eq!(crate::decrypt_payload(&key, &blob, b"aad").unwrap(), b"hello");
+    }
+
+    #[test]
+    fn flipping_the_version_byte_is_rejected() {
+        let key = crate::GroupKey::from_bytes([3; 32]);
+        let mut blob = crate::encrypt_payload_compressed(&key, &sample_json(), b"a");
+        assert_eq!(blob[0], 2);
+        blob[0] = 1;
+        assert!(crate::decrypt_payload(&key, &blob, b"a").is_err());
+        let mut v1 = crate::encrypt_payload(&key, b"hello", b"a");
+        v1[0] = 2;
+        assert!(crate::decrypt_payload(&key, &v1, b"a").is_err());
+        v1[0] = 3;
+        assert!(crate::decrypt_payload(&key, &v1, b"a").is_err());
+    }
+
+    #[test]
+    fn decompression_bomb_is_refused_at_the_cap() {
+        let key = crate::GroupKey::from_bytes([3; 32]);
+        let cap = crate::MAX_DECOMPRESSED_PAYLOAD_BYTES;
+        let at_cap = zstd::bulk::compress(&vec![b'a'; cap], 3).unwrap();
+        assert!(at_cap.len() < 10_000, "a bomb is tiny on the wire");
+        let ok = crate::seal(&key, 2, &at_cap, b"a");
+        assert_eq!(crate::decrypt_payload(&key, &ok, b"a").unwrap().len(), cap);
+        let over = zstd::bulk::compress(&vec![b'a'; cap + 1], 3).unwrap();
+        let bomb = crate::seal(&key, 2, &over, b"a");
+        assert!(crate::decrypt_payload(&key, &bomb, b"a").is_err());
+        // A bigger one, as a hostile peer would send it.
+        let huge = zstd::bulk::compress(&vec![0u8; cap * 4], 3).unwrap();
+        assert!(crate::decrypt_payload(&key, &crate::seal(&key, 2, &huge, b"a"), b"a").is_err());
+    }
+
+    #[test]
+    fn corrupt_compressed_body_is_an_error_not_a_panic() {
+        let key = crate::GroupKey::from_bytes([3; 32]);
+        // Valid AEAD, body that is not a zstd frame.
+        let blob = crate::seal(&key, 2, b"not a zstd frame at all", b"a");
+        assert!(crate::decrypt_payload(&key, &blob, b"a").is_err());
+        // A truncated frame.
+        let frame = zstd::bulk::compress(&sample_json(), 3).unwrap();
+        let blob = crate::seal(&key, 2, &frame[..frame.len() / 2], b"a");
+        assert!(crate::decrypt_payload(&key, &blob, b"a").is_err());
+        // Ciphertext tampering.
+        let mut blob = crate::encrypt_payload_compressed(&key, &sample_json(), b"a");
+        let last = blob.len() - 1;
+        blob[last] ^= 1;
+        assert!(crate::decrypt_payload(&key, &blob, b"a").is_err());
+    }
+
     #[test]
     fn entity_tag_matches_the_known_answer_vectors() {
         let key = crate::GroupKey::from_bytes([7; 32]);

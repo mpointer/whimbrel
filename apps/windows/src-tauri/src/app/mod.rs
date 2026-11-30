@@ -407,6 +407,9 @@ pub fn run() {
             commands::routines::routine_set_schedule,
             commands::routines::routine_runs,
             commands::routines::routine_set_auto_approve,
+            commands::routines::routine_custom_save,
+            commands::routines::routine_custom_delete,
+            commands::routines::routine_run_now,
             commands::routines::routine_set_model_pref,
             commands::routines::routine_model_options,
             commands::routines::routines_host,
@@ -587,6 +590,8 @@ pub fn run() {
                 let _ = std::fs::remove_file(crate::meetings::benchmark::marker(&state.paths));
             }
             api::local_model::stop();
+            // The long-lived Google connector processes (node.exe) go with the app.
+            crate::connectors::node::shutdown();
             let code = crate::restart::requested_exit_code();
             if code != 0 {
                 tracing::info!(code, "exiting with a requested code");

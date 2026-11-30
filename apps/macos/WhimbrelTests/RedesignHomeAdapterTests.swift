@@ -200,30 +200,7 @@ final class RedesignHomeAdapterTests: XCTestCase {
         XCTAssertTrue(AskRunner.answeredLocally(fresh: false, history: [hosted, local]))
     }
 
-    // MARK: Today's answer and Continue (Task 6)
-
-    private let ex = AskExchange(query: "What did Priya say?", answer: "She approved the plan [1].",
-                                 citations: [CoreContextItemRef(kind: .transcript, id: 3)], model: "m", answeredLocally: false)
-
-    func test_today_answer_is_replaced_not_stacked() {
-        var s = TodayAnswerState()
-        let second = AskExchange(query: "And the budget?", answer: "It stays at 40k.", citations: [], model: nil, answeredLocally: false)
-        s.replace(with: ex)
-        s.replace(with: second)
-        XCTAssertEqual(s.exchange, second)
-        s.clear()
-        XCTAssertNil(s.exchange)
-        XCTAssertFalse(s.continued)
-    }
-
-    func test_continue_only_once_and_only_when_done() {
-        var s = TodayAnswerState(); s.replace(with: ex)
-        XCTAssertFalse(s.canContinue(phase: .streaming)); XCTAssertTrue(s.canContinue(phase: .done(ex)))
-        s.continued = true; XCTAssertFalse(s.canContinue(phase: .done(ex)))
-        XCTAssertFalse(TodayAnswerState().canContinue(phase: .failed("x")))
-        // A new answer can be continued again.
-        s.replace(with: ex); XCTAssertTrue(s.canContinue(phase: .done(ex)))
-    }
+    // MARK: Ask's stored sources
 
     func test_continued_citations_are_saved_in_the_library_format() {
         let saved = SavedCitation(item: CoreContextItemRef(kind: .thread, id: 7), label: "Renewal", text: "Dana wrote back.",
@@ -274,9 +251,9 @@ final class RedesignHomeAdapterTests: XCTestCase {
 
     func test_conversations_tab_comes_after_topics() {
         XCTAssertEqual(WhimbrelTab.visibleTabs, [.today, .meetings, .library, .topics, .conversations, .automations, .integrations, .settings])
-        XCTAssertEqual(WhimbrelTab.conversations.goKey, "7")
-        // The Go keys keep their old numbers; Topics, Conversations and Integrations took the next free ones.
-        XCTAssertEqual(WhimbrelTab.visibleTabs.map(\.goKey), ["1", "2", "3", "6", "7", "4", "8", "5"])
+        XCTAssertEqual(WhimbrelTab.conversations.goKey, "5")
+        // ⌘1 to ⌘8 in sidebar order (owner decision, 2026-11-29).
+        XCTAssertEqual(WhimbrelTab.visibleTabs.map(\.goKey), ["1", "2", "3", "4", "5", "6", "7", "8"])
     }
 
     // MARK: The conversation page's topic chip (Task 7)

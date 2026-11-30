@@ -35,10 +35,9 @@ jobs:
   # Android jobs below are redundant with the CI run the fix itself already had.
   changes:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    # On the maintainer's Mac in the private repo (no billed minutes); GitHub-hosted in the
-    # public mirror and for a pull request from a fork, so outside code never runs on it.
-    # With the repository variable MAC_BIG_CI set to on, either Mac runner takes it (label mac-pool; an internal runbook covers it).
-    runs-on: ${{ github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_BIG_CI == 'on' && '["self-hosted","mac-pool"]' || '["self-hosted","macOS"]') || 'ubuntu-latest' }}
+    # GitHub-hosted: this job only checks out and runs git diff (seconds), and every other job
+    # waits on it. On the self-hosted Mac it queued behind long Mac jobs (about 20 minutes on #1141).
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 5
@@ -74,7 +73,7 @@ jobs:
           # current tip, so a PR cut before main moved on picked up everyone else's files (PR #1062, a
           # one-line website change, ran the Mac, Windows and Android jobs).
           changed="$(git diff --name-only "$base...$head")" || changed=""
-          allowed='^(VERSION|CHANGELOG\.md|apps/macos/project\.yml|apps/macos/Whimbrel\.xcodeproj/project\.pbxproj|apps/mobile/ios/project\.yml|apps/mobile/ios/Whimbrel\.xcodeproj/project\.pbxproj|apps/windows/package\.json|apps/windows/package-lock\.json|apps/windows/ui/package\.json|apps/windows/ui/package-lock\.json|apps/windows/src-tauri/Cargo\.toml|apps/windows/src-tauri/Cargo\.lock|apps/windows/src-tauri/tauri\.conf\.json|core/Cargo\.toml|core/Cargo\.lock)$'
+          allowed='^(VERSION|CHANGELOG\.md|changelog\.d/[^/]+\.md|apps/macos/project\.yml|apps/macos/Whimbrel\.xcodeproj/project\.pbxproj|apps/mobile/ios/project\.yml|apps/mobile/ios/Whimbrel\.xcodeproj/project\.pbxproj|apps/windows/package\.json|apps/windows/package-lock\.json|apps/windows/ui/package\.json|apps/windows/ui/package-lock\.json|apps/windows/src-tauri/Cargo\.toml|apps/windows/src-tauri/Cargo\.lock|apps/windows/src-tauri/tauri\.conf\.json|core/Cargo\.toml|core/Cargo\.lock)$'
           if [ -n "$changed" ] && ! grep -vqE "$allowed" <<<"$changed"; then
             version_only=true
           else
@@ -84,7 +83,7 @@ jobs:
           # Every job below tests core/, so a diff that doesn't touch core/ (or these
           # workflows) skips them: docs, apps/macos, apps/windows, scripts. An empty
           # or failed diff (a new branch, a force push) runs everything.
-          if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE '^(core/|\.github/workflows/)' <<<"$changed"; }; then
+          if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE '^(core/|\.github/workflows/rust-tests\.yml$)' <<<"$changed"; }; then
             echo "run_core=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_core=false" >> "$GITHUB_OUTPUT"
@@ -117,9 +116,9 @@ jobs:
           # core/ for Android on every core/ PR. The nightly schedule run (an empty diff runs
           # everything) builds the app against main, so any other core/ change that breaks it
           # (a JSON shape the app reads, say) is caught overnight.
-          android_app_paths='^(apps/mobile/android/|core/ffi/|themes/|\.github/workflows/)'
+          android_app_paths='^(apps/mobile/android/|core/ffi/|themes/|\.github/workflows/rust-tests\.yml$)'
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            android_app_paths='^(apps/mobile/android/|core/|themes/|\.github/workflows/)'
+            android_app_paths='^(apps/mobile/android/|core/|themes/|\.github/workflows/rust-tests\.yml$)'
           fi
           if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE "$android_app_paths" <<<"$changed"; }; then
             echo "run_android_app=true" >> "$GITHUB_OUTPUT"
@@ -133,9 +132,9 @@ jobs:
           # (core/ is left out: test-linux, android and windows already build and test it on
           # every core/ PR). On a push to main it also runs for core/, so a core/ change that
           # breaks the iOS build is still caught, one merge later instead of on the PR.
-          ios_paths='^(apps/mobile/ios/|apps/macos/Whimbrel/Support/|themes/|scripts/l10n/|l10n/|\.github/workflows/)'
+          ios_paths='^(apps/mobile/ios/|apps/macos/Whimbrel/Support/|themes/|scripts/l10n/|l10n/|\.github/workflows/rust-tests\.yml$)'
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            ios_paths='^(apps/mobile/ios/|apps/macos/Whimbrel/Support/|themes/|scripts/l10n/|l10n/|core/|\.github/workflows/)'
+            ios_paths='^(apps/mobile/ios/|apps/macos/Whimbrel/Support/|themes/|scripts/l10n/|l10n/|core/|\.github/workflows/rust-tests\.yml$)'
           fi
           if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE "$ios_paths" <<<"$changed"; }; then
             echo "run_ios=true" >> "$GITHUB_OUTPUT"
@@ -227,6 +226,42 @@ jobs:
       - name: Retrieval eval (fake embedder, against the baseline)
         working-directory: core
         run: cargo run -q -p eval -- retrieval --profile full --baseline eval/baselines/retrieval-fake.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # sync-engine and cloud-runner tests on every pull request that touches core/ (#ci-minutes).
+  #
+  # Why a job of its own: the two crates' tests link libsql's `core` feature (a bundled SQLite)
+  # next to memory's rusqlite-bundled SQLite, so the test binaries hold every sqlite3 symbol
+  # twice. macOS's ld64 tolerates that and MSVC's link.exe (LNK2005) does not, so the Windows
+  # job only builds them; lld, the Linux default, rejects it too unless told to keep the first
+  # definition. Before this job those tests ran only on the Mac after the merge (the `test` job
+  # below is push-only), so a broken sync-engine test was found one merge late (#1132, #1135).
+  # Linux is the cheapest place that can run them: 1x billing, no scarce Mac or Windows runner
+  # (two of each, already the bottleneck). It runs only these two crates, not the workspace:
+  # everything else is already tested on the Windows runner and by test-linux's nightly run.
+  # Cost: this job's own cold build and test on a hosted runner, see the PR that added it
+  # for the measured minutes. Its cache is saved by the nightly run on main, which runs it too.
+  # The name is the check name the merge script waits on; keep it stable.
+  test-sync-engine:
+    needs: changes
+    if: needs.changes.outputs.run_core == 'true' && (github.event_name == 'pull_request' || github.event_name == 'schedule') && github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Keep the first definition of the duplicated sqlite3 symbols (the same outcome ld64 gives
+      # on the Mac). Test binaries only matter here; the shipped libraries never link both.
+      RUSTFLAGS: -C link-arg=-Wl,--allow-multiple-definition
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run sync-engine and cloud-runner tests
+        working-directory: core
+        run: cargo test -p sync-engine -p cloud-runner
 
   # Self-hosted jobs run only in the upstream repository and never for a pull request
   # from a fork: a fork's own CI has no such runner, and a public repository must not

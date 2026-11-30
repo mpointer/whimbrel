@@ -158,6 +158,26 @@ pub fn diarize_with_voices(
     expected_speaker_count: Option<i32>,
     threads: Option<i32>,
 ) -> Result<Diarization, DiarizeError> {
+    let (sd, embedding_config) = build_pipeline(models, expected_speaker_count, threads)?;
+    let expected_rate = sd.sample_rate();
+    let audio = transcribe::audio::read_audio(wav_path).map_err(|e| match e {
+        transcribe::TranscribeError::Io(m) => DiarizeError::Io(m),
+        other => DiarizeError::Audio(other.to_string()),
+    })?;
+    if audio.sample_rate as i32 != expected_rate {
+        return Err(DiarizeError::Audio(format!(
+            "expected {expected_rate}Hz audio for this diarization model, got {}Hz — resample before calling diarize",
+            audio.sample_rate
+        )));
+    }
+    diarize_samples_core(&sd, &audio.samples, expected_rate, &embedding_config)
+}
+
+fn build_pipeline(
+    models: &DiarizationModelPaths,
+    expected_speaker_count: Option<i32>,
+    threads: Option<i32>,
+) -> Result<(OfflineSpeakerDiarization, SpeakerEmbeddingExtractorConfig), DiarizeError> {
     let seg_path = models.segmentation_model_path.to_str().ok_or_else(|| {
         DiarizeError::Model("segmentation model path is not valid UTF-8".to_string())
     })?;
@@ -204,33 +224,36 @@ pub fn diarize_with_voices(
             "failed to initialize speaker diarization pipeline — check model paths".to_string(),
         )
     })?;
+    Ok((sd, embedding_config))
+}
 
-    let reader = hound::WavReader::open(wav_path).map_err(|e| DiarizeError::Io(e.to_string()))?;
-    let spec = reader.spec();
+/// [`diarize_with_voices`] on samples already decoded (16 kHz mono f32, the rate the
+/// segmentation model wants), so the caller can share one decoded buffer with whisper.
+pub fn diarize_samples_with_voices(
+    samples: &[f32],
+    sample_rate: u32,
+    models: &DiarizationModelPaths,
+    expected_speaker_count: Option<i32>,
+    threads: Option<i32>,
+) -> Result<Diarization, DiarizeError> {
+    let (sd, embedding_config) = build_pipeline(models, expected_speaker_count, threads)?;
     let expected_rate = sd.sample_rate();
-    if spec.sample_rate as i32 != expected_rate {
+    if sample_rate as i32 != expected_rate {
         return Err(DiarizeError::Audio(format!(
-            "expected {expected_rate}Hz audio for this diarization model, got {}Hz — resample before calling diarize",
-            spec.sample_rate
+            "expected {expected_rate}Hz audio for this diarization model, got {sample_rate}Hz — resample before calling diarize"
         )));
     }
+    diarize_samples_core(&sd, samples, expected_rate, &embedding_config)
+}
 
-    let samples: Vec<i16> = reader
-        .into_samples::<i16>()
-        .collect::<Result<_, _>>()
-        .map_err(|e| DiarizeError::Audio(e.to_string()))?;
-
-    let mut float_samples: Vec<f32> = samples.iter().map(|&s| s as f32 / 32768.0).collect();
-    if spec.channels == 2 {
-        let mut mono = Vec::with_capacity(float_samples.len() / 2);
-        for chunk in float_samples.chunks_exact(2) {
-            mono.push((chunk[0] + chunk[1]) / 2.0);
-        }
-        float_samples = mono;
-    }
-
+fn diarize_samples_core(
+    sd: &OfflineSpeakerDiarization,
+    float_samples: &[f32],
+    expected_rate: i32,
+    embedding_config: &SpeakerEmbeddingExtractorConfig,
+) -> Result<Diarization, DiarizeError> {
     let result = sd
-        .process(&float_samples)
+        .process(float_samples)
         .ok_or_else(|| DiarizeError::Audio("diarization processing failed".to_string()))?;
 
     let segments: Vec<SpeakerSegment> = result
@@ -243,7 +266,7 @@ pub fn diarize_with_voices(
         })
         .collect();
 
-    let voices = speaker_voices(&segments, &float_samples, expected_rate, &embedding_config);
+    let voices = speaker_voices(&segments, float_samples, expected_rate, embedding_config);
     Ok(Diarization { segments, voices })
 }
 

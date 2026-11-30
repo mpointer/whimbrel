@@ -14,11 +14,11 @@ use memory::{ClaimedOutboxOperation, DeliveryFailureClass, MeetingStatus, Store}
 use sync::GroupKey;
 
 use crate::content::{
-    all_peers_have_marker, all_peers_items_capable, content_row_aad, insert_with_tag_fallback,
+    all_peers_have_marker, all_peers_items_capable, compression_allowed, content_row_aad, seal_row, insert_with_tag_fallback,
     outbox_entity_identity, outbox_kind_tag, outbox_slice_tag, tag_for, CompactionBudget,
     ENTITY_TAG_COLUMN_SEEN, KIND_TAG_COLUMN_SEEN, MAX_SKIN_CHUNK_BYTES_PER_PASS,
-    ROW_TYPE_TOPICS_CAPABILITY, ROW_TYPE_TOPIC_PAGE_CAPABILITY, ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
-    SLICE_TAG_COLUMN_SEEN,
+    ROW_TYPE_ROUTINES_CAPABILITY, ROW_TYPE_TOPICS_CAPABILITY, ROW_TYPE_TOPIC_PAGE_CAPABILITY,
+    ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY, SLICE_TAG_COLUMN_SEEN,
 };
 use crate::SyncEngineError;
 
@@ -123,6 +123,10 @@ pub(crate) async fn dispatch_outbox_until(
     if !all_peers_have_marker(conn, device_id, ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY).await? {
         held.push(memory::OUTBOX_ROW_TYPE_TOPIC_PAGE_SNAPSHOT);
     }
+    // Custom routine definitions: an older build would drop them for good and never read them again.
+    if !all_peers_have_marker(conn, device_id, ROW_TYPE_ROUTINES_CAPABILITY).await? {
+        held.push(memory::OUTBOX_ROW_TYPE_ROUTINE_DEF);
+    }
     // Client deletes are never held: a retired device that never updates would block them for good. A device
     // on an older build skips them and reads them again on its first pull once updated (the pull's catch-up).
     // The count is only the receipt's "N devices still need to update": a failed read or write keeps the last
@@ -145,6 +149,7 @@ pub(crate) async fn dispatch_outbox_until(
     let mut kind_on = KIND_TAG_COLUMN_SEEN.get();
     let mut slice_on = SLICE_TAG_COLUMN_SEEN.get();
     let mut compaction = CompactionBudget::default();
+    let compress = compression_allowed(conn, device_id).await;
     // ponytail: per-pass batching can leak one stale row per entity when SYNC_TIMEOUT hits mid-pass; upgrade path: delete before acknowledging
     let mut tags: Vec<String> = Vec::new();
     let mut ready: Vec<Ready> = Vec::new();
@@ -300,6 +305,7 @@ pub(crate) async fn dispatch_outbox_until(
             tags: &mut tags,
             compaction: &mut compaction,
             summary: &mut summary,
+            compress,
         };
         write_ready(conn, group_key, store, std::mem::take(&mut ready), &mut pass).await?;
     }
@@ -331,6 +337,8 @@ struct Pass<'a> {
     tags: &'a mut Vec<String>,
     compaction: &'a mut CompactionBudget,
     summary: &'a mut OutboxDispatchSummary,
+    /// Seal rows as payload format 2 (zstd): every peer reads it (`compression_allowed`).
+    compress: bool,
 }
 
 /// Writes `ready` in multi-row INSERTs of at most [`WRITE_CHUNK_ROWS`] rows and about
@@ -377,7 +385,7 @@ async fn write_chunk(
             .iter()
             .map(|r| {
                 let aad = content_row_aad(&r.op.device_id, r.op.local_seq, &r.op.row_type);
-                let ciphertext = STANDARD.encode(sync::encrypt_payload(group_key, r.op.payload_json.as_bytes(), &aad));
+                let ciphertext = STANDARD.encode(seal_row(group_key, r.op.payload_json.as_bytes(), &aad, pass.compress));
                 (r.op.local_seq, r.op.row_type.as_str(), ciphertext, r.tag.clone(), r.kind.clone(), r.slice.clone())
             })
             .collect();
@@ -409,7 +417,7 @@ async fn write_chunk(
         }
     }
     for r in chunk {
-        match write_sync_row(conn, group_key, &r.op, r.tag.as_deref(), r.kind.as_deref(), r.slice.as_deref(), pass.now_unix_ms).await {
+        match write_sync_row(conn, group_key, &r.op, r.tag.as_deref(), r.kind.as_deref(), r.slice.as_deref(), pass.now_unix_ms, pass.compress).await {
             Ok((receipt, tagged, kind_tagged, slice_tagged)) => {
                 delivered(conn, store, r, receipt, (tagged, kind_tagged, slice_tagged), pass).await?
             }
@@ -597,12 +605,14 @@ async fn write_sync_row(
     kind_tag: Option<&str>,
     slice_tag: Option<&str>,
     now_unix_ms: i64,
+    compress: bool,
 ) -> Result<(String, bool, bool, bool), SyncEngineError> {
     let aad = content_row_aad(&op.device_id, op.local_seq, &op.row_type);
-    let ciphertext = STANDARD.encode(sync::encrypt_payload(
+    let ciphertext = STANDARD.encode(seal_row(
         group_key,
         op.payload_json.as_bytes(),
         &aad,
+        compress,
     ));
     let row = [(
         op.local_seq,
@@ -1381,7 +1391,9 @@ mod tests {
         for i in 0..4 {
             store_a.upsert_person(&format!("p{i}@x.com"), &format!("P{i}"), None).unwrap();
         }
-        store_a.upsert_person("big@x.com", &"B".repeat(4000), None).unwrap();
+        // Incompressible, so the sealed row is as large as the name (zstd would shrink a repeat).
+        let big: String = (0..6000u32).map(|i| char::from(b'A' + (i.wrapping_mul(2_654_435_761).rotate_left(i % 31) >> 7) as u8 % 58)).collect();
+        store_a.upsert_person("big@x.com", &big, None).unwrap();
         conn.execute(
             "CREATE TRIGGER too_big BEFORE INSERT ON sync_row WHEN length(NEW.ciphertext) > 4000 \
              BEGIN SELECT RAISE(ABORT, 'row too large'); END",
@@ -2254,6 +2266,96 @@ mod tests {
             relay_rows(&conn, "device-a", "topic_page_snapshot").await,
             1
         );
+    }
+
+    fn custom_input(name: &str) -> memory::custom_routine::CustomRoutineInput {
+        memory::custom_routine::CustomRoutineInput {
+            name: name.into(),
+            instructions: "List my promises.".into(),
+            cadence: memory::custom_routine::CustomCadence::Daily,
+            schedule_hhmm: "09:00".into(),
+            sources: None,
+            window: Default::default(),
+            notify: true,
+            propose_gmail_draft: false,
+            enabled: true,
+        }
+    }
+
+    fn custom_names(store: &Store) -> Vec<String> {
+        let mut n: Vec<String> = store.list_routines().unwrap().into_iter().filter(|r| r.custom.is_some()).map(|r| r.name).collect();
+        n.sort();
+        n
+    }
+
+    /// A custom routine's definition reaches the other device, an edit there comes back, a delete
+    /// reaches both, and a run is filed under the same routine on the other device by its uid.
+    #[tokio::test]
+    async fn a_custom_routine_round_trips_edits_and_deletes_and_its_runs_follow_it() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, b) = (topic_store("device-a"), topic_store("device-b"));
+        let id_a = a.insert_custom_routine(&custom_input("Promises")).unwrap();
+        topic_rounds(&conn, &group_key, &a, &b).await;
+        assert_eq!(custom_names(&b), vec!["Promises".to_string()]);
+        let id_b = b.list_routines().unwrap().into_iter().find(|r| r.custom.is_some()).unwrap().id;
+        assert_eq!(
+            b.custom_routine(id_b).unwrap().unwrap().custom.unwrap().uid,
+            a.custom_routine(id_a).unwrap().unwrap().custom.unwrap().uid,
+            "the same routine on both"
+        );
+
+        // A run on A is filed under it on B.
+        a.insert_routine_run(&memory::NewRoutineRun {
+            routine_id: id_a,
+            ran_at_unix_ms: crate::now_unix_ms() - 1_000,
+            status: memory::RunStatus::Success,
+            output_summary: "You promised Ana the deck.".into(),
+            output_json: "{}".into(),
+        })
+        .unwrap();
+        topic_rounds(&conn, &group_key, &a, &b).await;
+        let runs = b.recent_routine_runs(id_b, 5).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].output_summary, "You promised Ana the deck.");
+
+        // An edit on B comes back to A.
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        b.update_custom_routine(id_b, &custom_input("Promises, weekly")).unwrap();
+        topic_rounds(&conn, &group_key, &a, &b).await;
+        assert_eq!(custom_names(&a), vec!["Promises, weekly".to_string()]);
+
+        // A delete on A reaches B; the run stays.
+        a.delete_custom_routine(id_a).unwrap();
+        topic_rounds(&conn, &group_key, &a, &b).await;
+        assert!(custom_names(&b).is_empty());
+        assert_eq!(b.recent_routine_runs(id_b, 5).unwrap().len(), 1, "past results stay");
+    }
+
+    /// A definition waits while any peer has not said it reads them (an older build would drop it for
+    /// good), and goes once it has: a device that updates later still gets it.
+    #[tokio::test]
+    async fn routine_definitions_wait_for_every_peer_marker() {
+        use crate::content::push_marker;
+        let (_dir, conn, group_key) = relay_and_store().await;
+        // An older build: every marker of its day, not routines_capability.
+        for marker in crate::content::PUSHING_MARKERS.iter().filter(|m| **m != ROW_TYPE_ROUTINES_CAPABILITY) {
+            push_marker(&conn, &group_key, "device-old", marker).await.unwrap();
+        }
+        let a = topic_store("device-a");
+        a.insert_custom_routine(&custom_input("Held")).unwrap();
+        assert_eq!(outbox_count(&a, "routine_def"), 1);
+        let t = t0();
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t).await.unwrap();
+        assert_eq!(relay_rows(&conn, "device-a", "routine_def").await, 0, "held");
+
+        push_marker(&conn, &group_key, "device-old", ROW_TYPE_ROUTINES_CAPABILITY).await.unwrap();
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t + DEFERRED_RECHECK_MS + 1).await.unwrap();
+        assert_eq!(relay_rows(&conn, "device-a", "routine_def").await, 1, "sent once every peer reads them");
+
+        // The updated device reads it on its next pull.
+        let old = topic_store("device-old");
+        topic_round(&conn, &group_key, &old, "device-old").await;
+        assert_eq!(custom_names(&old), vec!["Held".to_string()]);
     }
 
     /// Piece-1 builds announce `topics_capability` but drop unknown row types, so step, extraction,
@@ -4615,6 +4717,8 @@ mod tests {
             ROW_TYPE_TOPICS_CAPABILITY,
             ROW_TYPE_TOPIC_PAGE_CAPABILITY,
             ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
+            crate::content::ROW_TYPE_ZSTD_CAPABILITY,
+            ROW_TYPE_ROUTINES_CAPABILITY,
         ];
         want.sort();
         assert_eq!(
@@ -5075,7 +5179,7 @@ mod tests {
             .unwrap()
             .remove(0);
         // The worker writes the row; the delete commits before it acknowledges.
-        write_sync_row(&conn, &group_key, &op, None, None, None, t)
+        write_sync_row(&conn, &group_key, &op, None, None, None, t, false)
             .await
             .unwrap();
         a.forget_seed_topic(&seed.key).unwrap();

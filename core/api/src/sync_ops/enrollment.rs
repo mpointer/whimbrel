@@ -399,7 +399,7 @@ impl WorkerClient {
     }
 
     /// `wants` are the Worker's exact strings (`more_devices`, `routines_while_closed`,
-    /// `phone_notifications`, `backups`).
+    /// `phone_notifications`, `backups`, `practice`).
     pub fn join_waitlist(&self, id_token: &str, device_public_key: &str, wants: &[String], platform: Option<&str>) -> Result<(), WorkerError> {
         let mut request = serde_json::json!({ "idToken": id_token, "devicePublicKey": device_public_key, "wants": wants });
         if let Some(platform) = platform {

@@ -3,9 +3,8 @@
 // the source cards and the marks are the Find page's own (`AnswerCard`, `FindCardView`, `sourceMarks`), so there is one Ask on this PC.
 
 import { useMemo, useState } from "react";
-import { AnswerCard } from "../library/redesign/AnswerCard";
+import { AnswerCard, LegacyChips } from "../library/redesign/AnswerCard";
 import { FindCardView } from "../library/redesign/FindCard";
-import { LegacyChips } from "../library/redesign/FindPage";
 import { centeredScrollTop, type FindOpen } from "../library/redesign/findModel";
 import type { SourcedTurn } from "../library/redesign/askSession";
 import { t, useL10n } from "../l10n";

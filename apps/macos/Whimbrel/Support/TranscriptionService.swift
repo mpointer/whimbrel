@@ -106,11 +106,11 @@ enum TranscriptionService {
 
     /// The chosen engine on one converted WAV. An engine that can't detect a language gets
     /// it from `base` first.
-    private static func runEngine(_ wav: URL, language: String?, cache: BatchModelCache) -> (segments: [CoreTranscriptSegment], language: String?)? {
+    private static func runEngine(_ wav: URL, audio: CoreAudio?, language: String?, cache: BatchModelCache) -> (segments: [CoreTranscriptSegment], language: String?)? {
         let engine = TranscriptionEngines.batch(language: language, cache: cache)
         var language = language
         if language == nil, engine.needsLanguage { language = LanguageDetection.language(of: wav, cache: cache) }
-        return engine.transcribe(wav: wav, language: language)
+        return engine.transcribe(wav: wav, audio: audio, language: language)
     }
 
     /// Mirrors core `sibling_audio_paths`: the track pair lives beside the stored path,
@@ -175,6 +175,34 @@ enum TranscriptionService {
         url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: prefix, with: "")
     }
 
+    /// One track ready for the engines: the file to read and its samples decoded once.
+    private struct PreparedTrack {
+        let url: URL
+        /// Decoded once and shared by whisper and diarization. Nil if core could not decode `url`;
+        /// the engines then read it themselves, as before.
+        let audio: CoreAudio?
+        /// A temp WAV made for this track, removed by `cleanUp`. Nil when the recording was read as is.
+        let tempWAV: URL?
+
+        func cleanUp() { if let tempWAV { try? FileManager.default.removeItem(at: tempWAV) } }
+    }
+
+    /// The recording is read directly when core can decode it (the app's own 16 kHz mono CAF), so no
+    /// temp WAV is written. Older or odd recordings are converted to a temp WAV first.
+    private static func prepareTrack(_ source: URL) throws -> PreparedTrack {
+        if AudioConversion.isDirectlyReadable(source), let audio = CoreAudio(path: source) {
+            return PreparedTrack(url: source, audio: audio, tempWAV: nil)
+        }
+        let wavURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        do {
+            try AudioConversion.convertTo16kHzMonoWAV(source: source, destination: wavURL)
+        } catch {
+            try? FileManager.default.removeItem(at: wavURL)
+            throw TranscriptionError.conversionFailed(String(describing: error))
+        }
+        return PreparedTrack(url: wavURL, audio: CoreAudio(path: wavURL), tempWAV: wavURL)
+    }
+
     /// FR-MTG-4 follow-on: like `transcribeFile`, but for the system-audio channel
     /// specifically — runs whisper transcription and speaker diarization concurrently
     /// on the same converted WAV (not sequentially — every second matters against the
@@ -185,13 +213,9 @@ enum TranscriptionService {
     /// problem specifically, only over a transcription failure (matching
     /// `transcribeFile`'s existing contract). Voices come back only with labeled lines.
     private static func transcribeSystemAudioWithDiarization(_ source: URL, expectedSpeakerCount: Int?, language: String?, models: BatchModelCache) throws -> (lines: [Line], language: String?, voices: [CoreVoice]) {
-        let wavURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
-        defer { try? FileManager.default.removeItem(at: wavURL) }
-        do {
-            try AudioConversion.convertTo16kHzMonoWAV(source: source, destination: wavURL)
-        } catch {
-            throw TranscriptionError.conversionFailed(String(describing: error))
-        }
+        let track = try prepareTrack(source)
+        defer { track.cleanUp() }
+        let wavURL = track.url
 
         var transcriptSegments: [CoreTranscriptSegment]?
         var detected: String?
@@ -201,7 +225,7 @@ enum TranscriptionService {
         let qos = PowerIdleGate.batchTranscriptionQoS()
         group.enter()
         DispatchQueue.global(qos: qos).async {
-            let result = runEngine(wavURL, language: language, cache: models)
+            let result = runEngine(wavURL, audio: track.audio, language: language, cache: models)
             transcriptSegments = result?.segments
             detected = result?.language
             group.leave()
@@ -210,12 +234,21 @@ enum TranscriptionService {
         group.enter()
         DispatchQueue.global(qos: qos).async {
             if DiarizationService.modelsAvailable {
-                diarization = CoreMemoryStore.diarizeWavVoices(
-                    segmentationModelPath: DiarizationService.segmentationModelPath,
-                    embeddingModelPath: DiarizationService.embeddingModelPath,
-                    wavPath: wavURL,
-                    expectedSpeakerCount: expectedSpeakerCount
-                )
+                if let audio = track.audio {
+                    diarization = CoreMemoryStore.diarizeAudioVoices(
+                        segmentationModelPath: DiarizationService.segmentationModelPath,
+                        embeddingModelPath: DiarizationService.embeddingModelPath,
+                        audio: audio,
+                        expectedSpeakerCount: expectedSpeakerCount
+                    )
+                } else {
+                    diarization = CoreMemoryStore.diarizeWavVoices(
+                        segmentationModelPath: DiarizationService.segmentationModelPath,
+                        embeddingModelPath: DiarizationService.embeddingModelPath,
+                        wavPath: wavURL,
+                        expectedSpeakerCount: expectedSpeakerCount
+                    )
+                }
             }
             group.leave()
         }
@@ -251,20 +284,16 @@ enum TranscriptionService {
     }
 
     private static func transcribeFile(_ source: URL, speaker: Speaker, language: String?, models: BatchModelCache) throws -> (lines: [Line], language: String?) {
-        let wavURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
-        defer { try? FileManager.default.removeItem(at: wavURL) }
-        do {
-            try AudioConversion.convertTo16kHzMonoWAV(source: source, destination: wavURL)
-        } catch {
-            throw TranscriptionError.conversionFailed(String(describing: error))
-        }
+        let track = try prepareTrack(source)
+        defer { track.cleanUp() }
+        let wavURL = track.url
 
         // At the pass's priority (utility on battery), like the system-audio channel.
         var engineResult: (segments: [CoreTranscriptSegment], language: String?)?
         let group = DispatchGroup()
         group.enter()
         DispatchQueue.global(qos: PowerIdleGate.batchTranscriptionQoS()).async {
-            engineResult = runEngine(wavURL, language: language, cache: models)
+            engineResult = runEngine(wavURL, audio: track.audio, language: language, cache: models)
             group.leave()
         }
         group.wait()

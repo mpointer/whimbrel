@@ -142,7 +142,8 @@ impl Store {
     pub fn capture_item_export_row(&self, capture_item_id: i64) -> rusqlite::Result<Option<ExportItemRow>> {
         self.conn
             .query_row(
-                "SELECT id, device_id, ts_unix_ms, app_bundle_id, window_title, url, text FROM capture_item WHERE id = ?1",
+                "SELECT id, device_id, ts_unix_ms, app_bundle_id, window_title, url, text FROM capture_item WHERE id = ?1 \
+                 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)",
                 [capture_item_id],
                 |r| {
                     Ok(ExportItemRow {

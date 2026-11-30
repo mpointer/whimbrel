@@ -58,8 +58,8 @@ server.registerTool(
 server.registerTool(
   "create_draft",
   {
-    description: "Create a reply draft in a Gmail thread. Never sends anything -- the draft sits in the account's Drafts folder until the user sends it.",
-    inputSchema: { thread_id: z.string(), to: z.string(), subject: z.string(), body: z.string() },
+    description: "Create a draft: a reply in a Gmail thread when thread_id is given, otherwise a new draft. Never sends anything -- the draft sits in the account's Drafts folder until the user sends it.",
+    inputSchema: { thread_id: z.string().optional(), to: z.string(), subject: z.string(), body: z.string() },
   },
   async ({ thread_id, to, subject, body }) => {
     const token = process.env.GMAIL_ACCESS_TOKEN;

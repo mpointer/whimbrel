@@ -439,6 +439,25 @@ describe("syncMessages", () => {
 });
 
 describe("createDraft", () => {
+  it("with no thread, POSTs a new draft without reading a thread or adding reply headers", async () => {
+    const calls: { url: URL; init: { method?: string; headers: Record<string, string>; body?: string } }[] = [];
+    const fetchFn = async (url: URL, init: { method?: string; headers: Record<string, string>; body?: string }) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, json: async () => ({ id: "draft9" }) };
+    };
+
+    await createDraft(undefined, "ana@example.com", "The deck", "Here it is.", "fake-token", fetchFn);
+
+    expect(calls.length).toBe(1);
+    expect(calls[0].url.pathname).toBe("/gmail/v1/users/me/drafts");
+    const sent = JSON.parse(calls[0].init.body!);
+    expect(sent.message.threadId).toBeUndefined();
+    const raw = Buffer.from(sent.message.raw, "base64url").toString();
+    expect(raw).toContain("Subject: The deck");
+    expect(raw).not.toContain("Re: ");
+    expect(raw).not.toContain("In-Reply-To");
+  });
+
   it("fetches thread metadata, then POSTs a reply with In-Reply-To/References from the thread's last message", async () => {
     const calls: { url: URL; init: { method?: string; headers: Record<string, string>; body?: string } }[] = [];
     const fetchFn = async (url: URL, init: { method?: string; headers: Record<string, string>; body?: string }) => {

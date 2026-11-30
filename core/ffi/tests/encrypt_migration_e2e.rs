@@ -193,7 +193,7 @@ fn assert_readable(paths: &MigrationPaths, capture_rows: i64) {
 fn migrates_and_verifies_row_counts_and_probe_searches() {
     let (dir, paths) = seeded(150);
     let before_counts = table_counts(&paths.db, None);
-    assert!(before_counts.iter().any(|(t, n)| t == "capture_item_vec_rowids" && *n > 0), "vec rows seeded");
+    assert!(before_counts.iter().any(|(t, n)| t == "items_vec_rowids" && *n > 0), "vec rows seeded");
     assert!(before_counts.iter().any(|(t, n)| t == "transcript_segment_fts_data" && *n > 0), "fts rows seeded");
     let before_search = searches(&Store::open_with_embedder(&paths.db, Arc::new(HashEmbedder)).unwrap());
     let original = std::fs::read(&paths.db).unwrap();

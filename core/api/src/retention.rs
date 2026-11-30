@@ -52,6 +52,9 @@ pub fn apply_within(
     let _ = crate::client_retention::refresh_review_flag(store, now_unix_ms);
     // Delivered meeting and transcript rows' payloads (perf review item 36); a failure keeps them till next time.
     let _ = store.drop_delivered_outbox_payloads();
+    // Finished jobs, usage records and routine runs past 90 days, and episodes past capture
+    // retention (perf review item 37); a failure keeps them till next time.
+    let _ = store.prune_old_history(policy, now_unix_ms);
     // Planner statistics, at most daily; a failure here never fails the sweep.
     let _ = store.optimize_if_due(now_unix_ms);
     Ok(result)

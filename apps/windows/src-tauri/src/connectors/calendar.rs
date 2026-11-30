@@ -18,9 +18,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use api::connectors::calendar::{self, QualifyingMeeting, SelfResponse};
+use api::connectors::calendar::{self, QualifyingMeeting, ScheduleEvent, SelfResponse};
 use api::meetings::trigger;
-use mcp_host::McpHost;
 use tauri::{AppHandle, Emitter};
 
 use super::accounts;
@@ -56,7 +55,6 @@ pub struct Poller {
     pub store: StoreHandle,
     pub secrets: Arc<dyn SecretStore>,
     pub config: SyncConfig,
-    pub host: Arc<McpHost>,
     pub connectors_root: std::path::PathBuf,
     /// This device's id, for the calendar rows the Library shows.
     pub device_id: String,
@@ -69,9 +67,15 @@ impl Poller {
     /// `existing` matters: after the first sync, Google's connector returns only what
     /// changed since the stored sync token, and core merges that delta into what it is
     /// given. Passing an empty list would throw the calendar away on every poll and leave
-    /// the app with whatever the last delta happened to contain.
-    pub fn poll_account(&self, email: &str, existing: Vec<QualifyingMeeting>) -> Result<Vec<QualifyingMeeting>, CommandError> {
-        self.poll_account_with(email, existing, 0)
+    /// the app with whatever the last delta happened to contain. The same holds for
+    /// `existing_schedule`, the account's every event (meeting or not) that Ask reads.
+    pub fn poll_account(
+        &self,
+        email: &str,
+        existing: Vec<QualifyingMeeting>,
+        existing_schedule: Vec<ScheduleEvent>,
+    ) -> Result<(Vec<QualifyingMeeting>, Vec<ScheduleEvent>), CommandError> {
+        self.poll_account_with(email, existing, existing_schedule, 0)
     }
 
     /// Drops the stored sync token so the next request asks for everything. The app keeps
@@ -88,8 +92,9 @@ impl Poller {
         &self,
         email: &str,
         existing: Vec<QualifyingMeeting>,
+        existing_schedule: Vec<ScheduleEvent>,
         attempt: u8,
-    ) -> Result<Vec<QualifyingMeeting>, CommandError> {
+    ) -> Result<(Vec<QualifyingMeeting>, Vec<ScheduleEvent>), CommandError> {
         let account = email.to_string();
         let request = self
             .store
@@ -102,15 +107,15 @@ impl Poller {
         let (account, now) = (email.to_string(), chrono::Utc::now().timestamp_millis());
         let outcome = self
             .store
-            .call_blocking(move |s| calendar::apply(s, &account, &result, &existing, now).map_err(|e| e.to_string()))?
+            .call_blocking(move |s| calendar::apply(s, &account, &result, &existing, &existing_schedule, now).map_err(|e| e.to_string()))?
             .map_err(CommandError::store)?;
 
         if outcome.needs_full_resync && attempt == 0 {
             tracing::info!(email, "the calendar sync token was rejected; asking for a full resync");
-            return self.poll_account_with(email, Vec::new(), 1);
+            return self.poll_account_with(email, Vec::new(), Vec::new(), 1);
         }
         tracing::info!(email, meetings = outcome.meetings.len(), cancelled = outcome.cancelled_count, "calendar sync applied");
-        Ok(outcome.meetings)
+        Ok((outcome.meetings, outcome.schedule))
     }
 
     /// Writes one round's meetings (`upcoming_events`) into the store as calendar rows, so they show
@@ -126,9 +131,9 @@ impl Poller {
         }
     }
 
-    /// One connector call, through the shared spawn-call-disconnect in `node`.
+    /// One connector call, on the long-lived child `node` keeps for this account.
     fn call_tool(&self, tool: &str, args_json: &str, token: &str) -> Result<String, CommandError> {
-        node::call_connector(&self.host, &self.connectors_root, GOOGLE_CALENDAR, "calendar", tool, args_json, token)
+        node::call_connector(&self.connectors_root, GOOGLE_CALENDAR, "calendar", tool, args_json, token)
     }
 }
 
@@ -223,6 +228,8 @@ pub struct CalendarService {
     /// The last good meetings per account, so a failed poll doesn't empty the list and
     /// the next delta has something to merge into (the Mac keeps them the same way).
     known: Mutex<HashMap<String, Vec<QualifyingMeeting>>>,
+    /// The same per account, but every event (meeting or not, all-day too), for Ask's schedule answers.
+    known_schedule: Mutex<HashMap<String, Vec<ScheduleEvent>>>,
     /// When each account last synced, and why it didn't, for Settings.
     status: Mutex<SyncStatus>,
     /// Per account: Google refusing the Calendar API (a 403 that core sorts as access not granted or
@@ -249,6 +256,7 @@ pub fn start(
         pending,
         app,
         known: Mutex::new(HashMap::new()),
+        known_schedule: Mutex::new(HashMap::new()),
         status: Mutex::new(SyncStatus::default()),
         access: Mutex::new(HashMap::new()),
     });
@@ -264,6 +272,11 @@ impl CalendarService {
     /// Every connected account's meetings, as of their last good sync.
     pub fn meetings(&self) -> Vec<QualifyingMeeting> {
         self.known.lock().unwrap().values().flatten().cloned().collect()
+    }
+
+    /// Every connected account's events, meetings or not, as of their last good sync. Ask reads these.
+    pub fn schedule(&self) -> Vec<ScheduleEvent> {
+        self.known_schedule.lock().unwrap().values().flatten().cloned().collect()
     }
 
     /// The meetings a prompt could still fire for: qualifying, and not yet over.
@@ -323,10 +336,12 @@ impl CalendarService {
                 }
             }
             let existing = self.known.lock().unwrap().get(&email).cloned().unwrap_or_default();
-            match self.poller.poll_account(&email, existing) {
-                Ok(meetings) => {
+            let existing_schedule = self.known_schedule.lock().unwrap().get(&email).cloned().unwrap_or_default();
+            match self.poller.poll_account(&email, existing, existing_schedule) {
+                Ok((meetings, schedule)) => {
                     tracing::info!(email, meetings = meetings.len(), "calendar synced");
                     self.note_access(&email, None);
+                    self.known_schedule.lock().unwrap().insert(email.clone(), schedule);
                     self.known.lock().unwrap().insert(email, meetings);
                 }
                 // A failed account keeps whatever it had: a flat network is not an empty day.
@@ -357,6 +372,7 @@ impl CalendarService {
     /// Forgets an account's meetings when it is disconnected.
     pub fn forget(&self, email: &str) {
         self.known.lock().unwrap().remove(email);
+        self.known_schedule.lock().unwrap().remove(email);
         self.access.lock().unwrap().remove(email);
     }
 

@@ -299,6 +299,9 @@ pub fn install_update(staged: State<'_, StagedUpdate>, state: State<'_, AppState
     }
     // An idle local model helper holds llama\*.dll open, which the installer has to replace.
     api::local_model::stop();
+    // The Google connectors stay running between polls, and a running bundled node.exe is locked;
+    // the installer has to replace it. The next poll starts one again if the install doesn't happen.
+    run_bounded(STOP_SERVER_WITHIN, crate::connectors::node::stop_children);
     tracing::info!(version = %update.version, "installing update");
     // The installer inherits this process's environment and relaunches the app with it.
     let supervised = crate::restart::leave_supervision();

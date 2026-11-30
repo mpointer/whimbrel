@@ -15,10 +15,15 @@ enum KeychainAccess {
     }()
 
     /// Test hosts, plus (iOS debug builds only) the `-WhimbrelDemoSynced` demo, whose made-up
-    /// group key must never reach the real Keychain.
+    /// group key must never reach the real Keychain, plus (macOS debug builds only) a proof run.
     private static let useMemory: Bool = {
         #if DEBUG && os(iOS)
         if ProcessInfo.processInfo.arguments.contains("-WhimbrelDemoSynced") { return true }
+        #endif
+        // A proof run (ProofMode, DEBUG only) never reads or writes the account's Keychain.
+        // macOS only: the iOS app shares this file but has no ProofMode.
+        #if DEBUG && os(macOS)
+        if ProofMode.isActive { return true }
         #endif
         return isTestHost
     }()

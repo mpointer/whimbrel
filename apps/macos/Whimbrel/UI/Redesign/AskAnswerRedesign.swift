@@ -3,34 +3,8 @@ import Combine
 import SwiftUI
 import WhimbrelUI
 
-// Ask on Today (docs/ui-redesign/screens/conversations.md parts 1 and 2). A question asked from the
-// Ask bar on Today answers right under the bar, with its sources. Asking again replaces the answer; nothing is
-// saved unless the person continues it as a conversation.
-
-/// What Today's answer area holds once an answer is in. Pure: the view and `TodayAnswerModel` decide from it.
-struct TodayAnswerState: Equatable {
-    /// The finished answer on screen; nil while one streams, after it failed, and once cleared.
-    var exchange: AskExchange?
-    /// Continue was pressed for this answer: never a second conversation from it.
-    var continued = false
-
-    /// A new answer takes the old one's place (Today never grows a chat).
-    mutating func replace(with exchange: AskExchange) {
-        self.exchange = exchange
-        continued = false
-    }
-
-    mutating func clear() {
-        exchange = nil
-        continued = false
-    }
-
-    /// Continue is offered only for a finished answer, and only once.
-    func canContinue(phase: AskRunner.Phase) -> Bool {
-        guard exchange != nil, !continued, case .done = phase else { return false }
-        return true
-    }
-}
+// What Ask's answers share (docs/ui-redesign/screens/conversations.md): storing an exchange as a conversation,
+// its numbered sources and the parts of an exchange the conversation page draws.
 
 /// Storing an answer as a conversation. A new exchange saves only pointers to the sources it cited (`n`, kind and id,
 /// `whimbrel_conversations_append_exchange_sourced`), never their words or labels: the page reads the cards from the
@@ -146,124 +120,7 @@ enum AskConversationStore {
     }
 }
 
-/// Today's answer: one question at a time, held by `AppState` for the app's life. Main thread only.
-@MainActor
-final class TodayAnswerModel: ObservableObject {
-    let runner: AskRunner
-    /// The question on screen ("You asked"); nil when the area is empty.
-    @Published private(set) var question: String?
-    @Published private(set) var state = TodayAnswerState()
-    /// The answer's sources, one per citation in `[n]` order, once read from the store.
-    @Published private(set) var sources: [ContextDisplayItem] = []
-    /// Why the question failed, shown with Try again.
-    @Published private(set) var failure: String?
-
-    private unowned let appState: AppState
-    /// Asked while an earlier question was still stopping: asked as soon as the runner is free.
-    private var queued: String?
-    /// Changes with every ask and clear, so late work for an answer no longer on screen is dropped.
-    private var serial = 0
-    private var subscriptions: [AnyCancellable] = []
-
-    init(appState: AppState) {
-        self.appState = appState
-        runner = AskRunner(appState: appState, scope: .everything)
-        // `$phase` publishes on willSet, so the new phase is the argument.
-        runner.$phase.dropFirst().sink { [weak self] in self?.handle($0) }.store(in: &subscriptions)
-    }
-
-    var canContinue: Bool { state.canContinue(phase: runner.phase) }
-
-    /// Asks `query`, replacing whatever the area shows. A question still streaming is stopped first.
-    func ask(_ query: String) {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        serial += 1
-        question = text
-        state.clear()
-        sources = []
-        failure = nil
-        if runner.isBusy {
-            queued = text
-            runner.cancel()
-        } else {
-            queued = nil
-            runner.ask(text, history: [])
-        }
-    }
-
-    func retry() { if let question { ask(question) } }
-
-    /// Empties the area; a question still streaming is stopped.
-    func clear() {
-        serial += 1
-        queued = nil
-        runner.cancel()
-        question = nil
-        state.clear()
-        sources = []
-        failure = nil
-    }
-
-    /// Spec part 2: the shown question and answer become a conversation's first exchange (no second model call),
-    /// the conversation opens and the area clears. The button is off from the first press, so one row at most.
-    func continueAsConversation() {
-        guard canContinue, let exchange = state.exchange else { return }
-        state.continued = true
-        let mark = serial
-        AskConversationStore.store(exchange, scope: .everything, appState: appState) { [weak self] id in
-            guard let self, self.serial == mark else { return }
-            guard let id else {
-                // Nothing was stored: Continue can be pressed again.
-                self.state.continued = false
-                return
-            }
-            self.clear()
-            self.appState.openConversation(id: id)
-        }
-    }
-
-    private func handle(_ phase: AskRunner.Phase) {
-        guard queued == nil else {
-            // The stopped question ended: ask the one that replaced it, once the runner has settled.
-            if phase != .streaming { DispatchQueue.main.async { [weak self] in self?.askQueued() } }
-            return
-        }
-        switch phase {
-        case .done(let exchange):
-            guard question != nil else { return }
-            state.replace(with: exchange)
-            resolveSources(exchange)
-        case .failed(let message):
-            if question != nil { failure = message }
-        case .nothingInScope:
-            // Not reached with everything in scope; shown as a failure rather than an empty answer.
-            if question != nil { failure = CoreLLMError.providerFailure.userFacingMessage }
-        case .idle, .streaming:
-            break
-        }
-    }
-
-    private func askQueued() {
-        guard let text = queued, !runner.isBusy else { return }
-        queued = nil
-        runner.ask(text, history: [])
-    }
-
-    private func resolveSources(_ exchange: AskExchange) {
-        guard !exchange.citations.isEmpty, let store = appState.coreStore else { return }
-        let mark = serial
-        CoreMemoryStore.accessQueue.async { [weak self] in
-            let items = AskConversationStore.items(exchange.citations, store: store)
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.serial == mark else { return }
-                self.sources = items
-            }
-        }
-    }
-}
-
-/// One source under Today's answer, as a `WSourceCard` (card size) draws it. Main thread only (the skin's icons).
+/// One source under an answer, as a `WSourceCard` (card size) draws it. Main thread only (the skin's icons).
 struct AskSourceCardModel {
     /// The `[n]` each citation answers to. Core lists citations in the order their markers first appear, each `[n]`
     /// naming the n-th context item, and drops markers past the end of the context (core `extract_citations`). So the
@@ -347,9 +204,9 @@ struct AskSourceCardModel {
     }
 }
 
-// MARK: Shared exchange parts (Today's answer and the conversation page)
+// MARK: Shared exchange parts (the conversation page)
 
-/// "You asked" and the question, above an answer on Today and on a conversation page.
+/// "You asked" and the question, above an answer on a conversation page.
 struct AskQuestionLabel: View {
     @Environment(\.wTheme) private var theme
     let question: String
@@ -445,72 +302,6 @@ struct AskAnswerParts: View {
             if let id = item.detailWindowId, let value = item.detailWindowValue { openWindow(id: id, value: value) }
         }
     }
-}
-
-/// The area under the Ask bar on Today: "You asked", the answer as it streams, its numbered sources, the
-/// answered-locally line, then Continue as a conversation, Copy and Clear. Draws nothing while empty.
-struct TodayAnswerArea: View {
-    @ObservedObject var model: TodayAnswerModel
-    /// Observed directly: the model does not republish the runner's streaming text.
-    @ObservedObject var runner: AskRunner
-    @Environment(\.wTheme) private var theme
-    @Environment(\.wTextScale) private var k
-    @State private var contentHeight: CGFloat = 0
-
-    init(model: TodayAnswerModel) {
-        self.model = model
-        runner = model.runner
-    }
-
-    var body: some View {
-        if let question = model.question {
-            // Its own scroll, capped, so a long answer never pushes Today's line off the window.
-            ScrollView {
-                column(question)
-                    .background(GeometryReader { geo in Color.clear.preference(key: AnswerHeightKey.self, value: geo.size.height) })
-            }
-            .frame(height: min(max(contentHeight, 1), 420 * k))
-            .onPreferenceChange(AnswerHeightKey.self) { contentHeight = $0 }
-            .overlay(alignment: .bottom) { Divider() }
-        }
-    }
-
-    private func column(_ question: String) -> some View {
-        VStack(alignment: .leading, spacing: theme.space(10)) {
-            AskQuestionLabel(question: question)
-            if let failure = model.failure {
-                WErrorState(title: failure, help: nil, onRetry: model.retry)
-            } else if let exchange = model.state.exchange {
-                AskAnswerParts(exchange: exchange, sources: model.sources)
-                actions(exchange)
-            } else {
-                AskStreamingParts(partial: runner.partial)
-            }
-        }
-        .frame(maxWidth: 760 * k, alignment: .leading)
-        .padding(.horizontal, theme.space(28))
-        .padding(.vertical, theme.space(12))
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    private func actions(_ exchange: AskExchange) -> some View {
-        HStack(spacing: theme.space(8)) {
-            WButton(String(localized: "Continue as a conversation", comment: "Button under the answer on Today: keeps the question and answer as a conversation and opens it."),
-                    glyph: "bubble.left.and.bubble.right", kind: .primary) { model.continueAsConversation() }
-                .disabled(!model.canContinue)
-            WButton(String(localized: "Copy"), glyph: "doc.on.doc", kind: .quiet) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(exchange.answer, forType: .string)
-            }
-            WButton(String(localized: "Clear"), glyph: "xmark", kind: .quiet) { model.clear() }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct AnswerHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// The Conversations section: a new conversation's page, else the chosen conversation's page, else the list. A page

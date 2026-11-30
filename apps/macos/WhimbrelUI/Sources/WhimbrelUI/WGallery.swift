@@ -294,7 +294,7 @@ private struct GalleryContent: View {
                     WSidebarItem(icon: "video", label: "Meetings", shortcut: "\u{2318}2") {}
                     WSidebarItem(icon: "books.vertical", label: "Library", badge: "3", shortcut: "\u{2318}3") {}
                     WSidebarItem(icon: "number", label: "Topics", shortcut: "\u{2318}4") {}.wSimulatedFocus(true)
-                    WSidebarItem(icon: "bolt", label: "Automations", shortcut: "\u{2318}5") {}
+                    WSidebarItem(icon: "bolt", label: "Automations", shortcut: "\u{2318}6") {}
                 } footer: {
                     VStack(alignment: .leading, spacing: theme.space(8)) {
                         WCaptureState(state: .on, onWhatIsCaptured: {}) { Button("Pause for 15 minutes") {} }
@@ -953,14 +953,16 @@ public enum WHomeGallery {
     static func integrationsScreen(height: CGFloat) -> AnyView {
         AnyView(
             WShell(
-                items: items + [WShellItem(id: "integrations", glyph: "puzzlepiece.extension", title: "Integrations", shortcut: "\u{2318}8")],
+                items: items + [WShellItem(id: "integrations", glyph: "puzzlepiece.extension", title: "Integrations", shortcut: "\u{2318}7")],
                 selection: "integrations", onSelect: { _ in },
-                header: WShellHeader(title: "Integrations", ask: .available(placeholder: "Search your work memory")),
+                header: WShellHeader(title: "Integrations", ask: .available(placeholder: "Ask Whimbrel about your meetings")),
                 onSubmit: { _, _ in }, memory: .on, onWhatIsCaptured: {}, recording: nil,
                 pauseChoices: { WPauseChoices(isPaused: false, onPause: { _ in }, onResume: {}) },
                 footer: { Text("This Mac").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10) },
                 banner: { EmptyView() },
-                content: { WIntegrationsView(model: integrationsModel, actions: WIntegrationsActions()) }
+                content: { WIntegrationsView(model: integrationsModel, actions: WIntegrationsActions()) },
+                // As in the app: every section but Today has the Ask button beside the field.
+                onAsk: { _, _ in }, showsAskButton: true
             )
             .frame(height: height)
         )
@@ -995,9 +997,9 @@ public enum WHomeGallery {
         WShellItem(id: "today", glyph: "clock", title: "Today", shortcut: "\u{2318}1"),
         WShellItem(id: "meetings", glyph: "video", title: "Meetings", shortcut: "\u{2318}2"),
         WShellItem(id: "library", glyph: "books.vertical", title: "Library", shortcut: "\u{2318}3"),
-        WShellItem(id: "topics", glyph: "tag", title: "Topics", shortcut: "\u{2318}6"),
-        WShellItem(id: "automations", glyph: "bolt", title: "Automations", badge: "2", shortcut: "\u{2318}4"),
-        WShellItem(id: "settings", glyph: "gearshape", title: "Settings", shortcut: "\u{2318}5"),
+        WShellItem(id: "topics", glyph: "tag", title: "Topics", shortcut: "\u{2318}4"),
+        WShellItem(id: "automations", glyph: "bolt", title: "Automations", badge: "2", shortcut: "\u{2318}6"),
+        WShellItem(id: "settings", glyph: "gearshape", title: "Settings", shortcut: "\u{2318}8"),
     ]
 
     static let apps = [WHomeAppChoice(id: "com.microsoft.Excel", name: "Excel"), WHomeAppChoice(id: "com.tinyspeck.slackmacgap", name: "Slack"), WHomeAppChoice(id: "com.apple.mail", name: "Mail")]
@@ -1545,57 +1547,18 @@ public enum WFindGallery {
     static let run = WFindCard(
         id: "routine_run-3", kind: .routineRun, appGlyph: "bolt", appName: "Friday recap", title: "Friday recap", timeMs: ms(13, 17, 0),
         time: "Fri, Nov 13, 5:00 PM", device: "This Mac", text: "Wrote the week's recap: three meetings, two open loops.")
-    static let goneSource = WFindCard(id: "gone-1", kind: .seenOnScreen, appGlyph: "macwindow", title: "", isGone: true)
-    static let sources: [WFindCard] = [transcript.numbered(1), slack.numbered(2), excel.numbered(3)]
+    /// The question the conversation gallery shows.
     static let question = "What did Sam say about pricing last week?"
-    static let answerText = "Sam wants a usage-based tier added alongside seat pricing, and he thinks Starter customers would like it most. [1] Before anyone sets numbers, he asked for churn data on Starter. [2] His draft in Pricing v3 has a Usage tier row, but the rate is still blank. [3] I did not find a decision on the annual discount."
-    static let range = "From your work memory, Nov 9 to Nov 15"
-    /// The date chip an answer scoped to that range is made under, and the line the page then keeps under the field.
-    static let weekFilter = WHomeFilter(dates: .exact(
-        start: Date(timeIntervalSince1970: Double(ms(9, 0, 0)) / 1000), end: Date(timeIntervalSince1970: Double(ms(16, 0, 0)) / 1000), title: "Last week"))
-    static let weekLine = "Only what was saved from Nov 9 to Nov 15."
-    static let markdownAnswer = "Here is what I found about pricing.\n\n- **Usage tier:** Sam wants it added next to seat pricing, and thinks Starter customers would like it most. [1]\n- **Churn data:** he asked for it on Starter before anyone sets numbers. [2]\n- **Open item:** the rate in `Pricing v3` is still blank. [3]\n\nNext steps:\n\n1. Pull churn on Starter.\n2. Price the usage tier.\n\nI did not find a decision on the annual discount."
-    static let longAnswer = "Sam raised the usage tier in the Pricing review and said seats alone do not fit how Starter customers work. [1] He came back to it in Slack the same week, asking for churn on Starter before anyone picks numbers for the tier, and Priya said she would have it Monday. [2]\n\nThe pricing sheet already has a Usage tier row, so the structure is drafted. The rate is blank, which means nothing has been priced yet. [3] Until the churn data is in, any rate would be a guess, and Sam did not want to guess.\n\nTwo things I could not find: a decision on whether the annual discount applies to the usage tier, and a date by which the tier has to be priced. Both look like open questions, and the Friday recap lists them as open loops.\n\nIf you want, ask about the churn data next: that is the piece the rest depends on."
-    static let noSpacesAnswer = "\u{4FA1}\u{683C}\u{306B}\u{3064}\u{3044}\u{3066}Sam\u{306F}\u{4F7F}\u{7528}\u{91CF}\u{30D9}\u{30FC}\u{30B9}\u{306E}\u{968E}\u{5C64}\u{3092}\u{5E2D}\u{6570}\u{306E}\u{6A2A}\u{306B}\u{8FFD}\u{52A0}\u{3057}\u{305F}\u{3044}\u{3068}\u{8003}\u{3048}\u{3066}\u{3044}\u{307E}\u{3059}\u{3002}[1]\u{30B9}\u{30BF}\u{30FC}\u{30C8}\u{30D7}\u{30E9}\u{30F3}\u{306E}\u{89E3}\u{7D04}\u{30C7}\u{30FC}\u{30BF}\u{3092}\u{5148}\u{306B}\u{898B}\u{305F}\u{3044}\u{3068}\u{8A00}\u{3063}\u{3066}\u{3044}\u{307E}\u{3057}\u{305F}\u{3002}[2]\n\nThe full report is at https://northwind.example.com/pricing/usage-tier/starter/churn-report/2026/11/week-46/summary-with-a-very-long-path-that-has-no-spaces-0123456789abcdefghijklmnopqrstuvwxyz [3]"
-
-    static let starters: [WFindStarter] = [
-        WFindStarter(title: "What did I work on yesterday?", query: "What did I work on yesterday?"),
-        WFindStarter(title: "What are my open loops?", query: "What are my open loops?"),
-        WFindStarter(title: "Summarize this week", query: "Summarize this week"),
-    ]
-
-    static let conversations: [WFindConversation] = [
-        WFindConversation(id: 1, title: "Pricing and Sam", starred: true, isActive: true),
-        WFindConversation(id: 2, title: "Renewal questions", starred: false, isActive: false),
-        WFindConversation(id: 3, title: "Churn on Starter", starred: false, isActive: false),
-    ]
-
-    /// A streamed hosted answer: the core says it may fall back to another provider, so the button says only "Ask".
-    static let streamedHosted = WFindRoute(destination: .hosted, provider: "anthropic", providerName: "Anthropic", mayFallBack: true)
-    static let namedHosted = WFindRoute(destination: .hosted, provider: "anthropic", providerName: "Anthropic", mayFallBack: false)
-    static let onThisMac = WFindRoute(destination: .local, provider: "ollama", providerName: "Ollama", mayFallBack: false)
-    /// An Ollama cloud model: it leaves this Mac, so it reads neither local nor named.
-    static let ollamaCloud = WFindRoute(destination: .hosted, provider: "ollama", providerName: "Ollama", mayFallBack: false)
-
-    static func exchange(sources: [WFindCard] = sources, body: WFindExchange.Body? = nil, notes: [String] = [], modelLine: String? = "claude-sonnet-4-5", scope: String = range) -> WFindExchange {
-        WFindExchange(id: "e1", question: question, scope: scope, body: body ?? .answered(text: answerText), modelLine: modelLine, notes: notes, sources: sources)
-    }
 
     static func model(
-        stage: WFindStage = .results, results: [WFindCard] = [], exchanges: [WFindExchange] = [], asking: WFindAsking = .idle, canAsk: Bool = true,
-        route: WFindRoute? = streamedHosted, conversationsShown: Bool = true,
+        stage: WFindStage = .results, results: [WFindCard] = [],
         filterLines: [String] = [], filterSummary: String? = nil, count: String? = nil, mentions: [WFindCard] = [], mentionsName: String? = nil,
-        more: Bool = false, noMeaning: Bool = false, notice: String? = nil, filtered: Bool = false
+        more: Bool = false, noMeaning: Bool = false, filtered: Bool = false
     ) -> WFindModel {
         var m = WFindModel()
         m.stage = stage
-        m.query = question
-        m.starters = starters
+        m.query = "pricing"
         m.results = results
-        m.exchanges = exchanges
-        m.asking = asking
-        m.canAsk = canAsk
-        m.askButton = WFindAskButton.make(route: route, canAsk: canAsk, strings: .english)
         m.filterLines = filterLines
         m.hasFilters = filtered || !filterLines.isEmpty
         m.filterSummary = filterSummary
@@ -1605,9 +1568,6 @@ public enum WFindGallery {
         m.mentionsTotal = mentions.count
         m.more = more
         m.noMeaningSearch = noMeaning
-        m.notice = notice
-        m.conversations = conversations
-        m.showsConversations = conversationsShown
         return m
     }
 
@@ -1644,18 +1604,6 @@ public enum WFindGallery {
         }
     }
 
-    struct SampleSetup: View {
-        @Environment(\.wTheme) private var theme
-        var body: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Set up a model to ask with").wFont(.bodyStrong).foregroundStyle(theme.textPrimary)
-                Text("Add an API key in Settings, or download the model that runs on this Mac.").wFont(.secondary).foregroundStyle(theme.textSecondary)
-                WButton("Set up a model", kind: .primary) {}
-            }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading).wCard(radius: .card)
-        }
-    }
-
     struct SamplePicker: View {
         @Environment(\.wTheme) private var theme
         @Environment(\.wTextScale) private var k
@@ -1682,19 +1630,18 @@ public enum WFindGallery {
         }
     }
 
-    static func page(_ model: WFindModel, stream: String = "", selected: Int? = nil, picker: SamplePicker = SamplePicker()) -> some View {
-        let s = WFindStream(text: stream)
-        return WLibraryPage(selection: .find, onSelect: { _ in }, header: { SampleStatus() }, panel: { SamplePanel() }) {
-            WFindView(model: model, actions: WFindActions(), stream: s, selected: selected, picker: { picker }, notices: {
-                if model.canAsk { Text("0¢ / 50¢ today").wFont(.caption).foregroundStyle(.secondary) }
-            }, setup: { SampleSetup() })
+    static func page(_ model: WFindModel) -> some View {
+        WLibraryPage(selection: .find, onSelect: { _ in }, header: { SampleStatus() }, panel: { SamplePanel() }) {
+            WFindView(model: model, actions: WFindActions(), notices: {
+                Text("0¢ / 50¢ today").wFont(.caption).foregroundStyle(.secondary)
+            })
                 .environment(\.wScrollsContent, false)
         }
         .environment(\.wScrollsContent, false)
     }
 
     static func shell(
-        _ content: some View, filter: WHomeFilter = WHomeFilter(), query: String = question, count: String? = nil, height: CGFloat = 1000, showsFilters: Bool = true
+        _ content: some View, filter: WHomeFilter = WHomeFilter(), query: String = "pricing", count: String? = nil, height: CGFloat = 1000, showsFilters: Bool = true
     ) -> AnyView {
         AnyView(
             WShell(
@@ -1716,24 +1663,8 @@ public enum WFindGallery {
         dates: .exact(start: Date(timeIntervalSince1970: Double(ms(9, 0, 0)) / 1000), end: Date(timeIntervalSince1970: Double(ms(16, 0, 0)) / 1000), title: "Last week"),
         person: "Sam Okafor")
 
-    /// The app's words when an ask held to this Mac found no model here to answer it (AskRunner.localOnlyFailure).
-    static let localOnlyFailure = "Not sent: this question was to be answered on this Mac, and no model on this Mac could answer it. Set one up in Settings → AI Providers."
     /// The app's note on a reopened conversation that was asked under a People filter (FindAdapter.peopleFilterNotKept).
     static let peopleNotKept = "The People filter was not kept with this conversation, so follow-ups are not limited to a person."
-    /// The filters a reopened conversation kept: the app and the exact days, the date chip named by its range.
-    static let keptFilter = WHomeFilter(appId: "com.microsoft.Excel", dates: .exact(
-        start: Date(timeIntervalSince1970: Double(ms(9, 0, 0)) / 1000), end: Date(timeIntervalSince1970: Double(ms(16, 0, 0)) / 1000), title: "Nov 9 to Nov 15"))
-
-    /// Find as a saved conversation opens on it: no search, the saved answer under the range it was asked over, the kept chips' lines.
-    static func reopenedModel(notice: String? = nil) -> WFindModel {
-        let saved = exchange(notes: ["Answered by a local model."], modelLine: "gemma4:12b")
-        var m = model(
-            stage: .empty, exchanges: [saved], route: onThisMac,
-            filterLines: ["Screen captures from Excel only. Meetings, slides, email and episodes are left out.", weekLine], notice: notice)
-        m.query = ""
-        return m
-    }
-
     // Recent, Episodes, Digest
 
     static func recentModel() -> WLibraryListModel {
@@ -1777,40 +1708,11 @@ public enum WFindGallery {
         }
         let others = [run, episode, excel, slack, email, transcript, slide].sorted { ($0.timeMs ?? 0) > ($1.timeMs ?? 0) }
         both("empty", shell(page(model(stage: .empty)), query: "", height: 820), height: 820)
-        both("results", shell(page(model(results: others, count: nil), selected: nil), count: "Results: 7", height: 2000), height: 2000)
-        // P1, one main Ask: Library as the app draws it now, search only (the Ask row, the panel and the follow-up field are not drawn).
-        var searchOnly = model(results: others, count: nil)
-        searchOnly.asksHere = false
-        both("search-only", shell(page(searchOnly, selected: nil), count: "Results: 7", height: 1400), height: 1400)
-        both("answered", shell(page(model(results: others, exchanges: [exchange()], filterLines: [weekLine], count: nil), selected: 2), filter: weekFilter, count: "3 sources found", height: 2500), height: 2500)
-        both("route-hosted", shell(page(model(results: [transcript, slack, excel], route: streamedHosted), selected: nil), count: "Results: 3", height: 1500), height: 1500)
-        both("route-named", shell(page(model(results: [transcript, slack, excel], route: namedHosted), selected: nil), count: "Results: 3", height: 1500), height: 1500)
-        both("route-local", shell(page(model(results: [transcript, slack, excel], route: onThisMac), selected: nil, picker: SamplePicker(provider: "Ollama", model: "gemma4:12b")), count: "Results: 3", height: 1500), height: 1500)
-        both("route-ollama-cloud", shell(page(model(results: [transcript, slack, excel], route: ollamaCloud), selected: nil, picker: SamplePicker(provider: "Ollama", model: "gpt-oss:120b-cloud")), count: "Results: 3", height: 1500), height: 1500)
-        both("waiting-stop", shell(page(model(results: others, asking: .waiting(line: "Asking...", canStop: true), conversationsShown: false), stream: ""), count: "Results: 7", height: 1900), height: 1900)
-        both("answered-markdown", shell(page(model(results: [excel], exchanges: [WFindExchange(id: "e1", question: question, scope: range, body: .answered(text: markdownAnswer), modelLine: "claude-sonnet-4-5", sources: sources)], filterLines: [weekLine]), selected: 1), filter: weekFilter, count: "3 sources found", height: 1750), height: 1750)
-        both("answered-long", shell(page(model(results: [excel], exchanges: [WFindExchange(id: "e1", question: question, scope: range, body: .answered(text: longAnswer), modelLine: "claude-sonnet-4-5", sources: sources)], filterLines: [weekLine]), selected: nil), filter: weekFilter, count: "3 sources found", height: 1600), height: 1600)
-        both("answered-no-spaces", shell(page(model(results: [excel], exchanges: [WFindExchange(id: "e1", question: question, scope: range, body: .answered(text: noSpacesAnswer), modelLine: "claude-sonnet-4-5", sources: sources)], filterLines: [weekLine]), selected: nil), filter: weekFilter, count: "3 sources found", height: 1600), height: 1600)
-        both("streaming", shell(page(
-            model(results: others, asking: .streaming(question: question, line: "Asking claude-sonnet-4-5..."), conversationsShown: false),
-            stream: "Sam wants a usage-based tier added alongside seat pricing, and he thinks Starter customers would like it most. Before anyone sets"), count: "Results: 7", height: 2200), height: 2200)
+        // Library is search only: the order switch, the filter lines and the time line. Questions are asked in Conversations.
+        both("results", shell(page(model(results: others, count: nil)), count: "Results: 7", height: 1400), height: 1400)
         both("no-results", shell(page(model(stage: .noResults, filterLines: ["Meetings with Sam Okafor, and screen captures that mention Sam Okafor, from Nov 9 to Nov 15."], filterSummary: "People: Sam Okafor, Dates: Last week")), filter: samFilter, height: 820), height: 820)
         both("person-mentions", shell(page(model(results: [transcript, slide], filterLines: ["Meetings with Sam Okafor, and screen captures that mention Sam Okafor, from Nov 9 to Nov 15."], mentions: [slack, excel], mentionsName: "Sam Okafor")), filter: samFilter, count: "Results: 4", height: 1700), height: 1700)
-        both("failed", shell(page(model(results: others, exchanges: [exchange(sources: [], body: .failed(message: "Anthropic rejected the API key. Check it in Settings, AI Providers.", buttonTitle: "Open AI Providers"), modelLine: nil)])), count: "Results: 7", height: 2200), height: 2200)
-        // Asked on this Mac (the button said so) and no model here could answer: the app's own words, no settings button.
-        both("failed-local-only", shell(page(model(results: others, exchanges: [exchange(sources: [], body: .failed(message: localOnlyFailure, buttonTitle: nil), modelLine: nil, scope: "From your work memory")], route: onThisMac), picker: SamplePicker(provider: "Ollama", model: "gemma4:12b")), count: "Results: 7", height: 2200), height: 2200)
-        // A saved conversation opened from the panel: its kept Apps and Dates chips are back, and the answer is the saved one.
-        both("reopened", shell(page(reopenedModel(), picker: SamplePicker(provider: "Ollama", model: "gemma4:12b")), filter: keptFilter, query: "", height: 1500), height: 1500)
-        both("reopened-people-not-kept", shell(page(reopenedModel(notice: peopleNotKept), picker: SamplePicker(provider: "Ollama", model: "gemma4:12b")), filter: keptFilter, query: "", height: 1550), height: 1550)
         both("search-failed", shell(page(model(stage: .failed(title: "The search did not finish", help: "Whimbrel's local database did not answer. Try again."))), height: 760), height: 760)
-        both("setup-needed", shell(page(model(results: [transcript, slack], canAsk: false, route: nil)), count: "Results: 2", height: 1200), height: 1200)
-        both("legacy", shell(page(model(stage: .results, results: [], exchanges: [
-            WFindExchange(id: "e1", question: "What did Sam say about pricing?", scope: "From your work memory", body: .legacy(text: "Sam wants a usage tier on top of seat pricing. He asked for churn data on Starter first.", chips: [
-                WFindLegacyChip(id: "c1", glyph: "waveform", text: "Pricing review, Sam Okafor", tooltip: "Pricing review, Sam Okafor", open: .meeting(7)),
-                WFindLegacyChip(id: "c2", glyph: "macwindow", text: "Thread in #pricing", tooltip: "Slack: Thread in #pricing", open: .capture(88)),
-            ]), modelLine: "claude-haiku-4-5"),
-        ])), height: 1200), height: 1200)
-        both("source-gone", shell(page(model(results: [slack], exchanges: [exchange(sources: [transcript.numbered(1), goneSource.numbered(2), excel.numbered(3)])], filterLines: [weekLine]), selected: 1), filter: weekFilter, count: "3 sources found", height: 1600), height: 1600)
         both("recent", shell(WLibraryPage(selection: .recent, onSelect: { _ in }, header: { SampleStatus() }, panel: { SamplePanel() }) {
             WLibraryListView(model: recentModel(), actions: WLibraryActions(), toggleTitle: "Show screen captures", toggleOn: .constant(true)).environment(\.wScrollsContent, false)
         }.environment(\.wScrollsContent, false), height: 1250, showsFilters: false), height: 1250)
@@ -1822,9 +1724,9 @@ public enum WFindGallery {
         both("digest", shell(WLibraryPage(selection: .digest, onSelect: { _ in }, header: { VStack(alignment: .leading, spacing: 12) { SampleStatus(); SamplePicker() } }, panel: { SamplePanel() }) {
             WLibraryDigestView(model: digest, actions: WLibraryActions()).environment(\.wScrollsContent, false)
         }.environment(\.wScrollsContent, false), height: 760, showsFilters: false), height: 760)
-        both("narrow", shell(page(model(results: others, exchanges: [exchange()], conversationsShown: false, filterLines: [weekLine]), selected: 2), filter: weekFilter, count: "3 sources found", height: 2600), width: 900, height: 2600)
-        add("ask-answered-light-2.0", shell(page(model(results: [transcript, slack, excel], exchanges: [exchange()], conversationsShown: false, filterLines: [weekLine]), selected: 2), filter: weekFilter, count: "3 sources found", height: 2900), scale: 2, width: 1800, height: 2900)
-        add("ask-answered-high-contrast", shell(page(model(results: others, exchanges: [exchange()], filterLines: [weekLine]), selected: 2), filter: weekFilter, count: "3 sources found", height: 2300), mode: .highContrastLight, height: 2300)
+        both("narrow", shell(page(model(results: others)), count: "Results: 7", height: 1600), width: 900, height: 1600)
+        add("ask-results-light-2.0", shell(page(model(results: [transcript, slack, excel])), count: "Results: 3", height: 1600), scale: 2, width: 1800, height: 1600)
+        add("ask-results-high-contrast", shell(page(model(results: others)), count: "Results: 7", height: 1400), mode: .highContrastLight, height: 1400)
         return out
     }
 }
@@ -1856,6 +1758,9 @@ public enum WConversationGallery {
         both("find-kept-filters", AnyView(page(title: "What did Sam say about pricing?", topic: nil, scopeLine: keptLine, note: nil)))
         both("find-people-not-kept", AnyView(page(title: "What did Sam say about pricing?", topic: nil, scopeLine: keptLine, note: WFindGallery.peopleNotKept)))
         both("topic", AnyView(page(title: "Usage tier rate", topic: "Pricing", scopeLine: topicLine, note: nil)))
+        // A long title in the 900 point window's content width: it wraps to a second line, the star and Add to topic stay whole.
+        out.append(WHomeGalleryCase(id: "conversation-long-title-650", mode: .light, textScale: 1, width: 650, height: 760,
+                                    view: AnyView(page(title: "What did we decide about the launch plan for the Examplia dashboard?", topic: nil, scopeLine: "Asking about everything", note: nil))))
         // P1 item 4: the one chat view's top, with made-up recent conversations.
         for mode in [WGalleryMode.light, .dark] {
             out.append(WHomeGalleryCase(id: "chat-start-\(mode == .light ? "light" : "dark")", mode: mode, textScale: 1, width: 1100, height: 900, view: chatStart(height: 900)))
@@ -1886,7 +1791,7 @@ public enum WConversationGallery {
     static func chatStart(height: CGFloat) -> AnyView {
         AnyView(
             WShell(
-                items: WHomeGallery.items + [WShellItem(id: "conversations", glyph: "bubble.left.and.bubble.right", title: "Conversations", shortcut: "\u{2318}7")],
+                items: WHomeGallery.items + [WShellItem(id: "conversations", glyph: "bubble.left.and.bubble.right", title: "Conversations", shortcut: "\u{2318}5")],
                 selection: "conversations", onSelect: { _ in },
                 header: WShellHeader(title: "Conversations", ask: .available(placeholder: "Search your work memory")),
                 onSubmit: { _, _ in }, memory: .on, onWhatIsCaptured: {}, recording: nil,
@@ -1941,14 +1846,17 @@ private struct WConversationGalleryPage: View {
                 .padding(.horizontal, theme.space(16))
                 .padding(.top, theme.space(8))
             WConversationHeader(scopeLine: scopeLine, note: note) {
-                HStack(spacing: theme.space(10)) {
-                    Text(verbatim: title).wFont(.pageTitle).foregroundStyle(theme.textPrimary).lineLimit(1)
-                    Image(systemName: "star").foregroundStyle(theme.textSecondary)
-                    if let topic {
-                        WFilterChip(topic, glyph: "number") {}
-                    } else {
-                        WButton("Add to topic", glyph: "plus", kind: .quiet) {}
-                    }
+                HStack(alignment: .firstTextBaseline, spacing: theme.space(10)) {
+                    Text(verbatim: title).wFont(.pageTitle).foregroundStyle(theme.textPrimary).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                    Image(systemName: "star").foregroundStyle(theme.textSecondary).fixedSize()
+                    Group {
+                        if let topic {
+                            WFilterChip(topic, glyph: "number") {}
+                        } else {
+                            WButton("Add to topic", glyph: "plus", kind: .quiet) {}
+                        }
+                    }.fixedSize()
                     Spacer(minLength: 0)
                     Image(systemName: "ellipsis.circle").foregroundStyle(theme.textSecondary)
                 }

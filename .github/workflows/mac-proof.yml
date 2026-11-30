@@ -1,0 +1,265 @@
+name: Mac proof
+
+# Window pictures and memory numbers for the Mac app, taken on the big Mac. Started by hand only:
+#   gh workflow run mac-proof.yml -f ref=main -f minutes=30 -f appearance=light
+# It is not part of everyday CI and does not read the MAC_BIG_CI switch; an internal runbook covers
+# what it does and how to read the output.
+#
+# Why only mac-big: the app runs here for real, under its real bundle id, so it must not run in the
+# maintainer's own login. The big Mac's runner has its own macOS account, which is the isolation this
+# needs. Never mac-pool or macOS: those labels are also on the other Mac, which is the maintainer's own login.
+#
+# The app takes its own window pictures (a DEBUG-only proof mode, see scripts/check-proof-debug-only.py), so
+# nothing here needs Screen Recording or any other privacy permission. It runs with the Keychain in memory,
+# an unencrypted made-up library, no sign-in and no capture.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build. It must contain the proof mode.
+        type: string
+        default: main
+      minutes:
+        description: Memory run length in minutes (0 to 40), after the pictures.
+        type: string
+        default: "30"
+      appearance:
+        description: Light or dark
+        type: choice
+        options: [light, dark]
+        default: light
+      skin:
+        description: A built-in skin id, proof-test for a generated skin with a header image, or empty for the default.
+        type: string
+        default: ""
+      extra_meetings:
+        description: Extra made-up meetings to make the library bigger (0 to 500).
+        type: string
+        default: "0"
+
+# One at a time: the app allows one copy, and the memory numbers need a quiet Mac.
+concurrency:
+  group: mac-proof
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    # The mirror has no runner, so the job would queue there forever.
+    if: github.repository == 'mpointer/kestrel'
+    # Always mac-big. See above.
+    runs-on: [self-hosted, mac-big]
+    timeout-minutes: 120
+    env:
+      # Inputs come in through the environment, never pasted into a script.
+      INPUT_REF: ${{ inputs.ref }}
+      INPUT_MINUTES: ${{ inputs.minutes }}
+      INPUT_APPEARANCE: ${{ inputs.appearance }}
+      INPUT_SKIN: ${{ inputs.skin }}
+      INPUT_EXTRA_MEETINGS: ${{ inputs.extra_meetings }}
+    steps:
+      - name: Check the inputs and the account
+        shell: bash
+        run: |
+          set -eu
+          # Everything the run writes lives under here; the runner clears its temp folder between jobs.
+          echo "PROOF_ROOT=$RUNNER_TEMP/mac-proof" >> "$GITHUB_ENV"
+          if [ "$(id -un)" != "whimbrel-ci" ]; then
+            echo "::error::This job runs only in the whimbrel-ci account (this is $(id -un))."
+            exit 1
+          fi
+          case "$INPUT_MINUTES" in ''|*[!0-9]*) echo "::error::minutes must be a whole number"; exit 1;; esac
+          # Build, pictures, the memory run and the end snapshots have to fit in the 120 minute limit.
+          if [ "$INPUT_MINUTES" -gt 40 ]; then echo "::error::minutes is at most 40"; exit 1; fi
+          case "$INPUT_EXTRA_MEETINGS" in ''|*[!0-9]*) echo "::error::extra_meetings must be a whole number"; exit 1;; esac
+          if [ "$INPUT_EXTRA_MEETINGS" -gt 500 ]; then echo "::error::extra_meetings is at most 500"; exit 1; fi
+          case "$INPUT_SKIN" in *[!a-z0-9-]*) echo "::error::skin is lower case letters, digits and dashes"; exit 1;; esac
+          # The app allows one copy. A leftover one (an earlier run, a test host) would stop this one at a dialog.
+          if pgrep -u "$(id -u)" -x Whimbrel >/dev/null; then
+            echo "::error::A Whimbrel process is already running in this account. Quit it (it is not killed here) and run again."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Check this ref has the proof mode
+        shell: bash
+        run: |
+          set -eu
+          for f in apps/macos/Whimbrel/Support/ProofMode.swift core/memory/examples/proof_seed.rs scripts/mac-proof.py; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is missing at $INPUT_REF. An older ref would start the app normally and wait forever."
+              exit 1
+            fi
+          done
+          python3 -I scripts/check-proof-debug-only.py
+
+      - name: Rust toolchain (preinstalled on this runner)
+        run: |
+          rustup show active-toolchain
+          cargo --version
+      # The cache key includes this job's id, so it does not see what swift-tests saved. The first run on main builds
+      # the Rust core cold and saves it; later runs restore it. A run from another branch restores and saves nothing new.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+      # Same repair as swift-tests: a restored cache can bring the folder back without the libraries.
+      - name: Re-download sherpa-onnx libraries the cache left out
+        shell: bash
+        run: |
+          if ! ls core/target/sherpa-onnx-prebuilt/*/lib/*sherpa-onnx-c-api.* >/dev/null 2>&1; then
+            echo "No usable sherpa-onnx libraries in core/target; forcing the build script to download them"
+            rm -rf core/target/sherpa-onnx-prebuilt core/target/*/build/sherpa-onnx-sys-* core/target/*/.fingerprint/sherpa-onnx-sys-*
+          fi
+      - name: Install Google Calendar connector dependencies
+        working-directory: mcp-servers/google-calendar
+        run: npm ci --omit=dev
+      - name: Install Gmail connector dependencies
+        working-directory: mcp-servers/gmail
+        run: npm ci --omit=dev
+      - name: Install Outlook 365 connector dependencies
+        working-directory: mcp-servers/outlook365
+        run: npm ci --omit=dev
+
+      # The proof run's own folders, made fresh. Deleting is limited to $PROOF_ROOT (under the runner's
+      # temp folder) and to this app's own defaults domain in this account, after the account check above.
+      - name: Make the run's folders and clear the app's old settings
+        shell: bash
+        run: |
+          set -eu
+          case "$PROOF_ROOT" in */mac-proof) ;; *) echo "::error::unexpected PROOF_ROOT"; exit 1;; esac
+          rm -rf "$PROOF_ROOT"
+          mkdir -p "$PROOF_ROOT/out" "$PROOF_ROOT/data/Whimbrel"
+          # The app's settings in this account's own defaults, left by an earlier run. The id is read from
+          # the built app in the next steps; clear them there too.
+
+      - name: Make the sample library
+        shell: bash
+        working-directory: core
+        run: |
+          set -eu
+          cargo run --release -p memory --example proof_seed -- "$PROOF_ROOT/data/Whimbrel" --extra-meetings "$INPUT_EXTRA_MEETINGS" | tee "$PROOF_ROOT/out/seed.log"
+
+      # The three CODE_SIGN settings are what "no signing credentials required" means, as in swift-tests.
+      - name: Build the app (Debug)
+        working-directory: apps/macos
+        run: >
+          xcodebuild build -project Whimbrel.xcodeproj -scheme Whimbrel -configuration Debug
+          -destination 'platform=macOS' -derivedDataPath "$PROOF_ROOT/derived"
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Find the app and sign it ad hoc
+        shell: bash
+        run: |
+          set -eu
+          APP="$PROOF_ROOT/derived/Build/Products/Debug/Whimbrel.app"
+          test -d "$APP"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+          case "$BUNDLE_ID" in ''|*[!A-Za-z0-9.-]*) echo "::error::odd bundle id"; exit 1;; esac
+          # A local ad hoc seal, no identity and no Keychain: it only lets the system open the bundle cleanly.
+          codesign --force --deep --sign - "$APP" || echo "::warning::ad hoc signing failed; trying the unsigned app"
+          echo "PROOF_APP=$APP" >> "$GITHUB_ENV"
+          echo "PROOF_BUNDLE_ID=$BUNDLE_ID" >> "$GITHUB_ENV"
+          # This account's saved settings for the app, from an earlier run (account checked above).
+          defaults delete "$BUNDLE_ID" 2>/dev/null || true
+
+      - name: Run the app and sample its memory
+        shell: bash
+        run: |
+          set -u
+          OUT="$PROOF_ROOT/out"
+          DATA="$PROOF_ROOT/data"
+          MIN="$INPUT_MINUTES"
+          ARGS=(-WhimbrelProof "$OUT" -WhimbrelProofData "$DATA" -WhimbrelProofAppearance "$INPUT_APPEARANCE" -WhimbrelProofMinutes "$MIN" -WhimbrelProofCycleSeconds 90)
+          if [ -n "$INPUT_SKIN" ]; then ARGS+=(-WhimbrelProofSkin "$INPUT_SKIN"); fi
+          # The sampler starts first and waits for the app's process id.
+          python3 -I scripts/mac-proof.py sample --out "$OUT" --minutes "$MIN" > "$OUT/sampler.log" 2>&1 &
+          SAMPLER=$!
+          # open starts the app in this account's own login session, like a double click.
+          /usr/bin/open -n "$PROOF_APP" --stdout "$OUT/app-stdout.log" --stderr "$OUT/app-stderr.log" --args "${ARGS[@]}"
+          # Pictures take a few minutes, the memory run MIN minutes, the end snapshots up to 25.
+          LIMIT=$(( 15*60 + MIN*60 + 25*60 + 5*60 ))
+          START=$(date +%s)
+          RESULT=timeout
+          while [ $(( $(date +%s) - START )) -lt "$LIMIT" ]; do
+            if [ -f "$OUT/proof.done" ]; then RESULT="done"; break; fi
+            if [ -f "$OUT/proof.pid" ] && ! ps -p "$(cat "$OUT/proof.pid")" >/dev/null 2>&1; then RESULT=gone; break; fi
+            if [ ! -f "$OUT/proof.pid" ] && [ $(( $(date +%s) - START )) -gt 300 ]; then RESULT=never-started; break; fi
+            sleep 5
+          done
+          echo "Result: $RESULT"
+          if [ "$RESULT" != "done" ]; then
+            # A normal quit from inside the app, never a kill.
+            echo quit > "$OUT/proof.quit"
+          fi
+          # The app quits itself after proof.done; give it time, and say so if it does not.
+          if [ -f "$OUT/proof.pid" ]; then
+            PID="$(cat "$OUT/proof.pid")"
+            for _ in $(seq 1 60); do ps -p "$PID" >/dev/null 2>&1 || break; sleep 2; done
+            if ps -p "$PID" >/dev/null 2>&1; then
+              echo "::error::The app (pid $PID) is still running after its quit request. It was not killed; quit it by hand in the whimbrel-ci account."
+              RESULT=still-running
+            fi
+          fi
+          wait "$SAMPLER" || true
+          python3 -I scripts/mac-proof.py summary --out "$OUT" --minutes "$MIN" > /dev/null || true
+          test "$RESULT" = "done"
+
+      - name: Put the results in the job summary
+        if: always()
+        shell: bash
+        run: |
+          OUT="$PROOF_ROOT/out"
+          {
+            echo "## Mac proof"
+            echo
+            echo "ref \`$INPUT_REF\`, $INPUT_APPEARANCE, skin \`${INPUT_SKIN:-default}\`, $INPUT_MINUTES minute memory run."
+            echo
+            if [ -f "$OUT/manifest.json" ]; then
+              python3 -I - "$OUT/manifest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          print("| picture | ok | frame (points) | title bar | note |")
+          print("|---|---|---|---|---|")
+          for p in m.get("pictures", []):
+              print("| %s | %s | %s | %s | %s |" % (p.get("name"), p.get("ok"), p.get("frame_points", ""), p.get("title_bar_drawn", ""), p.get("note", "")))
+          for e in m.get("errors", []):
+              print("\n- error: " + e)
+          PY
+            else
+              echo "No manifest.json: the app did not get as far as taking pictures. See app-stderr.log in the artifact."
+            fi
+            echo
+            if [ -f "$OUT/memory-summary.md" ]; then tail -n +2 "$OUT/memory-summary.md"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload pictures, memory files and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-proof-${{ github.run_id }}
+          path: ${{ runner.temp }}/mac-proof/out
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Leave this account as it was found: ask the app to quit if it is somehow still up (not a kill), and clear
+      # its saved settings. The run's folders are under the runner's temp folder, which the runner clears.
+      - name: Clean up
+        if: always()
+        shell: bash
+        run: |
+          if [ "$(id -un)" = "whimbrel-ci" ] && [ -n "${PROOF_BUNDLE_ID:-}" ]; then
+            echo quit > "$PROOF_ROOT/out/proof.quit" 2>/dev/null || true
+            sleep 5
+            defaults delete "$PROOF_BUNDLE_ID" 2>/dev/null || true
+          fi

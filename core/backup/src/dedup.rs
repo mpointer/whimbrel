@@ -1,0 +1,170 @@
+//! The restore de-duplication rule (spec section 17.7), local half: everything that only touches the
+//! restored file. The half that talks to the relay (flushing the former self's unpushed tail) lives in
+//! `sync-engine` (`restore_flush`).
+//!
+//! A restore keeps every primary key and every peer-keyed sync table as the snapshot had it, and treats
+//! the computer that made the snapshot (the "former self", O) as a peer. The restored library syncs as a
+//! new device N and never relabels or re-stamps O's rows:
+//!
+//! 1. O's rows above the snapshot's push cursor are recorded as already applied, so a later pull of them
+//!    from the relay is skipped.
+//! 2. O's meetings are recorded in `sync_meeting_map`, so a later re-stamped copy updates them in place.
+//! 3. The pull cursor for O is set to the snapshot's push cursor.
+//! 4. A marker says O's unpushed tail is still owed to the relay under O's own keys. It must be flushed
+//!    before this library pushes anything as N (`sync-engine::restore_flush`).
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::error::{BackupError, Result};
+use crate::manifest::Manifest;
+use crate::tables::quote_ident;
+
+pub const KV_FORMER_DEVICE: &str = "restore_former_device_id";
+pub const KV_FORMER_PUSH_CURSOR: &str = "restore_former_push_cursor";
+pub const KV_FORMER_PULL_CURSOR: &str = "restore_former_pull_cursor";
+pub const KV_FLUSH_OWED: &str = "restore_flush_owed";
+pub const KV_REINDEX_CURSOR: &str = "embedding_reindex_cursor";
+
+/// Columns that name files which are not part of a backup (audio, snapshots): cleared on restore so
+/// nothing points at a file that is not there. `(table, column, value to write)`.
+pub const PATH_COLUMNS: &[(&str, &str, Option<&str>)] = &[
+    ("meeting", "audio_path", None),
+    ("meeting_part", "audio_path", None),
+    ("meeting_part", "transcript_path", None),
+    ("meeting_snapshot", "file_path", Some("")),
+];
+
+fn table_exists(conn: &Connection, t: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [t],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+fn column_exists(conn: &Connection, t: &str, c: &str) -> Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", quote_ident(t)))?;
+    let found = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .iter()
+        .any(|n| n == c);
+    Ok(found)
+}
+
+fn kv_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO kv_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// Runs every local post-restore step on a freshly loaded library. Idempotent.
+pub fn prepare_restored_library(
+    conn: &Connection,
+    manifest: &Manifest,
+    new_device_id: &str,
+) -> Result<()> {
+    let o = manifest.old_device_id.as_str();
+    if new_device_id == o || new_device_id.is_empty() {
+        return Err(BackupError::Invalid(
+            "a restored library must sync under a new device id".into(),
+        ));
+    }
+    let tx = conn.unchecked_transaction()?;
+
+    // (1) former-self rows above the cursor are already applied.
+    for (table, row_type) in [("items", "items"), ("capture_item", "capture_item")] {
+        if table_exists(conn, table)? && column_exists(conn, table, "local_seq")? {
+            conn.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO sync_row_map (device_id, local_seq, row_type, local_id) \
+                     SELECT device_id, local_seq, '{row_type}', id FROM {} \
+                     WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2",
+                    quote_ident(table)
+                ),
+                params![o, manifest.push_cursor],
+            )?;
+        }
+    }
+    // (2) former-self meetings.
+    if table_exists(conn, "meeting")? && table_exists(conn, "sync_meeting_map")? {
+        let epoch: String = conn
+            .query_row(
+                "SELECT value FROM kv_meta WHERE key = 'sync_entity_epoch'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_default();
+        if column_exists(conn, "sync_meeting_map", "origin_epoch")? {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_meeting_map (peer_device_id, source_meeting_id, local_meeting_id, origin_epoch) \
+                 SELECT device_id, id, id, ?2 FROM meeting WHERE device_id = ?1",
+                params![o, epoch],
+            )?;
+        } else {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_meeting_map (peer_device_id, source_meeting_id, local_meeting_id) \
+                 SELECT device_id, id, id FROM meeting WHERE device_id = ?1",
+                params![o],
+            )?;
+        }
+    }
+    // (3) the pull cursor for the former self is where its pushes stood in the snapshot; never lowered.
+    // Rows that only the outbox sends are numbered afresh on every send, so some of what the former self
+    // sent before the snapshot sits above this cursor and is pulled again. That is safe: each such type
+    // is applied by its own identity (origin and source id, a key, a version), and the per-row-type tests in
+    // sync-engine/src/restore_tests.rs prove it. Skipping them instead would lose what the library does not
+    // hold itself (a skin lives in a file, not the database). What the library holds for the former self is
+    // the number below.
+    let counter: i64 = conn
+        .query_row("SELECT next_seq FROM sync_local_seq_counter WHERE id = 1", [], |r| r.get(0))
+        .optional()?
+        .unwrap_or(1);
+    let former_cursor = manifest.push_cursor.max(counter - 1);
+    conn.execute(
+        "INSERT INTO sync_cursor (peer_device_id, last_pulled_seq) VALUES (?1, ?2) \
+         ON CONFLICT(peer_device_id) DO UPDATE SET last_pulled_seq = MAX(last_pulled_seq, excluded.last_pulled_seq)",
+        params![o, manifest.push_cursor],
+    )?;
+    // (4) the flush marker.
+    kv_set(conn, KV_FORMER_DEVICE, o)?;
+    kv_set(
+        conn,
+        KV_FORMER_PUSH_CURSOR,
+        &manifest.push_cursor.to_string(),
+    )?;
+    kv_set(conn, KV_FORMER_PULL_CURSOR, &former_cursor.to_string())?;
+    kv_set(conn, KV_FLUSH_OWED, "1")?;
+
+    // Audio and snapshot files are not backed up.
+    for (table, column, value) in PATH_COLUMNS {
+        if table_exists(conn, table)? && column_exists(conn, table, column)? {
+            let sql = format!(
+                "UPDATE {} SET {} = {}",
+                quote_ident(table),
+                quote_ident(column),
+                if value.is_some() { "''" } else { "NULL" }
+            );
+            conn.execute(&sql, [])?;
+        }
+    }
+    // An outbox row that was leased when the snapshot was taken was never confirmed delivered.
+    if table_exists(conn, "sync_outbox")? {
+        conn.execute(
+            "UPDATE sync_outbox SET state = 'pending', lease_owner = NULL, lease_expires_at_unix_ms = NULL \
+             WHERE state = 'leased'",
+            [],
+        )?;
+    }
+    // The vector index is not in a snapshot. The sweep embeds every `items` row without a vector and only
+    // scans above its cursor, so the cursor goes back to the start.
+    kv_set(conn, KV_REINDEX_CURSOR, "items:0")?;
+    tx.commit()?;
+    Ok(())
+}

@@ -8,8 +8,8 @@ import { NO_FILTER, type SearchFilter } from "../../today/redesign/homeModel";
 export interface FindRequest {
   /** Bumped for each request, so the same words twice still run twice. */
   seq: number;
-  /** `search` shows results and sends nothing anywhere; `ask` also writes an answer. */
-  mode: "search" | "ask";
+  /** `search` shows results and sends nothing anywhere. Questions are asked in Conversations. */
+  mode: "search";
 }
 
 export interface HeaderState {
@@ -58,19 +58,18 @@ export function setFindCount(count: string | null): void {
   if (state.count !== count) set({ count });
 }
 
-/** Asks the page to search (or ask) with the words and filters held now. */
+/** Asks the page to search with the words and filters held now. */
 export function requestFind(mode: FindRequest["mode"]): void {
   set({ request: { seq: ++seq, mode } });
 }
 
-/** A search or a question from somewhere else (Home's starters, the tray, a memory block's Open): the words and filters go into the
- *  header and the page runs them. */
+/** A search from somewhere else (a memory block's Open on Home): the words and filters go into the header and the page runs them. */
 export function requestFindWith(text: string, mode: FindRequest["mode"], filter?: SearchFilter): void {
   set({ text, ...(filter ? { filter, filterAt: Date.now() } : {}) });
   requestFind(mode);
 }
 
-/** The request waiting for the page, if any, without taking it (a question that has to wait for the AI settings to be read). */
+/** The request waiting for the page, if any, without taking it. */
 export function peekRequest(): FindRequest | null {
   const r = state.request;
   return r && r.seq > handled ? r : null;

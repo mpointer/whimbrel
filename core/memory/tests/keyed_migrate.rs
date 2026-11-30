@@ -186,7 +186,8 @@ mod cipher {
         let r = src.verify_keyed_copy(&enc, &key(), &|f| fractions.lock().unwrap().push(f)).unwrap();
         assert!(r.tables > 30, "{r:?}");
         assert!(r.keyword_probes >= 6, "{r:?}");
-        assert!(r.semantic_probes >= 6, "{r:?}");
+        // items_vec and topic_source_vec (the per-table capture and transcript vectors are gone).
+        assert!(r.semantic_probes >= 4, "{r:?}");
         assert_eq!(fractions.lock().unwrap().last().copied(), Some(1.0));
         drop(src);
         // It opens as a normal keyed store, searches work, and the vectors came across.
@@ -247,7 +248,7 @@ mod cipher {
             c.execute_batch(&format!("PRAGMA key = \"x'{}'\"; PRAGMA cipher_page_size = 16384; PRAGMA cipher_hmac_algorithm = HMAC_SHA256;", "5c".repeat(32)))
                 .unwrap();
             // Same row counts, different stored floats: only the semantic probes can tell.
-            c.execute_batch("UPDATE capture_item_vec_vector_chunks00 SET vectors = zeroblob(length(vectors));")
+            c.execute_batch("UPDATE items_vec_vector_chunks00 SET vectors = zeroblob(length(vectors));")
                 .unwrap();
         }
         let src = PlainSource::lock(&p).unwrap();

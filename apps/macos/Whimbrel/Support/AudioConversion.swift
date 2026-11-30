@@ -54,6 +54,18 @@ enum AudioConversion {
         return file.length > 0
     }
 
+    /// True when core can decode `url` itself: a 16 kHz mono 16-bit integer file with audio in it,
+    /// which is what the app records. Passing it straight to core skips `convertTo16kHzMonoWAV`,
+    /// whose two whole-file buffers and temp WAV were the largest memory cost of transcription. The
+    /// samples are the same: Int16 to Float32 and back is exact. Anything else (an older 48 kHz or
+    /// stereo recording, a float file, an empty one) still goes through the conversion.
+    static func isDirectlyReadable(_ url: URL) -> Bool {
+        guard url.pathExtension.lowercased() == "caf",
+              let file = try? AVAudioFile(forReading: url), file.length > 0 else { return false }
+        let format = file.fileFormat
+        return format.commonFormat == .pcmFormatInt16 && format.sampleRate == 16_000 && format.channelCount == 1
+    }
+
     /// Reads the whole source file into memory to convert it in one shot — simple and
     /// fine for the short capture-spike sessions this is exercised against, but scales
     /// linearly with recording length (e.g. ~230MB as Float32 for a 1-hour recording in

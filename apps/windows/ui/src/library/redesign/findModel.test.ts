@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FoundCard, NumberedSourceView, RoutePreviewView } from "../../generated/types";
+import type { FoundCard, RoutePreviewView } from "../../generated/types";
 import { NO_FILTER } from "../../today/redesign/homeModel";
 import {
   defaultOrder,
@@ -11,30 +11,22 @@ import {
   countLabel,
   dayGroups,
   drewOnLine,
-  evidenceOf,
   filterInput,
   filterKey,
   filterWords,
   openName,
   localOnlyFailure,
   openTarget,
-  routeLine,
   sourceMarkName,
   sourceOfHref,
   staysLocal,
-  withoutEvidence,
   answeredLine,
   appendUnique,
   askReadiness,
   effectiveQuery,
   searchedAfterEdit,
   searchesAgain,
-  followFormShown,
-  requestHeld,
   resolveSend,
-  restoreText,
-  singleFlight,
-  placeRestored,
   promiseOf,
   samePress,
   type SendPress,
@@ -103,17 +95,6 @@ describe("the time line", () => {
     const groups = dayGroups([at(12, 9, 2), at(10, 9, 1)], now, "en-US", "oldest");
     expect(groups.map((g) => g.cards[0].id)).toEqual([1, 2]);
   });
-  it("shows an answer's cited sources first in time order and leaves them out of the results", () => {
-    const sources: NumberedSourceView[] = [
-      { n: 1, card: at(12, 9, 11) },
-      { n: 2, card: at(10, 9, 12) },
-      { n: 3, card: at(13, 9, 13) },
-    ];
-    const evidence = evidenceOf(sources, [3, 1]);
-    expect(evidence.map((e) => e.n)).toEqual([1, 3]);
-    expect(evidenceOf(sources, null)).toEqual([]);
-    expect(withoutEvidence([at(12, 9, 11), at(14, 9, 20)], evidence).map((c) => c.id)).toEqual([20]);
-  });
 });
 
 describe("filters", () => {
@@ -157,8 +138,6 @@ describe("the Ask button", () => {
     expect(staysLocal(preview({}))).toBe(true);
     expect(staysLocal(preview({ destination: "hosted", local: false, requireLocal: false }))).toBe(false);
     expect(staysLocal(null)).toBe(false);
-    expect(routeLine(preview({}))).toBe("Answers are written on this PC by gemma4:12b.");
-    expect(routeLine(null)).toBeNull();
   });
 });
 
@@ -203,34 +182,6 @@ describe("asking before the AI state is known", () => {
     expect(askReadiness(null)).toBe("unknown");
     expect(askReadiness({ available: true, model: "m" })).toBe("ready");
     expect(askReadiness({ available: false, model: "" })).toBe("unavailable");
-  });
-  it("holds an ask request, and only an ask request, until the state is known", () => {
-    expect(requestHeld("ask", "unknown")).toBe(true);
-    expect(requestHeld("ask", "ready")).toBe(false);
-    expect(requestHeld("ask", "unavailable")).toBe(false);
-    expect(requestHeld("search", "unknown")).toBe(false);
-  });
-});
-
-describe("the follow-up field", () => {
-  it("stays after a failure or a stop, and goes only while an answer is on its way", () => {
-    const turn = (status: string) => ({ status }) as never;
-    expect(followFormShown(undefined)).toBe(false);
-    expect(followFormShown(turn("done"))).toBe(true);
-    expect(followFormShown(turn("failed"))).toBe(true);
-    expect(followFormShown(turn("stopped"))).toBe(true);
-    expect(followFormShown(turn("starting"))).toBe(false);
-    expect(followFormShown(turn("waiting"))).toBe(false);
-    expect(followFormShown(turn("streaming"))).toBe(false);
-    expect(followFormShown(turn("blocking"))).toBe(false);
-  });
-});
-
-describe("words put back in a field", () => {
-  it("never overwrite what the person typed since", () => {
-    expect(restoreText("", "the lost question")).toBe("the lost question");
-    expect(restoreText("   ", "the lost question")).toBe("the lost question");
-    expect(restoreText("something new", "the lost question")).toBe("something new");
   });
 });
 
@@ -298,71 +249,6 @@ describe("the route read just before a question goes out", () => {
     it("sends when nothing moved", async () => {
       expect(await resolveSend(null, () => Promise.resolve(hosted()), pressed, () => ({ ...pressed }))).toEqual({ go: true, requireLocal: false });
     });
-  });
-});
-
-describe("pressing Ask twice", () => {
-  it("runs once while the first is still waiting, and again after it ends", async () => {
-    let release: () => void = () => {};
-    let runs = 0;
-    const send = singleFlight(
-      () =>
-        new Promise<void>((resolve) => {
-          runs += 1;
-          release = resolve;
-        }),
-    );
-    const first = send();
-    void send();
-    expect(runs).toBe(1);
-    release();
-    await first;
-    void send();
-    expect(runs).toBe(2);
-  });
-  it("lets the next one through after a failure", async () => {
-    let runs = 0;
-    const send = singleFlight(() => {
-      runs += 1;
-      return Promise.reject(new Error("no"));
-    });
-    await send().catch(() => {});
-    await send().catch(() => {});
-    expect(runs).toBe(2);
-  });
-  it("never drops a press of another control because this one is busy, and ignores only a double press of the same one", async () => {
-    const started: string[] = [];
-    const releases: Array<() => void> = [];
-    const send = singleFlight(
-      (origin: string) =>
-        new Promise<void>((resolve) => {
-          started.push(origin);
-          releases.push(resolve);
-        }),
-      (origin) => origin,
-    );
-    void send("header");
-    void send("follow");
-    void send("header");
-    void send("follow");
-    expect(started).toEqual(["header", "follow"]);
-    releases[0]();
-    await Promise.resolve();
-    await Promise.resolve();
-    void send("header");
-    expect(started).toEqual(["header", "follow", "header"]);
-  });
-});
-
-describe("words that go back to a field", () => {
-  it("are put in an empty field, and left alone when the field already holds them", () => {
-    expect(placeRestored("", "q", false)).toBe("put");
-    expect(placeRestored("  ", "q", true)).toBe("put");
-    expect(placeRestored("q", "q", true)).toBe("already");
-  });
-  it("never replace newer words, but a question that was waiting is offered instead of being lost", () => {
-    expect(placeRestored("newer", "q", false)).toBe("already");
-    expect(placeRestored("newer", "q", true)).toBe("offer");
   });
 });
 

@@ -38,6 +38,10 @@ impl From<&WriteActionPayload> for ActionView {
                 ActionView::CreateCalendarEvent { title: title.clone(), start_unix_ms: *start_unix_ms, end_unix_ms: *end_unix_ms }
             }
             WriteActionPayload::SendEmail { to, subject, body } => ActionView::SendEmail { to: to.clone(), subject: subject.clone(), body: body.clone() },
+            // Never reached: `pending` leaves a Gmail draft out of the cards until the screens for custom
+            // routines ship (custom routines design, PR 2 of 2), which give it a card of its own that says
+            // it is saved and not sent.
+            WriteActionPayload::CreateGmailDraft { to, subject, body } => ActionView::SendEmail { to: to.clone(), subject: subject.clone(), body: body.clone() },
         }
     }
 }
@@ -46,7 +50,7 @@ impl From<&WriteActionPayload> for ActionView {
 fn connector_of(p: &WriteActionPayload) -> &'static str {
     match p {
         WriteActionPayload::CreateCalendarEvent { .. } => "google-calendar",
-        WriteActionPayload::SendEmail { .. } => "gmail",
+        WriteActionPayload::SendEmail { .. } | WriteActionPayload::CreateGmailDraft { .. } => "gmail",
     }
 }
 
@@ -90,6 +94,16 @@ fn blocked_reason(connector: &str) -> String {
 /// Everything waiting for approval, oldest first.
 pub fn pending(store: &Store) -> Result<Vec<ApprovalView>, CommandError> {
     let mut runs = store.pending_routine_runs().map_err(store_error)?;
+    // A custom routine's Gmail draft waits for its own card (custom routines design, PR 2 of 2); until then it
+    // is not shown here as an email to send.
+    runs.retain(|run| {
+        !store
+            .pending_action_for_run(run.id)
+            .ok()
+            .flatten()
+            .and_then(|json| serde_json::from_str::<WriteActionPayload>(&json).ok())
+            .is_some_and(|p| matches!(p, WriteActionPayload::CreateGmailDraft { .. }))
+    });
     runs.sort_by_key(|r| r.ran_at_unix_ms);
     runs.into_iter()
         .map(|run| {

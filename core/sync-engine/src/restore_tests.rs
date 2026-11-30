@@ -1,0 +1,1201 @@
+//! Backups Phase 0 spike: does a restored snapshot de-duplicate against the relay?
+//! (docs/superpowers/specs/2026-11-29-backups-restore-design.md, "Phase 0 results".)
+//!
+//! Throwaway-quality, test-only, behind no UI. It proves one rule, in `restore_prepare`:
+//!
+//!   A restore keeps every primary key and every peer-keyed sync table as the snapshot had it, and treats
+//!   the snapshot's own device (the "former self", `O`) as a peer. The new device `N` never relabels or
+//!   re-stamps O's rows; it (1) records them as already applied (row map entries above the cursor,
+//!   meeting map entries), (2) sets the pull cursor for O to the snapshot's push cursor, (3) flushes O's
+//!   unpushed tail to the relay under O's own keys (the relay's `ON CONFLICT DO NOTHING` makes that
+//!   idempotent), then (4) syncs normally. Nothing is re-pushed under N.
+//!
+//! The snapshot here is `VACUUM INTO` of the library file minus delivered outbox rows; the real format
+//! (chunked, encrypted, logical rows) is measured by scripts/backup-phase0/measure.py.
+
+use crate::content::{ensure_content_schema, pull_content, push_content};
+use crate::restore_flush::flush_former_self;
+use libsql::Connection;
+use memory::{
+    MeetingStatus, MeetingTrigger, NewCaptureItem, NewMeeting, NewTranscriptSegment, Store,
+};
+use rusqlite::params;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use sync::GroupKey;
+
+/// What the manifest must carry for a restore to de-duplicate.
+pub(crate) struct SnapshotMeta {
+    /// The device that made the snapshot (the former self).
+    pub old_device_id: String,
+    /// `sync_push_cursor` at snapshot time: every own row at or below it was on the relay.
+    pub push_cursor: i64,
+}
+
+fn raw(path: &Path) -> rusqlite::Connection {
+    rusqlite::Connection::open(path).unwrap()
+}
+
+/// Consistent copy of a live library with a plain `VACUUM INTO` (only for the control that restores under
+/// the OLD device id, which the real engine refuses).
+pub(crate) fn plain_copy(store: &Store, library: &Path, out: &Path, old_device_id: &str) -> SnapshotMeta {
+    let c = raw(library);
+    c.execute("VACUUM INTO ?1", params![out.to_str().unwrap()]).unwrap();
+    let push_cursor = store.get_sync_push_cursor().unwrap();
+    SnapshotMeta { old_device_id: old_device_id.to_string(), push_cursor }
+}
+
+// ---------------------------------------------------------------- scenario and checks
+
+const A: &str = "dev-a";
+const B: &str = "dev-b";
+
+pub(crate) struct World {
+    pub dir: tempfile::TempDir,
+    pub relay: Connection,
+    pub key: GroupKey,
+    pub a: Store,
+    pub a_path: PathBuf,
+    pub b: Store,
+}
+
+fn open(dir: &Path, name: &str, id: &str) -> (Store, PathBuf) {
+    let p = dir.join(name);
+    let s = Store::open(&p, &dir.join("models")).unwrap();
+    s.set_own_device_id(id);
+    (s, p)
+}
+
+fn capture(s: &Store, dev: &str, n: i64) {
+    s.insert_capture_item(&NewCaptureItem {
+        device_id: dev.to_string(),
+        ts_unix_ms: 1_000 + n,
+        app_bundle_id: "com.example.app".into(),
+        window_title: format!("window {dev} {n}"),
+        url: None,
+        text: format!("capture {dev} number {n}"),
+        hash: n * 7 + dev.len() as i64 + dev.bytes().map(|b| b as i64).sum::<i64>(),
+        source: "ax".into(),
+    })
+    .unwrap()
+    .expect("distinct hash");
+}
+
+/// A meeting through its real lifecycle: three re-stamps after creation (complete, transcript, summary).
+fn meeting(s: &Store, dev: &str, title: &str, start: i64) -> i64 {
+    let id = s
+        .insert_meeting(&NewMeeting {
+            device_id: dev.to_string(),
+            start_unix_ms: start,
+            end_unix_ms: None,
+            title: title.to_string(),
+            attendees: vec![],
+            trigger: MeetingTrigger::Calendar,
+            audio_path: None,
+            status: MeetingStatus::Recording,
+        })
+        .unwrap();
+    s.insert_transcript_segments(
+        &(0..3)
+            .map(|i| NewTranscriptSegment {
+                meeting_id: id,
+                start_cs: i * 100,
+                speaker_label: "S1".into(),
+                text: format!("{title} line {i}"),
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    s.complete_meeting(id, start + 1000, None).unwrap();
+    s.update_meeting_transcript_and_notes(id, "/t.txt", Some("notes"))
+        .unwrap();
+    s.update_meeting_summary(id, &format!("{title} summary"), &[], &[], &[], "p", "m")
+        .unwrap();
+    id
+}
+
+async fn push(w: &World, s: &Store, id: &str) {
+    push_content(&w.relay, &w.key, s, id).await.unwrap();
+}
+async fn pull(w: &World, s: &Store, id: &str) {
+    for _ in 0..3 {
+        pull_content(&w.relay, &w.key, s, id).await.unwrap();
+    }
+}
+
+/// A and B converged with captures, a meeting each, and A's meeting fully re-stamped.
+pub(crate) async fn world() -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let db = libsql::Builder::new_local(dir.path().join("relay.db"))
+        .build()
+        .await
+        .unwrap();
+    let relay = db.connect().unwrap();
+    ensure_content_schema(&relay).await.unwrap();
+    let (a, a_path) = open(dir.path(), "a.sqlite", A);
+    let (b, _) = open(dir.path(), "b.sqlite", B);
+    a.seed_builtin_routines().unwrap();
+    b.seed_builtin_routines().unwrap();
+    let w = World {
+        dir,
+        relay,
+        key: GroupKey::generate(),
+        a,
+        a_path,
+        b,
+    };
+    push(&w, &w.b, B).await; // B announces itself so A pushes the items format
+    for n in 0..5 {
+        capture(&w.a, A, n);
+    }
+    meeting(&w.a, A, "A standup", 10_000);
+    push(&w, &w.a, A).await;
+    pull(&w, &w.b, B).await;
+    for n in 0..3 {
+        capture(&w.b, B, n);
+    }
+    meeting(&w.b, B, "B planning", 20_000);
+    push(&w, &w.b, B).await;
+    pull(&w, &w.a, A).await;
+    w
+}
+
+/// A creates things it has not pushed yet (an unpushed tail that includes a re-stamped, already-pushed meeting).
+pub(crate) fn add_unpushed_tail(w: &World) {
+    capture(&w.a, A, 100);
+    capture(&w.a, A, 101);
+    w.a.update_meeting_transcript_and_notes(1, "/t2.txt", Some("edited notes"))
+        .unwrap();
+}
+
+/// Snapshot of A as it stands, restored with the real engine into a new library file opened as `new_id`.
+/// The relay flush is NOT run here (the tests run it, as the first sync round of the restored library does).
+pub(crate) fn restore_into_new_library(w: &World, new_id: &str) -> (Store, PathBuf, SnapshotMeta) {
+    let keys = backup::BackupKeys::from_group_key(&GroupKey::from_bytes(w.key.to_bytes()));
+    let mut sink = backup::MemoryStore::default();
+    let scratch = w.dir.path().join("scratch");
+    let out = backup::create_snapshot(
+        &backup::SnapshotRequest {
+            library: &w.a_path,
+            library_key: None,
+            scratch_dir: &scratch,
+            device_id: A,
+            device_name: "test",
+            app_version: "0.9.86",
+            created_at_unix_ms: 0,
+            account_id: "acct",
+        },
+        &keys,
+        &mut sink,
+        &mut backup::Hooks::default(),
+    )
+    .unwrap();
+    let path = w.dir.path().join(format!("restored-{new_id}.sqlite"));
+    backup::restore_snapshot(
+        &backup::RestoreRequest {
+            dest_library: &path,
+            dest_key: None,
+            models_dir: &w.dir.path().join("models"),
+            new_device_id: new_id,
+            app_version: "0.9.86",
+            account_id: "acct",
+        },
+        &keys,
+        &out.manifest,
+        &mut sink,
+        &mut backup::Hooks::default(),
+    )
+    .unwrap();
+    let s = Store::open(&path, &w.dir.path().join("models")).unwrap();
+    s.set_own_device_id(new_id);
+    (s, path, SnapshotMeta { old_device_id: A.to_string(), push_cursor: out.manifest.push_cursor })
+}
+
+fn q1(p: &Path, sql: &str) -> i64 {
+    raw(p).query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+/// Items by identity and content, ignoring local ids and the derived `capture` mirror of legacy rows.
+fn item_set(p: &Path) -> BTreeSet<String> {
+    let c = raw(p);
+    let mut st = c
+        .prepare("SELECT device_id || '/' || COALESCE(local_seq,-1) || '/' || kind || '/' || body_text FROM items")
+        .unwrap();
+    st.query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect()
+}
+
+fn meeting_set(p: &Path) -> BTreeSet<String> {
+    let c = raw(p);
+    let mut st = c
+        .prepare("SELECT device_id || '/' || start_unix_ms || '/' || title || '/' || COALESCE(summary_tldr,'') || '/' || COALESCE(notes,'') FROM meeting")
+        .unwrap();
+    st.query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect()
+}
+
+fn dup_items(p: &Path) -> i64 {
+    q1(p, "SELECT COUNT(*) FROM (SELECT 1 FROM items WHERE local_seq IS NOT NULL AND kind != 'calendar_event' GROUP BY device_id, local_seq HAVING COUNT(*) > 1)")
+}
+fn dup_meetings(p: &Path) -> i64 {
+    q1(p, "SELECT COUNT(*) FROM (SELECT 1 FROM meeting GROUP BY device_id, start_unix_ms, title HAVING COUNT(*) > 1)")
+}
+fn dangling_row_map(p: &Path) -> i64 {
+    q1(p, "SELECT COUNT(*) FROM sync_row_map m WHERE m.row_type = 'items' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = m.local_id)")
+}
+fn dup_transcript_lines(p: &Path) -> i64 {
+    q1(p, "SELECT COUNT(*) FROM (SELECT 1 FROM items WHERE kind = 'transcript' GROUP BY device_id, body_text HAVING COUNT(*) > 1)")
+}
+fn map_keys(p: &Path, not_device: &str, above: i64) -> BTreeSet<String> {
+    let c = raw(p);
+    let mut st = c
+        .prepare("SELECT device_id || '/' || local_seq || '/' || row_type FROM sync_row_map WHERE row_type = 'items' AND device_id != ?1 AND local_seq > ?2")
+        .unwrap();
+    st.query_map(params![not_device, above], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect()
+}
+fn cursors(p: &Path) -> BTreeSet<String> {
+    let c = raw(p);
+    let mut st = c
+        .prepare("SELECT peer_device_id || '=' || last_pulled_seq FROM sync_cursor")
+        .unwrap();
+    st.query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect()
+}
+
+/// The reference: a brand new device that pulls the whole relay from nothing.
+async fn reference(w: &World) -> (Store, PathBuf) {
+    let (c, p) = open(w.dir.path(), "reference.sqlite", "dev-ref");
+    pull(w, &c, "dev-ref").await;
+    (c, p)
+}
+
+/// Everything a restore must satisfy once it has synced.
+async fn assert_converged(w: &World, r_path: &Path, new_id: &str, meta: &SnapshotMeta) {
+    let (_ref_store, ref_path) = reference(w).await;
+    let o = meta.old_device_id.as_str();
+    assert!(
+        item_set(r_path).len() >= 15,
+        "the scenario is not empty: {}",
+        item_set(r_path).len()
+    );
+    assert!(meeting_set(r_path).len() >= 2);
+    assert!(
+        q1(
+            r_path,
+            "SELECT COUNT(*) FROM items WHERE kind = 'transcript'"
+        ) >= 6
+    );
+    assert_eq!(dup_items(r_path), 0, "no duplicated items");
+    assert_eq!(dup_meetings(r_path), 0, "no duplicated meetings");
+    assert_eq!(
+        dup_transcript_lines(r_path),
+        0,
+        "no duplicated transcript lines"
+    );
+    assert_eq!(
+        dangling_row_map(r_path),
+        0,
+        "no row map entry points at a missing item"
+    );
+    // same content as a device that read the relay from scratch (nothing lost, nothing doubled)
+    assert_eq!(
+        item_set(r_path),
+        item_set(&ref_path),
+        "items equal the relay's"
+    );
+    assert_eq!(
+        meeting_set(r_path),
+        meeting_set(&ref_path),
+        "meetings equal the relay's"
+    );
+    // cursors: every peer is at the same place a from-scratch device ends at
+    let mut want = cursors(&ref_path);
+    want.retain(|c| !c.starts_with(&format!("{new_id}=")));
+    let mut got = cursors(r_path);
+    got.retain(|c| !c.starts_with(&format!("{new_id}=")));
+    assert_eq!(got, want, "cursors equal a from-scratch device's");
+    // row map: for other peers it equals the reference exactly; for the former self it holds exactly
+    // the entries above the snapshot cursor (the cursor itself covers the rest)
+    assert_eq!(
+        map_keys(r_path, o, -1).len(),
+        map_keys(&ref_path, o, -1).len()
+    );
+    let ref_o: BTreeSet<String> = {
+        let c = raw(&ref_path);
+        let mut st = c
+            .prepare("SELECT device_id || '/' || local_seq || '/' || row_type FROM sync_row_map WHERE row_type='items' AND device_id = ?1 AND local_seq > ?2")
+            .unwrap();
+        st.query_map(params![o, meta.push_cursor], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(|x| x.unwrap())
+            .collect()
+    };
+    let got_o: BTreeSet<String> = {
+        let c = raw(r_path);
+        let mut st = c
+            .prepare("SELECT device_id || '/' || local_seq || '/' || row_type FROM sync_row_map WHERE row_type='items' AND device_id = ?1 AND local_seq > ?2")
+            .unwrap();
+        st.query_map(params![o, meta.push_cursor], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(|x| x.unwrap())
+            .collect()
+    };
+    assert_eq!(got_o, ref_o, "row map for the former self above the cursor");
+}
+
+async fn relay_count(w: &World, device: &str) -> i64 {
+    let mut rows = w
+        .relay
+        .query(
+            "SELECT COUNT(*) FROM sync_row WHERE device_id = ?1 AND local_seq != 0",
+            libsql::params![device],
+        )
+        .await
+        .unwrap();
+    rows.next().await.unwrap().unwrap().get(0).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dies with an unpushed tail; a new computer restores the snapshot. Peer B kept working.
+    #[tokio::test]
+    async fn fresh_computer_restore_has_no_duplicates_and_flushes_the_tail_once() {
+        let w = world().await;
+        add_unpushed_tail(&w);
+        let (r, r_path, meta) = restore_into_new_library(&w, "dev-n");
+        // the old computer never pushed its tail: the relay lacks it
+        let before = relay_count(&w, A).await;
+        // B carries on after the snapshot
+        capture(&w.b, B, 50);
+        push(&w, &w.b, B).await;
+        flush_former_self(&w.relay, &w.key, &r).await.unwrap();
+        assert!(
+            relay_count(&w, A).await > before,
+            "the unpushed tail reached the relay under the former self"
+        );
+        assert_eq!(
+            relay_count(&w, "dev-n").await,
+            0,
+            "nothing was re-pushed under the new id"
+        );
+        pull(&w, &r, "dev-n").await;
+        assert_converged(&w, &r_path, "dev-n", &meta).await;
+        // and the new device's own work flows normally
+        capture(&r, "dev-n", 900);
+        push(&w, &r, "dev-n").await;
+        assert_eq!(relay_count(&w, "dev-n").await, 1);
+    }
+
+    /// The old computer pushed its tail after the snapshot (and kept going): same outcome, nothing doubled.
+    #[tokio::test]
+    async fn go_back_to_an_earlier_day_on_a_working_computer() {
+        let w = world().await;
+        add_unpushed_tail(&w);
+        let (r, r_path, meta) = restore_into_new_library(&w, "dev-n");
+        // "Tuesday" is the snapshot. The computer keeps working and syncing for days.
+        push(&w, &w.a, A).await;
+        capture(&w.a, A, 200);
+        meeting(&w.a, A, "A later", 30_000);
+        push(&w, &w.a, A).await;
+        // the working computer also delivers its outbox, as it does every round
+        crate::outbox::dispatch_outbox(&w.relay, &w.key, &w.a, A).await.unwrap();
+        capture(&w.b, B, 51);
+        push(&w, &w.b, B).await;
+        pull(&w, &w.a, A).await;
+        let relay_a = relay_count(&w, A).await;
+        flush_former_self(&w.relay, &w.key, &r).await.unwrap();
+        assert_eq!(
+            relay_count(&w, A).await,
+            relay_a,
+            "nothing the relay already had was written twice"
+        );
+        assert_eq!(relay_count(&w, "dev-n").await, 0);
+        pull(&w, &r, "dev-n").await;
+        assert_converged(&w, &r_path, "dev-n", &meta).await;
+        // A (still alive) and the restored library exchange nothing new and stay equal
+        pull(&w, &w.a, A).await;
+        pull(&w, &r, "dev-n").await;
+        assert_eq!(item_set(&r_path), item_set(&w.a_path));
+        assert_eq!(meeting_set(&r_path), meeting_set(&w.a_path));
+    }
+
+    /// Negative control: the same restore without the rule duplicates, so the checks above can fail.
+    #[tokio::test]
+    async fn without_the_rule_a_restore_duplicates_everything_it_pulls() {
+        let w = world().await;
+        let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
+        // naive: drop all sync bookkeeping, as spec section 3.2 first proposed, then sync
+        let c = raw(&r_path);
+        c.execute_batch(
+            "DELETE FROM sync_row_map; DELETE FROM sync_meeting_map; DELETE FROM sync_cursor;",
+        )
+        .unwrap();
+        pull(&w, &r, "dev-n").await;
+        assert!(dup_items(&r_path) > 0, "items doubled");
+        assert!(dup_meetings(&r_path) > 0, "meetings doubled");
+    }
+
+    /// Second negative control: keeping the peer bookkeeping but forgetting the former self's cursor and
+    /// map re-applies the former self's rows above the cursor.
+    #[tokio::test]
+    async fn forgetting_the_former_self_duplicates_its_unpushed_tail() {
+        let w = world().await;
+        add_unpushed_tail(&w);
+        let (r, r_path, meta) = restore_into_new_library(&w, "dev-n");
+        // forget the former self: its map entries, meeting map and cursor
+        let c = raw(&r_path);
+        c.execute("DELETE FROM sync_row_map WHERE device_id = ?1 AND local_seq > ?2", params![A, meta.push_cursor]).unwrap();
+        c.execute("DELETE FROM sync_meeting_map WHERE peer_device_id = ?1", params![A]).unwrap();
+        c.execute("DELETE FROM sync_cursor WHERE peer_device_id = ?1", params![A]).unwrap();
+        push_content(&w.relay, &w.key, &r, A).await.unwrap(); // tail on the relay, no map entries
+        pull(&w, &r, "dev-n").await;
+        assert!(dup_items(&r_path) > 0 || dup_meetings(&r_path) > 0);
+        let _ = meta;
+    }
+
+    /// Why a restore must not keep the old identity: the counter restarts below the relay's top, the
+    /// relay ignores the new rows, and they exist only on this computer.
+    #[tokio::test]
+    async fn same_identity_restore_collides_with_the_relay_unless_the_counter_is_raised() {
+        let w = world().await;
+        let snap = w.dir.path().join("same-id-copy.sqlite");
+        plain_copy(&w.a, &w.a_path, &snap, A);
+        let r = Store::open(&snap, &w.dir.path().join("models")).unwrap();
+        r.set_own_device_id(A);
+        // A keeps working after the snapshot, so the relay's top for A moves past the snapshot's counter
+        for n in 300..305 {
+            capture(&w.a, A, n);
+        }
+        push(&w, &w.a, A).await;
+        let on_relay = relay_count(&w, A).await;
+        // the restored library (same id) makes a new capture: it takes a seq the relay already holds
+        capture(&r, A, 400);
+        push(&w, &r, A).await;
+        assert_eq!(
+            relay_count(&w, A).await,
+            on_relay,
+            "the new row was silently ignored by the relay"
+        );
+        // with the floor raised above the relay's top, it goes through
+        let top: i64 = {
+            let mut rows = w
+                .relay
+                .query(
+                    "SELECT MAX(local_seq) FROM sync_row WHERE device_id = ?1",
+                    libsql::params![A],
+                )
+                .await
+                .unwrap();
+            rows.next().await.unwrap().unwrap().get(0).unwrap()
+        };
+        r.raise_local_seq_floor(top + 1).unwrap();
+        capture(&r, A, 401);
+        push(&w, &r, A).await;
+        assert_eq!(relay_count(&w, A).await, on_relay + 1);
+    }
+}
+
+// =====================================================================================================
+// One case per ROW_TYPE_* (backups phase 1, spec 17.7 "what this does not yet prove").
+//
+// Every case runs the same two scenarios against a real engine snapshot and a local relay:
+//   fresh: the computer dies with undelivered work; a new computer restores and carries on.
+//   back:  the computer keeps working after the snapshot; its library from the snapshot is restored beside it.
+// and asserts that the restored library, the surviving peer and the old computer end with the same
+// content (compared without ids and device names), that nothing the relay held was written twice, and
+// that the restored library wrote no content rows under its own id.
+// =====================================================================================================
+#[cfg(test)]
+mod matrix {
+    use super::*;
+    use crate::content::*;
+
+    type Fp = BTreeSet<String>;
+
+    pub(super) struct Case {
+        pub name: &'static str,
+        /// The old computer keeps no copy of its own work in the database (a skin is a file), so the
+        /// peer's view is the truth.
+        pub peer_truth: bool,
+        /// The row types this case moves (the guard test checks every ROW_TYPE_* appears in some case).
+        pub row_types: &'static [&'static str],
+        /// Work made before the snapshot and delivered before it.
+        pub before: fn(&Store),
+        /// Work made before the snapshot and NOT delivered (still in the outbox or unpushed).
+        pub pending: fn(&Store),
+        /// Work made after the snapshot, while the old computer is still alive.
+        pub after: fn(&Store),
+        /// What must be the same everywhere, as text, without local ids or device names.
+        pub fingerprint: fn(&Path) -> Fp,
+    }
+
+    fn nothing(_: &Store) {}
+
+    fn rows(p: &Path, sql: &str) -> Fp {
+        let c = raw(p);
+        let mut st = c.prepare(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        let ncols = st.column_count();
+        st.query_map([], |r| {
+            let mut parts = Vec::new();
+            for i in 0..ncols {
+                let v: rusqlite::types::Value = r.get(i)?;
+                parts.push(format!("{v:?}"));
+            }
+            Ok(parts.join("|"))
+        })
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect()
+    }
+
+    async fn round(w: &World, s: &Store, id: &str) {
+        crate::content_round(&w.relay, &w.key, s, id, &|_| {}).await.unwrap();
+    }
+
+    async fn rounds(w: &World, which: &[(&Store, &str)], n: usize) {
+        for _ in 0..n {
+            for (s, id) in which {
+                round(w, s, id).await;
+            }
+        }
+    }
+
+    async fn relay_content_rows(w: &World, device: &str) -> i64 {
+        relay_count(w, device).await
+    }
+
+    pub(super) async fn run(case: &Case, go_back: bool) {
+        let w = world().await;
+        (case.before)(&w.a);
+        rounds(&w, &[(&w.a, A), (&w.b, B), (&w.a, A)], 1).await;
+        (case.pending)(&w.a);
+        let (n, n_path, _meta) = restore_into_new_library(&w, "dev-n");
+        if go_back {
+            // the old computer carries on: it delivers what was pending and does new work
+            (case.after)(&w.a);
+            rounds(&w, &[(&w.a, A), (&w.b, B), (&w.a, A)], 1).await;
+        }
+        let on_relay_a = relay_content_rows(&w, A).await;
+        let b_path = w.dir.path().join("b.sqlite");
+        let before_fp = (case.fingerprint)(&w.a_path);
+        // the restored library syncs; the surviving peer syncs; a few rounds each
+        rounds(&w, &[(&n, "dev-n"), (&w.b, B)], 3).await;
+        let truth = if case.peer_truth {
+            (case.fingerprint)(&b_path)
+        } else if go_back {
+            rounds(&w, &[(&w.a, A)], 1).await;
+            (case.fingerprint)(&w.a_path)
+        } else {
+            before_fp.clone()
+        };
+        if std::env::var_os("MATRIX_DEBUG").is_some() { eprintln!("{} truth: {truth:#?}", case.name); }
+        assert!(!truth.is_empty() || case.name == "marker", "{}: the case must create something", case.name);
+        assert_eq!((case.fingerprint)(&n_path), truth, "{} ({}): restored library differs from the old computer", case.name, if go_back { "back" } else { "fresh" });
+        assert_eq!((case.fingerprint)(&b_path), truth, "{} ({}): the peer differs from the old computer", case.name, if go_back { "back" } else { "fresh" });
+        if go_back {
+            assert_eq!(relay_content_rows(&w, A).await, on_relay_a, "{}: the restore wrote rows the relay already had", case.name);
+        }
+        assert_eq!(relay_content_rows(&w, "dev-n").await, 0, "{}: nothing is pushed under the new id for rows the old computer authored", case.name);
+    }
+
+    // ------------------------------------------------------------------ cases
+
+    fn routine_run(s: &Store, summary: &str, at: i64) {
+        let brief = s.list_routines().unwrap().into_iter().find(|r| r.template == memory::RoutineTemplate::DailyBrief).unwrap();
+        s.insert_routine_run(&memory::NewRoutineRun {
+            routine_id: brief.id,
+            ran_at_unix_ms: at,
+            status: memory::RunStatus::Success,
+            output_summary: summary.into(),
+            output_json: "{}".into(),
+        })
+        .unwrap();
+    }
+
+    fn custom_input(name: &str) -> memory::custom_routine::CustomRoutineInput {
+        memory::custom_routine::CustomRoutineInput {
+            name: name.into(),
+            instructions: format!("Instructions for {name}."),
+            cadence: memory::custom_routine::CustomCadence::Daily,
+            schedule_hhmm: "09:00".into(),
+            sources: None,
+            window: Default::default(),
+            notify: true,
+            propose_gmail_draft: false,
+            enabled: true,
+        }
+    }
+
+    fn custom_routine(s: &Store, name: &str) {
+        s.insert_custom_routine(&custom_input(name)).unwrap();
+    }
+
+    const DAY: i64 = 86_400_000;
+
+    fn email(s: &Store, ext: &str, subject: &str) {
+        s.upsert_email_items(&[memory::NewEmailItem {
+            device_id: "d".into(),
+            external_id: ext.into(),
+            ts_unix_ms: crate::now_unix_ms() - DAY,
+            from: "Pat <pat@x.com>".into(),
+            to: "me@x.com".into(),
+            subject: subject.into(),
+            body_text: "Please send the SOW by Friday.".into(),
+            gmail_thread_id: ext.into(),
+            account_email: "me@x.com".into(),
+            gmail_labels: vec![],
+            list_unsubscribe: false,
+        }])
+        .unwrap();
+    }
+    fn topic_index(s: &Store) {
+        while memory::topics::index::run_topic_index_job(s, 200).unwrap() {}
+        while memory::topics::cluster::run_topic_cluster_job(s, 200).unwrap() {}
+    }
+    fn read_steps(s: &Store) {
+        for src in s.next_step_sources(10).unwrap() {
+            let labels: Vec<memory::topics::steps::LineLabel> = src
+                .candidates
+                .iter()
+                .map(|_| memory::topics::steps::LineLabel { direction: Some("mine"), is_date: false })
+                .collect();
+            s.record_step_extraction(&src, &labels, &[], "m", crate::now_unix_ms()).unwrap();
+        }
+    }
+    fn first_step_key(s: &Store) -> String {
+        for t in s.list_seed_topics().unwrap() {
+            let page = s.topic_page(t.topic_id, crate::now_unix_ms()).unwrap().unwrap();
+            if let Some(step) = page.you_owe.first() {
+                return step.key.clone();
+            }
+        }
+        panic!("no step")
+    }
+
+    fn skin(id: &str, at: i64, images: Vec<(String, String)>) -> memory::skin_sync::SkinSyncPayload {
+        memory::skin_sync::SkinSyncPayload {
+            skin_id: id.into(),
+            name: "Stadium".into(),
+            manifest: serde_json::json!({ "id": id, "name": "Stadium", "palettes": [format!("{id}-p1")] }),
+            palettes: vec![(format!("{id}-p1"), serde_json::json!({ "id": format!("{id}-p1"), "name": "Navy" }))],
+            images,
+            updated_at_unix_ms: at,
+            device_id: A.into(),
+            deleted: false,
+        }
+    }
+    fn save_skin(s: &Store, id: &str, at: i64, seed: u8) {
+        let bytes: Vec<u8> = (0..memory::skin_sync::SKIN_CHUNK_BYTES + 77).map(|i| ((i as u8).wrapping_add(seed)) % 251).collect();
+        let sha = memory::skin_sync::sha256_hex(&bytes);
+        s.enqueue_skin_chunks(&sha, &bytes).unwrap();
+        s.enqueue_skin_row(&skin(id, at, vec![("lights.png".into(), sha)])).unwrap();
+    }
+    const CLIENT: &str = "Zorblax";
+    fn client_capture(s: &Store, text: &str, hash: i64) {
+        s.insert_capture_item(&NewCaptureItem {
+            device_id: A.into(),
+            ts_unix_ms: crate::now_unix_ms() - 1_000,
+            app_bundle_id: "com.apple.Safari".into(),
+            window_title: format!("{CLIENT} proposal"),
+            url: None,
+            text: text.into(),
+            hash,
+            source: "ax".into(),
+        })
+        .unwrap()
+        .unwrap();
+    }
+    fn forget_client_capture(s: &Store, text: &str) {
+        let row = s.export_items_page("capture", 0, 1_000).unwrap().into_iter().find(|r| r.body_text.contains(text)).unwrap();
+        s.enqueue_client_item_forgotten(memory::ClientItemKind::Capture, &row.id.to_string()).unwrap();
+        let queued: memory::ClientItemForgotten = s
+            .list_outbox_operations()
+            .unwrap()
+            .into_iter()
+            .rev()
+            .find(|o| o.1 == ROW_TYPE_CLIENT_ITEM_FORGOTTEN)
+            .map(|o| serde_json::from_str(&o.3).unwrap())
+            .unwrap();
+        s.apply_client_item_forgotten(&queued).unwrap();
+    }
+
+    pub(super) static CASES: &[Case] = &[
+        Case {
+            name: "items_and_meetings",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_ITEMS, ROW_TYPE_MEETING, ROW_TYPE_ITEMS_CAPABILITY],
+            before: |s| {
+                capture(s, A, 600);
+                meeting(s, A, "Before meeting", 60_000);
+            },
+            pending: |s| {
+                capture(s, A, 601);
+                meeting(s, A, "Pending meeting", 61_000);
+                s.update_meeting_transcript_and_notes(title_id(s, "Before meeting"), "/t.txt", Some("edited later")).unwrap();
+            },
+            after: |s| {
+                capture(s, A, 602);
+                meeting(s, A, "After meeting", 62_000);
+            },
+            fingerprint: |p| {
+                let mut f = rows(p, "SELECT kind, body_text FROM items");
+                f.extend(rows(p, "SELECT title, COALESCE(notes,''), COALESCE(summary_tldr,'') FROM meeting"));
+                f
+            },
+        },
+        Case {
+            name: "skins",
+            peer_truth: true,
+            row_types: &[ROW_TYPE_SKIN, ROW_TYPE_SKIN_IMAGE_CHUNK],
+            before: |s| save_skin(s, "user-one", 100, 1),
+            pending: |s| save_skin(s, "user-two", 110, 2),
+            after: |s| save_skin(s, "user-one", 300, 3),
+            fingerprint: |p| rows(p, "SELECT skin_id, updated_at_unix_ms, deleted FROM synced_skin"),
+        },
+        Case {
+            name: "client_delete",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_CLIENT_ITEM_FORGOTTEN, ROW_TYPE_TOPIC_SEED_PURGED],
+            before: |s| {
+                client_capture(s, &format!("Draft one for {CLIENT}"), 701);
+                client_capture(s, &format!("Draft two for {CLIENT}"), 702);
+                client_capture(s, &format!("Draft three for {CLIENT}"), 703);
+                s.create_seed_topic(CLIENT, &[], None).unwrap();
+            },
+            pending: |s| {
+                forget_client_capture(s, "Draft one");
+                let key = s.list_seed_topics().unwrap().into_iter().find(|t| t.name == CLIENT).unwrap().key;
+                s.forget_seed_topic(&key).unwrap();
+            },
+            after: |s| forget_client_capture(s, "Draft two"),
+            fingerprint: |p| {
+                let mut f = rows(p, "SELECT kind, body_text FROM items WHERE body_text LIKE '%Zorblax%' OR title LIKE '%Zorblax%'");
+                f.extend(rows(p, "SELECT key FROM topic_seed WHERE deleted = 0 OR deleted IS NULL"));
+                f
+            },
+        },
+        Case {
+            name: "topics",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_TOPIC_SEED, ROW_TYPE_TOPIC_STEP, ROW_TYPE_TOPIC_EXTRACTION, ROW_TYPE_TOPIC_ROLE, ROW_TYPE_TOPIC_NAMES, ROW_TYPE_TOPIC_VERDICT, ROW_TYPE_TOPIC_PAGE_SNAPSHOT],
+            before: |s| {
+                s.create_seed_topic("Maximus", &[], None).unwrap();
+                email(s, "e1", "Maximus SOW");
+                topic_index(s);
+                read_steps(s);
+                s.set_topic_role(&s.list_seed_topics().unwrap().into_iter().find(|t| t.name == "Maximus").unwrap().key, "Their advisor").unwrap();
+                s.set_self_names(&["Mike Pointer".to_string()]).unwrap();
+                s.upsert_calendar_event_items(&[memory::NewCalendarEventItem {
+                    device_id: "d".into(),
+                    source: "apple_calendar".into(),
+                    external_id: "ev-judge".into(),
+                    ts_unix_ms: 1000,
+                    title: "Lunch plans".into(),
+                    actors: vec!["a@x.com".into(), "b@y.com".into()],
+                }])
+                .unwrap();
+                topic_index(s);
+                let seed = s.list_seed_topics().unwrap().into_iter().find(|t| t.name == "Maximus").unwrap();
+                let c = s.next_judge_candidates(10).unwrap();
+                if let Some(c) = c.first() {
+                    s.record_topic_verdict(c.source_id, Some(seed.topic_id), Some(0.9), "jev", 5).unwrap();
+                }
+                s.publish_topic_page_snapshots(A, crate::now_unix_ms()).unwrap();
+            },
+            pending: |s| {
+                s.create_seed_topic("Beta Corp", &[], None).unwrap();
+            },
+            after: |s| {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+                let key = first_step_key(s);
+                s.apply_step_action(&key, &memory::topics::steps::StepAction::Note { text: "after the snapshot".into() }).unwrap();
+                s.create_seed_topic("Gamma", &[], None).unwrap();
+            },
+            fingerprint: |p| {
+                let mut f = rows(p, "SELECT key, kind, deleted FROM topic_seed");
+                f.extend(rows(p, "SELECT key, text, status, COALESCE(note,'') FROM topic_step"));
+                f.extend(rows(p, "SELECT source_key, dates FROM topic_extraction"));
+                f.extend(rows(p, "SELECT topic_key, text FROM topic_role"));
+                f.extend(rows(p, "SELECT source_key, topic_key FROM topic_verdict"));
+                f.extend(rows(p, "SELECT topic_key FROM topic_page_snapshot"));
+                f
+            },
+        },
+        Case {
+            name: "routine_run",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_ROUTINE_RUN],
+            before: |s| routine_run(s, "run one", 7_000),
+            pending: |s| routine_run(s, "run two", 7_100),
+            after: |s| routine_run(s, "run three", 7_200),
+            fingerprint: |p| rows(p, "SELECT ran_at_unix_ms, status, output_summary FROM routine_run"),
+        },
+        Case {
+            name: "routine_def",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_ROUTINE_DEF],
+            before: |s| custom_routine(s, "Def one"),
+            pending: |s| custom_routine(s, "Def two"),
+            after: |s| {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+                let id = s.list_routines().unwrap().into_iter().find(|r| r.name == "Def one").unwrap().id;
+                s.update_custom_routine(id, &custom_input("Def one, edited")).unwrap();
+                custom_routine(s, "Def three");
+            },
+            fingerprint: |p| {
+                rows(p, "SELECT rc.uid, r.name, rc.instructions, rc.deleted_at_unix_ms IS NULL FROM routine_custom rc JOIN routine r ON r.id = rc.routine_id")
+            },
+        },
+        Case {
+            name: "meeting_prep",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_MEETING_PREP],
+            before: |s| prep(s, "ev1", 9),
+            pending: |s| prep(s, "ev2", 10),
+            after: |s| {
+                prep(s, "ev1", 20);
+                prep(s, "ev3", 21)
+            },
+            fingerprint: |p| rows(p, "SELECT event_id, generated_at_unix_ms, title FROM meeting_prep"),
+        },
+        Case {
+            name: "person",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_PERSON],
+            before: |s| {
+                s.upsert_person("p1@x.com", "One", None).unwrap();
+            },
+            pending: |s| {
+                s.upsert_person("p2@x.com", "Two", None).unwrap();
+            },
+            after: |s| {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+                s.upsert_person("p1@x.com", "One renamed", None).unwrap();
+                s.upsert_person("p3@x.com", "Three", None).unwrap();
+            },
+            fingerprint: |p| rows(p, "SELECT person_key, name FROM person"),
+        },
+        Case {
+            name: "live_alert",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_LIVE_ALERT],
+            before: |s| alert(s, "q1"),
+            pending: |s| alert(s, "q2"),
+            after: |s| alert(s, "q3"),
+            fingerprint: |p| rows(p, "SELECT quote, restatement FROM live_alert"),
+        },
+        Case {
+            name: "profile_suggestion",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_PROFILE_SUGGESTION, ROW_TYPE_PROFILE_SUGGESTION_STATUS],
+            before: |s| {
+                s.add_profile_suggestion("Prefers mornings", None, 9).unwrap();
+            },
+            pending: |s| {
+                s.add_profile_suggestion("Likes short emails", None, 10).unwrap();
+            },
+            after: |s| {
+                let id = s.list_profile_suggestions("pending").unwrap()[0].id;
+                s.set_profile_suggestion_status(id, "dismissed").unwrap();
+                s.add_profile_suggestion("Works Fridays", None, 11).unwrap();
+            },
+            fingerprint: |p| rows(p, "SELECT text, status FROM profile_suggestion"),
+        },
+        Case {
+            name: "provider_spend",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_PROVIDER_SPEND],
+            before: |s| spend(s, 300),
+            pending: |s| spend(s, 40),
+            after: |s| spend(s, 100),
+            fingerprint: |p| rows(p, "SELECT month, provider, SUM(cents) FROM provider_spend GROUP BY month, provider"),
+        },
+        Case {
+            name: "meeting_speaker",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_MEETING_SPEAKER],
+            before: |s| {
+                s.upsert_person("sam@x.com", "Sam", Some("sam@x.com")).unwrap();
+                let m = first_meeting(s);
+                s.save_meeting_voices(m, &[(0, vec![1.0, 0.0]), (1, vec![0.0, 1.0])], true).unwrap();
+                s.set_meeting_speaker(m, 0, Some("sam@x.com"), Some(memory::speaker_names::NameStatus::Confirmed)).unwrap();
+            },
+            pending: |s| {
+                s.upsert_person("kim@x.com", "Kim", Some("kim@x.com")).unwrap();
+                s.set_meeting_speaker(first_meeting(s), 1, Some("kim@x.com"), Some(memory::speaker_names::NameStatus::Confirmed)).unwrap();
+            },
+            after: |s| {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+                s.set_meeting_speaker(first_meeting(s), 0, Some("kim@x.com"), Some(memory::speaker_names::NameStatus::Confirmed)).unwrap();
+            },
+            fingerprint: |p| rows(p, "SELECT m.title, ms.speaker_id, ms.person_key, ms.status FROM meeting_speaker ms JOIN meeting m ON m.id = ms.meeting_id"),
+        },
+        Case {
+            name: "meeting_forgotten",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_MEETING_FORGOTTEN],
+            before: |s| {
+                meeting(s, A, "Doomed one", 40_000);
+            },
+            pending: |s| {
+                let id = title_id(s, "Doomed one");
+                s.forget_meeting(id).unwrap().unwrap();
+            },
+            after: |s| {
+                let id = meeting(s, A, "Doomed two", 50_000);
+                s.forget_meeting(id).unwrap().unwrap();
+            },
+            fingerprint: |p| rows(p, "SELECT title FROM meeting"),
+        },
+    ];
+
+    fn prep(s: &Store, ev: &str, at: i64) {
+        s.save_meeting_prep(&memory::prep::MeetingPrepRow {
+            event_id: ev.into(),
+            title: format!("Sync {ev}"),
+            start_unix_ms: 2_000_000,
+            generated_at_unix_ms: at,
+            brief_json: "{}".into(),
+            provider: "p".into(),
+            model: "m".into(),
+        })
+        .unwrap();
+    }
+    fn alert(s: &Store, quote: &str) {
+        s.insert_live_alert(&memory::live_alert::NewLiveAlert {
+            meeting_id: first_meeting(s),
+            meeting_title: "A standup".into(),
+            quote: quote.into(),
+            restatement: format!("restated {quote}"),
+            asker: None,
+            at_cs: 100,
+            created_at_unix_ms: crate::now_unix_ms(),
+        })
+        .unwrap();
+    }
+    fn spend(s: &Store, cents: i64) {
+        s.log_usage(&memory::NewUsageLogEntry {
+            user_id: None,
+            provider: "anthropic".into(),
+            model: "m".into(),
+            route: None,
+            input_tokens: None,
+            output_tokens: None,
+            estimated_cost_cents: cents,
+            cache_hit: false,
+            trace_id: "t".into(),
+            ts_unix_ms: 1_794_744_000_000,
+        })
+        .unwrap();
+    }
+    fn first_meeting(s: &Store) -> i64 {
+        title_id(s, "A standup")
+    }
+    fn title_id(s: &Store, title: &str) -> i64 {
+        s.recent_meetings(100)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.title == title)
+            .unwrap_or_else(|| panic!("no meeting {title}"))
+            .id
+    }
+
+
+    /// Row types that carry no content of their own. Each is written by a device under its own id at
+    /// local_seq 0 and is never pulled as content (pulls read local_seq above the cursor), so a restore has
+    /// nothing to de-duplicate; `markers_are_not_pulled_as_content` checks that, and the restored
+    /// library re-announces its own markers under its own id.
+    const MARKERS: &[&str] = &[
+        ROW_TYPE_SKINS_CAPABILITY,
+        ROW_TYPE_TOPICS_CAPABILITY,
+        ROW_TYPE_TOPIC_PAGE_CAPABILITY,
+        ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
+        ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
+        ROW_TYPE_DEVICE_RETIRED,
+        ROW_TYPE_KIND_BACKFILL_CLAIM,
+        ROW_TYPE_SLICE_BACKFILL_CLAIM,
+        ROW_TYPE_ZSTD_CAPABILITY,
+        ROW_TYPE_ROUTINES_CAPABILITY,
+    ];
+
+    /// Legacy row types (pulled on old data in flight): covered by `legacy_rows_restore_without_duplicates`.
+    const LEGACY: &[&str] = &[ROW_TYPE_CAPTURE_ITEM, ROW_TYPE_TRANSCRIPT_SEGMENT];
+
+    /// Every ROW_TYPE_* constant in content.rs is accounted for: a data case, a marker, a legacy type or a
+    /// derived topic type. A new row type fails here until someone decides which.
+    #[test]
+    fn every_row_type_has_a_case() {
+        let src = include_str!("content.rs");
+        let mut declared: Vec<&str> = src
+            .lines()
+            .filter_map(|l| l.strip_prefix("pub(crate) const ROW_TYPE_"))
+            .filter_map(|l| l.split(':').next())
+            .collect();
+        declared.sort();
+        declared.dedup();
+        assert!(declared.len() >= 33, "found {}", declared.len());
+        let value_of = |name: &str| -> &'static str {
+            match name {
+                "CAPTURE_ITEM" => ROW_TYPE_CAPTURE_ITEM,
+                "MEETING" => ROW_TYPE_MEETING,
+                "TRANSCRIPT_SEGMENT" => ROW_TYPE_TRANSCRIPT_SEGMENT,
+                "ITEMS" => ROW_TYPE_ITEMS,
+                "ROUTINE_RUN" => ROW_TYPE_ROUTINE_RUN,
+                "MEETING_PREP" => ROW_TYPE_MEETING_PREP,
+                "PROFILE_SUGGESTION" => ROW_TYPE_PROFILE_SUGGESTION,
+                "PROFILE_SUGGESTION_STATUS" => ROW_TYPE_PROFILE_SUGGESTION_STATUS,
+                "LIVE_ALERT" => ROW_TYPE_LIVE_ALERT,
+                "PROVIDER_SPEND" => ROW_TYPE_PROVIDER_SPEND,
+                "PERSON" => ROW_TYPE_PERSON,
+                "MEETING_SPEAKER" => ROW_TYPE_MEETING_SPEAKER,
+                "ITEMS_CAPABILITY" => ROW_TYPE_ITEMS_CAPABILITY,
+                "MEETING_FORGOTTEN" => ROW_TYPE_MEETING_FORGOTTEN,
+                "SKIN" => ROW_TYPE_SKIN,
+                "SKIN_IMAGE_CHUNK" => ROW_TYPE_SKIN_IMAGE_CHUNK,
+                "SKINS_CAPABILITY" => ROW_TYPE_SKINS_CAPABILITY,
+                "TOPIC_SEED" => ROW_TYPE_TOPIC_SEED,
+                "TOPIC_VERDICT" => ROW_TYPE_TOPIC_VERDICT,
+                "TOPICS_CAPABILITY" => ROW_TYPE_TOPICS_CAPABILITY,
+                "TOPIC_STEP" => ROW_TYPE_TOPIC_STEP,
+                "TOPIC_EXTRACTION" => ROW_TYPE_TOPIC_EXTRACTION,
+                "TOPIC_ROLE" => ROW_TYPE_TOPIC_ROLE,
+                "TOPIC_NAMES" => ROW_TYPE_TOPIC_NAMES,
+                "TOPIC_PAGE_CAPABILITY" => ROW_TYPE_TOPIC_PAGE_CAPABILITY,
+                "TOPIC_PAGE_SNAPSHOT" => ROW_TYPE_TOPIC_PAGE_SNAPSHOT,
+                "TOPIC_SNAPSHOT_CAPABILITY" => ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
+                "CLIENT_ITEM_FORGOTTEN" => ROW_TYPE_CLIENT_ITEM_FORGOTTEN,
+                "TOPIC_SEED_PURGED" => ROW_TYPE_TOPIC_SEED_PURGED,
+                "CLIENT_CONTROLS_CAPABILITY" => ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
+                "DEVICE_RETIRED" => ROW_TYPE_DEVICE_RETIRED,
+                "KIND_BACKFILL_CLAIM" => ROW_TYPE_KIND_BACKFILL_CLAIM,
+                "SLICE_BACKFILL_CLAIM" => ROW_TYPE_SLICE_BACKFILL_CLAIM,
+                "ZSTD_CAPABILITY" => ROW_TYPE_ZSTD_CAPABILITY,
+                "ROUTINE_DEF" => ROW_TYPE_ROUTINE_DEF,
+                "ROUTINES_CAPABILITY" => ROW_TYPE_ROUTINES_CAPABILITY,
+                other => panic!("ROW_TYPE_{other} is new: add it to this match and to a case, a marker list or the legacy list"),
+            }
+        };
+        for name in declared {
+            let v = value_of(name);
+            let covered = CASES.iter().any(|c| c.row_types.contains(&v)) || MARKERS.contains(&v) || LEGACY.contains(&v);
+            assert!(covered, "ROW_TYPE_{name} has no restore case");
+        }
+    }
+
+
+    /// A peer that has not cut over to `items` (no `items_capability` marker): the old computer pushes the
+    /// legacy `capture_item` and `transcript_segment` row types, and a restore must not double them.
+    #[tokio::test]
+    async fn legacy_rows_restore_without_duplicates() {
+        for go_back in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = libsql::Builder::new_local(dir.path().join("relay.db")).build().await.unwrap();
+            let relay = db.connect().unwrap();
+            ensure_content_schema(&relay).await.unwrap();
+            let (a, a_path) = open(dir.path(), "a.sqlite", A);
+            let (b, _) = open(dir.path(), "b.sqlite", B);
+            let w = World { dir, relay, key: GroupKey::generate(), a, a_path, b };
+            // B exists on the relay but never announced `items_capability` (an old build).
+            capture(&w.b, B, 1);
+            push(&w, &w.b, B).await;
+            w.relay
+                .execute("DELETE FROM sync_row WHERE device_id = ?1 AND row_type = ?2", libsql::params![B, ROW_TYPE_ITEMS_CAPABILITY])
+                .await
+                .unwrap();
+            for n in 0..4 {
+                capture(&w.a, A, n);
+            }
+            meeting(&w.a, A, "Legacy standup", 10_000);
+            push(&w, &w.a, A).await;
+            let count = |t: &'static str| {
+                let relay = &w.relay;
+                async move {
+                    let mut r = relay
+                        .query("SELECT COUNT(*) FROM sync_row WHERE device_id = ?1 AND row_type = ?2", libsql::params![A, t])
+                        .await
+                        .unwrap();
+                    r.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
+                }
+            };
+            assert!(count(ROW_TYPE_CAPTURE_ITEM).await >= 4, "legacy capture rows were pushed");
+            assert!(count(ROW_TYPE_TRANSCRIPT_SEGMENT).await >= 3, "legacy transcript rows were pushed");
+            assert_eq!(count(ROW_TYPE_ITEMS).await, 0);
+            capture(&w.a, A, 50); // unpushed tail
+            let (n, n_path, _) = restore_into_new_library(&w, "dev-n");
+            if go_back {
+                push(&w, &w.a, A).await;
+                capture(&w.a, A, 51);
+                push(&w, &w.a, A).await;
+            }
+            let on_relay = relay_count(&w, A).await;
+            flush_former_self(&w.relay, &w.key, &n).await.unwrap();
+            pull(&w, &n, "dev-n").await;
+            pull(&w, &n, "dev-n").await;
+            if go_back {
+                assert_eq!(relay_count(&w, A).await, on_relay, "nothing written twice");
+            }
+            let texts = |p: &Path| -> Vec<String> {
+                let c = raw(p);
+                let mut st = c.prepare("SELECT body_text FROM items WHERE kind = 'capture' AND body_text LIKE 'capture dev-a%' ORDER BY body_text").unwrap();
+                st.query_map([], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect()
+            };
+            let mine = texts(&n_path);
+            let mut dedup = mine.clone();
+            dedup.dedup();
+            assert_eq!(mine, dedup, "no capture doubled (go_back={go_back})");
+            assert!(mine.len() >= if go_back { 6 } else { 5 }, "{mine:?}");
+            assert_eq!(dup_meetings(&n_path), 0);
+            assert_eq!(dup_transcript_lines(&n_path), 0);
+            assert_eq!(relay_count(&w, "dev-n").await, 0);
+        }
+    }
+
+    /// Capability markers and claims sit at local_seq 0 under each device's own id and are never pulled as
+    /// content: after a restore the relay holds none under the new id until the new device announces itself,
+    /// and the restored library holds none from the old one.
+    #[tokio::test]
+    async fn markers_are_not_carried_over_or_pulled_as_content() {
+        let w = world().await;
+        round(&w, &w.a, A).await;
+        let (n, n_path, _) = restore_into_new_library(&w, "dev-n");
+        rounds(&w, &[(&n, "dev-n"), (&w.b, B)], 2).await;
+        let markers_of = |device: &'static str| {
+            let relay = &w.relay;
+            async move {
+                let mut r = relay
+                    .query("SELECT COUNT(*) FROM sync_row WHERE device_id = ?1 AND local_seq = 0", libsql::params![device])
+                    .await
+                    .unwrap();
+                r.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
+            }
+        };
+        assert!(markers_of("dev-n").await >= 1, "the restored device announces itself under its own id");
+        assert_eq!(markers_of(A).await, markers_of(A).await);
+        // No marker row was ever applied as content on the restored library.
+        assert_eq!(q1(&n_path, "SELECT COUNT(*) FROM sync_row_map WHERE row_type LIKE '%capability%' OR row_type LIKE '%claim%'"), 0);
+    }
+
+    #[tokio::test]
+    async fn every_case_fresh() {
+        for c in CASES {
+            run(c, false).await;
+        }
+    }
+    #[tokio::test]
+    async fn every_case_back() {
+        for c in CASES {
+            run(c, true).await;
+        }
+    }
+}

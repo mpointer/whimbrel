@@ -85,9 +85,9 @@ Cloudflare Worker (`server/`): verifies Google ID tokens against a fail-closed s
 
 | Table | Key fields |
 |---|---|
-| `capture_item` | id, device_id, ts, app_bundle_id, window_title, url, text, embedding, hash, source (ax/ocr, nullable) |
+| `capture_item` | id, device_id, ts, app_bundle_id, window_title, url, text, hash, source (ax/ocr, nullable); its embedding lives on its `items` row, in `items_vec` |
 | `meeting` | id, device_id, start/end ts, title, attendees, trigger (calendar/detected), audio_path, status |
-| `transcript_segment` | id, meeting_id, start_cs, speaker_label, text, embedding — implemented (FR-CHAT-1 follow-on); no `channel` column (redundant with `speaker_label` — "Me" is always mic, anything else is always system), `start_cs` centiseconds not a separate `ts` (matches `transcribe`/`diarize`'s existing convention); `embedding` lives in a paired `transcript_segment_vec` virtual table, matching `capture_item`'s pattern, not a literal column |
+| `transcript_segment` | id, meeting_id, start_cs, speaker_label, text — implemented (FR-CHAT-1 follow-on); no `channel` column (redundant with `speaker_label` — "Me" is always mic, anything else is always system), `start_cs` centiseconds not a separate `ts` (matches `transcribe`/`diarize`'s existing convention); its embedding lives on its `items` row, in `items_vec` (the paired `transcript_segment_vec` was never searched and was dropped, perf review item 34) |
 | `summary` | source (meeting/day/week), source_id, kind, content_md |
 | `skill` | id, manifest (perms, triggers), body_md, enabled |
 | `routine` | id, schedule/heartbeat condition, steps, delivery, enabled |

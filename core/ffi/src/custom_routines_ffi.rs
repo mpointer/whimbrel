@@ -1,0 +1,139 @@
+//! Custom routines C-ABI surface (docs/superpowers/specs/2026-11-29-custom-routines-design.md): save,
+//! delete and Run now. Thin wrappers over `memory::custom_routine` and `api::routine_runs::run_now`. No
+//! shell screen calls them yet; the UI PR does.
+
+use std::ffi::c_char;
+use std::ptr;
+
+use crate::{cstr_to_string, json_to_c_string, parse_routing_config, StoreHandle};
+
+fn error_envelope(code: &str) -> String {
+    serde_json::json!({ "ok": false, "error": { "kind": code } }).to_string()
+}
+
+/// Creates (`id` 0) or edits (`id` a live custom routine) a custom routine from `input_json` (a
+/// `memory::custom_routine::CustomRoutineInput`). Returns `{"ok":true,"data":{"id":N}}`, or
+/// `{"ok":false,"error":{"kind":<code>}}` with a `CustomRoutineError::code` (`limit_reached`,
+/// `name_too_long`, ...) or `bad_input` for JSON that does not parse. NULL on a null handle or a null
+/// `input_json`.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_routine_custom_save(handle: *mut StoreHandle, id: i64, input_json: *const c_char) -> *mut c_char {
+    if handle.is_null() {
+        return ptr::null_mut();
+    }
+    let Some(raw) = cstr_to_string(input_json) else {
+        return ptr::null_mut();
+    };
+    let Ok(input) = serde_json::from_str::<memory::custom_routine::CustomRoutineInput>(&raw) else {
+        return json_to_c_string(error_envelope("bad_input"));
+    };
+    let store = unsafe { &(*handle).0 };
+    let saved = if id == 0 { store.insert_custom_routine(&input) } else { store.update_custom_routine(id, &input).map(|()| id) };
+    json_to_c_string(match saved {
+        Ok(id) => api::envelope::ok_envelope(&serde_json::json!({ "id": id }).to_string()),
+        Err(e) => error_envelope(e.code()),
+    })
+}
+
+/// Deletes a custom routine (its past results stay). Same envelope as `whimbrel_routine_custom_save`;
+/// `not_found` for a built-in or an unknown id. NULL on a null handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_routine_custom_delete(handle: *mut StoreHandle, id: i64) -> *mut c_char {
+    if handle.is_null() {
+        return ptr::null_mut();
+    }
+    let store = unsafe { &(*handle).0 };
+    json_to_c_string(match store.delete_custom_routine(id) {
+        Ok(()) => api::envelope::ok_envelope(&serde_json::json!({ "id": id }).to_string()),
+        Err(e) => error_envelope(e.code()),
+    })
+}
+
+/// Runs one routine now, on this device (built-in or custom). Arguments as `whimbrel_routines_tick`
+/// without `gate`. Returns `{"ok":true,"data":{"outcome":"ran","runs":[...]}}` (empty `runs` when the
+/// spend cap, a budget or the providers stopped it), or `"outcome"` `recording`, `not_runnable` or
+/// `not_found` with no runs. NULL on a null handle, bad arguments or a DB error.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn whimbrel_routine_run_now(
+    handle: *mut StoreHandle,
+    id: i64,
+    now_unix_ms: i64,
+    ollama_model: *const c_char,
+    routing_config_json: *const c_char,
+    today_events_json: *const c_char,
+    gmail_connected: bool,
+    recipient_email: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return ptr::null_mut();
+    }
+    let Some(ollama_model) = cstr_to_string(ollama_model) else {
+        return ptr::null_mut();
+    };
+    let today_events: Vec<routines::CalendarEventSummary> = match cstr_to_string(today_events_json) {
+        None => Vec::new(),
+        Some(raw) => match serde_json::from_str(&raw) {
+            Ok(events) => events,
+            Err(_) => return ptr::null_mut(),
+        },
+    };
+    let recipient_email = cstr_to_string(recipient_email);
+    let routing = parse_routing_config(routing_config_json);
+    let store = unsafe { &(*handle).0 };
+    let Ok(outcome) = api::routine_runs::run_now(
+        store,
+        id,
+        now_unix_ms,
+        &ollama_model,
+        &routing,
+        &today_events,
+        gmail_connected,
+        recipient_email.as_deref(),
+    ) else {
+        return ptr::null_mut();
+    };
+    use api::routine_runs::RunNowOutcome;
+    let (name, runs) = match outcome {
+        RunNowOutcome::Ran(runs) => ("ran", runs),
+        RunNowOutcome::Recording => ("recording", Vec::new()),
+        RunNowOutcome::NotRunnable => ("not_runnable", Vec::new()),
+        RunNowOutcome::NotFound => ("not_found", Vec::new()),
+    };
+    json_to_c_string(api::envelope::ok_envelope(&serde_json::json!({ "outcome": name, "runs": runs }).to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::{CStr, CString};
+
+    fn take(p: *mut c_char) -> serde_json::Value {
+        assert!(!p.is_null());
+        let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
+        crate::whimbrel_core_free_string(p);
+        serde_json::from_str(&s).unwrap()
+    }
+
+    #[test]
+    fn save_edit_delete_and_run_now_through_the_c_abi() {
+        let handle = Box::into_raw(Box::new(StoreHandle(memory::Store::open_in_memory().unwrap())));
+        let input = CString::new(r#"{"name":"Promises","instructions":"List them.","cadence":{"kind":"daily"},"schedule_hhmm":"09:00"}"#).unwrap();
+        let saved = take(whimbrel_routine_custom_save(handle, 0, input.as_ptr()));
+        assert_eq!(saved["ok"], true);
+        let id = saved["data"]["id"].as_i64().unwrap();
+        let long = CString::new(format!(r#"{{"name":"{}","instructions":"x","cadence":{{"kind":"daily"}}}}"#, "n".repeat(61))).unwrap();
+        assert_eq!(take(whimbrel_routine_custom_save(handle, id, long.as_ptr()))["error"]["kind"], "name_too_long");
+        let junk = CString::new("{").unwrap();
+        assert_eq!(take(whimbrel_routine_custom_save(handle, 0, junk.as_ptr()))["error"]["kind"], "bad_input");
+        // The shells' current list leaves custom routines out until their screens exist.
+        let list = take(crate::whimbrel_routines_list(handle));
+        assert!(list.as_array().unwrap().iter().all(|r| r["template"] != "custom"));
+        let model = CString::new("gemma4:12b").unwrap();
+        let ran = take(whimbrel_routine_run_now(handle, 9_999, 1, model.as_ptr(), ptr::null(), ptr::null(), false, ptr::null()));
+        assert_eq!(ran["data"]["outcome"], "not_found");
+        assert_eq!(take(whimbrel_routine_custom_delete(handle, id))["ok"], true);
+        assert_eq!(take(whimbrel_routine_custom_delete(handle, id))["error"]["kind"], "not_found");
+        unsafe { drop(Box::from_raw(handle)) };
+    }
+}

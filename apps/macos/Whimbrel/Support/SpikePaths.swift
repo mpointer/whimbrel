@@ -12,9 +12,15 @@ enum SpikePaths {
     /// Under the test host this is a per-process temp folder, never the real Application
     /// Support: resolving there would move the developer's real data folder (and no launch
     /// re-root follows, because the test host never builds AppState).
-    static let appSupportDirectory: URL = KeychainAccess.isTestHost
-        ? FileManager.default.temporaryDirectory.appendingPathComponent("whimbrel-test-host-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
-        : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    static let appSupportDirectory: URL = {
+        #if DEBUG
+        // A proof run (ProofMode, DEBUG only) keeps everything in the folder it was given.
+        if let proof = ProofMode.dataDirectory { return proof }
+        #endif
+        return KeychainAccess.isTestHost
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("whimbrel-test-host-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }()
 
     private static let resolved: (root: URL, movedFrom: URL?) = {
         try? FileManager.default.createDirectory(at: appSupportDirectory, withIntermediateDirectories: true)

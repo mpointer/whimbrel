@@ -2,7 +2,7 @@ import WhimbrelUI
 import XCTest
 @testable import Whimbrel
 
-/// Library's Find page adapter: the core's JSON shapes, cards, the Open table, filters, routes, saved answers.
+/// Library's Find page adapter: the core's JSON shapes, cards, the Open table, filters, and the filters a conversation keeps.
 /// Pure values: no store, no `AppState`, no `NSWorkspace` (app names are injected).
 final class FindRedesignTests: XCTestCase {
     private var utc: Calendar {
@@ -98,13 +98,10 @@ final class FindRedesignTests: XCTestCase {
         XCTAssertEqual(a.sources[0].card.id, 12)
     }
 
-    func testAFinalizeAndARoutePreviewDecode() throws {
+    func testAFinalizeDecodes() throws {
         let done = try decode(CoreFinalizeSourced.self, #"{"citations":[],"exclusion":{"kind":"filtered_hosted","left_out":2},"cited":[2,1],"cited_sources":[],"left_out":2}"#)
         XCTAssertEqual(done.cited, [2, 1])
         XCTAssertEqual(done.leftOut, 2)
-        let p = try decode(CoreRoutePreview.self, #"{"destination":"hosted","local":false,"provider":"anthropic","reason":"x","require_local":false,"may_fall_back":true}"#)
-        XCTAssertEqual(p.destination, "hosted")
-        XCTAssertTrue(p.mayFallBack)
     }
 
     func testASourcedConversationHasLegacyAndNumberedExchanges() throws {
@@ -174,14 +171,6 @@ final class FindRedesignTests: XCTestCase {
         XCTAssertFalse(card.time.isEmpty)
     }
 
-    func testSourceCardsKeepOnlyTheCitedNumbersInNumberOrder() {
-        let sources = (1...3).map { CoreNumberedSource(n: $0, card: CoreSourceCard(kind: "capture", id: Int64($0), title: "t\($0)")) }
-        let cards = FindAdapter.sourceCards(sources, cited: [3, 1], env: env)
-        XCTAssertEqual(cards.map(\.number), [1, 3])
-        XCTAssertEqual(cards.map(\.id), ["source.1", "source.3"])
-        XCTAssertEqual(cards.map(\.entityKey), ["capture-1", "capture-3"])
-    }
-
     // MARK: Filters
 
     func testTheShellFilterBecomesTheCoresFilter() {
@@ -207,75 +196,12 @@ final class FindRedesignTests: XCTestCase {
         XCTAssertTrue(FindAdapter.homeFilter(LibraryCaptureFilter()).isEmpty)
     }
 
-    func testAFilterChangeAfterAnAnswerStartsANewConversation() {
-        let a = WHomeFilter(person: "Sam")
-        XCTAssertTrue(FindAdapter.startsNewConversation(old: a, new: WHomeFilter(person: "Dana"), hasExchanges: true))
-        XCTAssertFalse(FindAdapter.startsNewConversation(old: a, new: a, hasExchanges: true))
-        XCTAssertFalse(FindAdapter.startsNewConversation(old: a, new: WHomeFilter(), hasExchanges: false))
-    }
+    // MARK: History and words
 
-    // MARK: Route
-
-    private func preview(_ destination: String, local: Bool, provider: String? = nil, mayFallBack: Bool = false) -> CoreRoutePreview {
-        CoreRoutePreview(destination: destination, local: local, provider: provider, model: nil, reason: "", requireLocal: false, mayFallBack: mayFallBack)
-    }
-
-    func testOnlyALocalPreviewReadsOnThisMac() {
-        XCTAssertEqual(FindAdapter.route(preview("local", local: true, provider: "ollama")), WFindRoute(destination: .local, provider: "ollama", providerName: "Ollama", mayFallBack: false))
-        XCTAssertEqual(FindAdapter.route(preview("local", local: false))?.destination, .unknown)
-        XCTAssertEqual(FindAdapter.route(preview("refused", local: false))?.destination, .refused)
-        XCTAssertEqual(FindAdapter.route(preview("unknown", local: false))?.destination, .unknown)
-        XCTAssertNil(FindAdapter.route(nil))
-    }
-
-    func testTheRouteCarriesTheProviderAndWhetherTheAnswerMayMove() throws {
-        let single = try XCTUnwrap(FindAdapter.route(preview("hosted", local: false, provider: "anthropic", mayFallBack: false)))
-        XCTAssertEqual(single, WFindRoute(destination: .hosted, provider: "anthropic", providerName: "Anthropic", mayFallBack: false))
-        let streamed = try XCTUnwrap(FindAdapter.route(preview("hosted", local: false, provider: "anthropic", mayFallBack: true)))
-        XCTAssertTrue(streamed.mayFallBack)
-        // The button then says "Ask Anthropic" only for the first, and "Ask" for the second.
-        XCTAssertEqual(WFindAskButton.make(route: single, canAsk: true, strings: .english).title, "Ask Anthropic")
-        XCTAssertEqual(WFindAskButton.make(route: streamed, canAsk: true, strings: .english).title, "Ask")
-    }
-
-    func testAnOllamaCloudModelIsHostedAndNeverReadsLocalOrNamed() throws {
-        // Core answers destination hosted with provider ollama for a cloud model: it leaves this Mac.
-        let cloud = try XCTUnwrap(FindAdapter.route(preview("hosted", local: false, provider: "ollama", mayFallBack: false)))
-        XCTAssertEqual(cloud.destination, .hosted)
-        let button = WFindAskButton.make(route: cloud, canAsk: true, strings: .english)
-        XCTAssertEqual(button.title, "Ask")
-        XCTAssertFalse(button.promisesLocal)
-        XCTAssertNil(button.namesProvider)
-    }
-
-    // MARK: A follow-up and the route
-
-    func testAFollowUpCarriesALocallyAnsweredExchangeAndStaysLocalWhenThePreviewSaysLocal() throws {
-        // History is the answered exchanges as they are; core scans them when it plans the route. A previous answer made from an excluded
-        // client's material reroutes the follow-up to this Mac, and the preview says so: the ask is then sent with require_local.
+    func testHistoryCarriesTheAnsweredExchangesAsTheyAre() {
+        // Core scans them when it plans the route: a previous answer made from an excluded client's material reroutes a follow-up.
         let turns = AskRunner.history([AskExchange(query: "Q3 renewal terms?", answer: "Answered on this Mac from the client's notes.", citations: [], model: nil, answeredLocally: false)])
         XCTAssertEqual(turns.map(\.text), ["Q3 renewal terms?", "Answered on this Mac from the client's notes."])
-        let rerouted = try decode(CoreRoutePreview.self, #"{"destination":"local","local":true,"provider":"ollama","reason":"names_excluded_client","require_local":true,"may_fall_back":false}"#)
-        let fresh = FindAdapter.route(rerouted)
-        XCTAssertEqual(WFindSendDecision.decide(label: nil, fresh: fresh), .send(requireLocal: true))
-        // The button that said "on this Mac" for the first question and now meets a hosted preview sends nothing.
-        let label = WFindAskButton.make(route: FindAdapter.route(rerouted), canAsk: true, strings: .english)
-        let hosted = FindAdapter.route(preview("hosted", local: false, provider: "anthropic", mayFallBack: true))
-        XCTAssertEqual(WFindSendDecision.decide(label: label, fresh: hosted), .changed)
-    }
-
-    // MARK: Saved answers, history, words
-
-    func testAnOlderAnswerDrawsItsPlainChips() {
-        let json = #"[{"item":{"kind":"capture","id":5},"label":"Excel","text":"Rate cell","open":{"kind":"capture","id":5}},{"item":{"kind":"routine_run","id":2},"label":"Friday recap","text":"x"}]"#
-        let chips = FindAdapter.legacyChips(json)
-        XCTAssertEqual(chips.count, 2)
-        XCTAssertEqual(chips[0].open, .capture(5))
-        XCTAssertEqual(chips[0].tooltip, "Excel: Rate cell")
-        XCTAssertNil(chips[1].open)
-        XCTAssertTrue(FindAdapter.legacyChips("[]").isEmpty)
-        XCTAssertTrue(FindAdapter.legacyChips(nil).isEmpty)
-        XCTAssertTrue(FindAdapter.legacyChips("not json").isEmpty)
     }
 
     func testAFailedExchangeIsNotReplayedToTheModel() {
@@ -320,57 +246,12 @@ final class FindRedesignTests: XCTestCase {
             FindAdapter.failureText(.spendCap(scope: .user, spentCents: 5, capCents: 9)), CoreLLMError.spendCap(scope: .user, spentCents: 5, capCents: 9).userFacingMessage)
     }
 
-    /// The reference parse: the whole answer through one Markdown parse, keeping what it can of a malformed one.
-    private func wholeTextParse(_ text: String) -> AttributedString {
-        var options = AttributedString.MarkdownParsingOptions()
-        options.failurePolicy = .returnPartiallyParsedIfPossible
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-    }
-
-    func testTheAnswerParsesMarkdownAsOneWholeTextParseDoes() {
-        for text in ["This is **bold** text", "- item one\n- item two", "just plain text, no formatting", "this has an *unclosed emphasis marker", "a [1] b `c[2]`"] {
-            XCTAssertEqual(WAnswerAttributed.markdown(text), wholeTextParse(text), text)
-        }
-    }
-
-    /// The page's blocks, read one at a time, say the same words as one parse of the whole answer (twins of the package's
-    /// `OldPageEqualityTests`, which run under `swift test`).
-    func testBlocksReadAsOneWholeTextParseReadsThem() {
-        func newPage(_ text: String) -> String {
-            WAnswerBlocks.parse(text).map { block -> String in
-                switch block {
-                case .paragraph(let w), .heading(let w), .item(_, let w, _): return String(WAnswerAttributed.markdown(w).characters)
-                case .code(let w), .table(let w): return w
-                }
-            }.joined()
-        }
-        for text in [
-            "line one\nline two", "line one\nline two\nline three\n\nnext paragraph", "Intro\n\n- x\n- y\n  - nested\n- z", "1. first\n   - inner\n2. second",
-            "```code``` and then words\nmore words", "## Heading\ntext under it", "**bold** and\n*soft* breaks",
-        ] {
-            XCTAssertEqual(newPage(text), String(wholeTextParse(text).characters), text)
-        }
-    }
-
-    func testMarksFollowTheCoresCitedListAndNothingElse() {
-        let built = WAnswerAttributed.build("[1] and [2] and [3]", cited: [2])
-        XCTAssertEqual(WAnswerAttributed.markNumbers(in: built), [2])
-        XCTAssertEqual(String(built.characters), "[1] and [2] and [3]")
-    }
-
     // MARK: Unreadable sources, saved cited numbers, the answer's date range
 
-    func testASourceTheCoreCouldNotReadIsNotAGoneRow() throws {
+    func testASourceTheCoreCouldNotReadDecodes() throws {
         let s = try decode(CoreNumberedSource.self, #"{"n":2,"card":{"kind":"capture","id":9,"found":false,"title":""},"unreadable":true}"#)
         XCTAssertTrue(s.unreadable)
-        let card = FindAdapter.numberedCard(s, env: env)
-        XCTAssertTrue(card.isUnreadable)
-        XCTAssertFalse(card.isGone)
-        XCTAssertNil(card.open)
-        XCTAssertEqual(card.number, 2)
-        let gone = FindAdapter.numberedCard(try decode(CoreNumberedSource.self, #"{"n":3,"card":{"kind":"capture","id":9,"found":false,"title":""},"unreadable":false}"#), env: env)
-        XCTAssertTrue(gone.isGone)
-        XCTAssertFalse(gone.isUnreadable)
+        XCTAssertFalse(s.card.found)
     }
 
     func testTheUnreadableFlagIsOptionalAndTheMemberwiseInitStays() throws {
@@ -421,11 +302,9 @@ final class FindRedesignTests: XCTestCase {
         XCTAssertEqual(CoreLLMEnvelope<CorePrepareSourcedData>.sourcedResult(data: failure).failureValue, .providerFailureBecause(.ollamaNotRunning))
     }
 
-    func testTheCountSaysSourcesOnceAnAnswerIsShown() {
-        XCTAssertEqual(FindAdapter.countText(total: 5, mentions: 2, answerSources: nil, strings: .english), "Results: 7")
-        XCTAssertEqual(FindAdapter.countText(total: 5, mentions: 2, answerSources: 3, strings: .english), "3 sources found")
-        XCTAssertEqual(FindAdapter.countText(total: 5, mentions: 2, answerSources: 1, strings: .english), "1 source found")
-        XCTAssertNil(FindAdapter.countText(total: 0, mentions: 0, answerSources: nil, strings: .english))
+    func testTheCountAddsTheResultsAndTheMentions() {
+        XCTAssertEqual(FindAdapter.countText(total: 5, mentions: 2, strings: .english), "Results: 7")
+        XCTAssertNil(FindAdapter.countText(total: 0, mentions: 0, strings: .english))
     }
 
     func testHiddenEpisodesAreListedOnlyOnRequest() {
@@ -455,18 +334,6 @@ final class FindRedesignTests: XCTestCase {
         XCTAssertEqual(AskConversationStore.citedSources(plain), [CoreCitedSource(n: 1, kind: "capture", id: 9)])
     }
 
-    func testALocalOnlyAskWithNoLocalModelSaysSoAndAFailedLocalModelKeepsItsWords() {
-        // Never "Couldn't reach the AI provider. Try again." when no model here is set up: that is false, and invites a retry.
-        XCTAssertEqual(AskRunner.sourcedFailureText(.providerFailure, requireLocal: true, localModelAvailable: false), AskRunner.localOnlyFailure)
-        XCTAssertNotEqual(AskRunner.localOnlyFailure, CoreLLMError.providerFailure.userFacingMessage)
-        // A local model that was there and failed keeps the failure's own words.
-        XCTAssertEqual(AskRunner.sourcedFailureText(.providerFailure, requireLocal: true, localModelAvailable: true), CoreLLMError.providerFailure.userFacingMessage)
-        XCTAssertEqual(AskRunner.sourcedFailureText(.providerFailure, requireLocal: false, localModelAvailable: false), CoreLLMError.providerFailure.userFacingMessage)
-        XCTAssertEqual(
-            AskRunner.sourcedFailureText(.providerFailureBecause(.creditExhausted), requireLocal: true, localModelAvailable: false),
-            CoreLLMError.providerFailureBecause(.creditExhausted).userFacingMessage)
-    }
-
     func testAFindConversationKeepsDatesAndAppsAndOnlyThatAPersonWasLeftOut() {
         let sent = CoreFindFilter(startUnixMs: 1_000, endUnixMs: 86_401_000, appBundleId: "com.tinyspeck.slackmacgap", person: .init(name: "Sam Okafor"))
         let kept = FindAdapter.savedFindFilter(sent)
@@ -485,12 +352,6 @@ final class FindRedesignTests: XCTestCase {
         // Only a left-out person: nothing to ask under.
         XCTAssertNil(FindAdapter.coreFilter(CoreSavedFindFilter(startUnixMs: nil, endUnixMs: nil, appBundleId: nil, peopleLeftOut: true)))
         XCTAssertEqual(FindAdapter.savedFindFilter(nil), CoreSavedFindFilter(startUnixMs: nil, endUnixMs: nil, appBundleId: nil, peopleLeftOut: false))
-    }
-
-    func testAScopedConversationOpensOnTheConversationsPage() {
-        XCTAssertEqual(WFindConversationOpen.destination(FindAdapter.scopeKind(.everything)), .find)
-        XCTAssertEqual(WFindConversationOpen.destination(FindAdapter.scopeKind(.topic(4))), .conversationsPage)
-        XCTAssertEqual(WFindConversationOpen.destination(FindAdapter.scopeKind(.meeting(9))), .conversationsPage)
     }
 
     func testOnlyAStreamThatRunsHereCountsAsOnThisMac() {

@@ -15,7 +15,10 @@ use std::sync::Once;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+mod compact_tokenizer;
+pub use compact_tokenizer::{load_tokenizer, CompactTokenizer, CompactUnigram};
 mod embedding;
+mod mapped_bert;
 pub use embedding::{
     embedding_model_dir, prune_stale_embedding_models, EmbedRole, Embedder, EmbeddingError, EmbeddingModel,
     EmbeddingPrefixes, LazyModelEmbedder, EMBEDDING_MODEL_FILES, EMBEDDING_MODEL_PREFIXES, EMBEDDING_MODEL_ID, EMBEDDING_MODEL_REPO,
@@ -23,6 +26,7 @@ pub use embedding::{
 };
 
 pub mod background_gate;
+pub mod backup_io;
 pub mod calendar_flags;
 pub mod capture_search;
 pub mod cards;
@@ -31,6 +35,7 @@ pub mod day_blocks;
 pub mod calendar_presence;
 pub mod synced_calendar;
 pub mod copies;
+pub mod history_prune;
 pub mod keywords;
 pub mod l10n;
 pub mod limited_use;
@@ -48,6 +53,7 @@ pub mod redact;
 pub mod speaker_match;
 pub mod speaker_names;
 pub mod summary_fallback;
+pub mod custom_routine;
 pub mod summary_text;
 pub mod recap_sent;
 pub mod token;
@@ -72,6 +78,8 @@ mod open_registry;
 pub use open_registry::open_in_this_process;
 #[cfg(test)]
 pub(crate) mod test_store;
+#[cfg(test)]
+mod capture_twin_tests;
 pub mod skin_sync;
 mod sync_backfill;
 mod sync_outbox;
@@ -116,6 +124,9 @@ pub const OUTBOX_ROW_TYPE_TOPIC_ROLE: &str = "topic_role";
 pub const OUTBOX_ROW_TYPE_TOPIC_NAMES: &str = "topic_names";
 /// The phone-sized topic page (`topics::snapshot`): one row per topic, by its topic key.
 pub const OUTBOX_ROW_TYPE_TOPIC_PAGE_SNAPSHOT: &str = "topic_page_snapshot";
+/// A custom routine's definition (`custom_routine`), by its uid. Waits for every device's
+/// `routines_capability`: older builds drop row types they do not know, for good.
+pub const OUTBOX_ROW_TYPE_ROUTINE_DEF: &str = "routine_def";
 /// Bounds applied to a routine run pulled from another device (see `apply_synced_routine_run`).
 const SYNCED_RUN_MAX_FUTURE_MS: i64 = 5 * 60 * 1000;
 const SYNCED_RUN_MAX_SUMMARY_CHARS: usize = 20_000;
@@ -180,6 +191,18 @@ fn now_unix_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or_default()
+}
+
+/// Whether `model_pref` is `default`, `cheapest`, or `<provider>/<model>` with a known provider.
+pub(crate) fn model_pref_is_valid(model_pref: &str) -> bool {
+    match model_pref {
+        "default" | "cheapest" => true,
+        _ => matches!(
+            model_pref.split_once('/'),
+            Some((provider, model))
+                if matches!(provider, "ollama" | "anthropic" | "openai" | "google" | "openrouter") && !model.is_empty()
+        ),
+    }
 }
 
 fn json_to_sql_error(err: serde_json::Error) -> rusqlite::Error {
@@ -453,6 +476,16 @@ pub(crate) const RETENTION_DELETE_BATCH: usize = 1000;
 /// rather than possibly sleeping through it. Also the pause [`WriteYield`] takes in other long
 /// runs of back-to-back writes (the sync pull apply, screen-text ingest).
 pub const RETENTION_BATCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long one transaction of [`Store::apply_synced_items_batch`] runs before it commits and a new one starts.
+pub const SYNC_APPLY_TX_MAX: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// One pulled `items` row for [`Store::apply_synced_items_batch`].
+pub struct SyncedItemRow<'a> {
+    pub local_seq: i64,
+    pub row_type: &'a str,
+    pub item: &'a AppliedItem,
+}
 
 /// Paces a long run of back-to-back short write transactions (one per row) so another
 /// connection waiting on the write lock gets in: SQLite's busy handler sleeps between tries, so a
@@ -1141,6 +1174,10 @@ pub enum RoutineTemplate {
     /// organizer email as a pending run under this routine, never the daily tick. The row only
     /// owns those runs; it has no schedule or switch.
     AwayFollowUp,
+    /// A routine the person wrote (docs/superpowers/specs/2026-11-29-custom-routines-design.md).
+    /// Its instructions, cadence and sources live in `routine_custom` ([`custom_routine`]); the
+    /// `routine` row holds the name, time, switch and model like every other routine.
+    Custom,
 }
 
 impl RoutineTemplate {
@@ -1153,6 +1190,7 @@ impl RoutineTemplate {
             RoutineTemplate::ReplyPriorities => "reply_priorities",
             RoutineTemplate::MeetingPrep => "meeting_prep",
             RoutineTemplate::AwayFollowUp => "away_follow_up",
+            RoutineTemplate::Custom => "custom",
         }
     }
 
@@ -1165,6 +1203,7 @@ impl RoutineTemplate {
             "reply_priorities" => Some(RoutineTemplate::ReplyPriorities),
             "meeting_prep" => Some(RoutineTemplate::MeetingPrep),
             "away_follow_up" => Some(RoutineTemplate::AwayFollowUp),
+            "custom" => Some(RoutineTemplate::Custom),
             _ => None,
         }
     }
@@ -1236,6 +1275,10 @@ pub struct Routine {
     /// `default`, `cheapest`, or `<provider>/<model>`; see `set_routine_model_pref`.
     pub model_pref: String,
     pub created_at_unix_ms: i64,
+    /// The person's own part of a [`RoutineTemplate::Custom`] routine; `None` for every built-in,
+    /// and left out of the JSON then, so a built-in's shape is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<custom_routine::CustomRoutine>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1298,6 +1341,10 @@ pub struct AppliedRoutineRun {
     pub status: RunStatus,
     pub output_summary: String,
     pub output_json: String,
+    /// A custom routine's `uid`, the same on every device: a custom run is filed under the routine
+    /// with this uid, not under "the first routine with this template". Absent for a built-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine_uid: Option<String>,
 }
 
 /// One row from `episodes` — the fields Episodes UI (Timeline's "Episodes" mode and
@@ -1607,6 +1654,13 @@ pub struct McpClientToken {
     pub revoked_at_unix_ms: Option<i64>,
 }
 
+/// How long ambient captures wait without a vector before one batch embeds them (the model loads
+/// for the batch, then is dropped). Ten minutes means the 740 MB model is in memory for a few
+/// seconds in ten, not all the time. A capture with no vector yet is still found by word search.
+const AMBIENT_EMBED_BATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// The most rows one ambient batch embeds; the reindex sweep takes any rest.
+const AMBIENT_EMBED_BATCH_ROWS: usize = 300;
+
 pub struct Store {
     conn: Connection,
     embedder: std::sync::Arc<dyn Embedder>,
@@ -1617,12 +1671,19 @@ pub struct Store {
     /// `RefCell`, not a lock: `Store` is already `!Sync` (one connection, one queue).
     own_device_id: std::cell::RefCell<Option<String>>,
     /// `topics::exclusion`: the excluded material, the generation and time it was last computed in
-    /// full, and how far the dirty-row queue has been applied to it.
-    exclusion_cache: std::cell::RefCell<Option<topics::exclusion::ExclusionCache>>,
+    /// full, and how far the dirty-row queue has been applied to it. Shared with the connections
+    /// opened from this one ([`Store::share_exclusion_cache_with`]): one full computation serves
+    /// every lane of a shell instead of one per connection (perf review item 7).
+    exclusion_cache: topics::exclusion::SharedExclusionCache,
     /// While set, `apply_synced_item` stores rows without embedding them; the reindex sweep
     /// embeds them later. Sync sets it while catching up on a peer, so a backlog applies at
     /// row speed instead of embedding speed (~0.5 s a row on a laptop CPU).
     defer_embedding: std::cell::Cell<bool>,
+    /// Set when an ambient capture was stored without a vector because the model was not in
+    /// memory (see `embed_passage_ambient`); read once by `after_ambient_inserts`.
+    ambient_deferred: std::cell::Cell<bool>,
+    /// When the current batching window for ambient captures began.
+    ambient_batch_since: std::cell::Cell<Option<std::time::Instant>>,
     /// How many person contexts `find` and the scoped reads have built on this connection (`find::person_context_builds`).
     person_ctx_builds: std::cell::Cell<u64>,
     /// While set, the client exclusion settings read as unreadable (`exclusion_unreadable`), so every
@@ -1716,6 +1777,21 @@ pub(crate) const OPEN_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::f
 pub const OPTIMIZE_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 pub(crate) const DEFAULT_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// True for a `capture_item` row `c` whose capture an `items` row (a peer's form of it, no `source_id`
+/// link) already carries by (device, local_seq, hash, ts).
+const PEER_HAS_CAPTURE: &str = "c.local_seq IS NOT NULL AND EXISTS ( \
+    SELECT 1 FROM items i WHERE i.device_id = c.device_id AND i.local_seq = c.local_seq AND i.kind = 'capture' \
+      AND i.hash IS c.hash AND i.ts_unix_ms = c.ts_unix_ms)";
+
+/// True for a `capture_item` row `c` that was provably never mirrored: the nearest twins on either side
+/// bracket an `items` id range in which every id still exists (see `repair_capture_items_without_twin`).
+const NEVER_MIRRORED: &str = "SELECT CASE WHEN a.id IS NULL OR b.id IS NULL OR a.id >= b.id THEN 0 \
+        ELSE b.id - a.id - 1 = (SELECT count(*) FROM items g WHERE g.id > a.id AND g.id < b.id) END \
+    FROM (SELECT (SELECT i.id FROM items i WHERE i.source_table = 'capture_item' AND i.source_id < c.id \
+                  ORDER BY i.source_id DESC LIMIT 1) AS id) a, \
+         (SELECT (SELECT i.id FROM items i WHERE i.source_table = 'capture_item' AND i.source_id > c.id \
+                  ORDER BY i.source_id ASC LIMIT 1) AS id) b";
+
 impl Store {
     pub fn open(path: &Path, models_dir: &Path) -> rusqlite::Result<Self> {
         ensure_vec_extension_registered();
@@ -1737,6 +1813,8 @@ impl Store {
             own_device_id: Default::default(),
             exclusion_cache: Default::default(),
             defer_embedding: Default::default(),
+            ambient_deferred: Default::default(),
+            ambient_batch_since: Default::default(),
             person_ctx_builds: Default::default(),
             exclusion_unconfirmed: Default::default(),
             _open: registration,
@@ -1758,6 +1836,8 @@ impl Store {
             own_device_id: Default::default(),
             exclusion_cache: Default::default(),
             defer_embedding: Default::default(),
+            ambient_deferred: Default::default(),
+            ambient_batch_since: Default::default(),
             person_ctx_builds: Default::default(),
             exclusion_unconfirmed: Default::default(),
             _open: None,
@@ -1927,6 +2007,8 @@ impl Store {
             own_device_id: Default::default(),
             exclusion_cache: Default::default(),
             defer_embedding: Default::default(),
+            ambient_deferred: Default::default(),
+            ambient_batch_since: Default::default(),
             person_ctx_builds: Default::default(),
             exclusion_unconfirmed: Default::default(),
             _open: registration,
@@ -1971,6 +2053,26 @@ impl Store {
         Ok(out)
     }
 
+    /// Like [`Store::with_write_tx`], but `f`'s writes are all-or-nothing even when the caller
+    /// already holds a transaction and keeps going after an error: inside one, `f` runs in a
+    /// savepoint that is rolled back if it fails.
+    fn with_atomic<T>(&self, f: impl FnOnce() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        if self.conn.is_autocommit() {
+            return self.with_write_tx(f);
+        }
+        self.conn.execute_batch("SAVEPOINT store_atomic")?;
+        match f() {
+            Ok(out) => {
+                self.conn.execute_batch("RELEASE store_atomic")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK TO store_atomic; RELEASE store_atomic");
+                Err(e)
+            }
+        }
+    }
+
     /// Runs `f` against one snapshot of the database: every read in it sees the same commits.
     /// The sync push reads meetings, then items; as separate reads, a row committed between
     /// them with a lower `local_seq` than one already read would be skipped for good once the
@@ -1998,6 +2100,38 @@ impl Store {
         self.embedder.clone()
     }
 
+    /// Makes this store read and keep the hosted-exclusion cache of `primary`, a store open on
+    /// the same database file (a shell's other lanes, opened from the main store). The material
+    /// is then computed in full once for all of them, not once per connection. Every read still
+    /// checks the generation, the age and the dirty queue on its own connection, so sharing
+    /// changes when the work is done, never what is excluded. Refused (false, nothing shared)
+    /// when the two are not open on the same file, or either is in memory.
+    pub fn share_exclusion_cache_with(&mut self, primary: &Store) -> bool {
+        self.join_exclusion_cache(primary.exclusion_cache_share())
+    }
+
+    /// This store's hosted-exclusion cache, to hand to a store opened on another thread
+    /// ([`Store::join_exclusion_cache`]): the Windows shell opens each lane on its own actor.
+    pub fn exclusion_cache_share(&self) -> topics::exclusion::ExclusionCacheShare {
+        topics::exclusion::ExclusionCacheShare { file: self.canonical_db_file(), cache: self.exclusion_cache.clone() }
+    }
+
+    /// [`Store::share_exclusion_cache_with`], from a [`Store::exclusion_cache_share`].
+    pub fn join_exclusion_cache(&mut self, share: topics::exclusion::ExclusionCacheShare) -> bool {
+        match (self.canonical_db_file(), share.file) {
+            (Some(a), Some(b)) if a == b => {
+                self.exclusion_cache = share.cache;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The database file, resolved; `None` in memory.
+    fn canonical_db_file(&self) -> Option<std::path::PathBuf> {
+        self.conn.path().filter(|p| !p.is_empty()).and_then(|p| std::fs::canonicalize(p).ok())
+    }
+
     /// Lazily loads and memoizes the embedding model (success or failure — a missing
     /// model doesn't retry expensively on every call), then embeds a stored row's `text`
     /// with the model's passage prefix. Every caller treats `Err` as "skip the optional
@@ -2010,6 +2144,45 @@ impl Store {
     /// the stored passages. `Err` means no meaning search, never a failed search.
     pub(crate) fn embed_query(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
         self.embedder.embed_query(text)
+    }
+
+    /// The vector for a capture arriving from the ambient ingest loop, or `None` to store the row
+    /// without one. When the model is in memory the row is embedded now, without counting as use;
+    /// when it is not, the row waits for a batch (`after_ambient_inserts`, or the reindex sweep).
+    /// A capture every few seconds would otherwise load the 740 MB model and keep it loaded for as
+    /// long as the person works.
+    pub(crate) fn embed_passage_ambient(&self, text: &str) -> Option<Vec<f32>> {
+        match self.embedder.embed_passage_if_resident(text) {
+            Some(result) => result.ok(),
+            None => {
+                self.ambient_deferred.set(true);
+                None
+            }
+        }
+    }
+
+    /// Runs after ambient captures were stored. If any went in without a vector, makes sure the
+    /// reindex sweep will find them, and once `AMBIENT_EMBED_BATCH_EVERY` has passed since the
+    /// last batch embeds the waiting rows in one go: the model loads, the rows are embedded, and
+    /// the model is dropped again unless a search is using it. Works on battery and while the
+    /// person is active, where the sweep (AC power, idle) does not run.
+    fn after_ambient_inserts(&self) {
+        if !self.ambient_deferred.replace(false) {
+            return;
+        }
+        // Best effort: the next capture, or a restart, revives it.
+        let _ = Self::ensure_reindex_sweep_job_seeded(&self.conn);
+        let now = std::time::Instant::now();
+        let since = self.ambient_batch_since.get().unwrap_or_else(|| {
+            self.ambient_batch_since.set(Some(now));
+            now
+        });
+        if since.elapsed() < AMBIENT_EMBED_BATCH_EVERY {
+            return;
+        }
+        self.ambient_batch_since.set(Some(now));
+        let _ = self.reindex_rows(AMBIENT_EMBED_BATCH_ROWS, true);
+        self.embedder.release_background_load();
     }
 
     /// Turns deferred embedding for synced items on or off (see `defer_embedding`); returns
@@ -2025,8 +2198,9 @@ impl Store {
         was
     }
 
-    /// Whether the embedding model is loaded and usable right now — attempts the lazy
-    /// load if it hasn't happened yet. Exposed for diagnostics (Task 4's
+    /// Whether the embedding model is usable: in memory, or ready to load from its files. Never
+    /// loads it and does not count as use (a status check must not keep 740 MB in memory).
+    /// Exposed for diagnostics (Task 4's
     /// `CoreSelfTest` addition), not used by any search/insert path itself. Only
     /// meaningful for a `LazyModelEmbedder`-backed store (the only kind any real
     /// caller of this method ever has) — a store opened via `open_with_embedder`
@@ -2100,6 +2274,13 @@ impl Store {
                 hash INTEGER NOT NULL,
                 source TEXT
             );
+            -- Local only, never synced. Legacy rows whose items twin is missing and could not be proven
+            -- never mirrored (see `repair_capture_items_without_twin`): every reader that shows or sends
+            -- text skips them, retention, the secrets sweep and delete/forget still reach them.
+            CREATE TABLE IF NOT EXISTS capture_item_quarantine (capture_item_id INTEGER PRIMARY KEY);
+            CREATE TRIGGER IF NOT EXISTS capture_item_quarantine_ad AFTER DELETE ON capture_item BEGIN
+                DELETE FROM capture_item_quarantine WHERE capture_item_id = old.id;
+            END;
             CREATE INDEX IF NOT EXISTS idx_capture_item_ts ON capture_item(ts_unix_ms);
             CREATE INDEX IF NOT EXISTS idx_capture_item_app ON capture_item(app_bundle_id);
             -- The per-line dedupe lookup (last hash for an app): without it every captured line sorts
@@ -2114,12 +2295,10 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS capture_item_ad AFTER DELETE ON capture_item BEGIN
                 INSERT INTO capture_item_fts(capture_item_fts, rowid, text, window_title) VALUES ('delete', old.id, old.text, old.window_title);
             END;
-            CREATE VIRTUAL TABLE IF NOT EXISTS capture_item_vec USING vec0(
-                embedding float[{EMBEDDING_DIM}]
-            );
-            CREATE TRIGGER IF NOT EXISTS capture_item_vec_ad AFTER DELETE ON capture_item BEGIN
-                DELETE FROM capture_item_vec WHERE rowid = old.id;
-            END;
+            -- Capture and transcript vectors live only in items_vec, which every search reads.
+            -- The per-table copies were written but never searched (perf review item 34).
+            DROP TRIGGER IF EXISTS capture_item_vec_ad;
+            DROP TABLE IF EXISTS capture_item_vec;
             CREATE TABLE IF NOT EXISTS meeting (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 device_id TEXT NOT NULL,
@@ -2173,12 +2352,8 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS transcript_segment_ad AFTER DELETE ON transcript_segment BEGIN
                 INSERT INTO transcript_segment_fts(transcript_segment_fts, rowid, text) VALUES ('delete', old.id, old.text);
             END;
-            CREATE VIRTUAL TABLE IF NOT EXISTS transcript_segment_vec USING vec0(
-                embedding float[{EMBEDDING_DIM}]
-            );
-            CREATE TRIGGER IF NOT EXISTS transcript_segment_vec_ad AFTER DELETE ON transcript_segment BEGIN
-                DELETE FROM transcript_segment_vec WHERE rowid = old.id;
-            END;
+            DROP TRIGGER IF EXISTS transcript_segment_vec_ad;
+            DROP TABLE IF EXISTS transcript_segment_vec;
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 device_id TEXT NOT NULL,
@@ -2485,12 +2660,18 @@ impl Store {
         meeting_marker::ensure_meeting_marker_table(conn)?;
         line_source::ensure_line_source_tables(conn)?;
         summary_fallback::ensure_summary_fallback_table(conn)?;
+        custom_routine::ensure_custom_routine_tables(conn)?;
         recap_sent::ensure_recap_sent_table(conn)?;
         Self::ensure_items_app_fields_columns(conn)?;
         Self::ensure_items_app_fields_backfilled(conn)?;
         Self::ensure_items_sync_reconciled(conn)?;
         Self::ensure_items_local_seq_column(conn)?;
         Self::ensure_items_local_seq_backfilled(conn)?;
+        // Not a reason to refuse to open: the repair only replays inserts, and a row that cannot be
+        // mirrored (it failed once already) must not stop the app from starting on every launch.
+        if let Err(e) = Self::repair_capture_items_without_twin(conn) {
+            eprintln!("[memory] repair of captures without an items twin failed: {e}");
+        }
         Self::ensure_episode_segment_cursor_migrated_per_device(conn)?;
         Self::ensure_episodes_hidden_column(conn)?;
         Self::ensure_failed_episode_summaries_requeued(conn)?;
@@ -2500,12 +2681,12 @@ impl Store {
         sync_outbox::ensure_sync_outbox_schema(conn)
     }
 
-    /// Recreates both `vec0` tables at the current `EMBEDDING_DIM` the first time
+    /// Recreates `items_vec` at the current `EMBEDDING_DIM` the first time
     /// `kv_meta`'s stored `embedding_model_version` doesn't match `EMBEDDING_MODEL_
     /// VERSION` (covers both a genuinely fresh install, where the tables are already
     /// correct via `CREATE VIRTUAL TABLE IF NOT EXISTS` and this is a no-op past the
     /// version write, and an upgrade from the old 32-dim placeholder schema, where
-    /// `vec0`'s fixed per-table dimension means the old tables must be dropped and
+    /// `vec0`'s fixed per-table dimension means the old table must be dropped and
     /// recreated rather than altered). Schema-only — milliseconds, no model needed.
     /// Backfilling pre-existing rows' vectors is `reindex_batch`'s job, tracked via
     /// the `embedding_reindex_cursor` key this also resets to `"0"`.
@@ -2521,11 +2702,7 @@ impl Store {
             return Ok(());
         }
         conn.execute_batch(&format!(
-            "DROP TABLE IF EXISTS capture_item_vec;
-             DROP TABLE IF EXISTS transcript_segment_vec;
-             DROP TABLE IF EXISTS items_vec;
-             CREATE VIRTUAL TABLE capture_item_vec USING vec0(embedding float[{EMBEDDING_DIM}]);
-             CREATE VIRTUAL TABLE transcript_segment_vec USING vec0(embedding float[{EMBEDDING_DIM}]);
+            "DROP TABLE IF EXISTS items_vec;
              CREATE VIRTUAL TABLE items_vec USING vec0(embedding float[{EMBEDDING_DIM}]);"
         ))?;
         conn.execute(
@@ -2784,6 +2961,81 @@ impl Store {
              COMMIT;",
         )?;
         Ok(())
+    }
+
+    /// Gives every `capture_item` row that has no `items` twin its twin. Until captures mirrored
+    /// inside their own transaction, a failed mirror was swallowed and left such a row (16 on the
+    /// first live database audited); once `items` is the only copy of a capture, that would be a
+    /// lost capture. Runs from `init_schema`, so it is gated on the schema stamp: once per build on
+    /// each database, and never on a connection that is already current. It is also safe to run any
+    /// number of times: a row that has a twin is never touched, so a healthy database is a no-op.
+    ///
+    /// Lossless and additive: one `INSERT ... SELECT`, so it is all or nothing, and it never updates
+    /// or deletes a row. The twin is built exactly as the live mirror builds it (title, text, hash,
+    /// timestamp, device, app, url, source and the original `local_seq`), so sync identity is
+    /// unchanged and a peer that already holds the row finds the same `(device, local_seq)`. No new
+    /// `local_seq` is allocated and the push cursor is not touched. A capture is also left alone
+    /// when an `items` capture row already carries its `(device_id, local_seq)`, hash and timestamp
+    /// (a row a peer sent as an `items` row has no `source_id` link but is the same capture), so the
+    /// repair does not duplicate it; the same `local_seq` with other content (a database that was
+    /// wiped and restarted its sequence) is a different capture and still gets its twin.
+    ///
+    /// Only a capture that was provably never mirrored is repaired. `forget_episode_activity` in
+    /// every build before the one that also removes the twin deleted a forgotten episode's `items`
+    /// rows and kept their `capture_item` rows, and it left no other trace (it deletes the episode
+    /// row and its job; no tombstone is written for an episode). Such a leftover looks like a
+    /// missing twin, and copying it back would undo the forget. What tells them apart is the
+    /// `items` id sequence: a mirror is written right after its capture, so the nearest twins on
+    /// either side of a capture (by `capture_item` id) bracket the id its twin would have had. If
+    /// every id between those two twins is still present, no row was ever there: the mirror failed
+    /// before it was written, and the capture is repaired. If an id is missing (a forgotten row, or
+    /// one that retention or another delete removed) the capture is left exactly as it is, not
+    /// copied and not deleted, still in `capture_item`; so is a capture with no twin on one side.
+    /// The embedding is not written here: `reindex_batch` embeds a row with no
+    /// vector, as for any other new `items` row. Returns the number of twins created.
+    fn repair_capture_items_without_twin(conn: &Connection) -> rusqlite::Result<usize> {
+        // Recorded first and on its own: a copy that fails (a row that cannot be mirrored) must not
+        // undo the record of the uncertain captures, or they would stay exposed on every build.
+        conn.execute_batch("SAVEPOINT capture_quarantine")?;
+        let recorded = conn
+            .execute("DELETE FROM capture_item_quarantine", [])
+            .and_then(|_| {
+                conn.execute(
+                    &format!(
+                        "INSERT INTO capture_item_quarantine (capture_item_id) \
+                         SELECT c.id FROM capture_item c \
+                         WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.source_table = 'capture_item' AND i.source_id = c.id) \
+                           AND NOT ({PEER_HAS_CAPTURE}) AND NOT ({NEVER_MIRRORED})"
+                    ),
+                    [],
+                )
+            });
+        if recorded.is_err() {
+            let _ = conn.execute_batch("ROLLBACK TO capture_quarantine");
+        }
+        conn.execute_batch("RELEASE capture_quarantine")?;
+        recorded?;
+        // What is still without a twin, not carried by a peer's `items` row and not provably never
+        // mirrored is uncertain (it may be text the user forgot on an older build): recorded above,
+        // never deleted, hidden from the readers that would show or send it. Recomputed whenever the
+        // repair runs. The rest is copied here.
+        conn.execute(
+            &format!(
+                "INSERT INTO items (device_id, kind, source, thread_id, ts_unix_ms, actors, title, body_text, hash, source_table, source_id, app_bundle_id, url, local_seq) \
+                 SELECT c.device_id, 'capture', c.source, NULL, c.ts_unix_ms, NULL, c.window_title, c.text, c.hash, 'capture_item', c.id, c.app_bundle_id, c.url, c.local_seq \
+                 FROM capture_item c \
+                 WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.source_table = 'capture_item' AND i.source_id = c.id) \
+                   AND NOT ({PEER_HAS_CAPTURE}) AND ({NEVER_MIRRORED}) \
+                 ORDER BY c.id"
+            ),
+            [],
+        )
+    }
+
+    /// [`Store::repair_capture_items_without_twin`] on this store's connection, for a caller that
+    /// wants the count (diagnostics, tests). `init_schema` already runs it once per build.
+    pub fn repair_missing_capture_twins(&self) -> rusqlite::Result<usize> {
+        Self::repair_capture_items_without_twin(&self.conn)
     }
 
     /// Unconditional safety net (unlike `ensure_items_sync_reconciled`, which is
@@ -3262,6 +3514,74 @@ impl Store {
         Ok(())
     }
 
+    /// True while this connection stores applied rows without an embedding (see
+    /// [`Self::set_defer_embedding`]).
+    pub fn defers_embedding(&self) -> bool {
+        self.defer_embedding.get()
+    }
+
+    /// Applies a page's worth of a peer's pulled `items` rows, each with its `sync_row_map` entry, in
+    /// write transactions of at most [`SYNC_APPLY_TX_MAX`] each instead of two autocommits per row
+    /// (an fsync per commit). The write lock is held only that long, so another connection's write is
+    /// not starved.
+    ///
+    /// Failure keeps the old per-row guarantees: a transaction that fails is rolled back and its
+    /// rows replayed one by one, each in its own commit, so every row before the bad one is stored
+    /// (an item and its map entry always together) and the bad row's error comes back. `Err((applied, error))` says how many leading rows are
+    /// durably stored, so the caller never moves a cursor past an unapplied row. A caller already
+    /// inside a transaction gets its rows applied in it, as before.
+    pub fn apply_synced_items_batch(
+        &self,
+        device_id: &str,
+        rows: &[SyncedItemRow<'_>],
+    ) -> Result<usize, (usize, rusqlite::Error)> {
+        let apply_one = |row: &SyncedItemRow<'_>| -> rusqlite::Result<()> {
+            let id = self.apply_synced_item(device_id, row.local_seq, None, row.item)?;
+            self.record_sync_row_map(device_id, row.local_seq, row.row_type, id)
+        };
+        let mut done = 0usize;
+        while done < rows.len() {
+            if !self.conn.is_autocommit() {
+                for row in &rows[done..] {
+                    apply_one(row).map_err(|e| (done, e))?;
+                    done += 1;
+                }
+                break;
+            }
+            let start = done;
+            let started = std::time::Instant::now();
+            let attempt = (|| -> rusqlite::Result<usize> {
+                let tx = self.conn.unchecked_transaction()?;
+                let mut end = start;
+                while end < rows.len() && (end == start || started.elapsed() < SYNC_APPLY_TX_MAX) {
+                    apply_one(&rows[end])?;
+                    end += 1;
+                }
+                tx.commit()?;
+                Ok(end)
+            })();
+            match attempt {
+                Ok(end) => done = end,
+                Err(_) => {
+                    // The transaction rolled back as it dropped. Replay row by row to find the bad
+                    // row: the rows before it stay stored, and it reports its own error.
+                    for row in &rows[start..] {
+                        // Each row's item and map entry still commit together, so a bad row never
+                        // leaves an item without its map entry (a re-pull would store it twice).
+                        let one = (|| {
+                            let tx = self.conn.unchecked_transaction()?;
+                            apply_one(row)?;
+                            tx.commit()
+                        })();
+                        one.map_err(|e| (done, e))?;
+                        done += 1;
+                    }
+                }
+            }
+        }
+        Ok(done)
+    }
+
     /// Records that a pulled row has been applied locally as `local_id` — the
     /// FK-resolution table `transcript_segment` pulls use to find its parent
     /// `meeting`'s local id (docs/superpowers/plans/2026-07-30-sync-content-data-layer.md).
@@ -3414,38 +3734,38 @@ impl Store {
         local_seq: i64,
         item: &AppliedCaptureItem,
     ) -> rusqlite::Result<i64> {
-        self.conn.execute(
-            "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![device_id, item.ts_unix_ms, item.app_bundle_id, item.window_title, item.url, item.text, item.hash, item.source, local_seq],
-        )?;
-        let id = self.conn.last_insert_rowid();
-        let embedding = self.embed_passage(&item.text).ok();
-        if let Some(embedding) = &embedding {
+        // Embedding is slow: before the transaction, never inside it. Ambient: never loads the
+        // model; a row stored without a vector waits for `after_ambient_inserts`.
+        let embedding = self.embed_passage_ambient(&item.text);
+        // The row and its `items` twin land together or not at all.
+        let id = self.with_atomic(|| {
             self.conn.execute(
-                "INSERT INTO capture_item_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![id, embedding_to_blob(embedding)],
+                "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![device_id, item.ts_unix_ms, item.app_bundle_id, item.window_title, item.url, item.text, item.hash, item.source, local_seq],
             )?;
-        }
-
-        self.mirror_into_items(
-            device_id,
-            "capture",
-            item.source.as_deref(),
-            None,
-            item.ts_unix_ms,
-            None,
-            Some(&item.window_title),
-            &item.text,
-            Some(item.hash),
-            "capture_item",
-            id,
-            embedding.as_deref(),
-            Some(&item.app_bundle_id),
-            item.url.as_deref(),
-            local_seq,
-        );
-
+            let id = self.conn.last_insert_rowid();
+            self.mirror_into_items_strict(
+                device_id,
+                "capture",
+                item.source.as_deref(),
+                None,
+                item.ts_unix_ms,
+                None,
+                Some(&item.window_title),
+                &item.text,
+                Some(item.hash),
+                "capture_item",
+                id,
+                embedding.as_deref(),
+                Some(&item.app_bundle_id),
+                item.url.as_deref(),
+                local_seq,
+            )?;
+            Ok(id)
+        })?;
+        // Outside the transaction: this may load the model and embed a batch.
+        self.after_ambient_inserts();
         Ok(id)
     }
 
@@ -3576,13 +3896,6 @@ impl Store {
             params![local_meeting_id, segment.start_cs, segment.speaker_label, segment.text, local_seq],
         )?;
         let id = self.conn.last_insert_rowid();
-        let embedding = self.embed_passage(&segment.text).ok();
-        if let Some(embedding) = &embedding {
-            self.conn.execute(
-                "INSERT INTO transcript_segment_vec(rowid, embedding) VALUES (?1, ?2)",
-                params![id, embedding_to_blob(embedding)],
-            )?;
-        }
 
         let meeting_row: Option<(String, i64)> = self
             .conn
@@ -3593,6 +3906,7 @@ impl Store {
             )
             .optional()?;
         if let Some((meeting_device_id, meeting_start_unix_ms)) = meeting_row {
+            let embedding = self.embed_passage(&segment.text).ok();
             let actors = serde_json::to_string(&[segment.speaker_label.as_str()])
                 .unwrap_or_else(|_| "[]".to_string());
             self.mirror_into_items(
@@ -3816,7 +4130,8 @@ impl Store {
 
         let mut stmt = self.conn.prepare(
             "SELECT local_seq, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source \
-             FROM capture_item WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2",
+             FROM capture_item WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 \
+               AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)",
         )?;
         let capture_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::CaptureItem {
@@ -4052,11 +4367,13 @@ impl Store {
         Ok(rows)
     }
 
-    /// Best-effort mirror of a capture/transcript write into `items`
+    /// Best-effort mirror of a transcript write into `items`
     /// (docs/superpowers/specs/2026-08-07-items-schema-migration-design.md's dual-write).
     /// Never propagates an error to the caller -- a failed mirror just leaves this row
     /// temporarily un-mirrored (recoverable later via Phase 2's `reindex_batch` cursor,
     /// same graceful-degradation contract this file already has for a failed embed).
+    /// Captures do NOT use this: their mirror is part of the capture's own transaction
+    /// ([`Store::mirror_into_items_strict`]).
     /// Reuses `embedding` (already computed by the caller for its own vec table) instead
     /// of calling `self.embed_passage()` a second time.
     #[allow(clippy::too_many_arguments)]
@@ -4078,13 +4395,41 @@ impl Store {
         url: Option<&str>,
         local_seq: i64,
     ) -> Option<i64> {
-        self.conn
-            .execute(
-                "INSERT INTO items (device_id, kind, source, thread_id, ts_unix_ms, actors, title, body_text, hash, source_table, source_id, app_bundle_id, url, local_seq) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                params![device_id, kind, source, thread_id, ts_unix_ms, actors, title, body_text, hash, source_table, source_id, app_bundle_id, url, local_seq],
-            )
-            .ok()?;
+        self.mirror_into_items_strict(
+            device_id, kind, source, thread_id, ts_unix_ms, actors, title, body_text, hash,
+            source_table, source_id, embedding, app_bundle_id, url, local_seq,
+        )
+        .ok()
+    }
+
+    /// The `items` insert of [`Store::mirror_into_items`], with its error. A capture write calls
+    /// this inside the transaction that also inserts its `capture_item` row, so a failed mirror
+    /// rolls the capture back instead of leaving a `capture_item` row with no `items` twin. Only
+    /// the optional `items_vec` embedding stays best effort (the reindex sweep fills it in).
+    #[allow(clippy::too_many_arguments)]
+    fn mirror_into_items_strict(
+        &self,
+        device_id: &str,
+        kind: &str,
+        source: Option<&str>,
+        thread_id: Option<i64>,
+        ts_unix_ms: i64,
+        actors: Option<&str>,
+        title: Option<&str>,
+        body_text: &str,
+        hash: Option<i64>,
+        source_table: &str,
+        source_id: i64,
+        embedding: Option<&[f32]>,
+        app_bundle_id: Option<&str>,
+        url: Option<&str>,
+        local_seq: i64,
+    ) -> rusqlite::Result<i64> {
+        self.conn.execute(
+            "INSERT INTO items (device_id, kind, source, thread_id, ts_unix_ms, actors, title, body_text, hash, source_table, source_id, app_bundle_id, url, local_seq) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![device_id, kind, source, thread_id, ts_unix_ms, actors, title, body_text, hash, source_table, source_id, app_bundle_id, url, local_seq],
+        )?;
         let items_id = self.conn.last_insert_rowid();
         if let Some(embedding) = embedding {
             let _ = self.conn.execute(
@@ -4092,7 +4437,7 @@ impl Store {
                 params![items_id, embedding_to_blob(embedding)],
             );
         }
-        Some(items_id)
+        Ok(items_id)
     }
 
     /// Inserts a capture item unless it's a consecutive duplicate for the same app
@@ -4135,8 +4480,8 @@ impl Store {
         }
         // Embeddings are slow: all computed before the transaction, never inside it.
         let embeddings: Vec<Option<Vec<f32>>> =
-            chunks.iter().map(|c| self.embed_passage(&c.text).ok()).collect();
-        self.with_write_tx(|| {
+            chunks.iter().map(|c| self.embed_passage_ambient(&c.text)).collect();
+        let stored = self.with_write_tx(|| {
             if self.capture_record_is_duplicate(first)? {
                 return Ok(None);
             }
@@ -4146,7 +4491,9 @@ impl Store {
                 .map(|(chunk, embedding)| self.insert_capture_row_in_tx(chunk, embedding.as_deref()))
                 .collect::<rusqlite::Result<Vec<i64>>>()
                 .map(Some)
-        })
+        })?;
+        self.after_ambient_inserts();
+        Ok(stored)
     }
 
     /// The record is skipped when it repeats the app's most recent item (FR-CAP-6) or is
@@ -4168,7 +4515,8 @@ impl Store {
     ) -> rusqlite::Result<bool> {
         self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM capture_item \
-             WHERE app_bundle_id = ?1 AND ts_unix_ms = ?2 AND hash = ?3)",
+             WHERE app_bundle_id = ?1 AND ts_unix_ms = ?2 AND hash = ?3 \
+               AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id))",
             params![app_bundle_id, ts_unix_ms, hash],
             |row| row.get(0),
         )
@@ -4177,7 +4525,8 @@ impl Store {
     /// Whether any item from `app_bundle_id` has this hash, so a repeat import is skipped.
     pub fn capture_hash_exists(&self, app_bundle_id: &str, hash: i64) -> rusqlite::Result<bool> {
         self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM capture_item WHERE app_bundle_id = ?1 AND hash = ?2)",
+            "SELECT EXISTS(SELECT 1 FROM capture_item WHERE app_bundle_id = ?1 AND hash = ?2 \
+               AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id))",
             params![app_bundle_id, hash],
             |row| row.get(0),
         )
@@ -4193,6 +4542,7 @@ impl Store {
         self.conn
             .query_row(
                 "SELECT hash FROM capture_item WHERE app_bundle_id = ?1 AND ts_unix_ms <= ?2 \
+                 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id) \
                  ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
                 params![app_bundle_id, ts_unix_ms],
                 |row| row.get(0),
@@ -4204,6 +4554,7 @@ impl Store {
         self.conn
             .query_row(
                 "SELECT hash FROM capture_item WHERE app_bundle_id = ?1 \
+                 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id) \
                  ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
                 params![app_bundle_id],
                 |row| row.get(0),
@@ -4211,13 +4562,15 @@ impl Store {
             .optional()
     }
 
-    /// One capture row (plus its embedding and `items` mirror), no dedupe check. The row, its
-    /// vector and its `items` mirror carry one `local_seq` and commit together: the push
+    /// One capture row (plus its `items` mirror and that mirror's vector), no dedupe check. The
+    /// row and its `items` mirror carry one `local_seq` and commit together: the push
     /// reads `items`, so a mirror that committed after a higher `local_seq` was sent would
     /// never be pushed. The embedding runs before the transaction, never inside it.
     fn insert_capture_row(&self, item: &NewCaptureItem) -> rusqlite::Result<i64> {
-        let embedding = self.embed_passage(&item.text).ok();
-        self.with_write_tx(|| self.insert_capture_row_in_tx(item, embedding.as_deref()))
+        let embedding = self.embed_passage_ambient(&item.text);
+        let id = self.with_write_tx(|| self.insert_capture_row_in_tx(item, embedding.as_deref()))?;
+        self.after_ambient_inserts();
+        Ok(id)
     }
 
     /// The body of [`insert_capture_row`](Self::insert_capture_row): the caller holds the write
@@ -4227,7 +4580,10 @@ impl Store {
         item: &NewCaptureItem,
         embedding: Option<&[f32]>,
     ) -> rusqlite::Result<i64> {
-        {
+        // Row, sequence number and `items` twin are one unit: a failed mirror takes the capture
+        // with it (inside the caller's transaction a savepoint, so a caller that keeps going after
+        // the error is not left with half a capture).
+        self.with_atomic(|| {
             let local_seq = self.next_local_seq()?;
 
             self.conn.execute(
@@ -4247,14 +4603,7 @@ impl Store {
             )?;
             let id = self.conn.last_insert_rowid();
 
-            if let Some(embedding) = embedding {
-                self.conn.execute(
-                    "INSERT INTO capture_item_vec(rowid, embedding) VALUES (?1, ?2)",
-                    params![id, embedding_to_blob(embedding)],
-                )?;
-            }
-
-            self.mirror_into_items(
+            self.mirror_into_items_strict(
                 &item.device_id,
                 "capture",
                 Some(item.source.as_str()),
@@ -4270,10 +4619,10 @@ impl Store {
                 Some(item.app_bundle_id.as_str()),
                 item.url.as_deref(),
                 local_seq,
-            );
+            )?;
 
             Ok(id)
-        }
+        })
     }
 
     /// Inserts a batch of transcript segments (all belonging to one meeting, in
@@ -4374,12 +4723,6 @@ impl Store {
                 .filter(|dur| (1..=line_source::MAX_LINE_DURATION_CS).contains(dur))
             {
                 Self::set_segment_duration_tx(tx, id, dur)?;
-            }
-            if let Some(embedding) = embedding {
-                tx.execute(
-                    "INSERT INTO transcript_segment_vec(rowid, embedding) VALUES (?1, ?2)",
-                    params![id, embedding_to_blob(embedding)],
-                )?;
             }
 
             let actors = serde_json::to_string(&[seg.speaker_label.as_str()])
@@ -5239,40 +5582,42 @@ impl Store {
         rows.collect()
     }
 
-    /// Re-embeds up to `max_rows` pre-existing rows starting from the persisted
-    /// `embedding_reindex_cursor`, in `capture_item` first, then `transcript_segment`
-    /// order (by ascending `id`). Returns how many rows it actually processed — `0`
-    /// means fully caught up. Meant to be called repeatedly with a small `max_rows`
-    /// (Task 4's Swift caller uses `1`) from a throttled background loop, not once
-    /// with a huge batch: real per-row embed time on `capture_item`-length text is
-    /// ~150-220ms, and the real local database has 80,939 such rows — spread over
-    /// many small calls, real capture events queued on the same access queue get
-    /// their normal turn between each one.
+    /// Embeds up to `max_rows` `items` rows that have no `items_vec` entry, in ascending `id`
+    /// order from the persisted `embedding_reindex_cursor` (`"items:<id>"`). Returns how many
+    /// rows it processed; `0` means caught up. Meant to be called repeatedly with a small
+    /// `max_rows` from a throttled background loop, not once with a huge batch: one embed is
+    /// ~150-220ms, so many small calls let capture events on the same queue take their turn.
     ///
-    /// Fails fast, before touching the cursor or querying anything, if the embedding
-    /// model itself can't be loaded at all (missing/corrupt model files) — returns the
-    /// cached `EmbeddingError` in that case, and the cursor is left completely
-    /// untouched. This is deliberate, not merely `embed`'s usual per-call
-    /// graceful-degradation: if rows were silently marked "processed" (and the cursor
-    /// advanced, potentially all the way to the terminal `"transcript_segment:done"`
-    /// state) while no model was ever available, those rows would never get backfilled
-    /// even after model files later appear — a permanent gap, which violates this
-    /// plan's "a broken or unavailable embedding model must never cause a permanent
-    /// gap in what gets indexed once the model does become available" constraint. The
-    /// caller (Task 4's Swift background loop) should treat this `Err` as "try again
-    /// later," not fatal.
+    /// Only `items_vec` is filled. The per-table `capture_item_vec` and
+    /// `transcript_segment_vec` were never searched and are gone (perf review item 34); a
+    /// cursor an older build left in one of their stages (`"0"`, `"capture_item:<id>"`,
+    /// `"transcript_segment:<id>"`, `"…:done"`) starts the items stage at 0, as does the old
+    /// `"items:done"` sentinel. The query skips rows that already have a vector, so restarting
+    /// lower never embeds a row twice.
     ///
-    /// Once the model IS loaded, a single row whose `self.embed_passage()` call fails during
-    /// inference (e.g. some pathological input) is still swallowed and the row is
-    /// skipped-but-counted — that's an intentional, much narrower tradeoff (don't get
-    /// stuck retrying one poison row forever), distinct from "no model at all."
+    /// Fails fast, before touching the cursor, if there is a row to embed and the embedding model
+    /// can't be loaded at all (missing or corrupt model files): it returns the cached
+    /// `EmbeddingError` and leaves the cursor untouched. If rows were marked processed while no
+    /// model was available, they would never be backfilled once the model appears. The caller
+    /// should treat this `Err` as "try again later", not fatal.
+    ///
+    /// Once the model IS loaded, a single row whose `embed_passage` call fails during inference
+    /// is skipped but counted, so one poison row can't stall the sweep forever.
     pub fn reindex_batch(&self, max_rows: usize) -> Result<usize, EmbeddingError> {
+        self.reindex_rows(max_rows, false)
+    }
+
+    /// [`reindex_batch`](Self::reindex_batch); `background` embeds without counting as use of the
+    /// model (an ambient batch, which releases it afterwards).
+    ///
+    /// The model is checked, and so loaded, only once there is a row to embed: a caught-up sweep
+    /// (woken by every calendar or email write) must not load 740 MB to find nothing to do.
+    fn reindex_rows(&self, max_rows: usize, background: bool) -> Result<usize, EmbeddingError> {
         if max_rows == 0 {
             return Ok(0);
         }
-        if let Err(e) = self.embedder.embed("") {
-            return Err(e);
-        }
+        let mut checked_model = false;
+        let to_err = |e: rusqlite::Error| EmbeddingError::InferenceFailed(e.to_string());
         let cursor: String = self
             .conn
             .query_row(
@@ -5281,156 +5626,79 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()
-            .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?
+            .map_err(to_err)?
             .unwrap_or_else(|| "0".to_string());
-        // Each of the first two stages' own "done" marker must be a distinct,
-        // exact-string-literal arm ("transcript_segment", "done"), ("capture_item",
-        // "done") — and both must come before the general `rest` id-parsing arms for
-        // the same table names below, since match arms are checked top-to-bottom and
-        // a `rest: &str` binding matches the literal "done" just as well as a numeric
-        // string. These "done" markers are the *old*, pre-`items`-stage terminal
-        // states — a legacy "transcript_segment:done"/"capture_item:done" cursor from
-        // a database that predates this cursor's third stage must fall through into
-        // the next stage rather than being mistaken for "everything is fully caught
-        // up", or `items_vec` can never be backfilled on such a database (see
-        // reindex_batch_picks_up_the_items_stage_from_a_legacy_transcript_segment_done_cursor).
-        // The items stage has NO "done" terminal arm at all -- it always persists a
-        // real numeric cursor (see the "Exhausted all three" branch below), and the
-        // items-stage query always re-runs on every call, cheaply finding nothing
-        // once truly caught up. A stored literal "items:done" (from a database that
-        // predates this fix) falls through to the general `Some(("items", rest))` arm
-        // below, where `"done".parse::<i64>()` fails and defaults to `0` via
-        // `unwrap_or(0)` -- safe and idempotent, since the query's own `NOT EXISTS`
-        // check skips already-embedded rows regardless of where the scan restarts
-        // (see reindex_batch_resumes_past_a_stored_items_done_cursor_when_a_new_row_arrives).
-        // Likewise, "capture_item:<id>" needs its own explicit arm rather than falling
-        // into the `_` wildcard below: the wildcard's `cursor.parse()` tries to parse
-        // the WHOLE string (including the "capture_item:" prefix) as an i64, which
-        // always fails and silently falls back to id 0 via unwrap_or(0) — so every
-        // call after the first would restart capture_item from the beginning instead
-        // of continuing. The `_` arm is only reachable now for the genuine initial
-        // cursor value "0" (no colon at all), written by
-        // `ensure_embedding_schema_migrated`.
-        let (table, after_id): (&str, i64) = match cursor.split_once(':') {
-            Some(("transcript_segment", "done")) => ("items", 0),
-            Some(("capture_item", "done")) => ("transcript_segment", 0),
-            Some(("transcript_segment", rest)) => ("transcript_segment", rest.parse().unwrap_or(0)),
-            Some(("capture_item", rest)) => ("capture_item", rest.parse().unwrap_or(0)),
-            Some(("items", rest)) => ("items", rest.parse().unwrap_or(0)),
-            _ => ("capture_item", cursor.parse().unwrap_or(0)),
+        let mut current_after: i64 = match cursor.split_once(':') {
+            Some(("items", rest)) => rest.parse().unwrap_or(0),
+            _ => 0,
         };
-
-        let mut processed = 0usize;
-        let mut current_table = table;
-        let mut current_after = after_id;
-
-        while processed < max_rows {
-            let remaining = max_rows - processed;
-            let (query, vec_table): (&str, &str) = if current_table == "capture_item" {
-                (
-                    "SELECT id, text FROM capture_item WHERE id > ?1 ORDER BY id LIMIT ?2",
-                    "capture_item_vec",
-                )
-            } else if current_table == "transcript_segment" {
-                (
-                    "SELECT id, text FROM transcript_segment WHERE id > ?1 ORDER BY id LIMIT ?2",
-                    "transcript_segment_vec",
-                )
-            } else {
-                (
-                    "SELECT i.id, i.body_text FROM items i \
-                     WHERE i.id > ?1 AND NOT EXISTS (SELECT 1 FROM items_vec v WHERE v.rowid = i.id) \
-                     ORDER BY i.id LIMIT ?2",
-                    "items_vec",
-                )
-            };
-            let mut stmt = self
-                .conn
-                .prepare(query)
-                .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-            let rows: Vec<(i64, String)> = stmt
-                .query_map(params![current_after, remaining as i64], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
-                .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-            drop(stmt);
-
-            if rows.is_empty() {
-                if current_table == "capture_item" {
-                    // Exhausted capture_item — move on to transcript_segment in the
-                    // same call rather than requiring a whole extra reindex_batch
-                    // round-trip just to notice the table switched.
-                    current_table = "transcript_segment";
-                    current_after = 0;
-                    continue;
-                } else if current_table == "transcript_segment" {
-                    // Exhausted transcript_segment too — move on to items.
-                    current_table = "items";
-                    current_after = 0;
-                    continue;
-                } else {
-                    // Exhausted all three — fully caught up as of current_after.
-                    // Persist a real numeric cursor (never the old "items:done"
-                    // sentinel) so the next call re-runs this same query and
-                    // naturally discovers any NEW row written since -- by
-                    // Calendar/Gmail sync or any future items-writer. Cheap when
-                    // the cursor is a real, advanced position (a PK-ordered seek
-                    // past `current_after`); only degrades to a full table scan
-                    // in the edge case where it's parked at "items:0" (every
-                    // existing row was already embedded inline via
-                    // mirror_into_items, so there was nothing to advance past).
-                    // An edited row behind the cursor is still reached: the
-                    // items_vec_au trigger rewinds the cursor to just before it.
-                    let cursor_value = format!("{current_table}:{current_after}");
-                    self.conn
-                        .execute(
-                            "INSERT INTO kv_meta (key, value) VALUES ('embedding_reindex_cursor', ?1) \
-                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                            params![cursor_value],
-                        )
-                        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-                    return Ok(processed);
-                }
-            }
-
-            for (id, text) in rows {
-                if let Ok(embedding) = self.embed_passage(&text) {
-                    // vec0 virtual tables don't implement SQLite's "OR REPLACE" conflict
-                    // resolution — INSERT OR REPLACE against an already-indexed rowid
-                    // throws "UNIQUE constraint failed" exactly like a plain INSERT
-                    // would, not a real replace. A row can easily already have a vec
-                    // entry by the time reindex_batch reaches it (e.g. it was inserted
-                    // live via insert_capture_item, which already embeds at insert time
-                    // whenever the model is available). Explicit delete-then-insert is
-                    // the only way to get real upsert semantics here; the DELETE is a
-                    // harmless no-op for the common genuinely-new-backfill-row case.
-                    self.conn
-                        .execute(
-                            &format!("DELETE FROM {vec_table} WHERE rowid = ?1"),
-                            params![id],
-                        )
-                        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-                    self.conn
-                        .execute(
-                            &format!("INSERT INTO {vec_table}(rowid, embedding) VALUES (?1, ?2)"),
-                            params![id, embedding_to_blob(&embedding)],
-                        )
-                        .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
-                }
-                current_after = id;
-                processed += 1;
-            }
-
-            let cursor_value = format!("{current_table}:{current_after}");
+        let persist = |after: i64| -> Result<(), EmbeddingError> {
             self.conn
                 .execute(
                     "INSERT INTO kv_meta (key, value) VALUES ('embedding_reindex_cursor', ?1) \
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    params![cursor_value],
+                    params![format!("items:{after}")],
                 )
-                .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+                .map(|_| ())
+                .map_err(to_err)
+        };
+
+        let mut processed = 0usize;
+        while processed < max_rows {
+            let remaining = max_rows - processed;
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT i.id, i.body_text FROM items i \
+                     WHERE i.id > ?1 AND NOT EXISTS (SELECT 1 FROM items_vec v WHERE v.rowid = i.id) \
+                     ORDER BY i.id LIMIT ?2",
+                )
+                .map_err(to_err)?;
+            let rows: Vec<(i64, String)> = stmt
+                .query_map(params![current_after, remaining as i64], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .map_err(to_err)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(to_err)?;
+            drop(stmt);
+
+            if rows.is_empty() {
+                // Caught up as of current_after. Persist a real numeric cursor (never a "done"
+                // sentinel) so the next call re-runs this query and finds any row written since,
+                // by Calendar or Gmail sync or any other items writer. An edited row behind the
+                // cursor is still reached: the items_vec_au trigger rewinds the cursor to just
+                // before it.
+                persist(current_after)?;
+                return Ok(processed);
+            }
+
+            if !checked_model {
+                let probe = if background { self.embedder.embed_passage_background("") } else { self.embedder.embed("") };
+                if let Err(e) = probe {
+                    return Err(e);
+                }
+                checked_model = true;
+            }
+            for (id, text) in rows {
+                let vector = if background { self.embedder.embed_passage_background(&text) } else { self.embed_passage(&text) };
+                if let Ok(embedding) = vector {
+                    // vec0 has no "OR REPLACE": delete first, so a row that gained a vector
+                    // between the query and here can't fail the insert.
+                    self.conn
+                        .execute("DELETE FROM items_vec WHERE rowid = ?1", params![id])
+                        .map_err(to_err)?;
+                    self.conn
+                        .execute(
+                            "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
+                            params![id, embedding_to_blob(&embedding)],
+                        )
+                        .map_err(to_err)?;
+                }
+                current_after = id;
+                processed += 1;
+            }
+            persist(current_after)?;
         }
         Ok(processed)
     }
@@ -5630,15 +5898,17 @@ impl Store {
         Ok(())
     }
 
-    /// Revives any `episode_summarize` job stuck in `'running'` from a previous session that
-    /// crashed or was force-quit mid-Ollama-call -- there's no sentinel row to re-seed for this
+    /// Revives any `episode_summarize`, `thread_priority` or `thread_summarize` job stuck in
+    /// `'running'` from a previous session that crashed or was force-quit mid-model-call. A
+    /// stranded `thread_summarize` otherwise waited for the thread's next message, which for
+    /// a quiet thread never comes. There's no sentinel row to re-seed for this
     /// job type (unlike `reindex_sweep`/`episode_segment`), so this explicit sweep is the
     /// recovery mechanism instead (docs/superpowers/specs/2026-08-12-l2-episodes-design.md's
     /// final-review fix wave).
     fn ensure_episode_summarize_jobs_recovered(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute(
             "UPDATE jobs SET status = 'pending', updated_at_unix_ms = 0 \
-             WHERE job_type IN ('episode_summarize', 'thread_priority') AND status = 'running'",
+             WHERE job_type IN ('episode_summarize', 'thread_priority', 'thread_summarize') AND status = 'running'",
             [],
         )?;
         Ok(())
@@ -6482,6 +6752,14 @@ impl Store {
         // guard claim_episode_summarize_jobs already uses. No explicit items_vec cleanup
         // needed: the existing items_vec_ad AFTER DELETE trigger on items handles it, the
         // same way items_fts's own AFTER DELETE trigger does.
+        // The legacy `capture_item` twins go first (they are found through the `items` rows about
+        // to be deleted). Left behind, they would hold the forgotten text, and the repair of
+        // captures without an `items` twin would bring it back.
+        tx.execute(
+            "DELETE FROM capture_item WHERE id IN (SELECT source_id FROM items \
+             WHERE kind = 'capture' AND source_table = 'capture_item' AND device_id = ?1 AND id BETWEEN ?2 AND ?3)",
+            params![device_id, start_item_id, end_item_id],
+        )?;
         tx.execute(
             "DELETE FROM items WHERE kind = 'capture' AND device_id = ?1 AND id BETWEEN ?2 AND ?3",
             params![device_id, start_item_id, end_item_id],
@@ -10193,6 +10471,10 @@ impl Store {
     }
 
     pub fn insert_routine(&self, r: &NewRoutine) -> rusqlite::Result<i64> {
+        // A custom routine is made only through `insert_custom_routine`, which writes its own part.
+        if r.template == RoutineTemplate::Custom {
+            return Err(rusqlite::Error::InvalidParameterName("custom routines use insert_custom_routine".into()));
+        }
         let now = chrono::Utc::now().timestamp_millis();
         self.conn.execute(
             "INSERT INTO routine (name, template, schedule_hhmm, enabled, auto_approve_write_actions, created_at_unix_ms) \
@@ -10208,7 +10490,26 @@ impl Store {
              FROM routine ORDER BY created_at_unix_ms ASC",
         )?;
         let rows = stmt.query_map([], Self::row_to_routine)?;
-        rows.collect()
+        // A row whose template this build does not know is skipped, not read as some other
+        // routine. A newer app on another device can add kinds of routine an older app has never
+        // seen, and running one of those as a Daily Brief would be wrong.
+        let routines: Vec<Routine> = rows.filter_map(|r| r.transpose()).collect::<rusqlite::Result<_>>()?;
+        // A custom routine carries its own part; a deleted one, or one whose part is missing or
+        // unreadable, is left out.
+        if !routines.iter().any(|r| r.template == RoutineTemplate::Custom) {
+            return Ok(routines);
+        }
+        let mut parts = self.live_custom_routine_parts()?;
+        Ok(routines
+            .into_iter()
+            .filter_map(|mut r| {
+                if r.template != RoutineTemplate::Custom {
+                    return Some(r);
+                }
+                r.custom = Some(parts.remove(&r.id)?);
+                Some(r)
+            })
+            .collect())
     }
 
     /// Sets which model chain a routine's runs use. Accepts `default`, `cheapest`, or
@@ -10217,35 +10518,36 @@ impl Store {
     /// silently read as `default`.
     pub fn set_routine_model_pref(&self, id: i64, model_pref: &str) -> rusqlite::Result<()> {
         let model_pref = model_pref.trim();
-        let valid = match model_pref {
-            "default" | "cheapest" => true,
-            _ => matches!(
-                model_pref.split_once('/'),
-                Some((provider, model))
-                    if matches!(provider, "ollama" | "anthropic" | "openai" | "google" | "openrouter") && !model.is_empty()
-            ),
-        };
-        if !valid {
+        if !model_pref_is_valid(model_pref) {
             return Err(rusqlite::Error::InvalidParameterName(format!(
                 "model_pref {model_pref:?}"
             )));
         }
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE routine SET model_pref = ?1 WHERE id = ?2",
             params![model_pref, id],
         )?;
-        Ok(())
+        self.touch_custom_routine_tx(&tx, id)?;
+        tx.commit()
     }
 
     pub fn set_routine_enabled(&self, id: i64, enabled: bool) -> rusqlite::Result<()> {
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE routine SET enabled = ?1 WHERE id = ?2",
             params![enabled as i64, id],
         )?;
-        Ok(())
+        self.touch_custom_routine_tx(&tx, id)?;
+        tx.commit()
     }
 
+    /// A custom routine's drafts are always approved by hand: turning auto-approve on for one is
+    /// refused (`InvalidParameterName`), and its stored value is read as off whatever it holds.
     pub fn set_routine_auto_approve(&self, id: i64, auto_approve: bool) -> rusqlite::Result<()> {
+        if auto_approve && self.routine_is_custom(id)? {
+            return Err(rusqlite::Error::InvalidParameterName("a custom routine is never auto-approved".into()));
+        }
         self.conn.execute(
             "UPDATE routine SET auto_approve_write_actions = ?1 WHERE id = ?2",
             params![auto_approve as i64, id],
@@ -10254,28 +10556,35 @@ impl Store {
     }
 
     pub fn update_routine_schedule(&self, id: i64, schedule_hhmm: &str) -> rusqlite::Result<()> {
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE routine SET schedule_hhmm = ?1 WHERE id = ?2",
             params![schedule_hhmm, id],
         )?;
-        Ok(())
+        self.touch_custom_routine_tx(&tx, id)?;
+        tx.commit()
     }
 
-    fn row_to_routine(row: &rusqlite::Row) -> rusqlite::Result<Routine> {
+    /// `None` when the row's template is one this build does not know.
+    fn row_to_routine(row: &rusqlite::Row) -> rusqlite::Result<Option<Routine>> {
         let template_str: String = row.get(2)?;
+        let Some(template) = RoutineTemplate::from_str(&template_str) else {
+            return Ok(None);
+        };
         let enabled_int: i64 = row.get(4)?;
         let auto_approve_int: i64 = row.get(5)?;
-        Ok(Routine {
+        Ok(Some(Routine {
             id: row.get(0)?,
             name: row.get(1)?,
-            template: RoutineTemplate::from_str(&template_str)
-                .unwrap_or(RoutineTemplate::DailyBrief),
+            template,
             schedule_hhmm: row.get(3)?,
             enabled: enabled_int != 0,
-            auto_approve_write_actions: auto_approve_int != 0,
+            // Never on for a custom routine, whatever the column holds.
+            auto_approve_write_actions: auto_approve_int != 0 && template != RoutineTemplate::Custom,
             created_at_unix_ms: row.get(6)?,
             model_pref: row.get(7)?,
-        })
+            custom: None,
+        }))
     }
 
     pub fn insert_routine_run(&self, r: &NewRoutineRun) -> rusqlite::Result<i64> {
@@ -10304,13 +10613,14 @@ impl Store {
         };
         let row = tx
             .query_row(
-                "SELECT rr.ran_at_unix_ms, rr.status, rr.output_summary, rr.output_json, r.template, rr.origin_device_id \
-                 FROM routine_run rr JOIN routine r ON r.id = rr.routine_id WHERE rr.id = ?1",
+                "SELECT rr.ran_at_unix_ms, rr.status, rr.output_summary, rr.output_json, r.template, rr.origin_device_id, rc.uid \
+                 FROM routine_run rr JOIN routine r ON r.id = rr.routine_id \
+                 LEFT JOIN routine_custom rc ON rc.routine_id = r.id WHERE rr.id = ?1",
                 params![id],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?)),
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?)),
             )
             .optional()?;
-        let Some((ran_at, status, summary, json, template, origin)) = row else {
+        let Some((ran_at, status, summary, json, template, origin, routine_uid)) = row else {
             return Ok(());
         };
         let status = RunStatus::from_str(&status).unwrap_or(RunStatus::Failed);
@@ -10329,6 +10639,7 @@ impl Store {
             status,
             output_summary: summary,
             output_json: json,
+            routine_uid,
         };
         sync_outbox::enqueue_outbox_tx(
             tx,
@@ -10656,6 +10967,17 @@ impl Store {
         let Some(template) = RoutineTemplate::from_str(&run.template) else {
             return Ok(None);
         };
+        if template == RoutineTemplate::Custom {
+            // Filed by uid. A run whose routine has not arrived yet waits for it.
+            let Some(uid) = run.routine_uid.as_deref() else {
+                return Ok(None);
+            };
+            let Some(routine_id) = self.custom_routine_id_by_uid(uid)? else {
+                self.hold_custom_run_for_def(origin_device_id, run)?;
+                return Ok(None);
+            };
+            return self.file_synced_routine_run(origin_device_id, run, routine_id).map(Some);
+        }
         self.seed_builtin_routines()?;
         let routine_id: Option<i64> = self
             .conn
@@ -10668,6 +10990,16 @@ impl Store {
         let Some(routine_id) = routine_id else {
             return Ok(None);
         };
+        self.file_synced_routine_run(origin_device_id, run, routine_id).map(Some)
+    }
+
+    /// Inserts or updates a pulled run under `routine_id`; the run's fields are already bounded.
+    pub(crate) fn file_synced_routine_run(
+        &self,
+        origin_device_id: &str,
+        run: &AppliedRoutineRun,
+        routine_id: i64,
+    ) -> rusqlite::Result<i64> {
         let existing: Option<i64> = self
             .conn
             .query_row(
@@ -10681,13 +11013,13 @@ impl Store {
                 "UPDATE routine_run SET ran_at_unix_ms = ?1, status = ?2, output_summary = ?3, output_json = ?4 WHERE id = ?5",
                 params![run.ran_at_unix_ms, run.status.as_str(), run.output_summary, run.output_json, id],
             )?;
-            return Ok(Some(id));
+            return Ok(id);
         }
         self.conn.execute(
             "INSERT INTO routine_run (routine_id, ran_at_unix_ms, status, output_summary, output_json, origin_device_id, source_run_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![routine_id, run.ran_at_unix_ms, run.status.as_str(), run.output_summary, run.output_json, origin_device_id, run.source_run_id],
         )?;
-        Ok(Some(self.conn.last_insert_rowid()))
+        Ok(self.conn.last_insert_rowid())
     }
 
     pub fn insert_pending_routine_run(&self, r: &NewPendingRoutineRun) -> rusqlite::Result<i64> {
@@ -11211,6 +11543,111 @@ mod tests {
 
     use super::*;
     use chrono::TimeZone;
+
+    fn synced_item(n: i64, title: &str) -> AppliedItem {
+        AppliedItem {
+            kind: "email".into(),
+            source: Some("gmail".into()),
+            ts_unix_ms: n,
+            actors: None,
+            title: Some(title.into()),
+            body_text: format!("body number {n}"),
+            refs: None,
+            flags: None,
+            hash: None,
+            external_id: Some(format!("ext-{n}")),
+            app_bundle_id: None,
+            url: None,
+        }
+    }
+
+    fn stored_item_count(store: &Store) -> i64 {
+        store.conn.query_row("SELECT COUNT(*) FROM items WHERE device_id = 'peer'", [], |r| r.get(0)).unwrap()
+    }
+
+    fn mapped_count(store: &Store) -> i64 {
+        store.conn.query_row("SELECT COUNT(*) FROM sync_row_map WHERE device_id = 'peer'", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_batch_of_synced_items_is_stored_with_its_row_map() {
+        let store = Store::open_in_memory().unwrap();
+        let items: Vec<AppliedItem> = (1..=50).map(|n| synced_item(n, "t")).collect();
+        let rows: Vec<SyncedItemRow<'_>> = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| SyncedItemRow { local_seq: i as i64 + 1, row_type: "items", item })
+            .collect();
+        assert_eq!(store.apply_synced_items_batch("peer", &rows).unwrap(), 50);
+        assert_eq!(stored_item_count(&store), 50);
+        assert_eq!(mapped_count(&store), 50);
+        for seq in [1, 25, 50] {
+            assert!(store.resolve_sync_row_map("peer", seq, "items").unwrap().is_some());
+        }
+        assert!(store.conn.is_autocommit(), "no transaction is left open");
+    }
+
+    /// A row that fails inside a batch must not take the good rows before it down with it, and the
+    /// count it reports is exactly the rows that are stored, so a caller's cursor stops before the bad one.
+    #[test]
+    fn a_bad_row_in_a_batch_keeps_the_rows_before_it_and_reports_how_many() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER boom BEFORE INSERT ON items WHEN NEW.title = 'boom' \
+                 BEGIN SELECT RAISE(ABORT, 'bad row'); END;",
+            )
+            .unwrap();
+        let items: Vec<AppliedItem> = (1..=6)
+            .map(|n| synced_item(n, if n == 4 { "boom" } else { "ok" }))
+            .collect();
+        let rows: Vec<SyncedItemRow<'_>> = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| SyncedItemRow { local_seq: i as i64 + 1, row_type: "items", item })
+            .collect();
+        let (stored, err) = store.apply_synced_items_batch("peer", &rows).unwrap_err();
+        assert_eq!(stored, 3, "rows 1 to 3 are stored, the bad row 4 and the rows after it are not");
+        assert!(err.to_string().contains("bad row"), "the bad row's own error: {err}");
+        assert_eq!(stored_item_count(&store), 3);
+        assert_eq!(mapped_count(&store), 3);
+        for seq in 1..=3 {
+            assert!(store.resolve_sync_row_map("peer", seq, "items").unwrap().is_some());
+        }
+        for seq in 4..=6 {
+            assert!(store.resolve_sync_row_map("peer", seq, "items").unwrap().is_none(), "row {seq}");
+        }
+        assert!(store.conn.is_autocommit(), "the failed transaction was rolled back");
+        // Retrying after the bad row is gone stores the rest: nothing was half applied.
+        store.conn.execute_batch("DROP TRIGGER boom;").unwrap();
+        assert_eq!(store.apply_synced_items_batch("peer", &rows[3..]).unwrap(), 3);
+        assert_eq!(stored_item_count(&store), 6);
+        assert_eq!(mapped_count(&store), 6);
+    }
+
+    /// A bad row never leaves an item without its map entry, or the reverse.
+    #[test]
+    fn a_failed_map_write_rolls_the_item_back_with_it() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER nomap BEFORE INSERT ON sync_row_map WHEN NEW.local_seq = 2 \
+                 BEGIN SELECT RAISE(ABORT, 'map write failed'); END;",
+            )
+            .unwrap();
+        let items: Vec<AppliedItem> = (1..=3).map(|n| synced_item(n, "t")).collect();
+        let rows: Vec<SyncedItemRow<'_>> = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| SyncedItemRow { local_seq: i as i64 + 1, row_type: "items", item })
+            .collect();
+        let (stored, _) = store.apply_synced_items_batch("peer", &rows).unwrap_err();
+        assert_eq!(stored, 1);
+        assert_eq!(stored_item_count(&store), 1);
+        assert_eq!(mapped_count(&store), 1);
+    }
 
     fn item(app: &str, text: &str, hash: i64, ts: i64) -> NewCaptureItem {
         NewCaptureItem {
@@ -11921,7 +12358,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             vec_count, 1,
-            "the embedding already computed for capture_item_vec must be reused for items_vec too"
+            "the capture's embedding is stored in items_vec"
         );
     }
 
@@ -12833,6 +13270,8 @@ mod tests {
               // vocabulary-overlap behavior no longer exists to test against
     fn semantic_search_finds_vocabulary_overlap_via_vec0_knn() {
         let store = Store::open(&test_db_path_with_real_models(), &models_dir_for_tests()).unwrap();
+        // Captures embed at insert only while the model is in memory (#1143); load it first.
+        store.embed_query("warm").unwrap();
         store
             .insert_capture_item(&item(
                 "com.apple.Safari",
@@ -13522,6 +13961,8 @@ mod tests {
               // vocabulary-overlap behavior no longer exists to test against
     fn deletion_propagates_to_fts_and_vec_indexes() {
         let store = Store::open(&test_db_path_with_real_models(), &models_dir_for_tests()).unwrap();
+        // Captures embed at insert only while the model is in memory (#1143); load it first.
+        store.embed_query("warm").unwrap();
         store
             .insert_capture_item(&item(
                 "com.apple.Safari",
@@ -16181,17 +16622,12 @@ mod tests {
 
     #[test]
     fn reindex_batch_on_a_fresh_store_with_no_rows_is_a_zero_cost_noop() {
-        // "No rows" here also means "no model" (open_in_memory() has no models_dir) —
-        // reindex_batch's fail-fast model check runs before any row-counting, so an
-        // empty store with no model available still reports Err, not Ok(0). This is
-        // deliberate (see reindex_batch's doc comment): there is no cheap way to tell
-        // "nothing to do" apart from "can't do anything" without loading the model
-        // first, and always failing fast is what keeps the cursor honest.
+        // "No rows" here also means "no model" (open_in_memory() has no models_dir). With nothing
+        // to embed the sweep must not touch the model at all (loading it costs 740 MB), so it
+        // reports caught up rather than a missing model. The missing-model Err comes only when
+        // there is a row to embed (next test), which is what keeps the cursor honest.
         let store = Store::open_in_memory().unwrap();
-        assert!(matches!(
-            store.reindex_batch(10),
-            Err(EmbeddingError::ModelFilesMissing(_))
-        ));
+        assert_eq!(store.reindex_batch(10).unwrap(), 0);
     }
 
     /// Regression test for a real bug the reviewer caught: `reindex_batch`'s inner loop
@@ -16308,6 +16744,16 @@ mod tests {
             .unwrap();
         assert_eq!(cursor.as_deref(), Some("0"));
 
+        let old_vec_tables: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('capture_item_vec', 'transcript_segment_vec')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(old_vec_tables, 0, "the never-searched per-table vectors are dropped on open");
+
         assert!(
             matches!(
                 store.reindex_batch(10),
@@ -16315,6 +16761,70 @@ mod tests {
             ),
             "reindex_batch must fail fast, not silently no-op, when no model is available"
         );
+    }
+
+    /// Perf review item 34: a database from a build that still kept per-table vectors loses
+    /// both tables and their delete triggers on open, and capture and transcript deletes
+    /// (retention, forget) still work afterwards. A trigger left behind would make every
+    /// such delete fail with "no such table".
+    #[test]
+    fn open_drops_the_per_table_vectors_and_their_triggers_and_deletes_still_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old-vec-tables.sqlite");
+        {
+            let store = Store::open_with_embedder(&path, std::sync::Arc::new(FakeEmbedder)).unwrap();
+            store
+                .insert_capture_item(&item("com.test.app", "old capture", 1, 1000))
+                .unwrap();
+            let meeting_id = store
+                .insert_meeting(&NewMeeting {
+                    device_id: "test-device".into(),
+                    start_unix_ms: 1000,
+                    end_unix_ms: None,
+                    title: "Standup".into(),
+                    attendees: Vec::new(),
+                    trigger: MeetingTrigger::Manual,
+                    audio_path: None,
+                    status: MeetingStatus::Recording,
+                })
+                .unwrap();
+            store
+                .insert_transcript_segments(&[NewTranscriptSegment {
+                    meeting_id,
+                    start_cs: 0,
+                    speaker_label: "Me".into(),
+                    text: "old line".into(),
+                }])
+                .unwrap();
+            store
+                .conn
+                .execute_batch(&format!(
+                    "CREATE VIRTUAL TABLE capture_item_vec USING vec0(embedding float[{EMBEDDING_DIM}]);
+                     CREATE TRIGGER capture_item_vec_ad AFTER DELETE ON capture_item BEGIN
+                         DELETE FROM capture_item_vec WHERE rowid = old.id;
+                     END;
+                     CREATE VIRTUAL TABLE transcript_segment_vec USING vec0(embedding float[{EMBEDDING_DIM}]);
+                     CREATE TRIGGER transcript_segment_vec_ad AFTER DELETE ON transcript_segment BEGIN
+                         DELETE FROM transcript_segment_vec WHERE rowid = old.id;
+                     END;"
+                ))
+                .unwrap();
+            store.conn.pragma_update(None, "user_version", 0).unwrap();
+        }
+
+        let store = Store::open_with_embedder(&path, std::sync::Arc::new(FakeEmbedder)).unwrap();
+        let left: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name IN \
+                 ('capture_item_vec', 'transcript_segment_vec', 'capture_item_vec_ad', 'transcript_segment_vec_ad')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0, "both tables and both triggers are gone");
+        assert_eq!(store.conn.execute("DELETE FROM capture_item", []).unwrap(), 1);
+        assert_eq!(store.conn.execute("DELETE FROM transcript_segment", []).unwrap(), 1);
     }
 
     #[test]
@@ -16363,12 +16873,10 @@ mod tests {
         assert_eq!(store.recent(10).unwrap().len(), 1);
 
         let processed = store.reindex_batch(10).unwrap();
-        // 2, not 1: Store::open's Phase 1 items backfill (ensure_items_backfilled)
-        // mirrors the pre-existing capture_item row into items with no items_vec
-        // entry (Phase 1 never embeds -- that's Phase 2's job). reindex_batch now
-        // walks capture_item (1 row) then items (that same row's un-embedded mirror,
-        // 1 row) in the same call, all within one 10-row batch.
-        assert_eq!(processed, 2, "the pre-existing row and its un-embedded items mirror should both be backfilled in one batch");
+        // Store::open's Phase 1 items backfill (ensure_items_backfilled) mirrors the
+        // pre-existing capture_item row into items with no items_vec entry; that mirror
+        // is the one row to embed.
+        assert_eq!(processed, 1, "the pre-existing row's un-embedded items mirror should be backfilled");
 
         let results = store
             .search_semantic("unmistakable pre-migration zebra text", 10)
@@ -16401,6 +16909,8 @@ mod tests {
     #[ignore] // needs real model files in core/memory/models/
     fn reindex_batch_does_not_choke_on_a_row_that_already_has_a_vec_entry() {
         let store = Store::open(&test_db_path_with_real_models(), &models_dir_for_tests()).unwrap();
+        // Captures embed at insert only while the model is in memory (#1143); load it first.
+        store.embed_query("warm").unwrap();
         store
             .insert_capture_item(&item(
                 "com.apple.Safari",
@@ -16410,14 +16920,14 @@ mod tests {
             ))
             .unwrap();
 
-        // This row already has a capture_item_vec entry from the insert above (the
-        // model is available, so insert_capture_item's self.embed_passage() call succeeded).
-        // reindex_batch must still succeed against it, not error.
+        // This row's items mirror already has an items_vec entry from the insert above
+        // (the model is available, so the embed at insert succeeded). reindex_batch must
+        // skip it, not error.
         let processed = store.reindex_batch(1);
         assert_eq!(
             processed.unwrap(),
-            1,
-            "reindex_batch must not fail on a row that's already vec-indexed"
+            0,
+            "reindex_batch must not fail on, or redo, a row that's already vec-indexed"
         );
     }
 
@@ -16486,17 +16996,16 @@ mod tests {
         assert_eq!(store.recent(10).unwrap().len(), 3);
 
         // Drive reindex_batch(1) repeatedly, exactly like the real Swift background
-        // loop does — one row per call — rather than a single big-batch call. 6, not
-        // 3: Store::open's Phase 1 items backfill mirrors each of the 3 capture_item
-        // rows into items with no items_vec entry, so the items stage has its own 3
-        // rows to backfill after the capture_item stage's 3.
+        // loop does — one row per call — rather than a single big-batch call.
+        // Store::open's Phase 1 items backfill mirrors each of the 3 capture_item rows
+        // into items with no items_vec entry; those 3 mirrors are the backlog.
         let mut total_processed = 0usize;
-        for _ in 0..6 {
+        for _ in 0..3 {
             total_processed += store.reindex_batch(1).unwrap();
         }
         assert_eq!(
-            total_processed, 6,
-            "exactly the 3 backlog rows and their 3 un-embedded items mirrors should be processed"
+            total_processed, 3,
+            "exactly the 3 un-embedded items mirrors should be processed"
         );
 
         for text in texts {
@@ -16558,14 +17067,7 @@ mod tests {
         assert_eq!(vec_count_before, 1);
 
         let processed = store.reindex_batch(10).unwrap();
-        // 1, not 0: the capture_item stage has no NOT EXISTS filter and re-embeds its
-        // own row unconditionally regardless of cursor state (see
-        // reindex_batch_does_not_choke_on_a_row_that_already_has_a_vec_entry, which
-        // pins down that same processed == 1 outcome for capture_item alone). What
-        // this test actually verifies is that the *items* stage contributed nothing:
-        // its mirrored, already-embedded row must not be touched, so items_vec must
-        // not grow (or shrink-then-regrow) past its pre-existing count of 1.
-        assert_eq!(processed, 1);
+        assert_eq!(processed, 0);
         let vec_count_after: i64 = store
             .conn
             .query_row("SELECT COUNT(*) FROM items_vec", [], |r| r.get(0))
@@ -16577,7 +17079,7 @@ mod tests {
     }
 
     #[test]
-    fn reindex_batch_cursor_falls_through_capture_item_transcript_segment_items_then_done() {
+    fn reindex_batch_leaves_already_embedded_captures_and_transcripts_alone_and_parks_on_items() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("items-reindex-cursor-test.sqlite");
         let store = Store::open_with_embedder(&path, std::sync::Arc::new(FakeEmbedder)).unwrap();
@@ -16605,17 +17107,11 @@ mod tests {
             }])
             .unwrap();
 
-        // Both dual-writes above already embedded their items counterparts, so the
-        // items stage itself contributes nothing. processed == 2, not 0: the
-        // capture_item and transcript_segment stages each unconditionally re-embed
-        // their one already-vec'd row (no NOT EXISTS filter there -- same behavior
-        // reindex_batch_does_not_choke_on_a_row_that_already_has_a_vec_entry pins
-        // down). What this test actually verifies is that reindex_batch walks all
-        // three stages in one call and lands on a numeric "items:0" cursor -- not
-        // the old literal "items:done" sentinel, which this fix stops writing
-        // entirely so the items stage can always be re-checked for new rows.
+        // Both writes above already embedded their items rows, so there is nothing to do,
+        // and the cursor lands on a numeric "items:0" -- never the old literal
+        // "items:done" sentinel, so new rows are always re-checked.
         let processed = store.reindex_batch(10).unwrap();
-        assert_eq!(processed, 2);
+        assert_eq!(processed, 0);
         let cursor: String = store
             .conn
             .query_row(
@@ -17606,6 +18102,7 @@ mod tests {
             status,
             output_summary: summary.into(),
             output_json: "{}".into(),
+            routine_uid: None,
         }
     }
 
@@ -17771,7 +18268,7 @@ mod tests {
         store
             .apply_synced_routine_run(
                 "other-device",
-                &AppliedRoutineRun { source_run_id: 1, template: "eod_recap".into(), ran_at_unix_ms: start, status: RunStatus::Success, output_summary: "y".into(), output_json: "{}".into() },
+                &AppliedRoutineRun { source_run_id: 1, template: "eod_recap".into(), ran_at_unix_ms: start, status: RunStatus::Success, output_summary: "y".into(), output_json: "{}".into(), routine_uid: None },
             )
             .unwrap();
         assert!(store.routine_run_exists_between(eod.id, start, end).unwrap());
@@ -18197,6 +18694,38 @@ mod tests {
             RunStatus::from_str(RunStatus::Rejected.as_str()),
             Some(RunStatus::Rejected)
         );
+    }
+
+    #[test]
+    fn list_routines_skips_a_row_with_an_unknown_template() {
+        let store = Store::open_in_memory().unwrap();
+        let brief = store
+            .insert_routine(&NewRoutine {
+                name: "Daily Brief".to_string(),
+                template: RoutineTemplate::DailyBrief,
+                schedule_hhmm: "08:30".to_string(),
+                enabled: true,
+            })
+            .unwrap();
+        // A kind of routine from a newer app, written straight to the table.
+        store
+            .conn
+            .execute(
+                "INSERT INTO routine (name, template, schedule_hhmm, enabled, auto_approve_write_actions, created_at_unix_ms) \
+                 VALUES ('Weekly wins', 'custom', '09:00', 1, 0, 1)",
+                [],
+            )
+            .unwrap();
+        let routines = store.list_routines().unwrap();
+        assert_eq!(routines.len(), 1, "the unknown row is skipped, not read as a Daily Brief");
+        assert_eq!(routines[0].id, brief);
+        assert_eq!(routines[0].template, RoutineTemplate::DailyBrief);
+        // The row itself stays, so a newer app on this device still has it.
+        let kept: i64 = store
+            .conn
+            .query_row("SELECT COUNT(*) FROM routine WHERE template = 'custom'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
     }
 
     #[test]
@@ -20416,10 +20945,10 @@ mod tests {
         let path = dir.path().join("t.sqlite");
         let store = Store::open_with_embedder(&path, std::sync::Arc::new(FakeEmbedder)).unwrap();
 
-        // Seed one un-embedded capture_item row so reindex_batch has real work to do.
+        // Seed one un-embedded items row so reindex_batch has real work to do.
         store.conn.execute(
-            "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
-             VALUES ('dev-1', 1000, 'com.test', 'Title', NULL, 'some real backfill text', 42, NULL, 1)",
+            "INSERT INTO items (device_id, kind, body_text, ts_unix_ms, source_table, source_id) \
+             VALUES ('dev-1', 'capture', 'some real backfill text', 1000, 'capture_item', 1)",
             [],
         ).unwrap();
 
@@ -20431,7 +20960,7 @@ mod tests {
 
         let vec_count: i64 = store
             .conn
-            .query_row("SELECT COUNT(*) FROM capture_item_vec", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM items_vec", [], |r| r.get(0))
             .unwrap();
         assert_eq!(
             vec_count, 1,
@@ -20447,8 +20976,8 @@ mod tests {
 
         for i in 0..3i64 {
             store.conn.execute(
-                "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
-                 VALUES ('dev-1', ?1, 'com.test', 'Title', NULL, 'backfill text', ?1, NULL, ?1)",
+                "INSERT INTO items (device_id, kind, body_text, ts_unix_ms, source_table, source_id) \
+                 VALUES ('dev-1', 'capture', 'backfill text', ?1, 'capture_item', ?1)",
                 params![1000 + i],
             ).unwrap();
         }
@@ -20459,7 +20988,7 @@ mod tests {
 
         let vec_count: i64 = store
             .conn
-            .query_row("SELECT COUNT(*) FROM capture_item_vec", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM items_vec", [], |r| r.get(0))
             .unwrap();
         assert_eq!(
             vec_count, 3,
@@ -21529,6 +22058,41 @@ mod tests {
             priority_job_status(&store, claimed[0].thread_id).as_deref(),
             Some("pending")
         );
+    }
+
+    /// A summary claimed when the app quit was left 'running' until the thread's next
+    /// message; for a quiet thread that never came. Recovery puts it back in the queue.
+    #[test]
+    fn recovery_revives_a_thread_summarize_job_stranded_in_running() {
+        let store = Store::open_in_memory().unwrap();
+        insert_email_item(
+            &store,
+            "dev-1",
+            "msg-1",
+            "thread-1",
+            "me@example.com",
+            "alice@example.com",
+            "me@example.com",
+            "Hello",
+            1000,
+        );
+        store.run_thread_state_sync_job(2000).unwrap();
+        let claimed = store.claim_thread_summarize_jobs(1, 5000).unwrap();
+        assert_eq!(claimed.len(), 1);
+        let status = |s: &Store| -> String {
+            s.conn
+                .query_row(
+                    "SELECT status FROM jobs WHERE job_type = 'thread_summarize' AND content_hash = ?1",
+                    [format!("thread_summarize:{}", claimed[0].thread_id)],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(status(&store), "running");
+
+        Store::ensure_episode_summarize_jobs_recovered(&store.conn).unwrap();
+        assert_eq!(status(&store), "pending");
+        assert_eq!(store.claim_thread_summarize_jobs(1, 6000).unwrap().len(), 1);
     }
 
     #[test]
@@ -24299,11 +24863,8 @@ mod tests {
         let path = dir.path().join("missing-model-backoff-test.sqlite");
         let store =
             Store::open_with_embedder(&path, std::sync::Arc::new(AlwaysMissingEmbedder)).unwrap();
-        store.conn.execute(
-            "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
-             VALUES ('dev-1', 1000, 'com.test', 'Title', NULL, 'unembeddable text', 1, NULL, 1)",
-            [],
-        ).unwrap();
+        // Through the store, so the row is mirrored into `items`, which is what the sweep reads.
+        store.insert_capture_item(&item("com.test", "unembeddable text", 1, 1000)).unwrap();
 
         let cursor_before: Option<String> = store
             .conn
@@ -24389,11 +24950,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("transient-failure-backoff-test.sqlite");
         let store = Store::open_with_embedder(&path, std::sync::Arc::new(FlakyEmbedder)).unwrap();
-        store.conn.execute(
-            "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
-             VALUES ('dev-1', 1000, 'com.test', 'Title', NULL, 'flaky text', 1, NULL, 1)",
-            [],
-        ).unwrap();
+        // Through the store, so the row is mirrored into `items`, which is what the sweep reads.
+        store.insert_capture_item(&item("com.test", "flaky text", 1, 1000)).unwrap();
 
         let _ = store.run_jobs_batch(10, 1000).unwrap();
         let (attempts_1, not_before_1): (i64, i64) = store

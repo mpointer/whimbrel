@@ -58,6 +58,30 @@ pub extern "C" fn whimbrel_diarize_wav_voices(
     json_to_c_string(serde_json::json!({ "segments": d.segments, "voices": d.voices }).to_string())
 }
 
+/// [`whimbrel_diarize_wav_voices`] on audio already decoded by `whimbrel_audio_load`.
+#[cfg(feature = "diarize")]
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_diarize_audio_voices(
+    segmentation_model_path: *const c_char,
+    embedding_model_path: *const c_char,
+    audio: *const crate::AudioHandle,
+    expected_speaker_count: i32,
+) -> *mut c_char {
+    let (Some(seg), Some(emb)) = (cstr_to_string(segmentation_model_path), cstr_to_string(embedding_model_path)) else {
+        return ptr::null_mut();
+    };
+    if audio.is_null() {
+        return ptr::null_mut();
+    }
+    let audio = unsafe { &(*audio).0 };
+    let models = diarize::DiarizationModelPaths { segmentation_model_path: seg.into(), embedding_model_path: emb.into() };
+    let expected = (expected_speaker_count > 0).then_some(expected_speaker_count);
+    let Ok(d) = diarize::diarize_samples_with_voices(&audio.samples, audio.sample_rate, &models, expected, Some(diarize_threads())) else {
+        return ptr::null_mut();
+    };
+    json_to_c_string(serde_json::json!({ "segments": d.segments, "voices": d.voices }).to_string())
+}
+
 /// Most ONNX threads diarization asks for, the same cap Windows uses. The crate's bench gained
 /// little past 8 (`diarize::diarize_with_threads`: 1 thread 47 s, 4 threads 20.6 s, 8 threads
 /// 15.3 s on a 57 s clip).

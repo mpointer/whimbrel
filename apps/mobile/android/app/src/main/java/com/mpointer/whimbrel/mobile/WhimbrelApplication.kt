@@ -133,7 +133,7 @@ class WhimbrelApplication : Application() {
         val phoneSettings = PhoneSettingsSync(CoreSettingsPuller(Native), prefs, keys)
         SyncModel(
             openStore = {
-                openStoreGuarded(rawPrefs, storeDir) { CoreStore.open(StorePaths.storeFile(noBackupFilesDir))?.let { CoreMemoryStore(it, Native) } }
+                openStoreGuarded(rawPrefs, storeDir) { CoreStore.open(StorePaths.storeFile(noBackupFilesDir))?.let { CoreMemoryStore(it, Native, askCalendarHint = getString(R.string.ask_calendar_connect_hint)) } }
             },
             credentials = enrollment,
             scope = appScope,

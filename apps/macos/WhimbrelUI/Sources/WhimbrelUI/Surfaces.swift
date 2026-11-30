@@ -95,6 +95,11 @@ extension View {
     }
 }
 
+public extension View {
+    /// The content card (`wCard()` with its defaults) for app code: solid fill, hairline border, level 1 shadow.
+    func wContentCard() -> some View { wCard() }
+}
+
 private struct WSimulatedFocus: ViewModifier {
     @Environment(\.wTheme) private var theme
     let on: Bool

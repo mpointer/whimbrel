@@ -68,18 +68,18 @@ describe("resolveLanguage", () => {
 
 describe("setLanguage", () => {
   // useLanguage() is useSyncExternalStore over subscribeLanguage, so a notified listener is a re-render.
-  it("setLanguage re-renders consumers", () => {
+  it("setLanguage re-renders consumers", async () => {
     let renders = 0;
     const stop = subscribeLanguage(() => renders++);
-    setLanguage("en-GB");
-    setLanguage("en-GB");
+    await setLanguage("en-GB");
+    await setLanguage("en-GB");
     // Not a literal: translate.py extract would collect a literal key from a test into the catalog.
     const key = "Settings";
     expect([renders, t(key)]).toEqual([1, "Settings"]);
-    setLanguage("en");
+    await setLanguage("en");
     stop();
-    setLanguage("en-GB");
+    await setLanguage("en-GB");
     expect(renders).toBe(2);
-    setLanguage("en");
+    await setLanguage("en");
   });
 });

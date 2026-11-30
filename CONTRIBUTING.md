@@ -30,6 +30,13 @@ CI runs the hosted jobs on every pull request. The self-hosted macOS and Windows
 jobs run only for branches in this repository, never for pull requests from forks,
 so a green fork PR still gets one more run on those platforms after merge.
 
+## Changelog
+
+Do not edit `CHANGELOG.md` in a pull request. Add `changelog.d/<topic>.md` with a
+`### Mac and Windows` (or `Mac`, `Windows`, `Phones`, `Website`) heading and `- ` items in
+plain words; the release step assembles them. Details: `changelog.d/README.md`. CI fails a
+PR that edits `CHANGELOG.md` outside a `release/*` branch.
+
 ## What stays open
 
 Anything that runs on your device belongs in the open app; paid plans only cover things

@@ -1,15 +1,15 @@
 //! The calendar one Ask carries, so core can answer "what meetings do I have tomorrow?" from it
-//! (`llm::calendar_ask`). It is what Today shows: this PC's connected Google accounts merged and
-//! deduped, plus the events other devices synced (`connectors::calendar::shown_meetings`), read
-//! from the service's own state, never fetched for the question.
+//! (`llm::calendar_ask`). It is every event on this PC's connected Google accounts (meetings or not,
+//! all-day ones too), plus the meetings other devices synced (`connectors::calendar::synced_meetings`),
+//! read from the service's own state, never fetched for the question.
 
-use api::connectors::calendar::{MeetingSource, QualifyingMeeting};
+use api::connectors::calendar::{MeetingSource, QualifyingMeeting, ScheduleEvent, SelfResponse};
 use chrono::{DateTime, Duration, Local, TimeZone};
 use llm::calendar_ask::{CalendarEvent, CalendarSnapshot};
 
 use std::sync::Arc;
 
-use crate::connectors::calendar::{shown_meetings, CalendarService};
+use crate::connectors::calendar::{synced_meetings, CalendarService};
 use crate::l10n::tr;
 use crate::store_actor::StoreHandle;
 
@@ -42,21 +42,43 @@ pub fn for_ask(store: &StoreHandle, calendar: Option<Arc<CalendarService>>) -> O
         .flatten()
 }
 
-/// The calendar for one Ask, from what Today holds. `calendar_connected` is whether a calendar account is
+/// The calendar for one Ask, from what this PC holds. `calendar_connected` is whether a calendar account is
 /// connected on this PC; events other devices synced count as a calendar too.
 pub fn snapshot(calendar: Option<&CalendarService>, s: &memory::Store, calendar_connected: bool, now: DateTime<Local>) -> CalendarSnapshot {
     let now_ms = now.timestamp_millis();
-    from_meetings(&shown_meetings(calendar, s, now_ms), calendar_connected, now_ms, covered_until_ms(now))
+    let (schedule, all) = calendar.map(|c| (c.schedule(), c.meetings())).unwrap_or_default();
+    from_events(&schedule, &synced_meetings(s, &all, now_ms), calendar_connected, now_ms, covered_until_ms(now))
 }
 
-/// `meetings` as one Ask's calendar, covering `[now_ms, until_ms)`: Today's list holds meetings not yet
-/// over, so nothing earlier is known. Events that repeat an id and start are listed once.
-pub fn from_meetings(meetings: &[QualifyingMeeting], calendar_connected: bool, now_ms: i64, until_ms: i64) -> CalendarSnapshot {
-    let mut seen = std::collections::HashSet::new();
-    let events: Vec<CalendarEvent> = meetings
-        .iter()
-        .filter(|m| m.start_unix_ms < until_ms && seen.insert((m.id.clone(), m.start_unix_ms)))
-        .map(|m| CalendarEvent {
+/// `schedule` (every Google event) and `synced` (meetings other devices sent) as one Ask's calendar, covering
+/// `[now_ms, until_ms)`: nothing earlier is known. Events that repeat an id and start, or a start and title,
+/// are listed once; the ones the user declined are left out. Only the synced meetings are just meetings, so
+/// the answer says "meetings" only when there are some.
+pub fn from_events(schedule: &[ScheduleEvent], synced: &[QualifyingMeeting], calendar_connected: bool, now_ms: i64, until_ms: i64) -> CalendarSnapshot {
+    let mut ids = std::collections::HashSet::new();
+    let mut slots = std::collections::HashSet::new();
+    let mut events: Vec<CalendarEvent> = Vec::new();
+    let mut add = |e: CalendarEvent| {
+        if e.start_unix_ms < until_ms && e.end_unix_ms.max(e.start_unix_ms) > now_ms && ids.insert((e.id.clone(), e.start_unix_ms)) && slots.insert((e.start_unix_ms, e.title.to_lowercase())) {
+            events.push(e);
+        }
+    };
+    for e in schedule.iter().filter(|e| e.self_response != Some(SelfResponse::Declined)) {
+        add(CalendarEvent {
+            id: e.id.clone(),
+            title: e.title.clone(),
+            start_unix_ms: e.start_unix_ms,
+            end_unix_ms: e.end_unix_ms,
+            all_day: e.all_day,
+            attendees: e.attendees.clone(),
+            location: e.location.clone(),
+            link: e.link.clone(),
+            // Google Calendar: core withholds these from a provider that may not receive them.
+            source: "google".to_string(),
+        });
+    }
+    for m in synced.iter().filter(|m| m.self_response != Some(SelfResponse::Declined)) {
+        add(CalendarEvent {
             id: m.id.clone(),
             title: m.title.clone(),
             start_unix_ms: m.start_unix_ms,
@@ -65,26 +87,25 @@ pub fn from_meetings(meetings: &[QualifyingMeeting], calendar_connected: bool, n
             attendees: m.attendees.clone(),
             location: String::new(),
             link: m.conference_link.as_ref().map(|l| l.url.clone()).unwrap_or_default(),
-            // The connector reads Google Calendar; core withholds these from a provider that may not receive them.
             source: if m.source == MeetingSource::GoogleCalendar { "google" } else { "other" }.to_string(),
-        })
-        .collect();
+        });
+    }
+    events.sort_by_key(|e| e.start_unix_ms);
     CalendarSnapshot {
         connected: calendar_connected || !events.is_empty(),
         from_unix_ms: now_ms,
         until_unix_ms: until_ms,
         events,
         connect_hint: tr("Connect a calendar in Settings, under Connectors.", &[]),
-        // The Google connector keeps only meetings (a link or other people; no all-day or solo events), so an
-        // empty day is "no meetings", never a free one.
-        meetings_only: true,
+        // Events other devices synced are only meetings (a link or other people), so an empty day with any of
+        // them in play is "no meetings", never a free one.
+        meetings_only: !synced.is_empty(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use api::connectors::calendar::ConferenceLink;
 
     fn meeting(id: &str, title: &str, start: i64, source: MeetingSource) -> QualifyingMeeting {
         QualifyingMeeting {
@@ -98,34 +119,62 @@ mod tests {
         }
     }
 
+    fn event(id: &str, title: &str, start: i64) -> ScheduleEvent {
+        ScheduleEvent { id: id.into(), title: title.into(), start_unix_ms: start, end_unix_ms: start + 30 * 60_000, attendees: vec!["Ann Lee".into()], ..Default::default() }
+    }
+
     #[test]
-    fn the_snapshot_carries_each_event_once_with_its_source_and_stops_at_the_end_of_the_week() {
+    fn the_snapshot_carries_every_google_event_once_and_stops_at_the_end_of_the_week() {
         let now = 1_000_000;
         let until = now + 8 * 24 * 3_600_000;
-        let mut zoom = meeting("a", "Standup", now + 3_600_000, MeetingSource::GoogleCalendar);
-        zoom.conference_link = Some(ConferenceLink { provider: api::connectors::calendar::MeetingProvider::Zoom, url: "https://zoom.us/j/1".into() });
-        let twin = meeting("a", "Standup", now + 3_600_000, MeetingSource::GoogleCalendar);
-        let synced = meeting("s", "From the phone", now + 7_200_000, MeetingSource::Calendar);
-        let far = meeting("f", "Years away", until + 1, MeetingSource::GoogleCalendar);
-        let snap = from_meetings(&[zoom, twin, synced, far], true, now, until);
+        let mut standup = event("a", "Standup", now + 3_600_000);
+        standup.link = "https://zoom.us/j/1".into();
+        let twin = event("a", "Standup", now + 3_600_000);
+        // An appointment with nobody else on it, and an all-day event: neither is a "meeting".
+        let mut dentist = event("d", "Dentist", now + 4_000_000);
+        dentist.attendees.clear();
+        dentist.location = "12 Main St".into();
+        let mut holiday = event("h", "Holiday", now + 5_000_000);
+        holiday.all_day = true;
+        let mut skipped = event("x", "Skipped", now + 6_000_000);
+        skipped.self_response = Some(SelfResponse::Declined);
+        let far = event("f", "Years away", until + 1);
+        let over = ScheduleEvent { end_unix_ms: now - 1, start_unix_ms: now - 100, ..event("o", "Over", 0) };
+        let snap = from_events(&[standup, twin, dentist, holiday, skipped, far, over], &[], true, now, until);
         let titles: Vec<_> = snap.events.iter().map(|e| e.title.as_str()).collect();
-        assert_eq!(titles, ["Standup", "From the phone"]);
-        assert!(snap.events[0].is_google() && !snap.events[1].is_google());
+        assert_eq!(titles, ["Standup", "Dentist", "Holiday"]);
+        assert!(snap.events.iter().all(|e| e.is_google()));
         assert_eq!(snap.events[0].link, "https://zoom.us/j/1");
-        assert_eq!(snap.events[0].attendees, ["Ann Lee"]);
+        assert_eq!(snap.events[1].location, "12 Main St");
+        assert!(snap.events[2].all_day);
         assert_eq!((snap.from_unix_ms, snap.until_unix_ms), (now, until));
         assert!(snap.connected && !snap.connect_hint.is_empty());
+        // Every Google event is here, so an empty stretch is a free one.
+        assert!(!snap.meetings_only);
+    }
+
+    #[test]
+    fn events_synced_from_another_device_are_meetings_only_and_not_listed_twice() {
+        let now = 1_000_000;
+        let until = now + 8 * 24 * 3_600_000;
+        let synced = meeting("s", "From the phone", now + 7_200_000, MeetingSource::Calendar);
+        let mirrored = meeting("m", "standup", now + 3_600_000, MeetingSource::Calendar);
+        let snap = from_events(&[event("a", "Standup", now + 3_600_000)], &[synced, mirrored], true, now, until);
+        let titles: Vec<_> = snap.events.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["Standup", "From the phone"]);
+        assert!(!snap.events[1].is_google());
+        assert!(snap.meetings_only);
     }
 
     #[test]
     fn no_account_and_no_events_is_not_connected() {
-        let snap = from_meetings(&[], false, 0, 10);
+        let snap = from_events(&[], &[], false, 0, 10);
         assert!(!snap.connected);
         // Events synced from another device still make a calendar to answer from.
-        let synced = from_meetings(&[meeting("s", "From the phone", 5, MeetingSource::Calendar)], false, 0, 10);
+        let synced = from_events(&[], &[meeting("s", "From the phone", 5, MeetingSource::Calendar)], false, 0, 10);
         assert!(synced.connected);
         // A connected account with a free week is connected, with nothing on it.
-        assert!(from_meetings(&[], true, 0, 10).connected);
+        assert!(from_events(&[], &[], true, 0, 10).connected);
     }
 
     #[test]
@@ -140,7 +189,8 @@ mod tests {
     fn core_answers_from_the_events_passed_in() {
         let now = Local::now();
         let tomorrow = (now.date_naive() + Duration::days(1)).and_hms_opt(9, 0, 0).and_then(|d| Local.from_local_datetime(&d).earliest()).unwrap();
-        let snap = from_meetings(
+        let snap = from_events(
+            &[],
             &[meeting("a", "Zebra planning sync", tomorrow.timestamp_millis(), MeetingSource::Calendar)],
             true,
             now.timestamp_millis(),

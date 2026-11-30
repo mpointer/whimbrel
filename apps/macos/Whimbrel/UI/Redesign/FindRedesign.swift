@@ -4,7 +4,7 @@ import SwiftUI
 import WhimbrelUI
 
 /// What the shell and Library's Find page share: the header field's text and the filter chips, which the shell draws and
-/// the page reads, and the requests that move between them (Enter, Command Return, Command K, Search Library).
+/// the page reads, and the requests that move between them (Enter, Command K, Search Library).
 @MainActor
 final class FindBridge: ObservableObject {
     /// The header field's text and the chips, as the shell last reported them. Plain values, not published: a keystroke redraws nobody.
@@ -18,17 +18,13 @@ final class FindBridge: ObservableObject {
     @Published var focusRequest = 0
     /// Enter in the header: search with `query` and `filter`.
     @Published var searchRequest = 0
-    /// Command Return in the header: ask with `query` and `filter`.
-    @Published var askRequest = 0
     /// "Results: 3", at the right of the chips.
     @Published var countText: String?
     /// The chips show on Find only; Recent, Episodes and Digest have nothing to filter.
     @Published var showsFilters = true
-    /// An answer is being written or saved: the shell's Ask button on the other sections shows off, and Command Return there waits.
-    @Published var askBusy = false
 
-    /// Find's controller lives here, with the shell, and not with the Library screen: choosing another section destroys the screen, and an
-    /// answer still arriving would be lost with it (and a prepared ask left behind). Made when Library first shows, so a session that never
+    /// Find's controller lives here, with the shell, and not with the Library screen: choosing another section destroys the screen, and
+    /// the search, its order and the picker Digest uses are kept for the session. Made when Library first shows, so a session that never
     /// opens Find creates nothing.
     lazy var controller = FindController()
 
@@ -73,7 +69,7 @@ struct FindCardEnv {
     }
 }
 
-/// The core's cards, filters, routes and saved answers as the plain values the Find page draws. Pure: no store, no `AppState`.
+/// The core's cards and filters as the plain values the Find page draws, and the filters a conversation keeps. Pure: no store, no `AppState`.
 enum FindAdapter {
     // MARK: Cards
 
@@ -153,22 +149,6 @@ enum FindAdapter {
             card.appName = c.title
         }
         return card
-    }
-
-    /// A numbered source as a card carrying its number. A row that could not be read just now (`unreadable`, with `found == false`) is not a
-    /// row that is gone: its card says so and never claims it is no longer on this device.
-    static func numberedCard(_ source: CoreNumberedSource, env: FindCardEnv) -> WFindCard {
-        var base = card(source.card, env: env)
-        if source.unreadable, !source.card.found {
-            base.isGone = false
-            base.isUnreadable = true
-        }
-        return base.numbered(source.n)
-    }
-
-    /// The numbered sources an answer cited, as cards carrying their numbers, in number order. `cited` is the core's list.
-    static func sourceCards(_ sources: [CoreNumberedSource], cited: [Int], env: FindCardEnv) -> [WFindCard] {
-        cited.sorted().compactMap { n in sources.first { $0.n == n }.map { numberedCard($0, env: env) } }
     }
 
     // MARK: Filters
@@ -256,14 +236,6 @@ enum FindAdapter {
             startUnixMs: sent?.startUnixMs, endUnixMs: sent?.endUnixMs, appBundleId: sent?.appBundleId, peopleLeftOut: sent?.person != nil)
     }
 
-    static func scopeKind(_ scope: CoreConversationScope) -> WConversationScopeKind {
-        switch scope {
-        case .everything: return .everything
-        case .topic: return .topic
-        case .meeting: return .meeting
-        }
-    }
-
     static func ui(_ saved: CoreSavedFindFilter) -> WSavedFindFilter {
         WSavedFindFilter(startUnixMs: saved.startUnixMs, endUnixMs: saved.endUnixMs, appBundleId: saved.appBundleId, peopleLeftOut: saved.peopleLeftOut)
     }
@@ -285,61 +257,6 @@ enum FindAdapter {
     static var peopleFilterNotKept: String {
         String(localized: "The People filter was not kept with this conversation, so follow-ups are not limited to a person.",
                comment: "Note on a reopened conversation whose questions were asked under a People filter. Conversations keep the Dates and Apps filters only, never a person.")
-    }
-
-    /// A filter change after an answer starts a new conversation: an answer made under one set of filters is never fed into a question under another.
-    /// Compared as they bound Ask (`WFindConversationFilter`): a reopened conversation's kept days, shown as an exact range, are not a
-    /// change from the preset they were asked under.
-    static func startsNewConversation(old: WHomeFilter, new: WHomeFilter, hasExchanges: Bool) -> Bool {
-        WFindConversationFilter.startsNewConversation(old: old, new: new, hasExchanges: hasExchanges)
-    }
-
-    // MARK: Route
-
-    static func route(_ preview: CoreRoutePreview?) -> WFindRoute? {
-        guard let preview else { return nil }
-        let destination: WFindRoute.Destination
-        switch preview.destination {
-        case "local": destination = .local
-        case "hosted": destination = .hosted
-        case "refused": destination = .refused
-        default: destination = .unknown
-        }
-        // "local" is true only for a local destination: anything else never reads "on this Mac".
-        if destination == .local, !preview.local { return WFindRoute(destination: .unknown) }
-        let name = preview.provider.map { RoutingSettings.Provider(rawValue: $0)?.displayName ?? $0 }
-        return WFindRoute(destination: destination, provider: preview.provider, providerName: name, mayFallBack: preview.mayFallBack)
-    }
-
-    // MARK: Saved answers
-
-    /// The chips of an answer saved before numbered sources, from its `citations_json` (today's `SavedCitation`).
-    static func legacyChips(_ json: String?) -> [WFindLegacyChip] {
-        guard let json, let saved = try? JSONDecoder().decode([SavedCitation].self, from: Data(json.utf8)) else { return [] }
-        return saved.map { citation in
-            let kind = citation.item.kind
-            let glyph: String
-            switch kind {
-            case .capture: glyph = "macwindow"
-            case .transcript: glyph = "waveform"
-            case .routineRun: glyph = "bolt"
-            case .episode: glyph = "rectangle.stack"
-            case .thread: glyph = "envelope"
-            case .snapshot: glyph = "photo"
-            case .mcpItem: glyph = "tray.and.arrow.down"
-            }
-            var open: WFindOpen?
-            if let target = citation.open {
-                switch target.kind {
-                case "capture": open = .capture(target.id)
-                case "meeting": open = .meeting(target.id)
-                case "episode": open = .episode(target.id)
-                case "thread": open = .thread(target.id)
-                default: open = nil
-                }
-            }
-            return WFindLegacyChip(id: kind.rawValue + "-" + String(citation.item.id), glyph: glyph, text: citation.label, tooltip: citation.label + ": " + citation.text, open: open)
-        }
     }
 
     // MARK: Recent and Episodes
@@ -439,8 +356,7 @@ enum FindAdapter {
 
     // MARK: Counts
 
-    static func countText(total: Int, mentions: Int, answerSources: Int?, strings: WFindStrings) -> String? {
-        if let answerSources, answerSources > 0 { return strings.sourceCount(answerSources) }
+    static func countText(total: Int, mentions: Int, strings: WFindStrings) -> String? {
         let n = total + mentions
         return n > 0 ? strings.resultCount(n) : nil
     }

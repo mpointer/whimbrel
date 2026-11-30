@@ -21,7 +21,7 @@ crate-type = ["staticlib", "lib"]
 # sherpa-onnx-sys has no prebuilt ONNX Runtime for iOS/Android.
 default = ["diarize"]
 diarize = ["dep:diarize"]
-sqlcipher = ["memory/sqlcipher", "api/sqlcipher"]
+sqlcipher = ["memory/sqlcipher", "api/sqlcipher", "backup/sqlcipher"]
 
 [dependencies]
 # Typed orchestration layer this crate is a C-ABI adapter over (M3.0,
@@ -43,6 +43,8 @@ mcp-host = { path = "../mcp-host" }
 routines = { path = "../routines" }
 sync = { path = "../sync" }
 sync-engine = { path = "../sync-engine" }
+# Backups and restore (docs/superpowers/specs/2026-11-29-backups-restore-design.md).
+backup = { path = "../backup" }
 # Skins Task 16: the Mac sends and receives user skins through core/skins::sync.
 skins = { path = "../skins" }
 serde = "1"

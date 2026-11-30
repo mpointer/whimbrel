@@ -2,8 +2,8 @@
 // under it), the search field in the middle, the capture state on the right. On Home and on the Find page the filter chips sit under it.
 // Enter searches (on this PC, sending nothing to a model) and shows results on the Find page. The Ask control beside Search, with its
 // Ctrl+Enter keycap, asks; it is named for where the answer would come from, by the same route preview the Find page's Ask button reads,
-// and Enter never asks. On the Find page the page's own Ask button is the one Ask, so the header keeps Search alone. With no AI provider
-// set up the control says so, as the page's does. Where the field is narrow the control shrinks to its icon (its name and tooltip stay)
+// and Enter never asks. It starts a new conversation in Conversations from every section, the Find page too. With no AI provider set up
+// the control says so. Where the field is narrow the control shrinks to its icon (its name and tooltip stay)
 // before the field is squeezed. The words and the filters are held in the Find store, so the page reads what the field holds.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -11,8 +11,7 @@ import { openAiSettings } from "../../api";
 import { t } from "../../l10n";
 import type { RoutePreviewView } from "../../generated/types";
 import { useAskState } from "../../library/redesign/askState";
-import { useContinuedConversation } from "../../library/redesign/askStore";
-import { askLabel, askReadiness, filterInput, filterKey, filterWords } from "../../library/redesign/findModel";
+import { askLabel, askReadiness, filterInput, filterWords } from "../../library/redesign/findModel";
 import { headerState, requestFind, setHeaderFilter, setHeaderText, useHeader } from "../../library/redesign/findStore";
 import { useRoutePreview } from "../../library/redesign/routePreview";
 import { WAskBar, WButton, WIconButton } from "../../system";
@@ -38,8 +37,8 @@ export interface HeaderRowProps {
   onFind: () => void;
   /** Counts up each time Ctrl+K is pressed: the field opens (where it is collapsed to an icon) and takes focus. */
   focusTick?: number;
-  /** Screen 6: where an Ask from this section goes. True when the section answered it (on Today, in a conversation); false goes to the Find page. */
-  onAsk?: (query: string, shown: RoutePreviewView | null, filtered: boolean) => boolean;
+  /** Screen 6: the Ask control, Ctrl+Enter. Always a new conversation in Conversations (P1, one main Ask). */
+  onAsk?: (query: string, shown: RoutePreviewView | null, filtered: boolean) => void;
   /** Home (P1): its pinned Ask bar is the one Ask, so the field drops its Ctrl+K keycap and the Ask control beside it. */
   homeAsk?: boolean;
 }
@@ -67,27 +66,28 @@ export function HeaderRow(p: HeaderRowProps) {
   // A filter belongs to the chips: where they are not shown they do not apply.
   const chips = p.filters || header.findShown;
   const filtered = chips && hasFilter(filter);
-  // The Ask control's name is a promise, so it is read the way the Find page reads it: where the filters apply, with the conversation on
-  // screen. Only once the AI settings are known; before that it says plain "Ask".
+  // The Ask control's name is a promise: where the answer would come from, read for the words and the filters that apply. A new
+  // conversation continues none. Only once the AI settings are known; before that it says plain "Ask".
   const readiness = askReadiness(useAskState());
   const aiReady = readiness === "ready";
   const applied = useMemo(() => filterInput(chips ? filter : NO_FILTER, header.filterAt || Date.now()), [chips, filter, header.filterAt]);
-  const continued = useContinuedConversation(filterKey(applied));
-  const preview = useRoutePreview(text, continued, applied, aiReady);
+  const preview = useRoutePreview(text, null, applied, aiReady);
   const setup = readiness === "unavailable";
   const askName = setup ? t("Set up an AI provider") : askLabel(aiReady ? preview : null);
   const submit = (mode: "search" | "ask") => {
     const now = headerState();
     const query = now.text.trim();
-    if (mode === "ask" ? !query : !query && !(chips && hasFilter(now.filter))) return;
-    if (mode === "ask" && p.onAsk) {
-      // No AI provider yet: the set-up the control itself leads to, as on the Mac. Otherwise the section may answer for itself.
+    if (mode === "ask") {
+      if (!query) return;
+      // No AI provider yet: the set-up the control itself leads to, as on the Mac.
       if (setup) return void openAiSettings();
-      // `filtered`: a chip the person can see is set, and a section's own answer takes no filter, so the Find page asks it (it obeys the chips).
-      if (p.onAsk(query, aiReady ? preview : null, chips && hasFilter(now.filter))) return;
+      // `filtered`: a chip the person can see is set.
+      p.onAsk?.(query, aiReady ? preview : null, chips && hasFilter(now.filter));
+      return;
     }
+    if (!query && !(chips && hasFilter(now.filter))) return;
     if (!chips && hasFilter(now.filter)) setHeaderFilter(NO_FILTER);
-    requestFind(mode);
+    requestFind("search");
     p.onFind();
   };
   return (

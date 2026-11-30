@@ -72,3 +72,126 @@ fn connect_fails_for_a_nonexistent_command() {
     let result = host.connect("this-binary-does-not-exist-anywhere", &[], &[]);
     assert!(result.is_err());
 }
+
+#[test]
+fn connect_checked_returns_the_tool_names() {
+    let host = McpHost::new();
+    let (id, tools) = host
+        .connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30))
+        .expect("connect_checked should succeed");
+    assert_eq!(tools, vec!["echo".to_string()]);
+    host.kill(id);
+    assert!(host.call_tool(id, "echo", r#"{"message": "x"}"#).is_err(), "a killed connector is gone");
+}
+
+#[test]
+fn a_hung_call_times_out_and_the_connector_can_be_killed() {
+    let host = McpHost::new();
+    let (id, _) = host
+        .connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let err = host
+        .call_tool_timeout(id, "echo", r#"{"message": "hang"}"#, std::time::Duration::from_millis(500))
+        .unwrap_err();
+    assert!(matches!(err, mcp_host::McpHostError::TimedOut(_)), "{err}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    host.kill(id);
+}
+
+#[test]
+fn a_crashed_child_fails_the_call_instead_of_hanging() {
+    let host = McpHost::new();
+    let (id, _) = host
+        .connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30))
+        .unwrap();
+    let err = host
+        .call_tool_timeout(id, "echo", r#"{"message": "crash"}"#, std::time::Duration::from_secs(20))
+        .unwrap_err();
+    assert!(matches!(err, mcp_host::McpHostError::ProtocolError(_)), "{err}");
+    host.kill(id);
+}
+
+#[test]
+fn a_connector_that_never_starts_times_out() {
+    let host = McpHost::new();
+    // `node -e` with a never-ending script that does not speak MCP: the handshake never completes.
+    let err = host
+        .connect_checked("node", &["-e".to_string(), "setInterval(()=>{},1000)".to_string()], &[], std::time::Duration::from_millis(500))
+        .unwrap_err();
+    assert!(matches!(err, mcp_host::McpHostError::TimedOut(_)), "{err}");
+}
+
+#[test]
+fn disconnect_all_closes_every_connector() {
+    let host = McpHost::new();
+    let (a, _) = host.connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30)).unwrap();
+    let (b, _) = host.connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30)).unwrap();
+    host.disconnect_all(std::time::Duration::from_secs(5));
+    assert!(host.list_tools(a).is_err() && host.list_tools(b).is_err());
+}
+
+/// Whether a process with this id is still running.
+fn alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    let out = std::process::Command::new("kill").args(["-0", &pid.to_string()]).output().unwrap().status.success();
+    #[cfg(windows)]
+    let out = String::from_utf8_lossy(
+        &std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap().stdout,
+    )
+    .contains(&pid.to_string());
+    out
+}
+
+fn gone_soon(pid: u32) -> bool {
+    for _ in 0..50 {
+        if !alive(pid) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+fn child_pid(host: &McpHost, id: mcp_host::ConnectorId) -> u32 {
+    host.call_tool(id, "echo", r#"{"message": "pid"}"#).unwrap().parse().unwrap()
+}
+
+#[test]
+fn kill_ends_a_stuck_child_process() {
+    let host = McpHost::new();
+    let (id, _) = host.connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30)).unwrap();
+    let pid = child_pid(&host, id);
+    assert!(alive(pid));
+    let err = host.call_tool_timeout(id, "echo", r#"{"message": "spin"}"#, std::time::Duration::from_millis(300)).unwrap_err();
+    assert!(matches!(err, mcp_host::McpHostError::TimedOut(_)), "{err}");
+    assert!(alive(pid), "still spinning until killed");
+    host.kill(id);
+    assert!(gone_soon(pid), "kill must end the process, not just forget it");
+}
+
+#[test]
+fn disconnect_all_ends_a_stuck_child_process_too() {
+    let host = McpHost::new();
+    let (id, _) = host.connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30)).unwrap();
+    let pid = child_pid(&host, id);
+    let _ = host.call_tool_timeout(id, "echo", r#"{"message": "spin"}"#, std::time::Duration::from_millis(300));
+    host.disconnect_all(std::time::Duration::from_millis(500));
+    assert!(gone_soon(pid));
+}
+
+#[test]
+fn a_timed_out_start_ends_the_process() {
+    let host = McpHost::new();
+    let file = std::env::temp_dir().join(format!("mcp-host-pid-{}", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    // Records its pid, then never speaks MCP and never reads stdin.
+    let script = "require('fs').writeFileSync(process.argv[1], String(process.pid)); for(;;){}";
+    let err = host
+        .connect_checked("node", &["-e".to_string(), script.to_string(), file.to_string_lossy().into_owned()], &[], std::time::Duration::from_secs(2))
+        .unwrap_err();
+    assert!(matches!(err, mcp_host::McpHostError::TimedOut(_)), "{err}");
+    let pid: u32 = std::fs::read_to_string(&file).unwrap().trim().parse().unwrap();
+    assert!(gone_soon(pid), "a start that timed out must not leave node.exe running");
+    let _ = std::fs::remove_file(&file);
+}

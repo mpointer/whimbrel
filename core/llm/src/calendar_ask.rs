@@ -82,8 +82,8 @@ pub struct CalendarSnapshot {
     /// The shell's own words for how to connect a calendar on this device (optional).
     #[serde(default)]
     pub connect_hint: String,
-    /// Some of the events are only the ones that are meetings (a link or other people): an appointment
-    /// with nobody else on it may be missing. The answer then says "meetings", and never calls a time free.
+    /// Some of the events are only the ones that are meetings (a link or other people), such as the ones
+    /// another device synced: an appointment with nobody else on it may be missing. The answer then says "meetings", and never calls a time free.
     #[serde(default)]
     pub meetings_only: bool,
 }

@@ -731,7 +731,7 @@ export async function handleSwapDevice(
   }
 }
 
-const WAITLIST_WANTS = ["more_devices", "routines_while_closed", "phone_notifications", "backups"];
+const WAITLIST_WANTS = ["more_devices", "routines_while_closed", "phone_notifications", "backups", "practice"];
 
 interface WaitlistRequestBody extends AuthenticatedApprovedDeviceRequestBody {
   wants?: unknown;

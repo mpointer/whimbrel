@@ -248,15 +248,6 @@ final class AppState: ObservableObject {
         selectedConversationId = nil
     }
 
-    /// Today's answer under the Ask bar. Here, not in the view, so the answer stays while
-    /// another section is shown, until it is cleared, replaced, or the app quits. Made on first use.
-    private(set) lazy var todayAnswer = TodayAnswerModel(appState: self)
-
-    /// A question asked from Today's Ask bar: answered under the bar.
-    func askOnToday(_ query: String) {
-        selectedTab = .today
-        todayAnswer.ask(query)
-    }
     /// Set by the ⌘F and ⌘N menu commands and cleared by Library once it acts on them.
     /// Flags rather than events, so a request made before Library is on screen still
     /// lands when it appears.
@@ -268,9 +259,6 @@ final class AppState: ObservableObject {
     /// Set to show Settings → Storage's Free up space sheet (the low-disk notice and line).
     @Published var showFreeUpSpace = false
     private var lowDiskTimer: Timer?
-    @Published var pendingNewConversation = false
-    /// Text from Today's composer, sent as the first message of the new conversation.
-    @Published var pendingAskPrompt: String?
     /// The Meeting Prep brief the main window shows in a sheet (a notification click, Routines' "Open brief").
     @Published var prepBriefToShow: PrepBriefRequest?
 
@@ -477,41 +465,51 @@ final class AppState: ObservableObject {
         Self.todaysMeetings(eventKit: calendar.upcomingMeetings, oauth: googleCalendarPolling.oauthMeetings, now: Date(), forPanel: true, synced: syncedMeetings)
     }
 
-    /// The calendar one Ask carries so core can answer "what meetings do I have tomorrow?" from it: what
-    /// Today shows (`todayPanelMeetings` and the 7-day `upcomingWeekMeetings`: EventKit and the Google
-    /// connector merged and deduped, declined and all-day left out), read from memory, no new fetch. Covers
+    /// The calendar one Ask carries so core can answer "what meetings do I have tomorrow?" from it: every
+    /// event on EventKit and on the Google connector, plus the meetings other devices synced, merged and
+    /// deduped and with the declined ones left out, read from memory, no new fetch. Covers
     /// from a little before now to the end of the week window. `connected` is calendar access with a good
     /// read, or a Google account whose grant works; without either, core answers that no calendar is
     /// connected. Nil (the plain memory Ask) while calendar access is granted but the first read has not
-    /// finished: the empty lists would read as a free week.
+    /// finished, or a working Google account has not been read yet: the empty lists would read as a free week.
     func askCalendarSnapshot(now: Date = Date()) -> CoreAskCalendar? {
         let eventKitReady = PermissionsManager.calendarAccessible
         if eventKitReady && calendar.fetchGeneration == 0 { return nil }
         let google = calendarConnectorState
-        let googleWorks = google.accounts.contains { !google.needsReconnect.contains($0.email) && google.accessIssues[$0.email] == nil }
+        let working = google.accounts.filter { !google.needsReconnect.contains($0.email) && google.accessIssues[$0.email] == nil }
+        let googleWorks = !working.isEmpty
+        // An account whose first read has not landed has no events yet, which would read as a free day.
+        if working.contains(where: { !googleCalendarPolling.hasSynced(email: $0.email) }) { return nil }
         let connected = (eventKitReady && calendar.lastFetchSucceeded) || googleWorks
-        // Every EventKit event (solo appointments and all-day events too); the Google connector and the events
-        // synced from other devices only hold meetings, so with either in play the answer says "meetings".
+        // Every EventKit event and every Google event (solo appointments and all-day events too). Only the events
+        // other devices synced are just meetings, so with any of those in play the answer says "meetings".
         return Self.askCalendar(
             eventKit: eventKitReady ? calendar.scheduleEvents : [],
-            others: googleCalendarPolling.oauthMeetings + syncedMeetings,
-            connected: connected, meetingsOnly: googleWorks || !eventKitReady || !syncedMeetings.isEmpty, now: now,
+            google: googleCalendarPolling.oauthSchedule,
+            synced: syncedMeetings,
+            connected: connected, now: now,
             connectHint: String(localized: "Connect one in Settings, under Connectors, or allow Calendar access in System Settings.")
         )
     }
 
     /// `askCalendarSnapshot`'s pure part: the events from the 15 minutes before `now` (a meeting in progress
-    /// stays) through the end of the 7-day week window. `others` (Google, synced) join `eventKit` unless it
-    /// already holds the same event (same id, or same start and title), and the ones the user declined are left out.
-    nonisolated static func askCalendar(eventKit: [QualifyingMeeting], others: [QualifyingMeeting], connected: Bool, meetingsOnly: Bool, now: Date, connectHint: String) -> CoreAskCalendar {
+    /// stays) through the end of the 7-day week window. `google` and `synced` join `eventKit` unless it (or an
+    /// earlier source) already holds the same event (same id, or same start and title), and the ones the user
+    /// declined are left out.
+    nonisolated static func askCalendar(eventKit: [QualifyingMeeting], google: [CoreScheduleEvent] = [], synced: [QualifyingMeeting] = [], connected: Bool, now: Date, connectHint: String) -> CoreAskCalendar {
         let from = now.addingTimeInterval(-15 * 60), until = CalendarService.weekWindow(now: now).upperBound
-        func slot(_ m: QualifyingMeeting) -> String { "\(Int(m.startDate.timeIntervalSince1970))#\(m.title.lowercased())" }
-        let ids = Set(eventKit.map(\.id)), slots = Set(eventKit.map(slot))
-        let extra = others.filter { $0.selfResponse != .declined && !ids.contains($0.id) && !slots.contains(slot($0)) }
-        return CoreAskCalendar.make(
-            meetings: (eventKit + extra).filter { $0.endDate > from && $0.startDate < until }.sorted { $0.startDate < $1.startDate },
-            connected: connected, meetingsOnly: meetingsOnly, from: from, until: until, connectHint: connectHint
-        )
+        func ms(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+        func slot(_ e: CoreAskCalendar.Event) -> String { "\(e.startUnixMs / 1000)#\(e.title.lowercased())" }
+        var events = eventKit.map(CoreAskCalendar.Event.init)
+        var ids = Set(events.map(\.id)), slots = Set(events.map(slot))
+        func add(_ e: CoreAskCalendar.Event) {
+            guard !ids.contains(e.id), !slots.contains(slot(e)) else { return }
+            ids.insert(e.id); slots.insert(slot(e)); events.append(e)
+        }
+        for e in google where e.selfResponse != .declined { add(CoreAskCalendar.Event(google: e)) }
+        for m in synced where m.selfResponse != .declined { add(CoreAskCalendar.Event(m)) }
+        let inWindow = events.filter { $0.endUnixMs > ms(from) && $0.startUnixMs < ms(until) }.sorted { $0.startUnixMs < $1.startUnixMs }
+        return CoreAskCalendar.make(events: inWindow, connected: connected, meetingsOnly: !synced.isEmpty, from: from, until: until, connectHint: connectHint)
     }
 
     /// Calendar events other devices sent through sync (this Mac's own rows, removed ones and
@@ -1261,7 +1259,12 @@ final class AppState: ObservableObject {
                 do { try await Task.sleep(for: .seconds(10 * 60)) } catch { break }
             }
         }
+        #if DEBUG
+        // A proof run (ProofMode, DEBUG only) checks for no update: a staged one would add a banner to every picture.
+        if !ProofMode.isActive { updateChecker.start() }
+        #else
         updateChecker.start()
+        #endif
         if recordingGate.allowsSync { settingsSyncCoordinator.observeSyncState() }
         let clickHandler = NotificationClickHandler(
             open: { [weak self] link in self?.open(link, activateIfUnresolved: true) },

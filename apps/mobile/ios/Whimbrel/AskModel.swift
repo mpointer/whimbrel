@@ -236,6 +236,64 @@ final class AskModel: ObservableObject {
     }
 }
 
+/// The calendar a phone's Ask carries, so core answers "what meetings do I have tomorrow?" from it (the
+/// `calendar` object of the routing JSON, core/api routing `parse_calendar`). The phone has no calendar of
+/// its own: it holds the meetings its computers synced (about 48 hours ahead), so the list covers today and
+/// tomorrow, is meetings only (an appointment with nobody else on it may be missing) and is empty, with no
+/// calendar connected, until a computer syncs one. Read on the store queue when the question is prepared.
+enum PhoneAskCalendar {
+    /// A synced meeting has no end: it runs this long (core's `SYNCED_MEETING_DEFAULT_LEN_MS`).
+    static let assumedLengthMs: Int64 = 30 * 60 * 1000
+    static let eventLimit = 200
+
+    /// The covered stretch: the start of today to the end of tomorrow, in local time.
+    static func window(now: Date, calendar: Calendar) -> (from: Int64, until: Int64) {
+        func ms(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+        let start = calendar.startOfDay(for: now)
+        let end = calendar.date(byAdding: .day, value: 2, to: start) ?? start.addingTimeInterval(2 * 86_400)
+        return (ms(start), ms(end))
+    }
+
+    /// The calendar object. `hasCalendarData` is whether the replica holds any calendar event at all; without
+    /// one the answer says no calendar is connected.
+    static func object(events: [PhoneCalendarEvent], hasCalendarData: Bool, now: Date, calendar: Calendar, connectHint: String) -> [String: Any] {
+        let (from, until) = window(now: now, calendar: calendar)
+        // Core lists an event with the same start and title once; the store leaves out the rows a computer removed.
+        let listed = events.filter { $0.startUnixMs >= from && $0.startUnixMs < until }
+        return [
+            "connected": hasCalendarData || !listed.isEmpty,
+            "from_unix_ms": from,
+            "until_unix_ms": until,
+            "meetings_only": true,
+            "connect_hint": connectHint,
+            "events": listed.map { e -> [String: Any] in
+                [
+                    "id": e.externalId, "title": e.title, "start_unix_ms": e.startUnixMs, "end_unix_ms": e.startUnixMs + assumedLengthMs,
+                    "all_day": false, "attendees": e.attendees, "source": e.source,
+                ]
+            },
+        ]
+    }
+
+    /// The calendar read from the replica.
+    static func object(store: PhoneReadStore, now: Date = Date(), calendar: Calendar = .current) -> [String: Any] {
+        let (from, until) = window(now: now, calendar: calendar)
+        let events = store.upcomingEvents(fromUnixMs: from, untilUnixMs: until, limit: eventLimit)
+        let any = !events.isEmpty || !store.upcomingEvents(fromUnixMs: 0, untilUnixMs: Int64.max, limit: 1).isEmpty
+        let hint = String(localized: "Connect a calendar in Whimbrel on your computer. It shows up here after the next sync.")
+        return object(events: events, hasCalendarData: any, now: now, calendar: calendar, connectHint: hint)
+    }
+
+    /// `routingJSON` with the calendar added (unchanged when it is not a JSON object or already has one).
+    static func routing(_ routingJSON: String, adding calendar: [String: Any]) -> String {
+        guard var object = (try? JSONSerialization.jsonObject(with: Data(routingJSON.utf8))) as? [String: Any], object["calendar"] == nil else { return routingJSON }
+        object["calendar"] = calendar
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else { return routingJSON }
+        return json
+    }
+}
+
 /// The real backend: store calls through `SyncModel.read` (the store queue), streaming
 /// through the shared `InferenceStreamClient` on its own task, off the store queue and main.
 final class PhoneAskBackend: AskBackend, @unchecked Sendable {

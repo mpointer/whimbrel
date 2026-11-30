@@ -39,6 +39,10 @@ zeroize = "1"
 base64 = "0.22"
 # Word folding for client-name matching and word fingerprints (words.rs), shared with llm::guard.
 icu_normalizer = { version = "2.2.0", default-features = false, features = ["compiled_data"] }
+# Compact Unigram vocabulary for the embedder's tokenizer (compact_tokenizer.rs); MIT OR Unlicense.
+fst = "0.4"
+# Read-only map of the embedding model's word-embedding matrix (mapped_bert.rs); MIT OR Apache-2.0.
+memmap2 = "0.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 candle-core = { version = "0.11", features = ["accelerate"] }

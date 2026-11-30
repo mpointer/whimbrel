@@ -58,28 +58,12 @@ final class AskRunner: ObservableObject {
 
     /// How one question is asked. The defaults are how Today, the conversation page and a meeting ask.
     struct Options {
-        /// With `sourced` (Find, whose button promised "on this Mac"): never reach a hosted model. The sourced
-        /// calls take it, the stream runs only on this computer, and no hosted sign-in is refreshed. Ignored
-        /// without `sourced`: no other caller asks held to this computer.
-        var requireLocal = false
-        /// Find: ask through the sourced core calls (`prepareAskSourced`, `askQuestionSourced`,
-        /// `finalizeAskSourced`) bounded by `filter`, so the exchange carries core's numbered sources
-        /// (`AskExchange.sourced`). The stream's end follows `WAskStreamEnd` (no answer again on this Mac; an
-        /// empty failure goes to the blocking call, still under `requireLocal`). Everything scope only.
+        /// A kept Find conversation: ask through the sourced core calls (`prepareAskSourced`,
+        /// `askQuestionSourced`, `finalizeAskSourced`) bounded by `filter`, so the exchange carries core's numbered
+        /// sources (`AskExchange.sourced`). The stream's end follows `WAskStreamEnd` (an empty failure goes to the
+        /// blocking call). Every question asks on the account's route.
         var sourced = false
         var filter: CoreFindFilter?
-        /// The route the caller worked out (Find's picker and its route preview); nil asks on the account's.
-        /// The caller has refreshed a hosted sign-in for it already.
-        var route: Route?
-    }
-
-    /// A route decided by the caller.
-    struct Route {
-        let config: CoreRoutingConfig
-        let stream: AskStreamRoute?
-        /// The model the answer is asked of (and named by).
-        let model: String
-        let ollamaModel: String
     }
 
     /// Where a question in flight is, for the waiting lines (sourced asks only fill in more than `streaming`).
@@ -249,18 +233,9 @@ final class AskRunner: ObservableObject {
         cited.compactMap { c in CoreContextItemRef.Kind(rawValue: c.kind).map { CoreContextItemRef(kind: $0, id: c.id) } }
     }
 
-    /// What an ask held to this computer says when no local model is set up to answer it (`WAskLocalFailure`). Not core's
-    /// "Couldn't reach the AI provider", which would be false and invite a retry.
-    nonisolated static var localOnlyFailure: String {
-        String(localized: "Not sent: this question was to be answered on this Mac, and no model on this Mac could answer it. Set one up in Settings → AI Providers.",
-               comment: "Shown when a question that was to stay on this Mac (the Ask button said so, or the caller requires it) could not be answered by any model on this Mac. Nothing went to a hosted model.")
-    }
-
-    /// A sourced ask's failure words: Find's (`FindAdapter.failureText`), except that a provider failure of an ask
-    /// held to this computer with no local model set up says no model here could answer.
-    nonisolated static func sourcedFailureText(_ error: CoreLLMError, requireLocal: Bool, localModelAvailable: Bool) -> String {
-        WAskLocalFailure.saysNoLocalModel(requireLocal: requireLocal, isProviderFailure: error == .providerFailure, localModelAvailable: localModelAvailable)
-            ? localOnlyFailure : FindAdapter.failureText(error)
+    /// A sourced ask's failure words: Find's (`FindAdapter.failureText`).
+    nonisolated static func sourcedFailureText(_ error: CoreLLMError) -> String {
+        FindAdapter.failureText(error)
     }
 
     /// A sourced call returned nothing at all (a read of the store failed part way): Find's words for it.
@@ -287,11 +262,9 @@ final class AskRunner: ObservableObject {
         if gateToken == nil { gateToken = UserModelGate.shared.enter() }
         let turns = Self.history(history)
         askedHistory = history
-        // Whimbrel AI needs a live sync ID token: refresh it first when 5 minutes or less are left. Not for a call held
-        // to this computer (it sends nothing there), nor for a caller's own route (the caller refreshed it).
+        // Whimbrel AI needs a live sync ID token: refresh it first when 5 minutes or less are left.
         let syncState = appState.syncState
-        if !options.requireLocal, options.route == nil,
-           appState.routing.defaultSelection().provider == .whimbrel, syncState.whimbrelCredentialsNeedRefresh {
+        if appState.routing.defaultSelection().provider == .whimbrel, syncState.whimbrelCredentialsNeedRefresh {
             Task { @MainActor [weak self] in
                 await syncState.refreshWhimbrelCredentials()
                 guard let self, self.token == token else { return }
@@ -320,19 +293,17 @@ final class AskRunner: ObservableObject {
 
     private func start(_ query: String, history: [CoreChatTurn], token: UUID, options: Options) {
         // The hotkey panel's route (the default provider; the local model in local-only mode), so the
-        // privacy-relevant routing lives in one place. A caller's own route (Find's picker) replaces it, and the
-        // account's is then not worked out at all (that reads the Keychain on this thread).
-        let window = options.route == nil ? appState.windowAskRouting() : nil
+        // privacy-relevant routing lives in one place.
+        let window = appState.windowAskRouting()
         let defaults = appState.routing.defaultSelection()
-        var routing = options.route?.config ?? window?.config ?? appState.routing.routingConfig(
-            preferredProvider: defaults.provider, preferredModel: defaults.provider == .ollama ? defaults.ollamaModel : defaults.hostedModel)
+        var routing = window.config
         // A schedule question ("what do I have tomorrow?") is answered from the calendar Today already holds:
-        // every Ask carries it (main Ask, the Today box, a conversation, Find), read from memory, not fetched.
+        // every Ask carries it (main Ask, the Today box, a conversation), read from memory, not fetched.
         // Core uses it only when the question is about the schedule, and not for a meeting's own Ask.
         routing.calendar = appState.askCalendarSnapshot()
-        let route = options.route.map(\.stream) ?? window?.stream
-        let model = options.route?.model ?? routing.preferredModel
-        let ollamaModel = options.route?.ollamaModel ?? defaults.ollamaModel
+        let route = window.stream
+        let model = routing.preferredModel
+        let ollamaModel = defaults.ollamaModel
         let request = Request(query: query, history: history, routing: routing, model: model,
                               ollamaModel: ollamaModel, route: route, options: options)
         if options.sourced { return startSourced(request, token: token) }
@@ -607,16 +578,15 @@ final class AskRunner: ObservableObject {
     /// which keeps an excluded client's question on this Mac or refuses it.
     private func startSourced(_ request: Request, token: UUID) {
         guard let store = appState.coreStore else { return end(.failed(AskShared.storeUnavailableMessage)) }
-        let requireLocal = request.options.requireLocal
         let streams = WAskStreamEnd.mayStream(
-            promisesLocal: requireLocal, streamIsOnDevice: Self.streamIsOnDevice(request.route, model: request.model),
+            promisesLocal: false, streamIsOnDevice: Self.streamIsOnDevice(request.route, model: request.model),
             hasStreamRoute: request.route != nil)
         guard streams, let route = request.route else { return answerSourcedBlocking(request, token: token) }
         progress.canStop = true
         let filter = request.options.filter
         CoreMemoryStore.accessQueue.async { [weak self] in
             let prepared = store.prepareAskSourced(
-                request.query, contextLimit: 5, history: request.history, routing: request.routing, filter: filter, requireLocal: requireLocal)
+                request.query, contextLimit: 5, history: request.history, routing: request.routing, filter: filter, requireLocal: false)
             DispatchQueue.main.async { [weak self] in
                 // Whatever happened meanwhile, a prepared ask is finalized or discarded: never left behind.
                 guard let self, self.token == token else {
@@ -630,7 +600,7 @@ final class AskRunner: ObservableObject {
                 case .failure(let error) where error.fallsBackToGovernedAsk(alreadyFellBack: false):
                     self.answerSourcedBlocking(request, token: token)
                 case .failure(let error):
-                    self.failSourced(error, requireLocal: requireLocal)
+                    self.failSourced(error)
                 case .success(let data):
                     self.progress = Progress(streaming: true, canStop: false, modelConfirmed: true)
                     self.stage = .streaming
@@ -661,7 +631,7 @@ final class AskRunner: ObservableObject {
         self.run = nil
         let decision = WAskStreamEnd.decide(
             phase: kind, hadOutput: !streaming.streamedText.isEmpty, isWhimbrelAI402: is402,
-            exclusionUnreadable: streaming.exclusionRefusal == .unreadable, requireLocal: run.request.options.requireLocal)
+            exclusionUnreadable: streaming.exclusionRefusal == .unreadable, requireLocal: false)
         switch decision {
         case .finalize:
             // Answered: from here Stop is off and the answer is finished and kept.
@@ -675,12 +645,12 @@ final class AskRunner: ObservableObject {
         case .failWith(let failure):
             discard(run.prepareId)
             switch failure {
-            case .creditExhausted: failSourced(.providerFailureBecause(.creditExhausted), requireLocal: run.request.options.requireLocal)
-            case .exclusionUnreadable: failSourced(.providerFailureBecause(.exclusionUnreadable), requireLocal: run.request.options.requireLocal)
-            case .providerFailure: failSourced(.providerFailure, requireLocal: run.request.options.requireLocal)
+            case .creditExhausted: failSourced(.providerFailureBecause(.creditExhausted))
+            case .exclusionUnreadable: failSourced(.providerFailureBecause(.exclusionUnreadable))
+            case .providerFailure: failSourced(.providerFailure)
             }
         case .fallBackToBlocking:
-            // Nothing was emitted: the blocking call, under the same `requireLocal`.
+            // Nothing was emitted: the blocking call.
             discard(run.prepareId)
             partial = ""
             answerSourcedBlocking(run.request, token: run.token)
@@ -725,7 +695,6 @@ final class AskRunner: ObservableObject {
             self.progress.waitingForLane = true
         }
         let filter = request.options.filter
-        let requireLocal = request.options.requireLocal
         CoreMemoryStore.slowLaneQueue.async { [weak self] in
             laneStart.set()
             DispatchQueue.main.async { [weak self] in
@@ -739,14 +708,14 @@ final class AskRunner: ObservableObject {
             }
             let outcome = store.askQuestionSourced(
                 request.query, model: request.ollamaModel, contextLimit: 5, history: request.history, routing: request.routing,
-                filter: filter, requireLocal: requireLocal)
+                filter: filter, requireLocal: false)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.token == token else { return }
                 // A bare NULL from the core: the call could not be made, or a read of the store failed part way.
                 guard let outcome else { return self.end(.failed(Self.databaseDidNotAnswer)) }
                 switch outcome {
                 case .failure(let error):
-                    self.failSourced(error, requireLocal: requireLocal)
+                    self.failSourced(error)
                 case .success(let answer):
                     self.end(.done(AskExchange(
                         query: request.query, answer: answer.text, citations: Self.refs(answer.citedSources),
@@ -761,11 +730,9 @@ final class AskRunner: ObservableObject {
         }
     }
 
-    private func failSourced(_ error: CoreLLMError, requireLocal: Bool) {
+    private func failSourced(_ error: CoreLLMError) {
         lastError = error
-        // A model here that failed keeps the failure's words; only none set up says no model here could answer.
-        let localModelAvailable = !appState.routing.ollamaModels.filter { !isOllamaCloudModel($0) }.isEmpty || LocalModel.isInstalled
-        end(.failed(Self.sourcedFailureText(error, requireLocal: requireLocal, localModelAvailable: localModelAvailable)))
+        end(.failed(Self.sourcedFailureText(error)))
     }
 
     // MARK: Endings
@@ -831,7 +798,7 @@ enum ConversationTitleJob {
         case hosted(provider: RoutingSettings.Provider, model: String)
     }
 
-    /// The title plan. `keepLocal` (the conversation was asked with `requireLocal`, made on this computer, or kept
+    /// The title plan. `keepLocal` (the conversation was promised or made on this computer, or kept
     /// local for an excluded client) keeps it to a model on this computer and skips it when there is none
     /// (`WAskTitleRoute`); neither reads a credential. Otherwise the default route, as before. Reads no Keychain.
     @MainActor

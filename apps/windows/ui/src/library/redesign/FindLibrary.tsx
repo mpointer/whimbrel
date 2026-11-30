@@ -13,7 +13,7 @@ import { useHeader } from "./findStore";
 
 type View = "find" | "recent" | "episodes" | "digest";
 
-export function FindLibrary({ onOpenSettings }: { onOpenSettings?: () => void }) {
+export function FindLibrary() {
   const [view, setView] = useState<View>("find");
   const [selected, setSelected] = useState<(Selection & { from: string | null }) | null>(null);
   // Bumped when a detail is closed: Recent and Episodes are read again, since the detail can change what they list (hide an app, delete).
@@ -73,7 +73,7 @@ export function FindLibrary({ onOpenSettings }: { onOpenSettings?: () => void })
             onChange={choose}
           />
         </div>
-        <FindPage hidden={view !== "find" || !!selected} onOpen={open} onOpenSettings={onOpenSettings} />
+        <FindPage hidden={view !== "find" || !!selected} onOpen={open} />
         {view === "recent" ? <RecentView key={`recent-${round}`} onOpen={open} /> : null}
         {view === "episodes" ? <EpisodesView key={`episodes-${round}`} onOpen={open} /> : null}
         {view === "digest" ? <DigestPanel /> : null}

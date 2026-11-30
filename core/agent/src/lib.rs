@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 pub enum WriteActionKind {
     CreateCalendarEvent,
     SendEmail,
+    /// A Gmail draft a custom routine proposes: saved to Drafts after approval, never sent.
+    CreateGmailDraft,
 }
 
 /// The exact payload `pending_action_json` holds — a single `serde(tag = "kind")`
@@ -37,6 +39,12 @@ pub enum WriteActionPayload {
         end_unix_ms: i64,
     },
     SendEmail {
+        to: String,
+        subject: String,
+        body: String,
+    },
+    /// Saved to the account's Drafts folder once approved; never sent.
+    CreateGmailDraft {
         to: String,
         subject: String,
         body: String,
@@ -80,6 +88,19 @@ impl PendingWriteAction {
             kind: WriteActionKind::SendEmail,
             payload_json: serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string()),
             description: format!("Wants to email \"{subject}\" to {to}."),
+        }
+    }
+
+    pub fn create_gmail_draft(to: &str, subject: &str, body: &str) -> Self {
+        let payload = WriteActionPayload::CreateGmailDraft {
+            to: to.to_string(),
+            subject: subject.to_string(),
+            body: body.to_string(),
+        };
+        PendingWriteAction {
+            kind: WriteActionKind::CreateGmailDraft,
+            payload_json: serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string()),
+            description: format!("Wants to save a Gmail draft \"{subject}\" to {to}. It will not be sent."),
         }
     }
 }

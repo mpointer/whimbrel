@@ -1,9 +1,7 @@
-// The conversation on the Find page, as pure steps: one turn and how the shell's events change it, a saved conversation as turns, and
-// what a question sent while another is answering does. (docs/ui-redesign/screens/ask.md)
+// One question and its answer, as pure steps: one turn and how the shell's events change it, and a saved conversation as turns. (docs/ui-redesign/screens/ask.md)
 
 import { applyEvent, newTurn, type Turn } from "../../chat/chatModel";
 import type { ChatEvent, ContextEntry, FindFilterInput, NumberedSourceView, SourcedConversationView, SourcedExchangeView } from "../../generated/types";
-import { filterKey } from "./findModel";
 
 /** One question and its answer on this page: the old turn, plus the numbered list the model was given and which numbers it cited. */
 export interface SourcedTurn extends Turn {
@@ -70,34 +68,3 @@ function savedExchange(e: SourcedExchangeView): SourcedTurn {
 
 /** A saved conversation as turns. */
 export const turnsOf = (c: SourcedConversationView): SourcedTurn[] => c.exchanges.map(savedExchange);
-
-// --- a question that arrives while another is answering ---------------------------------------------------
-
-export interface QueuedAsk {
-  query: string;
-  filter: FindFilterInput;
-  /** The route preview's word when the button was pressed: the answer must stay on this PC. */
-  requireLocal: boolean;
-  /** The field the words came from, so they go back there if the question is never asked. */
-  from: AskField;
-}
-
-/** The two fields a question is typed in: the header's, and the follow-up field under the answers. */
-export type AskField = "header" | "follow";
-
-/** What to do with a question: start it now, let it wait its turn (one waits), or refuse it because one already waits. A refused
- *  question is not taken: its words stay in their field and the page says why. Nothing is replaced and nothing is dropped. */
-export function placeAsk(busy: boolean, queued: QueuedAsk | null, next: QueuedAsk): { start: QueuedAsk | null; queued: QueuedAsk | null; refused: boolean } {
-  if (!busy) return { start: next, queued, refused: false };
-  if (queued) return { start: null, queued, refused: true };
-  return { start: null, queued: next, refused: false };
-}
-
-// --- filters and conversations ---------------------------------------------------------------------------
-
-/** Whether a question under `filter` may carry the conversation so far. An answer made under one set of filters is never fed into a
- *  question under another, so a conversation asked under other filters (or whose filters are not known: one reopened from the list)
- *  starts again. */
-export function continuesConversation(conversationFilter: string | null, filter: FindFilterInput): boolean {
-  return conversationFilter !== null && conversationFilter === filterKey(filter);
-}

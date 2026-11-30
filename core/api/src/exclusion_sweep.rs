@@ -1829,7 +1829,20 @@ fn routines_never_send_excluded_text() {
     routines::run_daily_brief(&fx.s, chain[0].client.as_ref(), &filter, now - 86_400_000, now, &[], now, "", "").unwrap();
     routines::run_eod_recap(&fx.s, chain[0].client.as_ref(), &filter, now - 86_400_000, now, now, false, None, "", "").unwrap();
     routines::run_weekly_digest(&fx.s, chain[0].client.as_ref(), &filter, now - 7 * 86_400_000, now, now, false, None, "").unwrap();
-    assert_eq!(log.count(), 3);
+    // A custom routine reading meetings and transcripts.
+    let custom = memory::custom_routine::CustomRoutine {
+        uid: "u".into(),
+        instructions: "What happened?".into(),
+        cadence: memory::custom_routine::CustomCadence::Daily,
+        sources: memory::custom_routine::CustomSource::ALL.to_vec(),
+        window: Default::default(),
+        notify: true,
+        propose_gmail_draft: false,
+        updated_at_unix_ms: 0,
+    };
+    let input = routines::CustomRunInput { custom: &custom, window_start_unix_ms: now - 86_400_000, window_end_unix_ms: now, events: &[], meeting_id: None, extra_instructions: "" };
+    routines::run_custom_with(&fx.s, chain[0].client.as_ref(), &filter, &input, now, "", true, llm::recap_context::RECAP_MAX_BUDGET_TOKENS).unwrap();
+    assert_eq!(log.count(), 4);
     assert_clean(&log);
     // An all-local chain may use everything.
     assert!(!crate::exclusion::filter_for_chain(&fx.s, &[local(&Log::default(), "")]).is_active());
@@ -3115,13 +3128,12 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     ("core/api/src/live_question.rs", "build_chain_for(", 1, "live_question_never_sends_excluded_text"),
     // Day-level callers.
     ("core/api/src/digest.rs", "build_chain_for(", 1, "digest_never_sends_excluded_text"),
-    ("core/api/src/digest.rs", "gather_and_assemble_context_for_window(", 1, "digest_never_sends_excluded_text"),
+    ("core/api/src/digest.rs", "gather_recap_context(", 1, "digest_never_sends_excluded_text"),
     ("core/api/src/routine_runs.rs", "build_chain_for_routine(", 1, "routines_never_send_excluded_text"),
     ("core/api/src/routine_runs.rs", "routines::run_daily_brief_with(", 1, "routines_never_send_excluded_text"),
     ("core/api/src/routine_runs.rs", "routines::run_eod_recap_with(", 1, "routines_never_send_excluded_text"),
     ("core/api/src/routine_runs.rs", "routines::run_weekly_digest_with(", 1, "routines_never_send_excluded_text"),
-    ("core/routines/src/lib.rs", "gather_and_assemble_context_for_window(", 1, "routines_never_send_excluded_text"),
-    ("core/routines/src/lib.rs", "gather_recap_context(", 2, "routines_never_send_excluded_text"),
+    ("core/routines/src/lib.rs", "gather_recap_context(", 4, "routines_never_send_excluded_text"),
     ("core/api/src/profile_suggest.rs", "build_chain_for(", 1, "profile_suggest_never_sends_excluded_text"),
     // Meetings.
     ("core/api/src/summary.rs", "build_chain_for(", 1, "summary_never_sends_excluded_text"),
@@ -3382,6 +3394,7 @@ const HOSTED_ENTRY_POINTS: &[(&str, &str, &str, &str)] = &[
     // Day-level callers.
     ("digest.rs", "daily_digest", "digest_never_sends_excluded_text", "daily_digest_with"),
     ("routine_runs.rs", "tick", "the_routine_tick_never_sends_or_stores_excluded_material", "crate::routine_runs::tick"),
+    ("routine_runs.rs", "run_now", "a_custom_routine_never_sends_excluded_material_from_any_source", "crate::routine_runs::run_now"),
     ("routine_runs.rs", "tick_cloud", "a_substituted_transport_stays_behind_the_exclusion_gate", "tick_cloud_with_transport"),
     ("routine_runs.rs", "tick_cloud_with_transport", "a_substituted_transport_stays_behind_the_exclusion_gate", "tick_cloud_with_transport"),
     ("profile_suggest.rs", "run", "profile_suggest_never_sends_excluded_text", "run_with_prompts"),
@@ -3992,4 +4005,110 @@ fn a_follow_up_on_an_answer_stamped_before_the_upgrade_goes_local() {
     assert_eq!((h2.count(), l2.count()), (1, 0), "a follow-up on the new answer goes hosted");
     follow_up().unwrap();
     assert_eq!((h.count(), l.count()), (2, 2), "the old answer is read by the current fingerprints too");
+}
+
+/// Custom routines: whatever the person checks, a hosted chain never receives an excluded client's
+/// material from any of the six sources (meetings, transcripts, calendar, routine results, captured
+/// notes, Gmail), through the scheduler's own tick, and the stored run carries none of it. Control:
+/// the other material of each source does go.
+#[test]
+fn a_custom_routine_never_sends_excluded_material_from_any_source() {
+    let fx = fixture(true);
+    let now = crate::util::now_unix_ms();
+    // Screen: an episode over a capture whose URL names the client, and one that does not.
+    let capture = |ts: i64, url: Option<&str>, text: &str| {
+        fx.s.insert_capture_item(&memory::NewCaptureItem {
+            device_id: "d".into(),
+            ts_unix_ms: ts,
+            app_bundle_id: "com.browser".into(),
+            window_title: "Deck".into(),
+            url: url.map(str::to_string),
+            text: text.into(),
+            hash: ts,
+            source: "ax".into(),
+        })
+        .unwrap();
+        fx.c.query_row("SELECT id FROM items WHERE kind = 'capture' AND ts_unix_ms = ?1", [ts], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    let episode = |first: i64, last: i64, summary: &str| {
+        fx.c.execute(
+            "INSERT INTO episodes (device_id, app_bundle_id, window_title, start_ts_unix_ms, end_ts_unix_ms, start_item_id, end_item_id, item_count, summary, status, created_at_unix_ms, updated_at_unix_ms) \
+             VALUES ('d', 'com.browser', 'Deck', ?3, ?3, ?1, ?2, 2, ?4, 'summarized', ?3, ?3)",
+            rusqlite::params![first, last, now - 60_000, summary],
+        )
+        .unwrap();
+    };
+    let a = capture(now - 120_000, Some("https://acme.sharepoint.example/q3"), "Q3 pricing deck");
+    let b = capture(now - 119_000, None, "Drafting a reply");
+    episode(a, b, &format!("Reviewed the {CANARY} pricing deck; drafted a reply."));
+    let c = capture(now - 100_000, None, "Lunch menu");
+    let d = capture(now - 99_000, None, "Ordering");
+    episode(c, d, "Ordered the giraffe lunch.");
+    // Gmail: a waiting thread about the client, and one that is not.
+    for (ext, subject, summary) in [("t1", "Acme contract", format!("Acme sent the {CANARY} contract.")), ("t2", "Invoice", "The okapi invoice is due.".to_string())] {
+        fx.c.execute(
+            "INSERT INTO threads (source, external_thread_id, account_email, subject, message_count, last_activity_ts_unix_ms, last_message_from, summary, status, summarize_status, created_at_unix_ms, updated_at_unix_ms) \
+             VALUES ('gmail', ?1, 'me@example.com', ?2, 1, ?3, 'x@example.com', ?4, 'waiting_on_me', 'done', 0, 0)",
+            rusqlite::params![ext, subject, now - 30 * 60_000, summary],
+        )
+        .unwrap();
+    }
+    // Calendar: the client's event, by title and by attendee, and one that is not.
+    fx.s.upsert_calendar_event_items(&[
+        memory::NewCalendarEventItem { device_id: "d".into(), source: "apple_calendar".into(), external_id: "e1#1".into(), ts_unix_ms: now + 3_600_000, title: "Acme kickoff".into(), actors: vec![] },
+        memory::NewCalendarEventItem { device_id: "d".into(), source: "apple_calendar".into(), external_id: "e2#1".into(), ts_unix_ms: now + 3_700_000, title: "Quarterly sync, part two".into(), actors: vec!["Bob <bob@example.com>".into()] },
+        memory::NewCalendarEventItem { device_id: "d".into(), source: "apple_calendar".into(), external_id: "e3#1".into(), ts_unix_ms: now + 3_800_000, title: "Dentist".into(), actors: vec![] },
+    ])
+    .unwrap();
+    // A routine result built from nothing recorded: never clean while a client is excluded.
+    fx.s.seed_builtin_routines().unwrap();
+    for r in fx.s.list_routines().unwrap() {
+        fx.s.set_routine_enabled(r.id, false).unwrap();
+    }
+    let focus = fx.s.list_routines().unwrap().into_iter().find(|r| r.template == memory::RoutineTemplate::FocusTime).unwrap();
+    fx.s.insert_routine_run(&memory::NewRoutineRun { routine_id: focus.id, ran_at_unix_ms: now - 50_000, status: memory::RunStatus::Success, output_summary: format!("Booked the {CANARY} review."), output_json: "{}".into() }).unwrap();
+
+    let id = fx
+        .s
+        .insert_custom_routine(&memory::custom_routine::CustomRoutineInput {
+            name: "Everything".into(),
+            instructions: "Tell me what matters.".into(),
+            cadence: memory::custom_routine::CustomCadence::Daily,
+            schedule_hhmm: "00:00".into(),
+            sources: Some(memory::custom_routine::CustomSource::ALL.to_vec()),
+            window: memory::custom_routine::CustomWindow::LastDay,
+            notify: true,
+            propose_gmail_draft: false,
+            enabled: true,
+        })
+        .unwrap();
+    let log = Log::default();
+    let recorder = log.clone();
+    crate::routine_runs::TEST_CHAIN.with(|c| *c.borrow_mut() = Some(Box::new(move |s: &memory::Store| vec![hosted(s, &recorder, r#"{"result": "Done."}"#)])));
+    let runs = crate::routine_runs::tick(&fx.s, now, "gemma4:12b", &RoutingConfig::default(), &[], false, None, true);
+    crate::routine_runs::TEST_CHAIN.with(|c| *c.borrow_mut() = None);
+    let runs = runs.unwrap();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].routine_id, id);
+    assert_eq!(log.count(), 1);
+    let prompt = &log.prompts()[0];
+    for control in [OTHER, "giraffe lunch", "okapi invoice", "Dentist", "Tell me what matters."] {
+        assert!(prompt.contains(control), "control {control} goes: {prompt}");
+    }
+    assert_clean(&log);
+    let stored = format!("{} {}", runs[0].output_summary, runs[0].output_json).to_lowercase();
+    assert!(!stored.contains("acme") && !stored.contains(CANARY), "{stored}");
+    let json: serde_json::Value = serde_json::from_str(&runs[0].output_json).unwrap();
+    assert_eq!(json["sources"].as_array().unwrap().len(), 6, "the run lists what it read");
+
+    // Run now goes through the same filter.
+    let log = Log::default();
+    let recorder = log.clone();
+    crate::routine_runs::TEST_CHAIN.with(|c| *c.borrow_mut() = Some(Box::new(move |s: &memory::Store| vec![hosted(s, &recorder, r#"{"result": "Again."}"#)])));
+    let again = crate::routine_runs::run_now(&fx.s, id, now + 1_000, "gemma4:12b", &RoutingConfig::default(), &[], false, None);
+    crate::routine_runs::TEST_CHAIN.with(|c| *c.borrow_mut() = None);
+    assert!(matches!(again.unwrap(), crate::routine_runs::RunNowOutcome::Ran(r) if r.len() == 1));
+    assert_eq!(log.count(), 1);
+    assert!(log.prompts()[0].contains(OTHER));
+    assert_clean(&log);
 }

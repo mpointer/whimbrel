@@ -124,6 +124,8 @@ struct Event {
     description: Option<String>,
     status: Option<String>,
     organizer: Option<Organizer>,
+    #[serde(rename = "eventType")]
+    event_type: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -139,6 +141,8 @@ struct Organizer {
 struct EventDateTime {
     #[serde(rename = "dateTime")]
     date_time: Option<String>,
+    /// An all-day event has a `date` (YYYY-MM-DD) and no `dateTime`.
+    date: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -197,15 +201,93 @@ fn qualify(event: &Event) -> Option<QualifyingMeeting> {
         organizer_email: event.organizer.as_ref().and_then(|o| o.email.clone()),
         organizer_name: event.organizer.as_ref().and_then(|o| o.display_name.clone()),
         self_is_organizer: event.organizer.as_ref().and_then(|o| o.is_self).unwrap_or(false),
-        self_response: event.attendees.iter().flatten().find(|a| a.is_self.unwrap_or(false)).and_then(|a| match a.response_status.as_deref()? {
-            // A status Google adds later must not fail the whole poll, so match on the string.
-            "accepted" => Some(SelfResponse::Accepted),
-            "tentative" => Some(SelfResponse::Tentative),
-            "needsAction" => Some(SelfResponse::NeedsAction),
-            "declined" => Some(SelfResponse::Declined),
-            _ => None,
-        }),
+        self_response: event.attendees.iter().flatten().find(|a| a.is_self.unwrap_or(false)).and_then(|a| self_response_of(a.response_status.as_deref()?)),
     })
+}
+
+/// One event on the user's Google calendar for Ask's schedule answers: every event, with or without a
+/// link or other people, all-day ones too. `qualify` still decides what may prompt for a recording;
+/// this list is only read to answer "what do I have tomorrow?".
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScheduleEvent {
+    pub id: String,
+    pub title: String,
+    pub start_unix_ms: i64,
+    pub end_unix_ms: i64,
+    pub all_day: bool,
+    /// The invitees other than the user.
+    pub attendees: Vec<String>,
+    pub link: String,
+    pub location: String,
+    /// The user's own RSVP, when they appear in the attendee list.
+    #[serde(default)]
+    pub self_response: Option<SelfResponse>,
+}
+
+/// Local midnight at the start of a Google all-day `date` ("2026-11-30").
+fn local_midnight_ms(date: &str) -> Option<i64> {
+    use chrono::TimeZone;
+    let d = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    chrono::Local.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).earliest().map(|t| t.timestamp_millis())
+}
+
+/// The schedule entry for a non-cancelled Google event; `None` for one with no readable start, and for
+/// the calendar's own bookkeeping events (working location), which are not on a person's schedule.
+fn schedule_event(event: &Event) -> Option<ScheduleEvent> {
+    if event.event_type.as_deref() == Some("workingLocation") {
+        return None;
+    }
+    let id = event.id.clone()?;
+    let (start, end, all_day) = {
+        let (s, e) = (event.start.as_ref()?, event.end.as_ref());
+        match s.date_time.as_deref() {
+            Some(dt) => {
+                let start = parse_rfc3339_ms(dt)?;
+                let end = e.and_then(|e| e.date_time.as_deref()).and_then(parse_rfc3339_ms).unwrap_or(start);
+                (start, end, false)
+            }
+            None => {
+                let start = local_midnight_ms(s.date.as_deref()?)?;
+                let end = e.and_then(|e| e.date.as_deref()).and_then(local_midnight_ms).unwrap_or(start);
+                (start, end, true)
+            }
+        }
+    };
+    let link = event
+        .hangout_link
+        .as_deref()
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
+        .or_else(|| detect_link(event.location.as_deref(), event.description.as_deref(), None).map(|l| l.url))
+        .unwrap_or_default();
+    Some(ScheduleEvent {
+        id,
+        title: event.summary.as_deref().filter(|s| !s.is_empty()).unwrap_or("Untitled event").to_string(),
+        start_unix_ms: start,
+        end_unix_ms: end,
+        all_day,
+        attendees: event
+            .attendees
+            .iter()
+            .flatten()
+            .filter(|a| !a.is_self.unwrap_or(false))
+            .filter_map(|a| a.display_name.clone().or_else(|| a.email.clone()))
+            .collect(),
+        link,
+        location: event.location.clone().unwrap_or_default(),
+        self_response: event.attendees.iter().flatten().find(|a| a.is_self.unwrap_or(false)).and_then(|a| self_response_of(a.response_status.as_deref()?)),
+    })
+}
+
+fn self_response_of(status: &str) -> Option<SelfResponse> {
+    // A status Google adds later must not fail the whole poll, so match on the string.
+    match status {
+        "accepted" => Some(SelfResponse::Accepted),
+        "tentative" => Some(SelfResponse::Tentative),
+        "needsAction" => Some(SelfResponse::NeedsAction),
+        "declined" => Some(SelfResponse::Declined),
+        _ => None,
+    }
 }
 
 /// Google returns RFC 3339 timestamps, sometimes with fractional seconds.
@@ -225,6 +307,12 @@ pub fn qualifying_meetings_from_list_events(json: &str) -> Vec<QualifyingMeeting
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 pub struct SyncResult {
     pub active_meetings: Vec<QualifyingMeeting>,
+    /// Every non-cancelled event of the result, meeting or not (Ask's schedule answers read these).
+    #[serde(default)]
+    pub schedule_events: Vec<ScheduleEvent>,
+    /// Raw ids of events that are no longer on the schedule: cancelled, or no longer an event we list.
+    #[serde(default)]
+    pub unscheduled_ids: Vec<String>,
     pub cancelled_external_ids: Vec<String>,
     /// Raw Google event ids of non-cancelled events that are no longer meetings for
     /// this user: `qualify` rejects them, or the user's own response is declined.
@@ -250,6 +338,12 @@ pub fn sync_result_from_json(json: &str) -> SyncResult {
     SyncResult {
         cancelled_external_ids: events.iter().filter(|e| is_cancelled(e)).filter_map(|e| e.id.clone()).collect(),
         active_meetings: events.iter().filter(|e| !is_cancelled(e)).filter_map(qualify).collect(),
+        schedule_events: events.iter().filter(|e| !is_cancelled(e)).filter_map(|e| schedule_event(e)).collect(),
+        unscheduled_ids: events
+            .iter()
+            .filter(|e| is_cancelled(e) || schedule_event(e).is_none())
+            .filter_map(|e| e.id.clone())
+            .collect(),
         dropped_event_ids: events
             .iter()
             .filter(|e| !is_cancelled(e))
@@ -303,6 +397,21 @@ pub fn apply_sync_result(existing: &[QualifyingMeeting], result: &SyncResult, no
     merged
 }
 
+/// `apply_sync_result` for the schedule list: events no longer on the schedule are removed, the result's
+/// events replace a same-id entry or are appended, and events already over are pruned.
+pub fn apply_schedule(existing: &[ScheduleEvent], result: &SyncResult, now_unix_ms: i64) -> Vec<ScheduleEvent> {
+    let gone: std::collections::HashSet<&str> = result.unscheduled_ids.iter().map(String::as_str).collect();
+    let mut merged: Vec<ScheduleEvent> = existing.iter().filter(|e| !gone.contains(e.id.as_str())).cloned().collect();
+    for event in &result.schedule_events {
+        match merged.iter_mut().find(|e| e.id == event.id) {
+            Some(slot) => *slot = event.clone(),
+            None => merged.push(event.clone()),
+        }
+    }
+    merged.retain(|e| e.end_unix_ms.max(e.start_unix_ms) > now_unix_ms);
+    merged
+}
+
 /// Phase 1: the `sync_events` call for `account_email`, carrying its stored sync
 /// token (or none for a full baseline).
 pub fn sync_request(store: &Store, account_email: &str) -> rusqlite::Result<ToolCall> {
@@ -319,6 +428,8 @@ pub struct ApplyOutcome {
     pub needs_full_resync: bool,
     /// The account's known meetings after folding the result in.
     pub meetings: Vec<QualifyingMeeting>,
+    /// The account's known events, meetings or not, for Ask's schedule answers.
+    pub schedule: Vec<ScheduleEvent>,
     pub cancelled_count: usize,
     /// Recording the result in the presence table failed, so the token was deliberately
     /// not saved: Google never re-reports a cancellation against a newer token. (The
@@ -341,14 +452,16 @@ pub fn apply(
     account_email: &str,
     result_json: &str,
     existing: &[QualifyingMeeting],
+    existing_schedule: &[ScheduleEvent],
     now_unix_ms: i64,
 ) -> rusqlite::Result<ApplyOutcome> {
     let result = sync_result_from_json(result_json);
     if result.needs_full_resync {
         store.clear_calendar_sync_token(account_email)?;
-        return Ok(ApplyOutcome { needs_full_resync: true, meetings: existing.to_vec(), cancelled_count: 0, deletion_failed: false, token_saved: false, marked: 0, unmarked: 0 });
+        return Ok(ApplyOutcome { needs_full_resync: true, meetings: existing.to_vec(), schedule: existing_schedule.to_vec(), cancelled_count: 0, deletion_failed: false, token_saved: false, marked: 0, unmarked: 0 });
     }
     let meetings = apply_sync_result(existing, &result, now_unix_ms);
+    let schedule = apply_schedule(existing_schedule, &result, now_unix_ms);
     // Decided before the token is saved below.
     let was_baseline = store.get_calendar_sync_token(account_email)?.is_none();
     let present: Vec<PresentEvent> = result
@@ -380,6 +493,7 @@ pub fn apply(
     Ok(ApplyOutcome {
         needs_full_resync: false,
         meetings,
+        schedule,
         cancelled_count: result.cancelled_external_ids.len(),
         deletion_failed,
         token_saved,
@@ -719,7 +833,7 @@ mod tests {
     }
 
     fn sync(active: Vec<QualifyingMeeting>, cancelled: &[&str]) -> SyncResult {
-        SyncResult { active_meetings: active, cancelled_external_ids: cancelled.iter().map(|s| s.to_string()).collect(), dropped_event_ids: vec![], next_sync_token: None, needs_full_resync: false }
+        SyncResult { active_meetings: active, cancelled_external_ids: cancelled.iter().map(|s| s.to_string()).collect(), dropped_event_ids: vec![], next_sync_token: None, needs_full_resync: false, ..Default::default() }
     }
 
     #[test]
@@ -859,18 +973,18 @@ mod tests {
     fn apply_marks_cancelled_events_instead_of_deleting() {
         let store = store_with_rows(&["evt-1", "evt-2"]);
         let baseline = result_json(&[event_json("evt-1", ""), event_json("evt-2", "")], Some("tok-0"));
-        let out = apply(&store, "a@x.com", &baseline, &[], 0).unwrap();
+        let out = apply(&store, "a@x.com", &baseline, &[], &[], 0).unwrap();
         assert!(!out.deletion_failed && out.token_saved);
         assert_eq!(shown(&store), [xid("evt-1"), xid("evt-2")]);
 
         let delta = result_json(&[r#"{"id": "evt-2", "status": "cancelled"}"#.into()], Some("tok-1"));
-        let out = apply(&store, "a@x.com", &delta, &[], 5).unwrap();
+        let out = apply(&store, "a@x.com", &delta, &[], &[], 5).unwrap();
         assert!(!out.deletion_failed && out.token_saved);
         assert_eq!((out.marked, out.unmarked), (1, 0));
         assert_eq!(shown(&store), [xid("evt-1")]);
         // Bringing it back un-hides it.
         let back = result_json(&[event_json("evt-2", "")], Some("tok-2"));
-        let out = apply(&store, "a@x.com", &back, &[], 6).unwrap();
+        let out = apply(&store, "a@x.com", &back, &[], &[], 6).unwrap();
         assert_eq!((out.marked, out.unmarked), (0, 1));
         assert_eq!(shown(&store).len(), 2);
     }
@@ -879,7 +993,7 @@ mod tests {
     fn apply_hides_a_moved_meetings_old_slot() {
         let store = store_with_rows(&["evt-1"]);
         let baseline = result_json(&[event_json("evt-1", "")], Some("tok-0"));
-        apply(&store, "a@x.com", &baseline, &[], 0).unwrap();
+        apply(&store, "a@x.com", &baseline, &[], &[], 0).unwrap();
         // The meeting moves an hour later: the delta reports the same id at a new start,
         // and this device has already stored a row for the new slot.
         let t2 = START_MS + 3_600_000;
@@ -887,7 +1001,7 @@ mod tests {
         store.upsert_calendar_event_items(&[calendar_event_item(&moved, "dev-1").unwrap().into()]).unwrap();
         let moved_json = r#"{"id": "evt-1", "summary": "evt-1", "start": {"dateTime": "2100-01-01T11:00:00Z"}, "end": {"dateTime": "2100-01-01T12:00:00Z"}, "hangoutLink": "https://meet.google.com/abc"}"#;
         let delta = result_json(&[moved_json.into()], Some("tok-1"));
-        let out = apply(&store, "a@x.com", &delta, &[], 5).unwrap();
+        let out = apply(&store, "a@x.com", &delta, &[], &[], 5).unwrap();
         assert!(!out.deletion_failed && out.token_saved);
         assert_eq!((out.marked, out.unmarked), (1, 0));
         let new_id = calendar_external_id("evt-1", t2);
@@ -898,7 +1012,7 @@ mod tests {
     fn reconnect_after_forget_restores_meetings() {
         let store = store_with_rows(&["evt-1", "evt-2"]);
         let seed = result_json(&[event_json("evt-1", ""), event_json("evt-2", "")], Some("tok-0"));
-        apply(&store, "a@x.com", &seed, &[], 0).unwrap();
+        apply(&store, "a@x.com", &seed, &[], &[], 0).unwrap();
         // Disconnect: the rows are hidden and the stored token goes with the account.
         let out = store.forget_calendar_account("google_calendar", "a@x.com", 5).unwrap();
         assert_eq!(out.marked, 2);
@@ -908,7 +1022,7 @@ mod tests {
         assert_eq!(sync_request(&store, "a@x.com").unwrap().args_json, "{}");
         // ... and its replace brings back everything still on the calendar.
         let again = result_json(&[event_json("evt-1", ""), event_json("evt-2", "")], Some("tok-1"));
-        let out = apply(&store, "a@x.com", &again, &[], 6).unwrap();
+        let out = apply(&store, "a@x.com", &again, &[], &[], 6).unwrap();
         assert_eq!((out.marked, out.unmarked), (0, 2));
         assert_eq!(shown(&store), [xid("evt-1"), xid("evt-2")]);
     }
@@ -919,9 +1033,9 @@ mod tests {
         // known meetings is empty. The first call is a delta folded onto nothing.
         let store = store_with_rows(&["evt-1", "evt-2", "evt-3"]);
         let seed = result_json(&[event_json("evt-1", ""), event_json("evt-2", ""), event_json("evt-3", "")], Some("stored"));
-        apply(&store, "a@x.com", &seed, &[], 0).unwrap();
+        apply(&store, "a@x.com", &seed, &[], &[], 0).unwrap();
         let delta = result_json(&[r#"{"id": "evt-3", "status": "cancelled"}"#.into(), event_json("evt-1", "")], Some("tok-1"));
-        let out = apply(&store, "a@x.com", &delta, &[], 5).unwrap();
+        let out = apply(&store, "a@x.com", &delta, &[], &[], 5).unwrap();
         assert_eq!((out.marked, out.unmarked), (1, 0));
         assert_eq!(shown(&store), [xid("evt-1"), xid("evt-2")]);
     }
@@ -930,12 +1044,12 @@ mod tests {
     fn baseline_without_token_does_not_replace() {
         let store = store_with_rows(&["evt-1", "evt-2"]);
         let seed = result_json(&[event_json("evt-1", ""), event_json("evt-2", "")], Some("tok-0"));
-        apply(&store, "a@x.com", &seed, &[], 0).unwrap();
+        apply(&store, "a@x.com", &seed, &[], &[], 0).unwrap();
         // Token lost; a response with no next token is not a complete baseline, so it
         // must not make evt-2 absent just because it was not listed.
         store.clear_calendar_sync_token("a@x.com").unwrap();
         let partial = result_json(&[event_json("evt-1", "")], None);
-        let out = apply(&store, "a@x.com", &partial, &[], 5).unwrap();
+        let out = apply(&store, "a@x.com", &partial, &[], &[], 5).unwrap();
         assert_eq!((out.marked, out.unmarked), (0, 0));
         assert_eq!(shown(&store).len(), 2);
     }
@@ -944,14 +1058,14 @@ mod tests {
     fn declined_or_unqualified_update_marks_row() {
         let store = store_with_rows(&["evt-1", "evt-2"]);
         let seed = result_json(&[event_json("evt-1", ""), event_json("evt-2", "")], Some("tok-0"));
-        apply(&store, "a@x.com", &seed, &[], 0).unwrap();
+        apply(&store, "a@x.com", &seed, &[], &[], 0).unwrap();
         let declined = event_json("evt-1", r#", "attendees": [{"email": "me@x.com", "self": true, "responseStatus": "declined"}]"#);
-        let out = apply(&store, "a@x.com", &result_json(&[declined], Some("tok-1")), &[], 5).unwrap();
+        let out = apply(&store, "a@x.com", &result_json(&[declined], Some("tok-1")), &[], &[], 5).unwrap();
         assert_eq!(out.marked, 1);
         assert_eq!(shown(&store), [xid("evt-2")]);
         // No longer a meeting (link and attendees removed).
         let bare = r#"{"id": "evt-2", "start": {"dateTime": "2100-01-01T10:00:00Z"}, "end": {"dateTime": "2100-01-01T11:00:00Z"}}"#;
-        let out = apply(&store, "a@x.com", &result_json(&[bare.into()], Some("tok-2")), &[], 6).unwrap();
+        let out = apply(&store, "a@x.com", &result_json(&[bare.into()], Some("tok-2")), &[], &[], 6).unwrap();
         assert_eq!(out.marked, 1);
         assert!(shown(&store).is_empty());
     }
@@ -960,11 +1074,11 @@ mod tests {
     fn baseline_replace_marks_meetings_gone_from_the_calendar() {
         let store = store_with_rows(&["evt-1", "evt-2"]);
         let seed = result_json(&[event_json("evt-1", ""), event_json("evt-2", "")], Some("tok-0"));
-        apply(&store, "a@x.com", &seed, &[], 0).unwrap();
+        apply(&store, "a@x.com", &seed, &[], &[], 0).unwrap();
         store.clear_calendar_sync_token("a@x.com").unwrap();
         // A fresh complete baseline lists only evt-1: evt-2 vanished while we were away.
         let baseline = result_json(&[event_json("evt-1", "")], Some("tok-1"));
-        let out = apply(&store, "a@x.com", &baseline, &[], 5).unwrap();
+        let out = apply(&store, "a@x.com", &baseline, &[], &[], 5).unwrap();
         assert_eq!((out.marked, out.unmarked), (1, 0));
         assert_eq!(shown(&store), [xid("evt-1")]);
     }
@@ -977,7 +1091,7 @@ mod tests {
             {"id": "evt-1", "summary": "Active", "start": {"dateTime": "2100-01-01T10:00:00Z"}, "end": {"dateTime": "2100-01-01T11:00:00Z"}, "hangoutLink": "https://meet.google.com/abc"},
             {"id": "evt-2", "status": "cancelled"}
         ], "nextSyncToken": "tok-1"}"#;
-        let out = apply(&store, "a@x.com", json, &[], 0).unwrap();
+        let out = apply(&store, "a@x.com", json, &[], &[], 0).unwrap();
         assert!(!out.needs_full_resync && !out.deletion_failed && out.token_saved);
         assert_eq!(out.cancelled_count, 1);
         assert_eq!(out.meetings.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["evt-1"]);
@@ -985,13 +1099,13 @@ mod tests {
         assert_eq!(serde_json::from_str::<serde_json::Value>(&req.args_json).unwrap()["sync_token"], "tok-1");
 
         // A resync response clears the token and keeps the known list.
-        let out = apply(&store, "a@x.com", r#"{"needsFullResync": true}"#, &out.meetings, 0).unwrap();
+        let out = apply(&store, "a@x.com", r#"{"needsFullResync": true}"#, &out.meetings, &out.schedule, 0).unwrap();
         assert!(out.needs_full_resync);
         assert_eq!(out.meetings.len(), 1);
         assert_eq!(sync_request(&store, "a@x.com").unwrap().args_json, "{}");
 
         // Malformed result: nothing changes, no token.
-        let out = apply(&store, "a@x.com", "not json", &out.meetings, 0).unwrap();
+        let out = apply(&store, "a@x.com", "not json", &out.meetings, &out.schedule, 0).unwrap();
         assert!(!out.needs_full_resync && !out.token_saved);
         assert_eq!(out.meetings.len(), 1);
     }
@@ -1121,5 +1235,41 @@ mod tests {
         let out: Vec<QualifyingMeeting> = serde_json::from_str(&synced_meetings_json(&store, "me", 0, 100_000, &local).unwrap()).unwrap();
         assert_eq!(out.len(), 1);
         assert!(synced_meetings_json(&store, "me", 0, 1, "not json").is_err());
+    }
+
+    #[test]
+    fn the_schedule_holds_every_event_not_only_meetings_and_marks_all_day_ones() {
+        let json = r#"{"items":[
+            {"id":"solo","summary":"Dentist","start":{"dateTime":"2026-11-30T09:00:00-05:00"},"end":{"dateTime":"2026-11-30T10:00:00-05:00"},"location":"12 Main St"},
+            {"id":"sync","summary":"Sync","start":{"dateTime":"2026-11-30T11:00:00-05:00"},"end":{"dateTime":"2026-11-30T11:30:00-05:00"},
+             "attendees":[{"email":"me@x.com","self":true,"responseStatus":"declined"},{"displayName":"Ann Lee","email":"ann@x.com"}]},
+            {"id":"hol","summary":"Holiday","start":{"date":"2026-12-01"},"end":{"date":"2026-12-02"}},
+            {"id":"wl","summary":"Home","eventType":"workingLocation","start":{"date":"2026-12-01"},"end":{"date":"2026-12-02"}},
+            {"id":"gone","status":"cancelled","summary":"Old","start":{"dateTime":"2026-11-30T12:00:00-05:00"},"end":{"dateTime":"2026-11-30T13:00:00-05:00"}},
+            {"id":"nostart","summary":"Broken"}
+        ],"nextSyncToken":"t"}"#;
+        let r = sync_result_from_json(json);
+        // Only `sync` is a meeting; the schedule also has the appointment and the all-day event.
+        assert_eq!(r.active_meetings.len(), 1);
+        let titles: Vec<_> = r.schedule_events.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["Dentist", "Sync", "Holiday"]);
+        assert_eq!(r.schedule_events[0].location, "12 Main St");
+        assert_eq!(r.schedule_events[1].attendees, ["Ann Lee"]);
+        assert_eq!(r.schedule_events[1].self_response, Some(SelfResponse::Declined));
+        let holiday = &r.schedule_events[2];
+        assert!(holiday.all_day && holiday.end_unix_ms - holiday.start_unix_ms >= 23 * 3_600_000);
+        for gone in ["wl", "gone", "nostart"] {
+            assert!(r.unscheduled_ids.iter().any(|i| i == gone) || gone == "nostart", "{gone}");
+        }
+    }
+
+    #[test]
+    fn apply_schedule_folds_a_delta_into_the_known_events() {
+        let ev = |id: &str, title: &str, end: i64| ScheduleEvent { id: id.into(), title: title.into(), start_unix_ms: end - 10, end_unix_ms: end, ..Default::default() };
+        let existing = vec![ev("a", "Old title", 100), ev("b", "Over", 5), ev("c", "Cancelled", 100)];
+        let result = SyncResult { schedule_events: vec![ev("a", "New title", 200), ev("d", "Added", 300)], unscheduled_ids: vec!["c".into()], ..Default::default() };
+        let out = apply_schedule(&existing, &result, 50);
+        let titles: Vec<_> = out.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["New title", "Added"]);
     }
 }

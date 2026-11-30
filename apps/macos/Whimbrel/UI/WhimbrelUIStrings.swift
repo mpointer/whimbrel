@@ -267,17 +267,12 @@ enum WhimbrelUIStrings {
         f.kindAutomationRun = String(localized: "Automation run", comment: "Kind of a search result: one run of an automation.")
         f.meetingAudio = String(localized: "Meeting audio", comment: "Where a transcript moment comes from, shown on its search result card in the place an app name takes on other cards.")
         f.resultCount = { v in String(localized: "Results: \(v)", comment: "Count at the right of the filter chips on Library's Find page. The placeholder is a number.") }
-        f.sourceCount = { v in String(localized: "\(v) sources found", comment: "Count at the right of the filter chips once an answer is shown, in singular and plural. The placeholder is the number of sources the answer used.") }
         f.moreMayExist = String(localized: "More may exist", comment: "Under the results when the search reached its limit of candidates.")
         f.orderName = String(localized: "Order", comment: "Spoken name of the switch that orders search results by day or by best match.")
         f.orderByDay = String(localized: "By day", comment: "Choice that groups search results by day, newest first.")
         f.orderBestFirst = String(localized: "Best matches first", comment: "Choice that lists search results with the best matches first, not grouped by day.")
-        f.askOnThisMac = String(localized: "Ask, on this Mac", comment: "Ask button when the answer is made on this Mac and nothing leaves it.")
-        f.askProvider = { v in String(localized: "Ask \(v)", comment: "Ask button when the answer is made by a hosted provider. The placeholder is the provider's name, for example Anthropic.") }
-        f.askHint = String(localized: "Enter searches. Ask writes an answer from what it finds.", comment: "Line under the Ask button on Library's Find page. Pressing Enter only searches this device; the Ask button sends the question to the model it names.")
         f.emptyTitle = String(localized: "Find anything you worked on", comment: "Title of Library's Find page before anything is typed.")
         f.emptyHelp = String(localized: "Type a few words or a question. Results come from this device: meetings, what was on screen, slides, email threads and episodes.", comment: "Help under the title of Library's Find page before anything is typed.")
-        f.startersName = String(localized: "Ideas to start with", comment: "Spoken name of the row of example questions on Library's Find page.")
         f.searching = String(localized: "Searching", comment: "Shown while Library's Find page looks for results.")
         f.noResultsTitle = String(localized: "Nothing found", comment: "Title when a search on Library's Find page has no results.")
         f.noResultsHelp = String(localized: "Nothing on this device matches those words. Try fewer words, or a different spelling.", comment: "Help when a search with no filters has no results.")
@@ -285,21 +280,6 @@ enum WhimbrelUIStrings {
         f.clearFilters = String(localized: "Clear filters", comment: "Button that turns every search filter off.")
         f.searchFailedTitle = String(localized: "The search did not finish", comment: "Title when Library's search failed.")
         f.noMeaningSearch = String(localized: "The search model is not installed, so results match your words only.", comment: "Notice on Library's Find page while the search model is missing: results match the typed words and not their meaning.")
-        f.answeredOnThisMac = String(localized: "Answered on this Mac.", comment: "Note under an answer that was made on this Mac.")
-        f.answeredByLocalModel = String(localized: "Answered by a local model.", comment: "Note under an answer opened from a saved conversation that was made by a model on this computer. Only the saved flag is known, so it does not say which computer.")
-        f.stoppedNote = String(localized: "Stopped. Your question is back in the field.", comment: "Note after the person stops an answer that was being written. The question returns to the search field.")
-        f.routeChanged = String(localized: "Nothing was sent. The answer would no longer come from where the Ask button said. The button now shows where it would come from. Check it, then ask again.", comment: "Shown on Library's Find page when a question was held back: the Ask button had named where the answer would come from, and a fresh look at the route showed otherwise.")
-        f.newConversationNote = String(localized: "You changed the filters, so this is a new conversation.", comment: "Note when the person changes a search filter after an answer: an answer made under one set of filters is never used for a question under another.")
-        f.answerTitle = String(localized: "Answer", comment: "Heading of the answer card on Library's Find page.")
-        f.fromMemory = String(localized: "From your work memory", comment: "Line beside the answer heading: what the answer drew on.")
-        f.fromMemoryRange = { v in String(localized: "From your work memory, \(v)", comment: "Line beside the answer heading when a date filter is on. The placeholder is a range of days, for example Nov 9 to Nov 15.") }
-        f.copyAnswer = String(localized: "Copy answer", comment: "Button on the answer card that copies the answer's text.")
-        f.copiedAnswer = String(localized: "Answer copied", comment: "Shown on the answer card for a moment after Copy answer.")
-        f.answersCanBeWrong = String(localized: "Answers can be wrong. Open the sources to check.", comment: "Line under every answer.")
-        f.answerIn = { v in String(localized: "Answer: \(v)", comment: "Spoken once when an answer is finished. The placeholder is the answer's text.") }
-        f.yourQuestion = { v in String(localized: "Your question: \(v)", comment: "Spoken name of a question above its answer. The placeholder is the question.") }
-        f.sourcesHeading = String(localized: "Sources for this answer", comment: "Heading above the numbered sources of an answer on the time line.")
-        f.otherResultsHeading = String(localized: "Other results", comment: "Heading above the search results that are not sources of the answer.")
         f.mentionsHeading = { v in String(localized: "Mentions of \(v)", comment: "Heading above screen captures that mention a person. The placeholder is the person's name.") }
         f.mentionsHelp = String(localized: "Screen captures whose text holds the name. They are listed apart from meetings.", comment: "Line under the Mentions heading.")
         f.loadMore = String(localized: "Load more", comment: "Button under the search results that loads the next results.")
@@ -315,10 +295,6 @@ enum WhimbrelUIStrings {
         f.showMore = String(localized: "Show more", comment: "Button that shows the whole stored text on a result card.")
         f.spokenBy = { v in String(localized: "Spoken by \(v)", comment: "Line on a transcript result found because the person named in the filter spoke it. The placeholder is the person's name.") }
         f.inMeetingTheyAttended = String(localized: "In a meeting they attended", comment: "Line on a transcript result found because it is from a meeting the person named in the filter attended.")
-        f.followUpPlaceholder = String(localized: "Ask a follow-up question", comment: "Placeholder of the field under an answer that continues the conversation.")
-        f.deleteBusyHint = String(localized: "An answer is being written in this conversation. Delete it when the answer is done.", comment: "Spoken hint on the Delete control of a conversation in Library's Find page while an answer is being written in it. Delete is off until the answer is done.")
-        f.askBusyReason = String(localized: "An answer is being written. Ask again when it is done.", comment: "Spoken hint on the header's Ask button while an answer is being written on Library's Find page. The button is off until the answer is done.")
-        f.noConversations = String(localized: "No conversations yet.", comment: "Shown in the conversations panel when there are none.")
         f.showScreenCaptures = String(localized: "Show screen captures", comment: "Switch on Library's Recent view: list screen captures as well as meetings. The same setting as Show screen captures in Library in Settings.")
         f.hiddenEpisode = String(localized: "Hidden", comment: "Label on an episode the person hid, shown when hidden episodes are listed.")
         f.regenerateDigest = String(localized: "Regenerate today's digest", comment: "Button on Library's Digest view once a digest is shown.")
@@ -331,21 +307,12 @@ enum WhimbrelUIStrings {
         f.open = String(localized: "Open")
         f.showLess = String(localized: "Show less")
         f.askButton = String(localized: "Ask")
-        f.followUpButton = String(localized: "Ask")
-        f.conversationsHeading = String(localized: "Conversations")
-        f.showConversations = String(localized: "Show Conversations")
-        f.hideConversations = String(localized: "Hide Conversations")
-        f.newConversation = String(localized: "New Conversation")
-        f.renameConversation = String(localized: "Rename")
-        f.deleteConversation = String(localized: "Delete")
-        f.starConversation = String(localized: "Star conversation")
-        f.unstarConversation = String(localized: "Unstar conversation")
+        f.askPlaceholderShort = String(localized: "Ask a question…")
         f.showHiddenEpisodes = String(localized: "Show hidden episodes")
         f.openInNewWindow = String(localized: "Open in new window")
         f.forgetMeeting = String(localized: "Forget meeting")
         f.generateDigest = String(localized: "Generate Today's Digest")
         f.openLoops = String(localized: "Open loops")
-        f.legacySourcesHeading = String(localized: "Sources")
         return f
     }
 }

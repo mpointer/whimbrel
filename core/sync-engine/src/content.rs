@@ -23,6 +23,11 @@ pub(crate) const ROW_TYPE_MEETING: &str = "meeting";
 pub(crate) const ROW_TYPE_TRANSCRIPT_SEGMENT: &str = "transcript_segment";
 pub(crate) const ROW_TYPE_ITEMS: &str = "items";
 pub(crate) const ROW_TYPE_ROUTINE_RUN: &str = "routine_run";
+/// Custom routines (docs/superpowers/specs/2026-11-29-custom-routines-design.md): a definition by its
+/// uid, the later edit winning and a delete final. Sent only once every peer announces
+/// `routines_capability`: older builds drop row types they do not know, for good.
+pub(crate) const ROW_TYPE_ROUTINE_DEF: &str = memory::OUTBOX_ROW_TYPE_ROUTINE_DEF;
+pub(crate) const ROW_TYPE_ROUTINES_CAPABILITY: &str = "routines_capability";
 pub(crate) const ROW_TYPE_MEETING_PREP: &str = "meeting_prep";
 pub(crate) const ROW_TYPE_PROFILE_SUGGESTION: &str = "profile_suggestion";
 pub(crate) const ROW_TYPE_PROFILE_SUGGESTION_STATUS: &str = "profile_suggestion_status";
@@ -67,6 +72,11 @@ pub(crate) const ROW_TYPE_CLIENT_ITEM_FORGOTTEN: &str =
     memory::OUTBOX_ROW_TYPE_CLIENT_ITEM_FORGOTTEN;
 pub(crate) const ROW_TYPE_TOPIC_SEED_PURGED: &str = memory::OUTBOX_ROW_TYPE_TOPIC_SEED_PURGED;
 pub(crate) const ROW_TYPE_CLIENT_CONTROLS_CAPABILITY: &str = "client_controls_capability";
+/// Compressed rows (perf review item 46): "this build reads payload format 2 (zstd before encryption)".
+/// A device writes format 2 only while every other device on the relay (removed ones excepted) has
+/// announced this, because a build without it cannot read a format 2 row and loses it. Every build that
+/// announces it reads both formats; a device that never updates keeps everyone on format 1.
+pub(crate) const ROW_TYPE_ZSTD_CAPABILITY: &str = "zstd_capability";
 /// Written at `local_seq` 0 under a retired device's id by a desktop whose user chose "Remove this device":
 /// every device then leaves it out of the devices-to-update count. Read by that count only; the marker gates
 /// (`all_peers_have_marker`) still count the device, and nothing is ever deleted for it.
@@ -515,7 +525,8 @@ pub(crate) fn outbox_entity_identity(op: &memory::ClaimedOutboxOperation) -> Opt
         | ROW_TYPE_TOPIC_EXTRACTION
         | ROW_TYPE_TOPIC_ROLE
         | ROW_TYPE_TOPIC_NAMES
-        | ROW_TYPE_TOPIC_PAGE_SNAPSHOT => Some(format!("{}:{}", op.row_type, op.aggregate_id)),
+        | ROW_TYPE_TOPIC_PAGE_SNAPSHOT
+        | ROW_TYPE_ROUTINE_DEF => Some(format!("{}:{}", op.row_type, op.aggregate_id)),
         // Client deletes (`client_item_forgotten`, `topic_seed_purged`) stay untagged, never compacted, like
         // `meeting_forgotten`: a seed row sent after its purge (a lease from a timed-out pass) must not
         // compact the purge away.
@@ -555,7 +566,7 @@ async fn push_items_capability_marker(
 }
 
 /// The markers a pushing device announces every round, in [`push_items_capability_marker`].
-pub(crate) const PUSHING_MARKERS: [&str; 6] = [
+pub(crate) const PUSHING_MARKERS: [&str; 8] = [
     ROW_TYPE_ITEMS_CAPABILITY,
     // Every device that pushes applies skin rows (the phone only pulls, and skips them), so it says
     // so the same way: a peer seeing this for the first time re-pushes every skin it has.
@@ -568,6 +579,10 @@ pub(crate) const PUSHING_MARKERS: [&str; 6] = [
     ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
     // Client-delete tombstones and seed purges wait for this one.
     ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
+    // Compressed rows (payload format 2) are written only once every peer says this.
+    ROW_TYPE_ZSTD_CAPABILITY,
+    // Custom routine definitions wait for this one.
+    ROW_TYPE_ROUTINES_CAPABILITY,
 ];
 
 /// `markers` at `local_seq` 0 in one statement, so a peer never sees some of them and not others.
@@ -604,12 +619,15 @@ async fn push_markers(
 /// announce every gating marker it honours, or desktops would hold their topic rows for good. A new
 /// `all_peers_have_marker` gate for a row type the phone applies must add its marker here in the same
 /// release, or every paired phone (and any retired one, for good) holds those rows back.
-pub(crate) const PULL_ONLY_MARKERS: [&str; 5] = [
+pub(crate) const PULL_ONLY_MARKERS: [&str; 7] = [
     ROW_TYPE_ITEMS_CAPABILITY,
     ROW_TYPE_TOPICS_CAPABILITY,
     ROW_TYPE_TOPIC_PAGE_CAPABILITY,
     ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
     ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
+    ROW_TYPE_ZSTD_CAPABILITY,
+    // The shared pull applies custom routine definitions on a phone of this build too.
+    ROW_TYPE_ROUTINES_CAPABILITY,
 ];
 
 /// The pull-only round's only write: [`PULL_ONLY_MARKERS`] at `local_seq` 0, in one statement, so a peer
@@ -871,6 +889,38 @@ pub(crate) async fn peers_without_marker(
         }
     }
     Ok(out)
+}
+
+/// True when this device may write compressed rows (payload format 2): every OTHER device with rows on the
+/// relay has announced [`ROW_TYPE_ZSTD_CAPABILITY`], or was removed ([`ROW_TYPE_DEVICE_RETIRED`]; it can no
+/// longer read the relay). Any failed read answers false: rows then go out uncompressed, which every build
+/// reads. Costs no extra request inside a round (the peer markers are cached for it, see `round_peers`).
+///
+/// Same blind spot as `all_peers_items_capable`: a device that has no rows yet is not seen, so a brand-new
+/// device on an older build would not read rows written before its first round. Updates ship to every
+/// platform before a new device can be paired, and a device announces its markers before it pulls, so
+/// writers stop compressing at their next round after it appears.
+pub(crate) async fn compression_allowed(conn: &Connection, own_device_id: &str) -> bool {
+    let lacking = match peers_without_marker(conn, own_device_id, ROW_TYPE_ZSTD_CAPABILITY).await {
+        Ok(l) => l,
+        Err(_) => return false,
+    };
+    for peer in lacking {
+        match peer_has_marker(conn, &peer, ROW_TYPE_DEVICE_RETIRED).await {
+            Ok(true) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Encrypts one content row's JSON: compressed (format 2) when `compress`, plain (format 1) otherwise.
+pub(crate) fn seal_row(group_key: &GroupKey, payload: &[u8], aad: &[u8], compress: bool) -> Vec<u8> {
+    if compress {
+        sync::encrypt_payload_compressed(group_key, payload, aad)
+    } else {
+        sync::encrypt_payload(group_key, payload, aad)
+    }
 }
 
 /// The smallest `device_id` after `?1`, by primary-key seek. Turso bills rows read, and the
@@ -1215,6 +1265,16 @@ pub async fn push_content(
             .enqueue_topic_page_sync_backfill()
             .map_err(|e| SyncEngineError::Query(e.to_string()))?;
     }
+    // Custom routines written before this device had an id are queued once, the same way.
+    if !store
+        .routine_def_sync_backfilled()
+        .map_err(|e| SyncEngineError::Query(e.to_string()))?
+        && all_peers_have_marker(conn, device_id, ROW_TYPE_ROUTINES_CAPABILITY).await?
+    {
+        store
+            .enqueue_routine_def_sync_backfill()
+            .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+    }
 
     let last_pushed = store
         .get_sync_push_cursor()
@@ -1267,6 +1327,7 @@ pub async fn push_content(
     let mut kind_on = KIND_TAG_COLUMN_SEEN.get();
     let mut slice_on = SLICE_TAG_COLUMN_SEEN.get();
     let mut compaction = CompactionBudget::default();
+    let compress = !rows.is_empty() && compression_allowed(conn, device_id).await;
     for chunk in rows.chunks(PUSH_CHUNK_ROWS) {
         let now = now_unix_ms();
         let mut encoded = Vec::with_capacity(chunk.len());
@@ -1279,7 +1340,7 @@ pub async fn push_content(
                 meeting_rows.push((meeting_id, local_seq, row_type));
             }
             let aad = content_row_aad(device_id, local_seq, row_type);
-            let ciphertext = sync::encrypt_payload(group_key, payload_json.as_bytes(), &aad);
+            let ciphertext = seal_row(group_key, payload_json.as_bytes(), &aad, compress);
             let tag = epoch
                 .as_deref()
                 .zip(entity_identity(row))
@@ -2601,6 +2662,17 @@ fn apply_parent_row(
             }
             store
                 .apply_synced_meeting_speaker(peer_device_id, &speaker)
+                .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+            return Ok(());
+        }
+        ROW_TYPE_ROUTINE_DEF => {
+            // The later edit wins and a delete is final (`apply_synced_routine_def`); no local row id
+            // to map. A definition this build cannot read is skipped.
+            let Ok(def) = serde_json::from_slice::<memory::custom_routine::AppliedRoutineDef>(plaintext) else {
+                return Ok(());
+            };
+            store
+                .apply_synced_routine_def(&def)
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?;
             return Ok(());
         }
@@ -4659,13 +4731,23 @@ async fn apply_page(
     // can't be known without decrypting it, so unlike the previous version both
     // envelope shapes are now decrypted here rather than lazily in the second pass.
     let mut segments: Vec<(RowEnvelope, PendingSegment)> = Vec::new();
-    // Rows apply one autocommit write each, back to back (at row speed when embedding is
-    // deferred): pause now and then, with no transaction open, so another connection's write (a
-    // recording start above all) is not starved (#850 review, I2). The pauses count against the
-    // budget. Not one transaction per chunk: some apply paths open their own transaction
-    // (`apply_synced_topic_seed`), which fails inside an outer one.
+    // Plain `items` rows are queued and written in short transactions (`flush_items`), one commit
+    // for many rows instead of two autocommits each: the fsync was the cost of a first sync. Every
+    // other row type still applies on its own, and the queue is written before it, so rows apply
+    // in page order and the paths that open their own transaction (`apply_synced_topic_seed`) never
+    // run inside one. The queue is also written before a pause, so no transaction is open while
+    // waiting: another connection's write (a recording start above all) is not starved (#850
+    // review, I2). The pauses count against the budget. With embedding on (a caught-up peer, or
+    // the phone) a row costs far more than a commit, so the queue holds one row and the page's
+    // time budget stays exact.
+    let queue_cap = if store.defers_embedding() { ITEM_BATCH_ROWS } else { 1 };
+    let mut queue: Vec<memory::AppliedItem> = Vec::new();
+    let mut queued_seqs: Vec<i64> = Vec::new();
     let mut yielder = memory::WriteYield::new();
     for env in envelopes {
+        if env.row_type != ROW_TYPE_ITEMS {
+            flush_items(store, peer, &mut queued_seqs, &mut queue, stats)?;
+        }
         // The pace's time budget: stop once it's spent, having handled at least one row.
         if handled > 0 && started.elapsed() >= budget {
             stopped = true;
@@ -4673,6 +4755,7 @@ async fn apply_page(
             break;
         }
         if yielder.due() {
+            flush_items(store, peer, &mut queued_seqs, &mut queue, stats)?;
             tokio::time::sleep(memory::RETENTION_BATCH_PAUSE).await;
             yielder.paused();
         }
@@ -4772,18 +4855,26 @@ async fn apply_page(
                         item: decoded.item,
                     },
                 ));
-            } else if forgotten_item(store, peer, env.local_seq, &decoded.item)? {
-                // A client delete forgot it (here or on a peer): dropped, counted as handled like a
-                // forgotten meeting's late row.
-                stats.count_applied(&env.row_type);
             } else {
-                let local_id = store
-                    .apply_synced_item(peer, env.local_seq, None, &decoded.item)
-                    .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-                store
-                    .record_sync_row_map(peer, env.local_seq, &env.row_type, local_id)
-                    .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-                stats.count_applied(&env.row_type);
+                let forgotten = match forgotten_item(store, peer, env.local_seq, &decoded.item) {
+                    Ok(forgotten) => forgotten,
+                    Err(e) => {
+                        // The rows before it still land; the page stops here and its cursor stays.
+                        let _ = flush_items(store, peer, &mut queued_seqs, &mut queue, stats);
+                        return Err(e);
+                    }
+                };
+                if forgotten {
+                    // A client delete forgot it (here or on a peer): dropped, counted as handled
+                    // like a forgotten meeting's late row.
+                    stats.count_applied(&env.row_type);
+                } else {
+                    queued_seqs.push(env.local_seq);
+                    queue.push(decoded.item);
+                    if queue.len() >= queue_cap {
+                        flush_items(store, peer, &mut queued_seqs, &mut queue, stats)?;
+                    }
+                }
             }
             continue;
         }
@@ -4834,10 +4925,52 @@ async fn apply_page(
         apply_parent_row(store, peer, env.local_seq, &env.row_type, &plaintext)?;
         stats.count_applied(&env.row_type);
     }
+    flush_items(store, peer, &mut queued_seqs, &mut queue, stats)?;
     // A legacy line the window dropped was counted as deferred when it was set aside: take it back.
     let dropped = resolve_segments(conn, group_key, store, peer, segments, filter, stats).await?;
     stats.deferred = stats.deferred.saturating_sub(dropped);
     Ok(PageOutcome { handled, stopped })
+}
+
+/// How many plain `items` rows [`apply_page`] queues before writing them, when embedding is deferred
+/// (a row then costs about a millisecond, so a queue this long stays well inside the page's budget).
+const ITEM_BATCH_ROWS: usize = 200;
+
+/// Writes the queued `items` rows (each with its `sync_row_map` entry) in short transactions and
+/// counts them. On a failure the rows before the bad one are stored and counted, the rest of the
+/// queue is dropped (the page's cursor stays before them, so they are fetched again), and the error
+/// is returned.
+fn flush_items(
+    store: &Store,
+    peer: &str,
+    seqs: &mut Vec<i64>,
+    items: &mut Vec<memory::AppliedItem>,
+    stats: &mut PeerPullStats,
+) -> Result<(), SyncEngineError> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<memory::SyncedItemRow<'_>> = seqs
+        .iter()
+        .zip(items.iter())
+        .map(|(local_seq, item)| memory::SyncedItemRow {
+            local_seq: *local_seq,
+            row_type: ROW_TYPE_ITEMS,
+            item,
+        })
+        .collect();
+    let outcome = store.apply_synced_items_batch(peer, &rows);
+    let stored = match &outcome {
+        Ok(n) => *n,
+        Err((n, _)) => *n,
+    };
+    for _ in 0..stored {
+        stats.count_applied(ROW_TYPE_ITEMS);
+    }
+    drop(rows);
+    seqs.clear();
+    items.clear();
+    outcome.map(|_| ()).map_err(|(_, e)| query_err(e))
 }
 
 /// A row that can't be applied until its parent meeting resolves. Both variants
@@ -5839,6 +5972,7 @@ pub(crate) mod tests {
             status: memory::RunStatus::Success,
             output_summary: "first brief".into(),
             output_json: "{}".into(),
+            routine_uid: None,
         })
         .unwrap();
         seed_content_row(
@@ -5932,6 +6066,7 @@ pub(crate) mod tests {
             status: memory::RunStatus::Success,
             output_summary: "good".into(),
             output_json: "{}".into(),
+            routine_uid: None,
         })
         .unwrap();
         seed_content_row(
@@ -10073,6 +10208,7 @@ mod newest_first_tests {
                 status: memory::RunStatus::Success,
                 output_summary: summary.into(),
                 output_json: "{}".into(),
+                routine_uid: None,
             })
             .unwrap()
         };
@@ -10935,9 +11071,17 @@ mod skin_tests {
     async fn chunk_bytes_capped_per_pass() {
         let (_dir, conn, key) = relay().await;
         let a = device("device-a");
-        // 30 full chunks, about 10 MB on the relay: more than two passes' worth each way.
-        let bytes: Vec<u8> = (0..SKIN_CHUNK_BYTES * 30)
-            .map(|i| (i * 7 % 256) as u8)
+        // 45 full chunks, about 15 MB (still ~11 MB sealed with zstd) on the relay: more than two passes' worth each way.
+        // Incompressible, like a real PNG: rows are sealed with zstd when it helps, and a
+        // repeating pattern would shrink to almost nothing and never reach the byte cap.
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let bytes: Vec<u8> = (0..SKIN_CHUNK_BYTES * 45)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 24) as u8
+            })
             .collect();
         let payload = save_on_a(&a, &bytes);
         let t = crate::now_unix_ms() + 1;
@@ -10945,10 +11089,10 @@ mod skin_tests {
             .await
             .unwrap();
         let sent = rows_of(&conn, ROW_TYPE_SKIN_IMAGE_CHUNK).await;
-        assert!(sent > 0 && sent < 30, "{sent} chunks in one pass");
+        assert!(sent > 0 && sent < 45, "{sent} chunks in one pass");
         assert!(first.deferred > 0);
         let mut at = t;
-        while rows_of(&conn, ROW_TYPE_SKIN_IMAGE_CHUNK).await < 30 {
+        while rows_of(&conn, ROW_TYPE_SKIN_IMAGE_CHUNK).await < 45 {
             at += 2;
             crate::outbox::dispatch_outbox_at(&conn, &key, &a, "device-a", at)
                 .await
@@ -11374,6 +11518,8 @@ mod pull_only_marker_guard {
                 "ROW_TYPE_CLIENT_CONTROLS_CAPABILITY",
                 ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
             ),
+            ("ROW_TYPE_ZSTD_CAPABILITY", ROW_TYPE_ZSTD_CAPABILITY),
+            ("ROW_TYPE_ROUTINES_CAPABILITY", ROW_TYPE_ROUTINES_CAPABILITY),
         ];
         let mut gated: Vec<String> = Vec::new();
         // The needles are built at run time, so this test's own text never matches them (X6 final review,
@@ -11515,6 +11661,7 @@ mod runner_round_tests {
             status: memory::RunStatus::Success,
             output_summary: summary.into(),
             output_json: "{}".into(),
+            routine_uid: None,
         })
         .unwrap()
     }
@@ -15628,6 +15775,215 @@ mod defer_embedding_guard_tests {
         Store::open_in_memory().unwrap()
     }
 
+    async fn local_connection(path: &std::path::Path) -> Connection {
+        libsql::Builder::new_local(path).build().await.unwrap().connect().unwrap()
+    }
+
+    fn synced_email(n: i64, external_id: &str) -> memory::AppliedItem {
+        memory::AppliedItem {
+            kind: "capture".into(),
+            source: Some("gmail".into()),
+            ts_unix_ms: n,
+            actors: None,
+            title: Some(format!("subject {n}")),
+            body_text: format!("body of the message number {n}, with some words in it"),
+            refs: None,
+            flags: None,
+            hash: None,
+            external_id: Some(external_id.into()),
+            app_bundle_id: None,
+            url: None,
+        }
+    }
+
+    fn item_envelope(
+        group_key: &GroupKey,
+        peer: &str,
+        local_seq: i64,
+        item: &memory::AppliedItem,
+    ) -> RowEnvelope {
+        let json = serde_json::to_string(item).unwrap();
+        let aad = content_row_aad(peer, local_seq, ROW_TYPE_ITEMS);
+        let ciphertext = sync::encrypt_payload(group_key, json.as_bytes(), &aad);
+        RowEnvelope {
+            local_seq,
+            row_type: ROW_TYPE_ITEMS.to_string(),
+            ciphertext_base64: STANDARD.encode(&ciphertext),
+        }
+    }
+
+    fn items_page(group_key: &GroupKey, count: i64) -> Vec<RowEnvelope> {
+        (1..=count)
+            .map(|n| item_envelope(group_key, "peer", n, &synced_email(n, &format!("msg-{n}"))))
+            .collect()
+    }
+
+    fn file_store(dir: &tempfile::TempDir) -> Store {
+        Store::open(&dir.path().join("m.sqlite"), dir.path()).unwrap()
+    }
+
+    async fn apply_deferred(
+        conn: &Connection,
+        group_key: &GroupKey,
+        store: &Store,
+        page: &[RowEnvelope],
+        stats: &mut PeerPullStats,
+    ) -> Result<PageOutcome, SyncEngineError> {
+        with_defer_embedding(
+            store,
+            true,
+            apply_page(
+                conn,
+                group_key,
+                store,
+                "peer",
+                page,
+                std::time::Duration::from_secs(600),
+                &RowFilter::default(),
+                stats,
+            ),
+        )
+        .await
+    }
+
+    /// Perf review item 12: a page of items is applied in transactions, every row stored with its
+    /// map entry and counted.
+    #[tokio::test]
+    async fn a_page_of_items_applies_in_transactions_and_every_row_is_mapped() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("relay.db")).await;
+        let group_key = GroupKey::generate();
+        let store = file_store(&dir);
+        let page = items_page(&group_key, 600);
+        let mut stats = PeerPullStats::default();
+        let out = apply_deferred(&conn, &group_key, &store, &page, &mut stats)
+            .await
+            .unwrap();
+        assert_eq!(out.handled, 600);
+        assert!(!out.stopped);
+        assert_eq!(stats.applied, 600);
+        for seq in [1, 200, 201, 600] {
+            assert!(store.resolve_sync_row_map("peer", seq, ROW_TYPE_ITEMS).unwrap().is_some());
+        }
+        assert_eq!(store.search_items_keyword("417", 5).unwrap().len(), 1);
+        // The same page again applies nothing twice.
+        let mut again = PeerPullStats::default();
+        apply_deferred(&conn, &group_key, &store, &page, &mut again).await.unwrap();
+        assert_eq!(again.applied, 0);
+        assert_eq!(again.already_applied, 600);
+    }
+
+    /// A bad row (here a second message under an id the store already holds, which its unique index
+    /// refuses) must not lose the good rows before it, and must not be passed: the page fails as it
+    /// always did, so `pull_content` leaves the cursor where it was and the row is tried again.
+    #[tokio::test]
+    async fn a_bad_row_mid_page_keeps_the_rows_before_it_and_applies_nothing_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("relay.db")).await;
+        let group_key = GroupKey::generate();
+        let store = file_store(&dir);
+        let mut page = items_page(&group_key, 400);
+        // Row 301 repeats row 300's message id under a new local_seq.
+        page[300] = item_envelope(&group_key, "peer", 301, &synced_email(301, "msg-300"));
+        let mut stats = PeerPullStats::default();
+        let err = apply_deferred(&conn, &group_key, &store, &page, &mut stats).await;
+        assert!(err.is_err(), "the page reports the bad row");
+        for seq in 1..=300 {
+            assert!(
+                store.resolve_sync_row_map("peer", seq, ROW_TYPE_ITEMS).unwrap().is_some(),
+                "row {seq} before the bad one is stored"
+            );
+        }
+        for seq in [301, 302, 400] {
+            assert!(
+                store.resolve_sync_row_map("peer", seq, ROW_TYPE_ITEMS).unwrap().is_none(),
+                "row {seq} from the bad one on is not stored"
+            );
+        }
+        assert_eq!(stats.applied, 300, "only stored rows are counted");
+        assert_eq!(store.get_sync_cursor("peer").unwrap(), 0, "apply_page never moves the cursor");
+    }
+
+    /// Rows of other kinds in the page apply in page order around the batched items, and a skipped
+    /// row (a bad payload) does not stop the rest.
+    #[tokio::test]
+    async fn items_batched_around_other_rows_keep_page_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("relay.db")).await;
+        let group_key = GroupKey::generate();
+        let store = file_store(&dir);
+        let mut page = items_page(&group_key, 5);
+        // A calendar-style update to the same event twice: the later one must win.
+        let mut first = synced_email(10, "same");
+        first.kind = "calendar_event".into();
+        first.flags = Some(r#"{"changed_at":1}"#.into());
+        let mut second = first.clone();
+        second.title = Some("updated title".into());
+        second.flags = Some(r#"{"changed_at":2}"#.into());
+        page.insert(2, item_envelope(&group_key, "peer", 20, &first));
+        page.insert(4, item_envelope(&group_key, "peer", 21, &second));
+        page.insert(
+            3,
+            RowEnvelope {
+                local_seq: 22,
+                row_type: ROW_TYPE_ITEMS.into(),
+                ciphertext_base64: "bm90IGEgcmVhbCByb3c=".into(),
+            },
+        );
+        let mut stats = PeerPullStats::default();
+        let out = apply_deferred(&conn, &group_key, &store, &page, &mut stats).await.unwrap();
+        assert_eq!(out.handled, 8);
+        assert_eq!(stats.undecodable, 1);
+        assert_eq!(stats.applied, 7);
+        // Both versions of the event are mapped.
+        for seq in [20, 21] {
+            assert!(store.resolve_sync_row_map("peer", seq, ROW_TYPE_ITEMS).unwrap().is_some());
+        }
+    }
+
+    /// Perf review item 12 measurement, not a behaviour test. Applies the same page of items the old
+    /// way (two autocommits a row) and through `apply_page`, on a file database with the real fsync
+    /// settings. Run: `cargo test --release -p sync-engine --lib measure_page_apply -- --ignored --nocapture`.
+    /// `MEASURE_PAGE_ROWS` overrides the 5,000 default.
+    #[tokio::test]
+    #[ignore]
+    async fn measure_page_apply() {
+        let rows: i64 = std::env::var("MEASURE_PAGE_ROWS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(5_000);
+        let group_key = GroupKey::generate();
+        let page = items_page(&group_key, rows);
+
+        let dir = tempfile::tempdir().unwrap();
+        // libsql must initialise before the first rusqlite store opens.
+        let conn = local_connection(&dir.path().join("relay.db")).await;
+        let old_store = file_store(&dir);
+        old_store.set_defer_embedding(true);
+        let started = std::time::Instant::now();
+        for env in &page {
+            let plain = decrypt_row(&group_key, "peer", env).unwrap();
+            let decoded: ItemPayload = serde_json::from_slice(&plain).unwrap();
+            let id = old_store.apply_synced_item("peer", env.local_seq, None, &decoded.item).unwrap();
+            old_store.record_sync_row_map("peer", env.local_seq, &env.row_type, id).unwrap();
+        }
+        let old = started.elapsed();
+
+        let dir2 = tempfile::tempdir().unwrap();
+        let new_store = file_store(&dir2);
+        let mut stats = PeerPullStats::default();
+        let started = std::time::Instant::now();
+        let out = apply_deferred(&conn, &group_key, &new_store, &page, &mut stats).await.unwrap();
+        let new = started.elapsed();
+        assert_eq!(out.handled as i64, rows);
+        println!(
+            "MEASURE rows={rows} two_autocommits_per_row={old:?} ({:.0} rows/s) page_transactions={new:?} ({:.0} rows/s) speedup={:.1}x",
+            rows as f64 / old.as_secs_f64(),
+            rows as f64 / new.as_secs_f64(),
+            old.as_secs_f64() / new.as_secs_f64()
+        );
+    }
+
     /// The round runs under a timeout that drops its future at any `.await`, such as a pause in
     /// `apply_page` (#850 review round 1, Important 1). Dropped there, the defer setting must still
     /// go back: left on, the connection stores every later row without an embedding.
@@ -16047,5 +16403,330 @@ mod pull_index_detection_tests {
             .await
             .unwrap();
         assert!(filter.use_pull_indexes(&conn).await, "read once per pull");
+    }
+}
+
+/// Compressed rows (perf review item 46): a device writes payload format 2 only while every peer can read
+/// it, and every reader reads both formats.
+#[cfg(test)]
+mod compression_tests {
+    use super::*;
+
+    async fn relay() -> (tempfile::TempDir, Connection, GroupKey) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = libsql::Builder::new_local(dir.path().join("relay.db"))
+            .build()
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        ensure_content_schema(&conn).await.unwrap();
+        (dir, conn, GroupKey::generate())
+    }
+
+    fn store_with_captures(device: &str, count: i64) -> Store {
+        let store = Store::open_in_memory().unwrap();
+        store.set_own_device_id(device);
+        for i in 0..count {
+            let text = format!(
+                "Notes for meeting {i}. {}",
+                "We reviewed the roadmap, the sync rollout and the hiring plan for next quarter. ".repeat(12)
+            );
+            store
+                .insert_capture_item(&memory::NewCaptureItem {
+                    device_id: device.to_string(),
+                    ts_unix_ms: 1_000 + i,
+                    app_bundle_id: "com.example.app".to_string(),
+                    window_title: format!("Window {i}"),
+                    url: None,
+                    text,
+                    hash: i + 1,
+                    source: "ax".to_string(),
+                })
+                .unwrap()
+                .expect("distinct hashes are never deduped");
+        }
+        store
+    }
+
+    /// An announcement from a peer, as it would be on the relay (the body is never read).
+    async fn peer_announces(conn: &Connection, peer: &str, markers: &[&str]) {
+        for m in markers {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_row (device_id, local_seq, row_type, ciphertext, created_at_unix_ms) VALUES (?1, 0, ?2, 'x', 0)",
+                params![peer, *m],
+            )
+            .await
+            .unwrap();
+        }
+    }
+
+    const OLD_BUILD: [&str; 6] = [
+        ROW_TYPE_ITEMS_CAPABILITY,
+        ROW_TYPE_SKINS_CAPABILITY,
+        ROW_TYPE_TOPICS_CAPABILITY,
+        ROW_TYPE_TOPIC_PAGE_CAPABILITY,
+        ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
+        ROW_TYPE_CLIENT_CONTROLS_CAPABILITY,
+    ];
+
+    /// The payload format byte of each content row `device` wrote, by `local_seq`.
+    async fn formats(conn: &Connection, device: &str) -> Vec<(i64, u8)> {
+        let mut rows = conn
+            .query(
+                "SELECT local_seq, ciphertext FROM sync_row WHERE device_id = ?1 AND local_seq > 0 ORDER BY local_seq",
+                params![device],
+            )
+            .await
+            .unwrap();
+        let mut out = Vec::new();
+        while let Some(r) = rows.next().await.unwrap() {
+            let seq: i64 = r.get(0).unwrap();
+            let c: String = r.get(1).unwrap();
+            out.push((seq, STANDARD.decode(c).unwrap()[0]));
+        }
+        out
+    }
+
+    async fn sync_round(conn: &Connection, key: &GroupKey, store: &Store, device: &str) {
+        push_content(conn, key, store, device).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_device_alone_on_the_account_writes_compressed_rows_a_peer_reads() {
+        let (_dir, conn, key) = relay().await;
+        let a = store_with_captures("device-a", 5);
+        sync_round(&conn, &key, &a, "device-a").await;
+        let f = formats(&conn, "device-a").await;
+        assert_eq!(f.len(), 5);
+        assert!(f.iter().all(|(_, v)| *v == 2), "{f:?}");
+
+        let b = Store::open_in_memory().unwrap();
+        pull_content(&conn, &key, &b, "device-b").await.unwrap();
+        let got = b.recent(10).unwrap();
+        assert_eq!(got.len(), 5);
+        assert!(got.iter().all(|i| i.text.contains("the sync rollout and the hiring plan")));
+    }
+
+    /// Pins what compresses: every content row (captures, meetings, outbox rows) as a padded format 2
+    /// blob whose body is a power of two (the relay never sees the exact compressed size), and no
+    /// marker (always format 1, a fixed one-byte body).
+    #[tokio::test]
+    async fn compressed_rows_are_padded_and_markers_never_compress() {
+        let (_dir, conn, key) = relay().await;
+        let a = store_with_captures("device-a", 6);
+        sync_round(&conn, &key, &a, "device-a").await;
+        let mut rows = conn
+            .query("SELECT local_seq, row_type, ciphertext FROM sync_row WHERE device_id = 'device-a'", ())
+            .await
+            .unwrap();
+        let (mut content, mut markers) = (0, 0);
+        while let Some(r) = rows.next().await.unwrap() {
+            let seq: i64 = r.get(0).unwrap();
+            let c: String = r.get(2).unwrap();
+            let raw = STANDARD.decode(c).unwrap();
+            if seq == 0 {
+                markers += 1;
+                assert_eq!(raw[0], 1, "markers are never compressed");
+                assert_eq!(raw.len(), 1 + 12 + 1 + 16);
+            } else {
+                content += 1;
+                assert_eq!(raw[0], 2);
+                assert!((raw.len() - 29).is_power_of_two(), "{}", raw.len());
+            }
+        }
+        assert_eq!((content, markers), (6, PUSHING_MARKERS.len()));
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_never_upgrades_keeps_every_row_readable() {
+        let (_dir, conn, key) = relay().await;
+        // An older build announced every marker of its day, but not zstd_capability.
+        peer_announces(&conn, "device-old", &OLD_BUILD).await;
+        let a = store_with_captures("device-a", 3);
+        for _ in 0..3 {
+            sync_round(&conn, &key, &a, "device-a").await;
+        }
+        let f = formats(&conn, "device-a").await;
+        assert_eq!(f.len(), 3);
+        assert!(f.iter().all(|(_, v)| *v == 1), "format 1 only while a peer cannot read 2: {f:?}");
+    }
+
+    #[tokio::test]
+    async fn compression_starts_when_the_last_peer_upgrades_and_old_rows_stay_readable() {
+        let (_dir, conn, key) = relay().await;
+        peer_announces(&conn, "device-old", &OLD_BUILD).await;
+        let a = store_with_captures("device-a", 2);
+        sync_round(&conn, &key, &a, "device-a").await;
+        // The peer updates.
+        peer_announces(&conn, "device-old", &[ROW_TYPE_ZSTD_CAPABILITY]).await;
+        round_peers::forget_markers();
+        a.insert_capture_item(&memory::NewCaptureItem {
+            device_id: "device-a".to_string(),
+            ts_unix_ms: 9_000,
+            app_bundle_id: "com.example.app".to_string(),
+            window_title: "Later".to_string(),
+            url: None,
+            text: "A later capture. ".repeat(40),
+            hash: 99,
+            source: "ax".to_string(),
+        })
+        .unwrap();
+        sync_round(&conn, &key, &a, "device-a").await;
+        let f = formats(&conn, "device-a").await;
+        assert_eq!(f.iter().map(|(_, v)| *v).collect::<Vec<_>>(), vec![1, 1, 2], "{f:?}");
+
+        let b = Store::open_in_memory().unwrap();
+        pull_content(&conn, &key, &b, "device-b").await.unwrap();
+        assert_eq!(b.recent(10).unwrap().len(), 3, "both formats apply");
+    }
+
+    #[tokio::test]
+    async fn one_peer_without_the_marker_holds_compression_back_for_everyone() {
+        let (_dir, conn, _key) = relay().await;
+        peer_announces(&conn, "device-new", &OLD_BUILD).await;
+        peer_announces(&conn, "device-new", &[ROW_TYPE_ZSTD_CAPABILITY]).await;
+        assert!(compression_allowed(&conn, "device-a").await);
+        peer_announces(&conn, "device-old", &OLD_BUILD).await;
+        assert!(!compression_allowed(&conn, "device-a").await);
+        // Removing the old device ("Remove this device") releases the hold.
+        peer_announces(&conn, "device-old", &[ROW_TYPE_DEVICE_RETIRED]).await;
+        assert!(compression_allowed(&conn, "device-a").await);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_relay_never_turns_compression_on() {
+        let (_dir, conn, _key) = relay().await;
+        conn.execute("DROP TABLE sync_row", ()).await.unwrap();
+        assert!(!compression_allowed(&conn, "device-a").await);
+    }
+
+    #[tokio::test]
+    async fn a_phone_announces_the_marker_in_its_pull_only_round() {
+        let (_dir, conn, key) = relay().await;
+        let a = store_with_captures("device-a", 1);
+        sync_round(&conn, &key, &a, "device-a").await;
+        assert!(formats(&conn, "device-a").await.iter().all(|(_, v)| *v == 2));
+        // The phone arrives; before its first round it has no rows and is not a peer yet.
+        let phone = Store::open_in_memory().unwrap();
+        crate::pull_only_with_connection(&conn, &key, &phone, "phone", &crate::PullOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(phone.recent(10).unwrap().len(), 1, "the phone reads a compressed row");
+        round_peers::forget_markers();
+        assert!(compression_allowed(&conn, "device-a").await, "an updated phone does not hold it back");
+        assert!(peer_has_marker(&conn, "phone", ROW_TYPE_ZSTD_CAPABILITY).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_outbox_compresses_only_when_every_peer_can_read_it() {
+        let (_dir, conn, key) = relay().await;
+        peer_announces(&conn, "device-old", &OLD_BUILD).await;
+        let a = store_with_captures("device-a", 0);
+        let long = "Chief of Staff, Operations and Partnerships, based in the Lisbon office. ".repeat(10);
+        a.upsert_person("p0@x.com", &long, None).unwrap();
+        let t = now_unix_ms() + 1;
+        crate::outbox::dispatch_outbox_at(&conn, &key, &a, "device-a", t).await.unwrap();
+        assert!(formats(&conn, "device-a").await.iter().all(|(_, v)| *v == 1));
+
+        peer_announces(&conn, "device-old", &[ROW_TYPE_ZSTD_CAPABILITY]).await;
+        round_peers::forget_markers();
+        a.upsert_person("p1@x.com", &long, None).unwrap();
+        crate::outbox::dispatch_outbox_at(&conn, &key, &a, "device-a", t + 10_000).await.unwrap();
+        let f = formats(&conn, "device-a").await;
+        assert!(f.iter().any(|(_, v)| *v == 2), "{f:?}");
+        let b = Store::open_in_memory().unwrap();
+        pull_content(&conn, &key, &b, "device-b").await.unwrap();
+    }
+
+    /// The decoder side: a corrupt format 2 row on the relay is skipped like any unreadable row and never
+    /// stops the rows after it. (The size bound itself is tested in `sync`.)
+    #[tokio::test]
+    async fn a_corrupt_compressed_row_is_skipped_not_fatal() {
+        let (_dir, conn, key) = relay().await;
+        let a = store_with_captures("device-a", 2);
+        sync_round(&conn, &key, &a, "device-a").await;
+        // Damage the first row's ciphertext (a bit flip in the tag).
+        let mut rows = conn
+            .query("SELECT ciphertext FROM sync_row WHERE device_id = 'device-a' AND local_seq = 1", ())
+            .await
+            .unwrap();
+        let c: String = rows.next().await.unwrap().unwrap().get(0).unwrap();
+        let mut raw = STANDARD.decode(c).unwrap();
+        assert_eq!(raw[0], 2);
+        let last = raw.len() - 1;
+        raw[last] ^= 1;
+        conn.execute(
+            "UPDATE sync_row SET ciphertext = ?1 WHERE device_id = 'device-a' AND local_seq = 1",
+            params![STANDARD.encode(raw).as_str()],
+        )
+        .await
+        .unwrap();
+        let b = Store::open_in_memory().unwrap();
+        pull_content(&conn, &key, &b, "device-b").await.unwrap();
+        assert_eq!(b.recent(10).unwrap().len(), 1, "the intact row applied");
+    }
+
+    /// Not a test: measures bytes and CPU on a copy of a real store. Run by hand:
+    /// `WHIMBREL_MEASURE_DB=/path/to/copy.sqlite cargo test -p sync-engine measure_compression -- --ignored --nocapture`
+    /// Never point it at the live database (it opens the file read-write to run migrations).
+    #[test]
+    #[ignore]
+    fn measure_compression_on_a_store_copy() {
+        use std::time::Instant;
+        let path = std::env::var("WHIMBREL_MEASURE_DB").expect("WHIMBREL_MEASURE_DB");
+        let models = tempfile::tempdir().unwrap();
+        let store = Store::open(std::path::Path::new(&path), models.path()).unwrap();
+        let device = std::env::var("WHIMBREL_MEASURE_DEVICE").ok().or_else(|| store.own_device_id()).expect("WHIMBREL_MEASURE_DEVICE");
+        let key = GroupKey::generate();
+        let mut rows = store.unpushed_meeting_rows(&device, 0).unwrap();
+        rows.extend(store.unpushed_item_rows(&device, 0).unwrap());
+        eprintln!("rows: {}", rows.len());
+        #[derive(Default)]
+        struct Agg { n: u64, json: u64, v1: u64, v2: u64, t1: f64, t2: f64, td: f64, small: u64, fell_back: u64 }
+        let mut by_type: std::collections::BTreeMap<&'static str, Agg> = Default::default();
+        let mut all = Agg::default();
+        let mut per_row_us: Vec<f64> = Vec::new();
+        for row in &rows {
+            let (seq, row_type, json) = encode_row(row).unwrap();
+            let aad = content_row_aad(&device, seq, row_type);
+            let t = Instant::now();
+            let c1 = STANDARD.encode(seal_row(&key, json.as_bytes(), &aad, false));
+            let t1 = t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            let raw2 = seal_row(&key, json.as_bytes(), &aad, true);
+            let c2 = STANDARD.encode(&raw2);
+            let t2 = t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            let back = sync::decrypt_payload(&key, &raw2, &aad).unwrap();
+            let td = t.elapsed().as_secs_f64();
+            assert_eq!(back, json.as_bytes());
+            per_row_us.push((t2 - t1) * 1e6);
+            for a in [by_type.entry(row_type).or_default(), &mut all] {
+                a.n += 1;
+                a.json += json.len() as u64;
+                a.v1 += c1.len() as u64;
+                a.v2 += c2.len() as u64;
+                a.t1 += t1;
+                a.t2 += t2;
+                a.td += td;
+                a.small += u64::from(json.len() < 256);
+                a.fell_back += u64::from(raw2[0] == 1);
+            }
+        }
+        per_row_us.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let report = |name: &str, a: &Agg| {
+            eprintln!(
+                "{name:<22} rows {:>8}  json {:>12}  before {:>12}  after {:>12}  ({:.1}% of before)  seal+b64 us/row {:.1} -> {:.1}  decrypt+inflate us/row {:.1}  <256B {}  fell back {}",
+                a.n, a.json, a.v1, a.v2, 100.0 * a.v2 as f64 / a.v1.max(1) as f64,
+                1e6 * a.t1 / a.n.max(1) as f64, 1e6 * a.t2 / a.n.max(1) as f64, 1e6 * a.td / a.n.max(1) as f64, a.small, a.fell_back
+            );
+        };
+        for (name, a) in &by_type { report(name, a); }
+        report("ALL", &all);
+        if !per_row_us.is_empty() {
+            eprintln!("extra CPU per row (compress) us: p50 {:.0}  p95 {:.0}  p99 {:.0}  max {:.0}",
+                per_row_us[per_row_us.len() / 2], per_row_us[per_row_us.len() * 95 / 100],
+                per_row_us[per_row_us.len() * 99 / 100], per_row_us[per_row_us.len() - 1]);
+        }
     }
 }

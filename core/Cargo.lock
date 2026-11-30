@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "agent"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "serde",
  "serde_json",
@@ -104,7 +104,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "api"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "agent",
  "api",
@@ -272,6 +272,28 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "backup"
+version = "0.9.87"
+dependencies = [
+ "chacha20poly1305",
+ "chrono",
+ "hex",
+ "hkdf",
+ "hmac",
+ "memory",
+ "rand 0.8.7",
+ "rusqlite",
+ "sealed",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sync",
+ "tempfile",
+ "zeroize",
+ "zstd",
 ]
 
 [[package]]
@@ -654,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-runner"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "api",
  "base64 0.22.1",
@@ -960,7 +982,7 @@ dependencies = [
 
 [[package]]
 name = "diarize"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "hound",
  "serde",
@@ -1071,7 +1093,7 @@ dependencies = [
 
 [[package]]
 name = "eval"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "api",
  "chrono",
@@ -1134,10 +1156,11 @@ dependencies = [
 
 [[package]]
 name = "ffi"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "agent",
  "api",
+ "backup",
  "base64 0.22.1",
  "chrono",
  "diarize",
@@ -1229,6 +1252,12 @@ name = "fs_extra"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
+
+[[package]]
+name = "fst"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ab85b9b05e3978cc9a9cf8fea7f01b494e1a09ed3037e16ba39edc7a29eb61a"
 
 [[package]]
 name = "futures"
@@ -1981,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "ingest"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "chrono",
  "memory",
@@ -2267,7 +2296,7 @@ checksum = "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0"
 
 [[package]]
 name = "llm"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -2333,7 +2362,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mcp-host"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "rmcp",
  "serde_json",
@@ -2343,7 +2372,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-server"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "axum",
  "chrono",
@@ -2381,7 +2410,7 @@ dependencies = [
 
 [[package]]
 name = "memory"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "base64 0.22.1",
  "candle-core",
@@ -2389,10 +2418,12 @@ dependencies = [
  "candle-transformers",
  "chrono",
  "eval",
+ "fst",
  "hex",
  "hmac",
  "icu_normalizer",
  "libc",
+ "memmap2",
  "rand 0.8.7",
  "regex",
  "rusqlite",
@@ -2692,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "phone-tests"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "api",
  "libsql",
@@ -3325,7 +3356,7 @@ dependencies = [
 
 [[package]]
 name = "routines"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "agent",
  "chrono",
@@ -3551,7 +3582,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sealed"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -3770,7 +3801,7 @@ checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
 
 [[package]]
 name = "skins"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -3896,7 +3927,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -3905,16 +3936,19 @@ dependencies = [
  "sha2",
  "x25519-dalek",
  "zeroize",
+ "zstd",
 ]
 
 [[package]]
 name = "sync-engine"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
+ "backup",
  "base64 0.22.1",
  "hyper 0.14.32",
  "libsql",
  "memory",
+ "rusqlite",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -3980,7 +4014,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
  "windows-sys 0.61.2",
@@ -4274,7 +4308,7 @@ dependencies = [
 
 [[package]]
 name = "transcribe"
-version = "0.9.86"
+version = "0.9.87"
 dependencies = [
  "hound",
  "serde",
@@ -5049,6 +5083,34 @@ dependencies = [
  "crc32fast",
  "log",
  "simd-adler32",
+]
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
 ]
 
 [[package]]

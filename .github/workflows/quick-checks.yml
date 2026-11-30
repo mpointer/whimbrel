@@ -35,6 +35,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read # the changelog check lists the PR's files
 
 jobs:
   quick-checks:
@@ -46,7 +47,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      # Changelog entries go in changelog.d/<topic>.md, never CHANGELOG.md (a shared file makes
+      # every merge conflict the next PR and restart its CI). Only release/* branches edit it.
+      - name: Changelog fragments
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -I -m unittest discover -s scripts -p test_changelog.py
+          python3 -I scripts/changelog.py check --pr
       - name: Name check
+        if: ${{ !cancelled() }}
         run: python3 scripts/rename-whimbrel.py --check
       # Run the l10n steps even if the name check failed, so one push reports both.
       - name: translate.py unit tests
@@ -58,6 +68,12 @@ jobs:
       - name: Paywall check
         if: ${{ !cancelled() }}
         run: python3 -I scripts/check-paywalls.py
+      - name: Mac proof mode is DEBUG only
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -I scripts/check-proof-debug-only.py
+          python3 -I -m unittest discover -s scripts -p test_check_proof_debug_only.py -v
+          python3 -I -m unittest discover -s scripts -p test_mac_proof.py -v
       - name: Paywall check and publish review self-tests
         if: ${{ !cancelled() }}
         run: |

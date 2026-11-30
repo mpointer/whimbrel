@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("react", async (actual) => (await import("../../testkit/tree")).withStubbedHooks(await actual<typeof import("react")>()));
 vi.mock("../../api", () => ({ openAiSettings: vi.fn() }));
 vi.mock("../../library/redesign/askState", () => ({ useAskState: () => ({}) }));
-vi.mock("../../library/redesign/askStore", () => ({ useContinuedConversation: () => null }));
 vi.mock("../../library/redesign/routePreview", () => ({ useRoutePreview: () => null }));
 vi.mock("../../library/redesign/findModel", async (actual) => ({ ...(await actual<Record<string, unknown>>()), askReadiness: () => "ready" }));
 vi.mock("../../today/redesign/useHomeData", () => ({ useCaptureApps: () => ({ apps: [], load() {} }), usePeople: () => ({ people: [], load() {} }) }));

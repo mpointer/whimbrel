@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use api::connectors::gmail;
-use mcp_host::McpHost;
 
 use super::accounts::{self, Kind};
 use super::node;
@@ -114,7 +113,6 @@ impl GmailService {
         store: StoreHandle,
         secrets: Arc<dyn SecretStore>,
         config: SyncConfig,
-        host: Arc<McpHost>,
         connectors_root: std::path::PathBuf,
         device_id: String,
     ) -> Self {
@@ -122,7 +120,7 @@ impl GmailService {
         Self::with(
             MailPoller { store, device_id },
             Box::new(move |email| accounts::fresh_access_token_for(Kind::Gmail, &*secrets, &config, email)),
-            Box::new(move |tool, args, token| node::call_connector(&host, &connectors_root, node::GMAIL, "Gmail", tool, args, token)),
+            Box::new(move |tool, args, token| node::call_connector(&connectors_root, node::GMAIL, "Gmail", tool, args, token)),
             Box::new(move |email| accounts::gmail_can_read(&*read_secrets, email)),
         )
     }

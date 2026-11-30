@@ -140,9 +140,16 @@ impl StoreHandle {
     /// One more connection, opened the same way, on a thread called `thread_name`.
     pub fn open_lane(db_path: PathBuf, primary: &StoreHandle, thread_name: &str) -> Result<Self, CommandError> {
         let embedder = primary.call_blocking(|s| s.embedder())?;
+        // One hosted-exclusion cache for every lane: computed in full once, not per connection.
+        let exclusion = primary.call_blocking(|s| s.exclusion_cache_share())?;
         let key = primary.key.clone();
         let lane_key = key.clone();
-        let mut handle = Self::spawn_named(thread_name, move || crate::db_open::open_lane(&db_path, embedder, lane_key.as_deref()))?;
+        let mut handle = Self::spawn_named(thread_name, move || {
+            crate::db_open::open_lane(&db_path, embedder, lane_key.as_deref()).map(|mut s| {
+                s.join_exclusion_cache(exclusion);
+                s
+            })
+        })?;
         handle.key = key;
         Ok(handle)
     }

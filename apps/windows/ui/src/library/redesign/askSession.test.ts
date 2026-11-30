@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, NumberedSourceView, SourcedConversationView } from "../../generated/types";
-import { applySourcedEvent, continuesConversation, newSourcedTurn, placeAsk, rangeOf, turnsOf } from "./askSession";
-import { filterKey } from "./findModel";
+import { applySourcedEvent, newSourcedTurn, rangeOf, turnsOf } from "./askSession";
 
 const src = (n: number): NumberedSourceView => ({ n, card: { kind: "capture", id: n, found: true, title: `T${n}` } });
 const feed = (events: ChatEvent[]) => events.reduce(applySourcedEvent, newSourcedTurn("What did Sam say?"));
@@ -74,15 +73,6 @@ describe("a saved conversation", () => {
 });
 
 describe("questions and filters", () => {
-  const ask = { query: "q", filter: {}, requireLocal: false, from: "header" as const };
-  it("starts a question at once, or lets it wait its turn while another answers", () => {
-    expect(placeAsk(false, null, ask)).toEqual({ start: ask, queued: null, refused: false });
-    expect(placeAsk(true, null, ask)).toEqual({ start: null, queued: ask, refused: false });
-  });
-  it("lets only one question wait: a second is refused, and the first is neither replaced nor dropped", () => {
-    const second = { ...ask, query: "second" };
-    expect(placeAsk(true, ask, second)).toEqual({ start: null, queued: ask, refused: true });
-  });
   it("reads the range an answer drew on only when it is whole", () => {
     expect(rangeOf({ kind: "sourced" })).toBeNull();
     expect(rangeOf({ dateRange: null })).toBeNull();
@@ -96,12 +86,5 @@ describe("questions and filters", () => {
     const sourced = applySourcedEvent(turn, { kind: "sourced", sources: [], provider: "p", answeredLocally: false, dateRange: { startUnixMs: 5, endUnixMs: 9 } } as never);
     expect(sourced.drewRange).toEqual({ startUnixMs: 5, endUnixMs: 9 });
     expect(applySourcedEvent(turn, { kind: "sourced", sources: [], provider: "p", answeredLocally: false } as never).drewRange).toBeNull();
-  });
-  it("never feeds an answer made under one set of filters into a question under another", () => {
-    const a = { startUnixMs: 1, endUnixMs: 2 };
-    expect(continuesConversation(filterKey(a), a)).toBe(true);
-    expect(continuesConversation(filterKey(a), { ...a, app: "excel.exe" })).toBe(false);
-    // A conversation reopened from the list: its filters were not saved.
-    expect(continuesConversation(null, a)).toBe(false);
   });
 });

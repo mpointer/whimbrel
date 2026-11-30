@@ -115,25 +115,6 @@ struct FirstRunView: View {
 }
 
 /// A permission asked for from inside the feature that needs it.
-struct PermissionCard: View {
-    @EnvironmentObject var permissions: PermissionsManager
-    let kind: PermissionKind
-
-    var body: some View {
-        if !permissions.granted(for: kind) {
-            PermissionRow(
-                kind: kind,
-                granted: false,
-                onGrant: { permissions.request(kind) },
-                onOpenSettings: { permissions.openSystemSettings(for: kind) }
-            )
-            .padding(Spacing.md)
-            .background(Color.whimbrelBackgroundCard)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.card))
-        }
-    }
-}
-
 struct PermissionRow: View {
     let kind: PermissionKind
     let granted: Bool

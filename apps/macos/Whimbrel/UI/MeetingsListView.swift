@@ -2,6 +2,7 @@ import AppKit
 import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
+import WhimbrelUI
 
 /// What an import did, for one line under the Meetings list.
 enum ImportSummary {
@@ -198,12 +199,11 @@ struct MeetingsListView: View {
             // are built. Each group used to be one VStack child holding all its rows, which built a whole group
             // (100+ rows for "Earlier") in one layout pass. The gap between groups is the title's top padding.
             LazyVStack(alignment: .leading, spacing: Spacing.xs, pinnedViews: []) {
-                HStack {
-                    if let importMessage {
-                        Text(importMessage)
-                            .restyledFont(.caption)
-                            .foregroundStyle(Color.whimbrelTextSecondary)
-                    }
+                // The list's own search sits in the page, not in the window's title bar, so the page never shows two
+                // search fields (the shell header's field asks and searches everything; this one filters the list by title).
+                HStack(spacing: Spacing.sm) {
+                    WSearchBar(text: $searchText, placeholder: String(localized: "Search meetings"), shortcutHint: nil)
+                        .frame(maxWidth: 280)
                     Spacer()
                     Menu("Import") {
                         Button("Transcripts…", action: importTranscripts)
@@ -212,6 +212,12 @@ struct MeetingsListView: View {
                     .fixedSize()
                 }
                 .padding(.horizontal, Spacing.md)
+                if let importMessage {
+                    Text(importMessage)
+                        .restyledFont(.caption)
+                        .foregroundStyle(Color.whimbrelTextSecondary)
+                        .padding(.horizontal, Spacing.md)
+                }
                 ForEach(groups, id: \.title) { group in
                     Text(group.title)
                         .restyledFont(.calloutStrong)
@@ -236,7 +242,6 @@ struct MeetingsListView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
-        .searchable(text: $searchText, prompt: "Search meetings")
         .restyledScreen()
     }
 

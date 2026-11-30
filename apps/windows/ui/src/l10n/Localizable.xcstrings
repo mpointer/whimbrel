@@ -1767,40 +1767,6 @@
         }
       }
     },
-    "A small model runs on this PC with no account. Answers are slower and plainer than a hosted model's. It needs about 1.9 GB." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ein kleines Modell läuft ohne Konto auf diesem PC. Antworten sind langsamer und einfacher als bei einem gehosteten Modell. Es braucht etwa 1,9 GB."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Un modelo pequeño funciona en este PC sin cuenta. Las respuestas son más lentas y sencillas que las de un modelo alojado. Necesita unos 1,9 GB."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Un petit modèle fonctionne sur ce PC sans compte. Les réponses sont plus lentes et plus simples que celles d'un modèle hébergé. Il faut environ 1,9 Go."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Un petit modèle fonctionne sur ce PC sans compte. Les réponses sont plus lentes et plus simples que celles d'un modèle hébergé. Il faut environ 1,9 Go."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Um modelo pequeno roda neste PC sem conta. As respostas são mais lentas e simples que as de um modelo hospedado. Ele precisa de cerca de 1,9 GB."
-          }
-        }
-      }
-    },
     "A step needs some text." : {
       "localizations" : {
         "de" : {
@@ -3992,40 +3958,6 @@
         }
       }
     },
-    "An answer is being written in this conversation. Delete it when the answer is done." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "In dieser Unterhaltung wird gerade eine Antwort geschrieben. Löschen Sie sie, wenn die Antwort fertig ist."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Se está escribiendo una respuesta en esta conversación. Elimínala cuando la respuesta esté lista."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une réponse est en cours d'écriture dans cette conversation. Supprimez-la une fois la réponse terminée."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une réponse est en cours d'écriture dans cette conversation. Supprimez-la une fois la réponse terminée."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Uma resposta está sendo escrita nesta conversa. Exclua-a quando a resposta estiver pronta."
-          }
-        }
-      }
-    },
     "An item shared with another client is left out if either client is excluded. Colleagues who mainly email this client may be left out too. A calendar series once filed under this client stays left out after you unfile it." : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -4367,40 +4299,6 @@
         }
       }
     },
-    "Answer to your question" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antwort auf deine Frage"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respuesta a tu pregunta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse à votre question"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse à votre question"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Resposta à sua pergunta"
-          }
-        }
-      }
-    },
     "Answered by a local model." : {
       "localizations" : {
         "de" : {
@@ -4508,108 +4406,6 @@
     },
     "Answering on this PC: this question involves a client excluded from hosted models…" : {
       "shouldTranslate" : false
-    },
-    "Answering…" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antwort wird geschrieben …"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respondiendo…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse en cours…"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réponse en cours…"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Respondendo…"
-          }
-        }
-      }
-    },
-    "Answers are written on this PC by {model}." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antworten werden auf diesem PC von {model} geschrieben."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Las respuestas se escriben en este PC con {model}."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les réponses sont rédigées sur ce PC par {model}."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les réponses sont rédigées sur ce PC par {model}."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "As respostas são escritas neste PC por {model}."
-          }
-        }
-      }
-    },
-    "Answers are written on this PC." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Antworten werden auf diesem PC geschrieben."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Las respuestas se escriben en este PC."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les réponses sont rédigées sur ce PC."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les réponses sont rédigées sur ce PC."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "As respostas são escritas neste PC."
-          }
-        }
-      }
     },
     "Answers can be wrong. Open the sources to check." : {
       "localizations" : {
@@ -5774,40 +5570,6 @@
     },
     "Ask if I'm still recording after" : {
       "shouldTranslate" : false
-    },
-    "Ask needs a model." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask benötigt ein Modell."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask necesita un modelo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask nécessite un modèle."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ask nécessite un modèle."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "O Ask precisa de um modelo."
-          }
-        }
-      }
     },
     "Ask this many minutes before a calendar meeting" : {
       "localizations" : {
@@ -12375,40 +12137,6 @@
         }
       }
     },
-    "Conversations you start here are listed." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Hier begonnene Unterhaltungen werden aufgelistet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Las conversaciones que empieces aquí aparecen en la lista."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les conversations que vous commencez ici sont listées."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les conversations que vous commencez ici sont listées."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "As conversas que você iniciar aqui aparecem na lista."
-          }
-        }
-      }
-    },
     "Copied" : {
       "localizations" : {
         "de" : {
@@ -18077,40 +17805,6 @@
         }
       }
     },
-    "Download a Small Local Model" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Kleines lokales Modell laden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Descargar un modelo local pequeño"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Télécharger un petit modèle local"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Télécharger un petit modèle local"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Baixar um modelo local pequeno"
-          }
-        }
-      }
-    },
     "Download a larger model, about 574 MB. Your audio stays on this PC." : {
       "localizations" : {
         "de" : {
@@ -18379,40 +18073,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Baixando o modelo de transcrição melhor…"
-          }
-        }
-      }
-    },
-    "Downloading the local model…" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Lokales Modell wird geladen …"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Descargando el modelo local…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Téléchargement du modèle local…"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Téléchargement du modèle local…"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Baixando o modelo local…"
           }
         }
       }
@@ -21014,40 +20674,6 @@
         }
       }
     },
-    "Filters were cleared: a saved conversation does not keep its filters." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Die Filter wurden entfernt: Eine gespeicherte Unterhaltung behält ihre Filter nicht."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Se quitaron los filtros: una conversación guardada no conserva sus filtros."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les filtres ont été retirés : une conversation enregistrée ne garde pas ses filtres."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les filtres ont été retirés : une conversation enregistrée ne conserve pas ses filtres."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Os filtros foram removidos: uma conversa salva não guarda os filtros."
-          }
-        }
-      }
-    },
     "Find" : {
       "localizations" : {
         "de" : {
@@ -21319,40 +20945,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Pasta"
-          }
-        }
-      }
-    },
-    "Follow up" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nachfrage"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Seguimiento"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Question de suivi"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Question de suivi"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Pergunta de acompanhamento"
           }
         }
       }
@@ -23400,40 +22992,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ocultar chat"
-          }
-        }
-      }
-    },
-    "Hide conversations" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Unterhaltungen ausblenden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ocultar conversaciones"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Masquer les conversations"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Masquer les conversations"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ocultar conversas"
           }
         }
       }
@@ -27991,40 +27549,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O modo somente local está ativado, então todas as respostas vêm do Ollama neste PC. Desative em Configurações → IA e roteamento para usar um provedor hospedado."
-          }
-        }
-      }
-    },
-    "Local-only mode is on, so every answer comes from a local model on this PC. Turn it off in Settings → AI to use a hosted provider." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Der Nur-lokal-Modus ist an, daher kommt jede Antwort von einem lokalen Modell auf diesem PC. Schalte ihn unter Einstellungen → KI aus, um einen gehosteten Anbieter zu nutzen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "El modo solo local está activado, así que cada respuesta viene de un modelo local en esta PC. Desactívalo en Ajustes → IA para usar un proveedor en la nube."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le mode local uniquement est activé : chaque réponse vient d’un modèle local sur ce PC. Désactivez-le dans Réglages → IA pour utiliser un fournisseur hébergé."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le mode local uniquement est activé : chaque réponse vient d’un modèle local sur ce PC. Désactivez-le dans Réglages → IA pour utiliser un fournisseur hébergé."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "O modo somente local está ativado, então cada resposta vem de um modelo local neste PC. Desative-o em Ajustes → IA para usar um provedor hospedado."
           }
         }
       }
@@ -36194,40 +35718,6 @@
         }
       }
     },
-    "Nothing is sent until you press Ask." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Es wird nichts gesendet, bis Sie auf Ask drücken."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se envía nada hasta que pulses Ask."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Rien n'est envoyé avant d'appuyer sur Ask."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Rien n'est envoyé avant d'appuyer sur Ask."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nada é enviado até você pressionar Ask."
-          }
-        }
-      }
-    },
     "Nothing is waiting for review." : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -37825,40 +37315,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Uma chave para qualquer modelo do catálogo do OpenRouter, inclusive os gratuitos. Até você escolher um, o OpenRouter fica fora de todas as cadeias, porque o catálogo muda toda semana e não há um modelo alternativo para substituir."
-          }
-        }
-      }
-    },
-    "One question is already waiting for the answer in progress. Take it back to send a different one." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Eine Frage wartet bereits auf die laufende Antwort. Nehmen Sie sie zurück, um eine andere zu senden."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ya hay una pregunta esperando la respuesta en curso. Retírala para enviar otra distinta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une question attend déjà la réponse en cours. Reprenez-la pour en envoyer une autre."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Une question attend déjà la réponse en cours. Reprenez-la pour en envoyer une autre."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Já há uma pergunta esperando a resposta em andamento. Retire-a para enviar outra."
           }
         }
       }
@@ -41306,40 +40762,6 @@
         }
       }
     },
-    "Put the words back" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Text wieder einfügen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Volver a poner el texto"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Remettre le texte"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Remettre le texte"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Colocar o texto de volta"
-          }
-        }
-      }
-    },
     "QR code for the phone beta page" : {
       "localizations" : {
         "de" : {
@@ -41540,40 +40962,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Perguntas para você"
-          }
-        }
-      }
-    },
-    "Questions you can ask. Picking one fills the field and searches; nothing is sent until you press Ask." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Fragen, die Sie stellen können. Wenn Sie eine wählen, wird das Feld gefüllt und gesucht; gesendet wird erst, wenn Sie auf Ask drücken."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Preguntas que puedes hacer. Al elegir una se rellena el campo y se busca; no se envía nada hasta que pulses Ask."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questions que vous pouvez poser. En choisir une remplit le champ et lance la recherche ; rien n’est envoyé avant que vous n’appuyiez sur Ask."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questions que vous pouvez poser. En choisir une remplit le champ et lance la recherche ; rien n’est envoyé avant que vous n’appuyiez sur Ask."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Perguntas que você pode fazer. Escolher uma preenche o campo e faz a busca; nada é enviado até você pressionar Ask."
           }
         }
       }
@@ -54081,40 +53469,6 @@
         }
       }
     },
-    "Take it back" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zurücknehmen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Retirarla"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "La retirer"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "La retirer"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Retirar"
-          }
-        }
-      }
-    },
     "Tell a friend" : {
       "localizations" : {
         "de" : {
@@ -56501,40 +55855,6 @@
         }
       }
     },
-    "The filters changed, so this is a new conversation. Your earlier answers are in the conversation list." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Die Filter haben sich geändert, daher ist dies eine neue Unterhaltung. Ihre früheren Antworten stehen in der Liste der Unterhaltungen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Los filtros cambiaron, así que esta es una conversación nueva. Tus respuestas anteriores están en la lista de conversaciones."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les filtres ont changé : c'est donc une nouvelle conversation. Vos réponses précédentes sont dans la liste des conversations."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les filtres ont changé : c'est donc une nouvelle conversation. Vos réponses précédentes sont dans la liste des conversations."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Os filtros mudaram, então esta é uma nova conversa. Suas respostas anteriores estão na lista de conversas."
-          }
-        }
-      }
-    },
     "The folder has a README that says what is in it. It is a plain copy of private data, yours to keep or delete. File History or cloud sync may copy it too. If you delete this client later, Whimbrel lists this folder under Left for you and offers to delete it. If you move or rename it, Whimbrel loses track of it: delete it yourself." : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -57522,40 +56842,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O pipeline não está em execução"
-          }
-        }
-      }
-    },
-    "The question could not be answered." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Die Frage konnte nicht beantwortet werden."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se pudo responder la pregunta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Impossible de répondre à la question."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Impossible de répondre à la question."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Não foi possível responder à pergunta."
           }
         }
       }
@@ -58785,40 +58071,6 @@
         }
       }
     },
-    "The words, the filters or the conversation changed while this was being checked, so nothing was sent. Check them, then press Ask again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Der Text, die Filter oder die Unterhaltung haben sich während der Prüfung geändert, daher wurde nichts gesendet. Prüfen Sie sie und drücken Sie dann erneut auf Ask."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "El texto, los filtros o la conversación cambiaron durante la comprobación, así que no se envió nada. Revísalos y pulsa Ask de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le texte, les filtres ou la conversation ont changé pendant la vérification, donc rien n'a été envoyé. Vérifiez-les, puis appuyez de nouveau sur Ask."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le texte, les filtres ou la conversation ont changé pendant la vérification, donc rien n'a été envoyé. Vérifiez-les, puis appuyez de nouveau sur Ask."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "O texto, os filtros ou a conversa mudaram durante a verificação, então nada foi enviado. Confira e pressione Ask de novo."
-          }
-        }
-      }
-    },
     "The {label} connector didn't list its tools: {error}" : {
       "localizations" : {
         "de" : {
@@ -58917,6 +58169,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O conector {label} não oferece {tool}."
+          }
+        }
+      }
+    },
+    "The {label} connector had a problem and is paused for {seconds} seconds before trying again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beim Connector {label} ist ein Problem aufgetreten. Er pausiert {seconds} Sekunden, bevor er es erneut versucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El conector {label} tuvo un problema y se pausa durante {seconds} segundos antes de volver a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le connecteur {label} a rencontré un problème et fait une pause de {seconds} secondes avant de réessayer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le connecteur {label} a rencontré un problème et fait une pause de {seconds} secondes avant de réessayer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O conector {label} teve um problema e está em pausa por {seconds} segundos antes de tentar novamente."
+          }
+        }
+      }
+    },
+    "The {label} connector stopped responding: {error}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Connector {label} antwortet nicht mehr: {error}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El conector {label} dejó de responder: {error}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le connecteur {label} ne répond plus : {error}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le connecteur {label} ne répond plus : {error}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O conector {label} parou de responder: {error}"
           }
         }
       }
@@ -62947,40 +62267,6 @@
         }
       }
     },
-    "Try Again" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Erneut versuchen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Reintentar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réessayer"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Réessayer"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tentar novamente"
-          }
-        }
-      }
-    },
     "Try again" : {
       "localizations" : {
         "de" : {
@@ -63623,40 +62909,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Digite uma pergunta primeiro."
-          }
-        }
-      }
-    },
-    "Type in the field above. Enter searches on this PC and sends nothing to a model. Ask writes an answer." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Geben Sie oben im Feld etwas ein. Die Eingabetaste sucht auf diesem PC und sendet nichts an ein Modell. Ask schreibt eine Antwort."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Escribe en el campo de arriba. Intro busca en este PC y no envía nada a un modelo. Ask escribe una respuesta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Saisissez dans le champ ci-dessus. Entrée lance la recherche sur ce PC et n’envoie rien à un modèle. Ask rédige une réponse."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Saisissez dans le champ ci-dessus. Entrée lance la recherche sur ce PC et n’envoie rien à un modèle. Ask rédige une réponse."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Digite no campo acima. Enter faz a busca neste PC e não envia nada a um modelo. Ask escreve uma resposta."
           }
         }
       }
@@ -67559,6 +66811,40 @@
         }
       }
     },
+    "Whimbrel is quitting." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel wird beendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel se está cerrando."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel se ferme."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel se ferme."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel está sendo encerrado."
+          }
+        }
+      }
+    },
     "Whimbrel is running without the memory database, so nothing new is saved. Restart Whimbrel to try again." : {
       "localizations" : {
         "de" : {
@@ -71183,74 +70469,6 @@
         }
       }
     },
-    "Your question is waiting for an answer still being written in another conversation: {title}." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ihre Frage wartet auf eine Antwort, die noch in einer anderen Unterhaltung geschrieben wird: {title}."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tu pregunta espera una respuesta que aún se está escribiendo en otra conversación: {title}."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question attend une réponse encore en cours de rédaction dans une autre conversation : {title}."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question attend une réponse encore en cours de rédaction dans une autre conversation : {title}."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sua pergunta espera uma resposta que ainda está sendo escrita em outra conversa: {title}."
-          }
-        }
-      }
-    },
-    "Your question is waiting for the answer in progress." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ihre Frage wartet auf die laufende Antwort."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tu pregunta espera a que termine la respuesta en curso."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question attend la fin de la réponse en cours."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question attend la fin de la réponse en cours."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sua pergunta está esperando a resposta em andamento."
-          }
-        }
-      }
-    },
     "Your questions and their answers show up here." : {
       "localizations" : {
         "de" : {
@@ -71791,40 +71009,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Seus tópicos"
-          }
-        }
-      }
-    },
-    "Your waiting question was not sent: {question}" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ihre wartende Frage wurde nicht gesendet: {question}"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tu pregunta en espera no se envió: {question}"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question en attente n'a pas été envoyée : {question}"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre question en attente n'a pas été envoyée : {question}"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sua pergunta em espera não foi enviada: {question}"
           }
         }
       }

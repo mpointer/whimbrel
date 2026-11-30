@@ -244,23 +244,6 @@ struct CoreFinalizeSourced: Decodable {
     }
 }
 
-/// `whimbrel_ask_route_preview`'s success payload: where an answer would be made, without sending anything.
-struct CoreRoutePreview: Decodable, Equatable {
-    var destination: String
-    var local: Bool
-    var provider: String?
-    var model: String?
-    var reason: String
-    var requireLocal: Bool
-    var mayFallBack: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case destination, local, provider, model, reason
-        case requireLocal = "require_local"
-        case mayFallBack = "may_fall_back"
-    }
-}
-
 /// `whimbrel_conversations_get_sourced`.
 struct CoreSourcedConversation: Decodable {
     struct Exchange: Decodable, Identifiable {

@@ -137,13 +137,13 @@ describe("Library encryption words", () => {
     for (const note of notes) expect(libraryNote({ note, action: null } as unknown as NoteRow).texts.join(" ")).not.toMatch(/database/i);
     expect(fastSearchHelp()).not.toMatch(/database/i);
   });
-  it("the wizard's words follow the language: they are computed when asked, not kept", () => {
+  it("the wizard's words follow the language: they are computed when asked, not kept", async () => {
     const before = libraryEncryptWords().setup.printFooter;
-    setLanguage("es");
+    await setLanguage("es");
     try {
       expect(libraryEncryptWords().setup.printFooter).not.toBe(before);
     } finally {
-      setLanguage("en");
+      await setLanguage("en");
     }
   });
   it("the speed report says Your library", () => {

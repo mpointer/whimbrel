@@ -245,6 +245,51 @@ enum Scope<'a> {
     Every,
     /// [`tick_cloud`]'s split between the runner and this device.
     Cloud(&'a CloudPolicy, RunnerRole),
+    /// [`run_now`]: this one routine, now, whether or not it is due, on, or this device's to run.
+    Only(i64),
+}
+
+/// What [`run_now`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunNowOutcome {
+    /// The runs it made (a run, and a pending draft when it proposed one). Empty when the run was
+    /// skipped: the spend cap, a spent budget, no provider answered, or a draft still waits.
+    Ran(Vec<memory::RoutineRun>),
+    /// A meeting is recording; routines wait until it ends.
+    Recording,
+    /// Meeting Prep and the Away follow-up run per meeting, not on demand.
+    NotRunnable,
+    /// No routine has this id.
+    NotFound,
+}
+
+/// Runs one routine now, on this device, because the person asked here (design decision 7: built-in
+/// and custom routines alike). The schedule, the once-a-day rule, the switch and the primary-device
+/// gate do not apply; the spend cap, budgets, the client exclusion filter and Limited Use do, exactly as
+/// for a scheduled run. An after-meeting routine runs for the latest summarized meeting of the last week.
+#[allow(clippy::too_many_arguments)]
+pub fn run_now(
+    store: &memory::Store,
+    routine_id: i64,
+    now_unix_ms: i64,
+    ollama_model: &str,
+    routing: &RoutingConfig,
+    today_events: &[routines::CalendarEventSummary],
+    gmail_connected: bool,
+    recipient_email: Option<&str>,
+) -> rusqlite::Result<RunNowOutcome> {
+    store.seed_builtin_routines()?;
+    let Some(routine) = store.list_routines()?.into_iter().find(|r| r.id == routine_id) else {
+        return Ok(RunNowOutcome::NotFound);
+    };
+    if matches!(routine.template, memory::RoutineTemplate::MeetingPrep | memory::RoutineTemplate::AwayFollowUp) {
+        return Ok(RunNowOutcome::NotRunnable);
+    }
+    if memory::background_gate::recording_pauses_background_work() {
+        return Ok(RunNowOutcome::Recording);
+    }
+    run_due(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, RunGate::Full, Scope::Only(routine_id), None)
+        .map(RunNowOutcome::Ran)
 }
 
 /// Whether anything was captured or any meeting began in `[start, end)`.
@@ -260,8 +305,147 @@ fn catch_up_runs_here(scope: Scope, routine: &memory::Routine) -> bool {
     match scope {
         Scope::Every => true,
         Scope::Cloud(policy, RunnerRole::Device) => !policy.flags(&routine.template),
-        Scope::Cloud(_, RunnerRole::Runner) => false,
+        Scope::Cloud(_, RunnerRole::Runner) | Scope::Only(_) => false,
     }
+}
+
+/// How long an after-meeting routine looks back for meetings it has not run for: a device that just
+/// became the primary does not work through days of other people's calls.
+const AFTER_MEETING_LOOKBACK_MS: i64 = 6 * 60 * 60 * 1000;
+/// Most meetings one tick runs an after-meeting routine for; the rest wait for the next tick.
+const AFTER_MEETING_PER_TICK: usize = 2;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// The window a scheduled custom run reads: since its last run (at most a week back; a day for its
+/// first run), the last day, or the last week, ending now.
+fn custom_window(store: &memory::Store, routine: &memory::Routine, custom: &memory::custom_routine::CustomRoutine, now_unix_ms: i64) -> (i64, i64) {
+    use memory::custom_routine::CustomWindow;
+    let start = match custom.window {
+        CustomWindow::LastDay => now_unix_ms - DAY_MS,
+        CustomWindow::LastWeek => now_unix_ms - 7 * DAY_MS,
+        CustomWindow::SinceLastRun => match store.most_recent_routine_run(routine.id).ok().flatten() {
+            Some(run) => run.ran_at_unix_ms.clamp(now_unix_ms - 7 * DAY_MS, now_unix_ms),
+            None => now_unix_ms - DAY_MS,
+        },
+    };
+    (start, now_unix_ms)
+}
+
+/// Calendar events from the library for a custom run, `[from, until)`, without an excluded client's
+/// (by the event's id, title and start, and by its attendees). Whether each came from Google Calendar
+/// rides along for Limited Use.
+fn custom_events(store: &memory::Store, filter: &llm::ContextFilter, from: i64, until: i64) -> Vec<routines::CustomEvent> {
+    let rows = store.upcoming_calendar_events(from, until, 50).unwrap_or_default();
+    let current;
+    let filter = if filter.is_active() {
+        filter
+    } else {
+        current = crate::exclusion::context_filter(store);
+        &current
+    };
+    rows.into_iter()
+        .filter_map(|e| {
+            let id = e.external_id.split('#').next().unwrap_or_default().to_string();
+            if filter.excludes_event(&id, &e.title, e.start_unix_ms) || filter.addresses_client(&e.attendees) {
+                return None;
+            }
+            Some(routines::CustomEvent {
+                id: Some(id),
+                title: e.title,
+                start_unix_ms: e.start_unix_ms,
+                google: e.source == memory::limited_use::GOOGLE_CALENDAR_SOURCE,
+            })
+        })
+        .collect()
+}
+
+/// One custom routine run over `[start, end)` (or one meeting), stored with its provenance, plus its
+/// proposed draft unless an earlier one still waits. `None` when skipped: the spend cap, a spent budget,
+/// or no provider answered (due again next tick, like every routine).
+#[allow(clippy::too_many_arguments)]
+fn run_custom_once(
+    store: &memory::Store,
+    routine: &memory::Routine,
+    custom: &memory::custom_routine::CustomRoutine,
+    (start, end): (i64, i64),
+    meeting_id: Option<i64>,
+    now_unix_ms: i64,
+    ollama_model: &str,
+    routing: &RoutingConfig,
+    transport: Option<&Transport>,
+    scope: Scope,
+    draft_waits: bool,
+) -> Option<Vec<memory::RoutineRun>> {
+    let cap_config = routing.spend_cap_config();
+    if llm::check_spend_cap(store, &cap_config, None, Some("routine"), now_unix_ms).is_err() {
+        return None;
+    }
+    let chain = routine_chain(store, &routine.model_pref, ollama_model, routing, now_unix_ms, transport)?;
+    // A chain that can reach a hosted model gets no excluded client's material.
+    let filter = crate::exclusion::filter_for_chain(store, &chain);
+    let events = if meeting_id.is_none() && custom.reads(memory::custom_routine::CustomSource::Calendar) {
+        // What is on from the window's start through the next day.
+        custom_events(store, &filter, start, end + DAY_MS)
+    } else {
+        Vec::new()
+    };
+    let extra = llm::profile::compose_instructions("", &routing.profile, &routing.output_language);
+    let input = routines::CustomRunInput {
+        custom,
+        window_start_unix_ms: start,
+        window_end_unix_ms: end,
+        events: &events,
+        meeting_id,
+        extra_instructions: &extra,
+    };
+    let tried = llm::try_chain_with_failures(&chain, |entry| {
+        routines::run_custom_with(
+            store,
+            entry.client.as_ref(),
+            &filter,
+            &input,
+            now_unix_ms,
+            &routing.output_language,
+            llm::limited_use::link_may_receive_google_data(entry, routing.google_data_policy()),
+            llm::recap_context::recap_budget_tokens(entry.provider),
+        )
+    });
+    let (outcome, entry) = match tried {
+        Ok(done) => done,
+        Err(failures) => {
+            note_refusal(store, scope, routine.id, now_unix_ms, &routing.output_language, &failures);
+            return None;
+        }
+    };
+    crate::util::log_link_usage(store, entry, "routine", outcome.token_usage);
+    let mut new_run = outcome.new_run;
+    new_run.routine_id = routine.id;
+    let run_id = store.insert_routine_run(&new_run).ok()?;
+    let _ = store.set_routine_run_provenance(run_id, &crate::exclusion::provenance_for(store, &filter, outcome.input_refs));
+    let mut out = vec![memory::RoutineRun {
+        id: run_id,
+        routine_id: routine.id,
+        ran_at_unix_ms: new_run.ran_at_unix_ms,
+        status: new_run.status,
+        output_summary: new_run.output_summary,
+        output_json: new_run.output_json,
+    }];
+    // A draft is only ever proposed: it waits in Pending Approvals, never auto-approved (a custom
+    // routine's auto-approve is always off). One waits at a time.
+    if let Some(mut draft) = outcome.draft.filter(|_| !draft_waits) {
+        draft.routine_id = routine.id;
+        if let Ok(id) = store.insert_pending_routine_run(&draft) {
+            out.push(memory::RoutineRun {
+                id,
+                routine_id: routine.id,
+                ran_at_unix_ms: draft.ran_at_unix_ms,
+                status: memory::RunStatus::PendingApproval,
+                output_summary: draft.output_summary,
+                output_json: "{}".to_string(),
+            });
+        }
+    }
+    Some(out)
 }
 
 /// On the runner, a chain the exclusion guard refused leaves a "left for your computer" row. Other
@@ -333,7 +517,14 @@ fn run_due(
         .map(|runs| runs.into_iter().map(|r| r.routine_id).collect())
         .unwrap_or_default();
 
-    for routine in all_routines.iter().filter(|r| r.enabled) {
+    let only = match scope {
+        Scope::Only(id) => Some(id),
+        _ => None,
+    };
+    for routine in all_routines.iter().filter(|r| match only {
+        Some(id) => r.id == id,
+        None => r.enabled,
+    }) {
         let Ok(last_run) = store.most_recent_routine_run(routine.id) else {
             continue;
         };
@@ -343,7 +534,7 @@ fn run_due(
         // On the runner, a ready-by time moves the start earlier than the schedule.
         let mut early_start: Option<i64> = None;
         match scope {
-            Scope::Every => {}
+            Scope::Every | Scope::Only(_) => {}
             Scope::Cloud(policy, RunnerRole::Runner) => {
                 if !policy.flags(&routine.template) {
                     continue;
@@ -402,6 +593,8 @@ fn run_due(
                 let from_midnight = memory::Routine { schedule_hhmm: "00:00".to_string(), ..routine.clone() };
                 now_unix_ms >= start && routines::is_due(&from_midnight, now_local, last_run_local_date)
             }
+            // Run now: due by definition.
+            None if only.is_some() => true,
             None => routines::is_due(routine, now_local, last_run_local_date),
         };
         // Not due today: an EOD Recap whose time came and went yesterday while the Mac was asleep or the
@@ -455,6 +648,7 @@ fn run_due(
                         &llm::profile::compose_instructions(&routing.daily_digest_instructions, &routing.profile, &routing.output_language),
                         &routing.output_language,
                         llm::limited_use::link_may_receive_google_data(entry, routing.google_data_policy()),
+                        llm::recap_context::recap_budget_tokens(entry.provider),
                     )
                 });
                 let (outcome, entry) = match tried {
@@ -682,6 +876,34 @@ fn run_due(
             // calendar meeting. The daily schedule has nothing to do for it.
             // Event-driven too: `api::away_followup` files its drafts when Away Mode skips a meeting.
             memory::RoutineTemplate::MeetingPrep | memory::RoutineTemplate::AwayFollowUp => continue,
+            memory::RoutineTemplate::Custom => {
+                let Some(custom) = routine.custom.as_ref() else {
+                    continue;
+                };
+                let draft_waits = routines_with_pending_approval.contains(&routine.id);
+                let done = if custom.cadence == memory::custom_routine::CustomCadence::AfterMeeting {
+                    // By the clock only for Run now: the latest summarized meeting of the last week.
+                    // Scheduled after-meeting runs happen below, per meeting.
+                    if only.is_none() {
+                        continue;
+                    }
+                    let latest = store
+                        .custom_after_meeting_due("", now_unix_ms - 7 * DAY_MS, now_unix_ms, usize::MAX)
+                        .ok()
+                        .and_then(|m| m.into_iter().last());
+                    let Some(m) = latest else {
+                        continue;
+                    };
+                    let window = (m.start_unix_ms, m.end_unix_ms.unwrap_or(now_unix_ms) + 1);
+                    run_custom_once(store, routine, custom, window, Some(m.id), now_unix_ms, ollama_model, routing, transport, scope, draft_waits)
+                } else {
+                    let window = custom_window(store, routine, custom, now_unix_ms);
+                    run_custom_once(store, routine, custom, window, None, now_unix_ms, ollama_model, routing, transport, scope, draft_waits)
+                };
+                if let Some(done) = done {
+                    completed_runs.extend(done);
+                }
+            }
             memory::RoutineTemplate::ReplyPriorities => {
                 // Deterministic: no spend cap, no provider chain, nothing to approve.
                 let mut new_run = routines::run_reply_priorities(store, now_unix_ms, &routing.output_language);
@@ -700,6 +922,38 @@ fn run_due(
                     output_summary: new_run.output_summary,
                     output_json: new_run.output_json,
                 });
+            }
+        }
+    }
+
+    // After-meeting custom routines: once per call whose summary is stored, on the device that runs
+    // everything (never on failover, never on the runner, never from Run now's scope).
+    if gate == RunGate::Full && matches!(scope, Scope::Every | Scope::Cloud(_, RunnerRole::Device)) {
+        let pending: HashSet<i64> = store
+            .pending_routine_runs()
+            .map(|runs| runs.into_iter().map(|r| r.routine_id).collect())
+            .unwrap_or_default();
+        for routine in all_routines.iter().filter(|r| r.enabled && r.template == memory::RoutineTemplate::Custom) {
+            let Some(custom) = routine.custom.as_ref() else {
+                continue;
+            };
+            if custom.cadence != memory::custom_routine::CustomCadence::AfterMeeting {
+                continue;
+            }
+            let not_before = routine.created_at_unix_ms.max(now_unix_ms - AFTER_MEETING_LOOKBACK_MS);
+            let Ok(due) = store.custom_after_meeting_due(&custom.uid, not_before, now_unix_ms, AFTER_MEETING_PER_TICK) else {
+                continue;
+            };
+            for m in due {
+                let window = (m.start_unix_ms, m.end_unix_ms.unwrap_or(now_unix_ms) + 1);
+                let draft_waits = pending.contains(&routine.id);
+                let Some(done) =
+                    run_custom_once(store, routine, custom, window, Some(m.id), now_unix_ms, ollama_model, routing, transport, scope, draft_waits)
+                else {
+                    break; // skipped (cap, budget, provider): due again next tick
+                };
+                let _ = store.mark_custom_meeting_run(&custom.uid, &[m.id], now_unix_ms);
+                completed_runs.extend(done);
             }
         }
     }
@@ -1410,6 +1664,7 @@ mod tests {
                     status: memory::RunStatus::Success,
                     output_summary: "You shipped it.".into(),
                     output_json: "{}".into(),
+                    routine_uid: None,
                 },
             )
             .unwrap();
@@ -1508,5 +1763,209 @@ mod tests {
         assert!(!split.is_empty() && !split.contains(&llm::Provider::Anthropic), "{split:?}");
         // A pin to a provider with budget left keeps it first.
         assert_eq!(providers("openai/gpt-5-mini", &routing).unwrap()[0], llm::Provider::OpenAI);
+    }
+
+    // ---- custom routines ---------------------------------------------------------------------
+
+    /// A model that answers `reply` and keeps the prompts.
+    struct Replier(std::sync::Arc<std::sync::Mutex<Vec<String>>>, &'static str);
+
+    impl llm::LlmClient for Replier {
+        fn complete(&self, prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+            self.0.lock().unwrap().push(prompt.to_string());
+            Ok(llm::Completion { text: self.1.into(), token_usage: llm::TokenUsage::default() })
+        }
+    }
+
+    fn with_chain<T>(reply: &'static str, f: impl FnOnce(std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> T) -> (T, Vec<String>) {
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorder = sent.clone();
+        TEST_CHAIN.with(|c| {
+            *c.borrow_mut() = Some(Box::new(move |_s: &memory::Store| {
+                vec![llm::ChainLink { provider: llm::Provider::Ollama, model: "gemma-test".into(), client: Box::new(Replier(recorder.clone(), reply)) }]
+            }))
+        });
+        let out = f(sent.clone());
+        TEST_CHAIN.with(|c| *c.borrow_mut() = None);
+        let prompts = sent.lock().unwrap().clone();
+        (out, prompts)
+    }
+
+    fn custom_input(cadence: memory::custom_routine::CustomCadence, sources: Vec<memory::custom_routine::CustomSource>, draft: bool) -> memory::custom_routine::CustomRoutineInput {
+        memory::custom_routine::CustomRoutineInput {
+            name: "Mine".into(),
+            instructions: "Say what I promised.".into(),
+            cadence,
+            schedule_hhmm: "09:00".into(),
+            sources: Some(sources),
+            window: memory::custom_routine::CustomWindow::LastDay,
+            notify: true,
+            propose_gmail_draft: draft,
+            enabled: true,
+        }
+    }
+
+    fn quiet_store() -> memory::Store {
+        let store = memory::Store::open_in_memory().unwrap();
+        store.seed_builtin_routines().unwrap();
+        for r in store.list_routines().unwrap() {
+            store.set_routine_enabled(r.id, false).unwrap();
+        }
+        store
+    }
+
+    fn meeting_at(store: &memory::Store, start: i64, title: &str, line: &str, summary: &str) -> i64 {
+        let id = store
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "d".into(),
+                start_unix_ms: start,
+                end_unix_ms: None,
+                title: title.into(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: None,
+                status: memory::MeetingStatus::Recording,
+            })
+            .unwrap();
+        store
+            .insert_transcript_segments(&[memory::NewTranscriptSegment { meeting_id: id, start_cs: 0, speaker_label: "Speaker 1".into(), text: line.into() }])
+            .unwrap();
+        store.complete_meeting(id, start + 30 * 60_000, None).unwrap();
+        store.update_meeting_summary(id, summary, &[], &[], &[], "p", "m").unwrap();
+        id
+    }
+
+    const DRAFT_REPLY: &str = r#"{"result":"You owe Ana the deck.","draft":{"to":"ana@example.com","subject":"The deck","body":"Here it is."}}"#;
+
+    #[test]
+    fn a_custom_routine_runs_on_its_day_and_its_draft_waits_for_approval() {
+        use memory::custom_routine::{CustomCadence, CustomSource};
+        let store = quiet_store();
+        let id = store.insert_custom_routine(&custom_input(CustomCadence::Weekdays { days: vec![1] }, vec![CustomSource::Meetings], true)).unwrap();
+        // 2026-08-03 is a Monday; a meeting the morning of the run.
+        meeting_at(&store, local_millis_at(2026, 8, 3, 7, 0), "Deck review", "I will send Ana the deck.", "You promised Ana the deck.");
+        let ((), prompts) = with_chain(DRAFT_REPLY, |_| {
+            assert!(run_tick(&store, local_millis_at(2026, 8, 3, 8, 59), RunGate::Full).is_empty(), "before its time");
+            let ran = run_tick(&store, local_millis_at(2026, 8, 3, 9, 1), RunGate::Full);
+            assert_eq!(ran.len(), 2, "{ran:?}");
+            assert_eq!((ran[0].routine_id, ran[0].status), (id, memory::RunStatus::Success));
+            assert_eq!(ran[0].output_summary, "You owe Ana the deck.");
+            assert_eq!(ran[1].status, memory::RunStatus::PendingApproval, "the draft waits");
+            assert!(ran[1].output_summary.contains("will not be sent"));
+            assert!(run_tick(&store, local_millis_at(2026, 8, 3, 9, 30), RunGate::Full).is_empty(), "once a day");
+            assert!(run_tick(&store, local_millis_at(2026, 8, 4, 9, 30), RunGate::Full).is_empty(), "Tuesday is not its day");
+        });
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].contains("You promised Ana the deck.") && prompts[0].contains("Say what I promised."));
+        assert!(!store.custom_routine(id).unwrap().unwrap().auto_approve_write_actions, "never auto-approved");
+        let pending = store.pending_routine_runs().unwrap();
+        assert_eq!(pending.len(), 1);
+        let action: agent::WriteActionPayload = serde_json::from_str(&store.pending_action_for_run(pending[0].id).unwrap().unwrap()).unwrap();
+        assert!(matches!(action, agent::WriteActionPayload::CreateGmailDraft { ref to, .. } if to == "ana@example.com"));
+    }
+
+    #[test]
+    fn a_custom_routine_reads_only_the_sources_it_was_given() {
+        use memory::custom_routine::{CustomCadence, CustomSource};
+        let store = quiet_store();
+        let at = local_millis_at(2026, 8, 3, 9, 1);
+        meeting_at(&store, at - 3 * 3_600_000, "Pricing", "SECRETTRANSCRIPT line.", "SUMMARYTEXT agreed.");
+        store
+            .insert_capture_item(&memory::NewCaptureItem { device_id: "d".into(), ts_unix_ms: at - 60_000, app_bundle_id: "com.editor".into(), window_title: "Doc".into(), url: None, text: "SCREENTEXT in a document".into(), hash: 1, source: "ax".into() })
+            .unwrap();
+        store
+            .upsert_calendar_event_items(&[memory::NewCalendarEventItem { device_id: "d".into(), source: "apple_calendar".into(), external_id: "e#1".into(), ts_unix_ms: at + 3_600_000, title: "CALENDARTEXT".into(), actors: vec![] }])
+            .unwrap();
+        store.insert_custom_routine(&custom_input(CustomCadence::Daily, vec![CustomSource::Meetings], false)).unwrap();
+        let (_, prompts) = with_chain(r#"{"result":"ok"}"#, |_| run_tick(&store, at, RunGate::Full));
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].contains("SUMMARYTEXT"));
+        for unread in ["SECRETTRANSCRIPT", "SCREENTEXT", "CALENDARTEXT"] {
+            assert!(!prompts[0].contains(unread), "{unread} was not chosen: {}", prompts[0]);
+        }
+    }
+
+    #[test]
+    fn an_after_meeting_routine_runs_once_per_summarized_meeting_on_that_meeting_only() {
+        use memory::custom_routine::{CustomCadence, CustomSource};
+        let store = quiet_store();
+        let id = store.insert_custom_routine(&custom_input(CustomCadence::AfterMeeting, CustomSource::ALL.to_vec(), false)).unwrap();
+        let created = store.custom_routine(id).unwrap().unwrap().created_at_unix_ms;
+        let first = meeting_at(&store, created + 60_000, "One", "Line one.", "FIRSTMEETING summary.");
+        meeting_at(&store, created + 2 * 3_600_000, "Two", "Line two.", "SECONDMEETING summary.");
+        let after = created + 3 * 3_600_000;
+        let (ran, prompts) = with_chain(r#"{"result":"ok"}"#, |_| {
+            let first_tick = run_tick(&store, after, RunGate::Full);
+            let second_tick = run_tick(&store, after + 60_000, RunGate::Full);
+            (first_tick, second_tick)
+        });
+        assert_eq!(ran.0.len(), 2, "both meetings, one run each");
+        assert!(ran.1.is_empty(), "never twice");
+        assert_eq!(prompts.len(), 2);
+        assert!(prompts[0].contains("FIRSTMEETING") && !prompts[0].contains("SECONDMEETING"), "that meeting only");
+        let json: serde_json::Value = serde_json::from_str(&ran.0[0].output_json).unwrap();
+        assert_eq!(json["meeting_id"], first);
+        assert_eq!(json["sources"], serde_json::json!(["meetings", "transcripts"]));
+        // On failover, nothing.
+        meeting_at(&store, after + 120_000, "Three", "Line three.", "THIRD summary.");
+        let (ran, _) = with_chain(r#"{"result":"ok"}"#, |_| run_tick(&store, after + 3_600_000, RunGate::Failover));
+        assert!(ran.is_empty());
+    }
+
+    #[test]
+    fn a_custom_routine_never_runs_on_failover_or_on_the_cloud_runner() {
+        use memory::custom_routine::{CustomCadence, CustomSource};
+        let store = quiet_store();
+        store.insert_custom_routine(&custom_input(CustomCadence::Daily, vec![CustomSource::Meetings], false)).unwrap();
+        let late = local_millis_at(2026, 8, 3, 23, 0);
+        let (ran, prompts) = with_chain(r#"{"result":"ok"}"#, |_| {
+            let failover = run_tick(&store, late, RunGate::Failover);
+            let cloud = policy(&["custom", "daily_brief"], true);
+            let runner = tick_cloud(&store, late, "gemma4:12b", &RoutingConfig::default(), &[], false, None, RunGate::Full, &cloud, RunnerRole::Runner).unwrap();
+            (failover, runner)
+        });
+        assert!(ran.0.is_empty() && ran.1.is_empty() && prompts.is_empty());
+    }
+
+    #[test]
+    fn run_now_runs_any_routine_today_again_but_keeps_the_spend_cap() {
+        use memory::custom_routine::{CustomCadence, CustomSource};
+        let store = quiet_store();
+        let id = store.insert_custom_routine(&custom_input(CustomCadence::Weekly { day: 7 }, vec![CustomSource::Meetings], false)).unwrap();
+        store.set_routine_enabled(id, false).unwrap();
+        let at = local_millis_at(2026, 8, 3, 6, 0); // a Monday, before any time, routine off
+        meeting_at(&store, at - 3_600_000, "Early", "A line.", "EARLY summary.");
+        let routing = RoutingConfig::default();
+        let (outcomes, prompts) = with_chain(r#"{"result":"ok"}"#, |_| {
+            let a = run_now(&store, id, at, "gemma4:12b", &routing, &[], false, None).unwrap();
+            let b = run_now(&store, id, at + 60_000, "gemma4:12b", &routing, &[], false, None).unwrap();
+            store
+                .log_usage(&memory::NewUsageLogEntry {
+                    user_id: None,
+                    provider: "anthropic".into(),
+                    model: "claude-test".into(),
+                    route: Some("ask".into()),
+                    input_tokens: None,
+                    output_tokens: None,
+                    estimated_cost_cents: 10_000,
+                    cache_hit: false,
+                    trace_id: "t".into(),
+                    ts_unix_ms: at,
+                })
+                .unwrap();
+            let capped = RoutingConfig { global_daily_cap_cents: Some(1), ..RoutingConfig::default() };
+            let c = run_now(&store, id, at + 120_000, "gemma4:12b", &capped, &[], false, None).unwrap();
+            (a, b, c)
+        });
+        assert!(matches!(&outcomes.0, RunNowOutcome::Ran(r) if r.len() == 1));
+        assert!(matches!(&outcomes.1, RunNowOutcome::Ran(r) if r.len() == 1), "not once a day: the person asked");
+        assert_eq!(outcomes.2, RunNowOutcome::Ran(vec![]), "the spend cap still applies");
+        assert_eq!(prompts.len(), 2);
+        // A built-in runs on demand too (Reply Priorities needs no model).
+        let reply = store.list_routines().unwrap().into_iter().find(|r| r.template == memory::RoutineTemplate::ReplyPriorities).unwrap();
+        assert!(matches!(run_now(&store, reply.id, at, "gemma4:12b", &routing, &[], false, None).unwrap(), RunNowOutcome::Ran(r) if r.len() == 1));
+        let prep = store.list_routines().unwrap().into_iter().find(|r| r.template == memory::RoutineTemplate::MeetingPrep).unwrap();
+        assert_eq!(run_now(&store, prep.id, at, "gemma4:12b", &routing, &[], false, None).unwrap(), RunNowOutcome::NotRunnable);
+        assert_eq!(run_now(&store, 9_999, at, "gemma4:12b", &routing, &[], false, None).unwrap(), RunNowOutcome::NotFound);
     }
 }

@@ -4,14 +4,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { openAiSettings } from "../../api";
-import { statusLine } from "../../chat/chatModel";
+import { citedEntries, statusLine } from "../../chat/chatModel";
 import { markdownComponents } from "../../chat/markdown";
 import type { FindFilterInput } from "../../generated/types";
 import { t, useL10n } from "../../l10n";
 import { WButton, WIcon, WSourceMark } from "../../system";
 import { leftOutLine } from "../../topics/clientControlsModel";
 import type { SourcedTurn } from "./askSession";
-import { answeredLine, drewOnLine, sourceMarkName, sourceOfHref } from "./findModel";
+import { answeredLine, drewOnLine, sourceMarkName, sourceOfHref, type FindOpen } from "./findModel";
 import { rehypeSourceMarks } from "./sourceMarks";
 
 export interface AnswerCardProps {
@@ -146,5 +146,29 @@ export function AnswerCard({ turn, filter, selected, onMark, onStop, legacyChips
         {said}
       </div>
     </section>
+  );
+}
+
+/** Today's chips for an answer saved before numbered sources: each opens what it cited, in the old words. */
+export function LegacyChips({ turn, onOpen }: { turn: SourcedTurn; onOpen: (open: FindOpen) => void }) {
+  const cited = citedEntries(turn.citations, turn.context);
+  if (cited.length === 0) return null;
+  return (
+    <div className="th-find-legacy">
+      <span className="th-find-small">{t("Sources")}</span>
+      {cited.map((entry) => {
+        const target = entry.open;
+        const key = `${entry.item.kind}-${entry.item.id}`;
+        return target ? (
+          <button key={key} type="button" className="chip citation" onClick={() => onOpen({ kind: target.kind, id: target.id })}>
+            {entry.label}
+          </button>
+        ) : (
+          <span key={key} className="chip">
+            {entry.label}
+          </span>
+        );
+      })}
+    </div>
   );
 }

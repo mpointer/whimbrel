@@ -335,3 +335,103 @@ final class AskModelTests: XCTestCase {
         XCTAssertTrue(m.turns.isEmpty)
     }
 }
+
+/// The calendar a phone's Ask carries: the meetings its computers synced, today and tomorrow.
+final class PhoneAskCalendarTests: XCTestCase {
+    private var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    /// 2026-11-29 15:00 UTC.
+    private let now = Date(timeIntervalSince1970: 1_795_964_400)
+
+    private func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
+    private func event(_ id: String, _ title: String, hoursFromNow: Double, rowId: Int64? = nil) -> PhoneCalendarEvent {
+        PhoneCalendarEvent(externalId: id, source: "google_calendar", title: title, startUnixMs: ms(now.addingTimeInterval(hoursFromNow * 3600)), attendees: ["Ann Lee"], rowId: rowId)
+    }
+
+    func test_the_window_is_today_and_tomorrow_in_local_time() {
+        let w = PhoneAskCalendar.window(now: now, calendar: utc)
+        XCTAssertEqual(w.from, ms(utc.startOfDay(for: now)))
+        XCTAssertEqual(w.until - w.from, 2 * 86_400_000)
+    }
+
+    func test_events_are_listed_with_a_default_length_and_marked_meetings_only() throws {
+        let object = PhoneAskCalendar.object(events: [event("a", "Standup", hoursFromNow: 18), event("far", "Next week", hoursFromNow: 24 * 6)], hasCalendarData: true, now: now, calendar: utc, connectHint: "Connect one.")
+        XCTAssertEqual(object["connected"] as? Bool, true)
+        XCTAssertEqual(object["meetings_only"] as? Bool, true)
+        XCTAssertEqual(object["connect_hint"] as? String, "Connect one.")
+        let events = try XCTUnwrap(object["events"] as? [[String: Any]])
+        XCTAssertEqual(events.map { $0["title"] as? String }, ["Standup"])
+        XCTAssertEqual(events[0]["source"] as? String, "google_calendar")
+        XCTAssertEqual(events[0]["attendees"] as? [String], ["Ann Lee"])
+        XCTAssertEqual((events[0]["end_unix_ms"] as? Int64 ?? 0) - (events[0]["start_unix_ms"] as? Int64 ?? 0), 30 * 60_000)
+    }
+
+    func test_same_title_on_consecutive_days_is_listed_twice_and_no_data_means_not_connected() throws {
+        let first = event("a", "Standup", hoursFromNow: 1, rowId: 1), second = event("b", "Standup", hoursFromNow: 18, rowId: 2)
+        let both = PhoneAskCalendar.object(events: [first, second], hasCalendarData: true, now: now, calendar: utc, connectHint: "x")
+        XCTAssertEqual((both["events"] as? [[String: Any]])?.map { $0["id"] as? String }, ["a", "b"])
+        let none = PhoneAskCalendar.object(events: [], hasCalendarData: false, now: now, calendar: utc, connectHint: "x")
+        XCTAssertEqual(none["connected"] as? Bool, false)
+        // A connected computer with nothing on tomorrow is connected, with nothing on it.
+        XCTAssertEqual(PhoneAskCalendar.object(events: [], hasCalendarData: true, now: now, calendar: utc, connectHint: "x")["connected"] as? Bool, true)
+    }
+
+    func test_the_calendar_is_read_from_the_replica_and_any_event_counts_as_data() throws {
+        let store = FakeStore()
+        let empty = PhoneAskCalendar.object(store: store, now: now, calendar: utc)
+        XCTAssertEqual(empty["connected"] as? Bool, false)
+        // Only an old event: nothing today or tomorrow, but a computer has synced a calendar.
+        store.events = [event("old", "Last month", hoursFromNow: -24 * 30)]
+        let quiet = PhoneAskCalendar.object(store: store, now: now, calendar: utc)
+        XCTAssertEqual(quiet["connected"] as? Bool, true)
+        XCTAssertEqual((quiet["events"] as? [[String: Any]])?.count, 0)
+    }
+
+    func test_the_calendar_joins_the_routing_json_once() throws {
+        let calendar: [String: Any] = ["connected": true]
+        let routed = PhoneAskCalendar.routing(#"{"sensitive":false}"#, adding: calendar)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(routed.utf8)) as? [String: Any])
+        XCTAssertEqual(object["sensitive"] as? Bool, false)
+        XCTAssertEqual((object["calendar"] as? [String: Any])?["connected"] as? Bool, true)
+        XCTAssertEqual(PhoneAskCalendar.routing(routed, adding: ["connected": false]), routed)
+        XCTAssertEqual(PhoneAskCalendar.routing("not json", adding: calendar), "not json")
+    }
+
+    /// Through the real core: with no synced calendar the answer says none is connected; with meetings synced from a
+    /// Google and an Apple calendar, tomorrow's are listed at their local time and a later day's are not.
+    func test_core_answers_a_schedule_question_from_the_phone_replica() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PhoneAskCalendarTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try XCTUnwrap(CoreMemoryStore(path: dir.appendingPathComponent("memory.sqlite")))
+        let routing = #"{"sensitive":false,"preferred_provider":"anthropic","preferred_model":"m","anthropic_key":"sk-test","custom_instructions":"","use_local_model":false,"output_language":""}"#
+        func prompt(_ question: String = "what meetings do I have tomorrow?") throws -> String {
+            guard case .ok(let id, let prompt) = store.prepareAsk(query: question, historyJSON: "[]", routingJSON: routing) else {
+                XCTFail("prepare failed"); return ""
+            }
+            store.discardAsk(prepareId: id)
+            return prompt
+        }
+        let none = try prompt()
+        XCTAssertTrue(none.contains("no calendar is connected"), none)
+        XCTAssertTrue(none.contains("Whimbrel on your computer"), none)
+
+        let cal = Calendar.current
+        func day(_ n: Int, hour: Int) -> Int64 {
+            let d = cal.date(byAdding: .day, value: n, to: cal.startOfDay(for: Date()))!
+            return Int64(cal.date(bySettingHour: hour, minute: 0, second: 0, of: d)!.timeIntervalSince1970 * 1000)
+        }
+        let rows: [[String: Any]] = [
+            ["device_id": "mac", "source": "google_calendar", "external_id": "g1#1", "ts_unix_ms": day(1, hour: 9), "title": "Zebra planning sync", "actors": ["Ann Lee"]],
+            ["device_id": "mac", "source": "apple_calendar", "external_id": "a1#1", "ts_unix_ms": day(1, hour: 14), "title": "Dentist", "actors": [String]()],
+            ["device_id": "mac", "source": "google_calendar", "external_id": "g2#1", "ts_unix_ms": day(3, hour: 9), "title": "Later in the week", "actors": [String]()],
+        ]
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: rows), as: UTF8.self)
+        XCTAssertTrue(json.withCString { whimbrel_memory_upsert_calendar_event_items(store.handle, $0) })
+        let listed = try prompt()
+        XCTAssertTrue(listed.contains("YOUR CALENDAR") && listed.contains("Zebra planning sync") && listed.contains("Ann Lee") && listed.contains("Dentist"), listed)
+        XCTAssertTrue(listed.contains("9:00 AM") && listed.contains("2:00 PM"), listed)
+        XCTAssertFalse(listed.contains("Later in the week"), listed)
+        // Only meetings are on a phone, so an empty stretch is never called free.
+        XCTAssertTrue(try prompt("what meetings do I have today?").contains("No meetings on your calendar today."))
+    }
+}

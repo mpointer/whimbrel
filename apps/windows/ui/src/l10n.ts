@@ -5,29 +5,12 @@
 // too, so don't write one in a comment), so keys stay literals.
 
 import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from "react";
-// The file name is fixed by translate.py (WINDOWS_CATALOG), so it's read as text, not imported as JSON.
-import catalogText from "./l10n/Localizable.xcstrings?raw";
+import { LOADED, base, loadLocale, type Catalog, type Localization } from "./l10nData";
 
-interface StringUnit {
-  stringUnit?: { value: string };
-}
-
-interface Localization extends StringUnit {
-  variations?: { plural?: Record<string, StringUnit> };
-}
-
-export interface Catalog {
-  strings: Record<string, { localizations?: Record<string, Localization> }>;
-}
+export { loadLocale };
+export type { Catalog };
 
 export type Args = Record<string, string | number>;
-
-const BUNDLED: Catalog = JSON.parse(catalogText);
-
-/** The base language of a tag: `fr-CA` → `fr`. */
-function base(lang: string): string {
-  return lang.split("-")[0];
-}
 
 /** One language's form of `key`, or null when that language has none. A plural entry picks by
  *  `count` under that language's own rules (French and Portuguese zero is "one", as in core). */
@@ -80,10 +63,15 @@ export function resolveLanguage(tag: string): string {
 let current = "en";
 const listeners = new Set<() => void>();
 
-/** Shows `lang` from now on: t() uses it at once, and useLanguage() re-renders its component. */
-export function setLanguage(lang: string): void {
+let requested = 0;
+
+/** Shows `lang` once its strings are loaded (so nothing flashes English); resolves when it is showing.
+ *  A newer call supersedes an older one still loading. */
+export async function setLanguage(lang: string): Promise<void> {
   const next = resolveLanguage(lang);
-  if (next === current) return;
+  const mine = ++requested;
+  await loadLocale(next);
+  if (mine !== requested || next === current) return;
   current = next;
   listeners.forEach((listener) => listener());
 }
@@ -106,7 +94,7 @@ export function currentLocale(): string {
 
 /** `key` in the current language. */
 export function t(key: string, args?: Args): string {
-  return lookup(BUNDLED, current, key, args);
+  return lookup(LOADED, current, key, args);
 }
 
 export interface L10n {
@@ -122,7 +110,7 @@ const byLang = new Map<string, L10n>();
 function l10nFor(lang: string): L10n {
   let l10n = byLang.get(lang);
   if (!l10n) {
-    l10n = { lang, locale: lang === "en-XA" ? "en" : lang, t: (key, args) => lookup(BUNDLED, lang, key, args) };
+    l10n = { lang, locale: lang === "en-XA" ? "en" : lang, t: (key, args) => lookup(LOADED, lang, key, args) };
     byLang.set(lang, l10n);
   }
   return l10n;

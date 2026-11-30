@@ -147,6 +147,8 @@ extension CoreMemoryStore: PhoneAskStore {
     private static let askContextLimit = 5
 
     func prepareAsk(query: String, historyJSON: String, routingJSON: String) -> PrepareResult {
+        // The meetings this phone holds travel with the question: core answers a schedule question from them.
+        let routingJSON = PhoneAskCalendar.routing(routingJSON, adding: PhoneAskCalendar.object(store: self))
         guard let json = query.withCString({ q in
             historyJSON.withCString { h in
                 routingJSON.withCString { r in whimbrel_llm_prepare_ask(handle, q, Self.askContextLimit, h, r) }

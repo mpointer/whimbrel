@@ -618,6 +618,11 @@ const ALL_KINDS_READS: &[(&str, &str, &str)] = &[
     ),
     ("core/memory/src/find.rs", "SELECT COUNT(*) FROM items", "a count of every row: the corpus size for Find's word weights; the search keeps its kind"),
     (
+        "core/memory/src/backup_io.rs",
+        "SELECT COUNT(*) FROM items",
+        "a count of every row, for the embedding rebuild progress after a restore; reads no row's content",
+    ),
+    (
         "core/memory/src/lib.rs",
         "SELECT i.id, i.body_text FROM items i WHERE i.id > ?1 AND NOT EXISTS (SELECT 1 FROM items_vec",
         "the reindex sweep: embeds every kind locally (added items too, so Find and Ask can search them); no model call",

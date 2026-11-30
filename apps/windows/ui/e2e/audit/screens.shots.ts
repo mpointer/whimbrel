@@ -1384,7 +1384,7 @@ for (const mode of ["light", "dark"] as const) {
       await shot(page, `find-zoom200-${mode}-small`, true);
     });
 
-    // ===== Conversations (screen 6): Ask on Today, the Conversations section, a topic's page. The flag is on. ====
+    // ===== Conversations (screen 6): the Conversations section, a topic's page. The flag is on. ====
     const conv = (kind: ConvKind = "default", script?: AskScript, more: Record<string, unknown> = {}) => ({ ...find("local", script), ...convPatch(NOW, kind), ...more });
     const openToday = async (page: Page, patch: Record<string, unknown>, size = LARGE) => {
       await page.setViewportSize(size);
@@ -1401,17 +1401,6 @@ for (const mode of ["light", "dark"] as const) {
       await settle(page, 900);
     };
     for (const size of SIZES) {
-      // P1, one main Ask: Today no longer answers in place (its question opens in Conversations), so the shots of that answer are skipped.
-      test.skip(`conv today answered ${mode} ${size.name}`, async ({ page }) => {
-        await openToday(page, conv("default", "answer"), size);
-        await askFor(page, QUESTION);
-        // From the top: the question and the start of the answer are in frame.
-        await shot(page, `conv-today-answered-${mode}-${size.name}`, size === LARGE);
-        // Then a source selected, which scrolls the answer area to its card.
-        await page.getByRole("button", { name: /^Source 2,/ }).click();
-        await settle(page, 400);
-        await shot(page, `conv-today-answered-source-${mode}-${size.name}`, size === LARGE);
-      });
       test(`conv list ${mode} ${size.name}`, async ({ page }) => {
         await openConv(page, conv(), size);
         await shot(page, `conv-list-${mode}-${size.name}`, size === LARGE);

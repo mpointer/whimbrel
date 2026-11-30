@@ -1,6 +1,6 @@
 // The app shell in the Thread look, behind the redesign flag: the sidebar (with the Thread list on Home), the recording
 // state above the header row, the header row (title, search and ask, capture state) on every section, and Ctrl+1 to
-// Ctrl+6 and Ctrl+K. App.tsx decides (after all its own hooks) and hands over what it already holds. Nothing here
+// Ctrl+8 and Ctrl+K. App.tsx decides (after all its own hooks) and hands over what it already holds. Nothing here
 // loads the sections' data.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -48,7 +48,7 @@ export interface RedesignedShellProps {
   /** The header field's Enter and Ctrl+Enter: open the Library tab on Find (what to search or ask is in the Find store). */
   onFind: () => void;
   /** The header's Ask control (Ctrl+Enter), screen 6: true when the section answers it itself (Today, a new conversation); false leaves it to the Find page. */
-  onAsk?: (query: string, shown: RoutePreviewView | null, filtered: boolean) => boolean;
+  onAsk?: (query: string, shown: RoutePreviewView | null, filtered: boolean) => void;
   /** The banners, the heading and the section, as the old shell lays them out inside its panel. */
   children: ReactNode;
 }

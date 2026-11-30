@@ -211,25 +211,21 @@ public struct WFindStrings: Sendable {
     public var meetingAudio: String = "Meeting audio"
     // Header of the results
     public var resultCount: @Sendable (Int) -> String = { "Results: \($0)" }
-    public var sourceCount: @Sendable (Int) -> String = { $0 == 1 ? "1 source found" : "\($0) sources found" }
     public var moreMayExist: String = "More may exist"
     public var orderName: String = "Order"
     public var orderByDay: String = "By day"
     public var orderBestFirst: String = "Best matches first"
-    // The Ask row
+    // The header's Ask button
     public var askButton: String = "Ask"
-    public var askOnThisMac: String = "Ask, on this Mac"
-    public var askProvider: @Sendable (String) -> String = { "Ask \($0)" }
-    public var askHint: String = "Enter searches. Ask writes an answer from what it finds."
-    public var newConversationShortcut: String = "\u{2318}N"
     /// Date templates for the day headings (this year, another year). Notation, not words.
     public static let dayTemplate = "EEEMMMd"
     public static let dayTemplateWithYear = "yMMMEEEd"
     public var askShortcutHint: String = "\u{2318}\u{21A9}"
+    /// The header field's placeholder when the section's own one does not fit beside the Ask button (a narrow window).
+    public var askPlaceholderShort: String = "Ask a question…"
     // States
     public var emptyTitle: String = "Find anything you worked on"
     public var emptyHelp: String = "Type a few words or a question. Results come from this device: meetings, what was on screen, slides, email threads and episodes."
-    public var startersName: String = "Ideas to start with"
     public var searching: String = "Searching"
     public var noResultsTitle: String = "Nothing found"
     public var noResultsHelp: String = "Nothing on this device matches those words. Try fewer words, or a different spelling."
@@ -237,26 +233,7 @@ public struct WFindStrings: Sendable {
     public var clearFilters: String = "Clear filters"
     public var searchFailedTitle: String = "The search did not finish"
     public var noMeaningSearch: String = "The search model is not installed, so results match your words only."
-    public var answeredOnThisMac: String = "Answered on this Mac."
-    /// The same note on an answer opened from a saved conversation: only the saved flag is known, not where.
-    public var answeredByLocalModel: String = "Answered by a local model."
-    public var stoppedNote: String = "Stopped. Your question is back in the field."
-    /// After an ask was held back: the button had said where the answer would come from, and a fresh look at the route says otherwise.
-    public var routeChanged: String = "Nothing was sent. The answer would no longer come from where the Ask button said. The button now shows where it would come from. Check it, then ask again."
-    public var newConversationNote: String = "You changed the filters, so this is a new conversation."
-    // The answer
-    public var answerTitle: String = "Answer"
-    public var fromMemory: String = "From your work memory"
-    public var fromMemoryRange: @Sendable (String) -> String = { "From your work memory, \($0)" }
-    public var copyAnswer: String = "Copy answer"
-    public var copiedAnswer: String = "Copied"
-    public var answersCanBeWrong: String = "Answers can be wrong. Open the sources to check."
-    public var answerIn: @Sendable (String) -> String = { "Answer: \($0)" }
-    public var yourQuestion: @Sendable (String) -> String = { "Your question: \($0)" }
-    public var legacySourcesHeading: String = "Sources"
     // The time line
-    public var sourcesHeading: String = "Sources for this answer"
-    public var otherResultsHeading: String = "Other results"
     public var mentionsHeading: @Sendable (String) -> String = { "Mentions of \($0)" }
     public var mentionsHelp: String = "Screen captures whose text holds the name. They are listed apart from meetings."
     public var loadMore: String = "Load more"
@@ -277,22 +254,6 @@ public struct WFindStrings: Sendable {
     public var showLess: String = "Show less"
     public var spokenBy: @Sendable (String) -> String = { "Spoken by \($0)" }
     public var inMeetingTheyAttended: String = "In a meeting they attended"
-    // Follow up and conversations
-    public var followUpPlaceholder: String = "Ask a follow-up question"
-    public var followUpButton: String = "Ask"
-    public var conversationsHeading: String = "Conversations"
-    public var showConversations: String = "Show Conversations"
-    public var hideConversations: String = "Hide Conversations"
-    public var newConversation: String = "New Conversation"
-    public var noConversations: String = "No conversations yet."
-    public var starConversation: String = "Star conversation"
-    public var unstarConversation: String = "Unstar conversation"
-    public var renameConversation: String = "Rename"
-    public var deleteConversation: String = "Delete"
-    /// The reason Delete is off for a conversation that is being answered.
-    public var deleteBusyHint: String = "An answer is being written in this conversation. Delete it when the answer is done."
-    /// The reason the header's Ask button is off while an answer is being written.
-    public var askBusyReason: String = "An answer is being written. Ask again when it is done."
     // Recent, Episodes and Digest
     public var showScreenCaptures: String = "Show screen captures"
     public var showHiddenEpisodes: String = "Show hidden episodes"

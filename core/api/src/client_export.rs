@@ -861,6 +861,43 @@ mod tests {
         assert!(read(&folder, "episodes.jsonl").contains("episode summary words"));
     }
 
+    #[test]
+    fn export_succeeds_without_the_text_of_a_quarantined_capture() {
+        let e = env();
+        let a = e.store.create_seed_topic("Zorblax", &[], None).unwrap();
+        let mut ids = Vec::new();
+        for (n, text) in [(1, "Zorblax kept words"), (2, "Zorblax forgotten words")] {
+            ids.push(
+                e.store
+                    .insert_capture_item(&memory::NewCaptureItem {
+                        device_id: "dev-a".into(),
+                        ts_unix_ms: 5_000 + n,
+                        app_bundle_id: "com.apple.TextEdit".into(),
+                        window_title: "Doc".into(),
+                        url: None,
+                        text: text.into(),
+                        hash: n,
+                        source: "ax".into(),
+                    })
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        // The second is a leftover of an older forget: no twin, recorded as uncertain.
+        e.c.execute("DELETE FROM items WHERE source_table = 'capture_item' AND source_id = ?1", [ids[1]]).unwrap();
+        e.c.execute("INSERT INTO capture_item_quarantine (capture_item_id) VALUES (?1)", [ids[1]]).unwrap();
+        let inv = inventory(&e.store, &a.key).unwrap();
+        let picks: Vec<_> = inv.possible.iter().filter(|p| p.kind == ItemKind::Capture).cloned().collect();
+        assert_eq!(picks.len(), 2, "the deletion inventory still lists both: {picks:?}");
+        let quarantined = picks.iter().find(|p| p.id == ids[1].to_string()).unwrap();
+        assert!(quarantined.label.is_none() && quarantined.excerpt.is_none());
+        let opts = ExportOptions { include_possible: picks, ..Default::default() };
+        let folder = export_client(&e.store, &a.key, &e.dir.path().join("out"), &opts).unwrap();
+        let caps = read(&folder, "captures.jsonl");
+        assert!(caps.contains("Zorblax kept words"), "{caps}");
+        assert!(!all_text(&folder).contains("Zorblax forgotten words"));
+    }
+
     /// Finding: a client's export of a new-page answer keeps its saved sources and the three fields it holds.
     #[test]
     fn export_holds_the_saved_sources_of_a_new_page_conversation() {

@@ -884,6 +884,7 @@ mod tests {
             auto_approve_write_actions: false,
             model_pref: "default".into(),
             created_at_unix_ms: 0,
+            custom: None,
         }
     }
 

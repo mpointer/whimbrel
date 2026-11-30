@@ -10,8 +10,8 @@ describe("the header's field and the Find page", () => {
     requestFind("search");
     expect(takeRequest()).toMatchObject({ mode: "search" });
     expect(takeRequest()).toBeNull();
-    requestFind("ask");
-    expect(takeRequest()).toMatchObject({ mode: "ask" });
+    requestFind("search");
+    expect(takeRequest()).toMatchObject({ mode: "search" });
   });
   it("puts the words and the filters from another screen into the header", () => {
     requestFindWith("", "search", { ...NO_FILTER, app: "excel.exe" });
@@ -41,10 +41,10 @@ describe("what the Find page keeps across tabs", () => {
   });
   it("lets the page look at a request without taking it", async () => {
     const { peekRequest } = await import("./findStore");
-    requestFind("ask");
-    expect(peekRequest()).toMatchObject({ mode: "ask" });
-    expect(peekRequest()).toMatchObject({ mode: "ask" });
-    expect(takeRequest()).toMatchObject({ mode: "ask" });
+    requestFind("search");
+    expect(peekRequest()).toMatchObject({ mode: "search" });
+    expect(peekRequest()).toMatchObject({ mode: "search" });
+    expect(takeRequest()).toMatchObject({ mode: "search" });
     expect(peekRequest()).toBeNull();
   });
   it("stamps when the filter was chosen, so the header and the page read the same dates", async () => {

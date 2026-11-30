@@ -30,6 +30,10 @@ webpki-roots = "1"
 rustls-native-certs = "0.8"
 
 [dev-dependencies]
+# The restore tests run the real backup engine against a local relay.
+backup = { path = "../backup" }
 tempfile = "3"
+# Backups phase 0 spike (src/restore_spike.rs): raw SQL on a restored library file.
+rusqlite = { version = "0.32", features = ["bundled"] }
 libsql = { version = "0.9", default-features = false, features = ["core"] }
 tokio = { version = "1", features = ["test-util"] }

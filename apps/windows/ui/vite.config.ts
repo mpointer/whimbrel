@@ -1,10 +1,15 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
+import { l10nSplit } from "./l10nSplit";
+
+// The one catalog translate.py and the Rust side read; the plugin splits it per locale for the UI.
+const CATALOG = fileURLToPath(new URL("./src/l10n/Localizable.xcstrings", import.meta.url));
 
 // Tauri serves the dev build from a fixed port (tauri.conf.json `devUrl`) and loads
 // the production build from `dist/` inside WebView2 (current Chromium).
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [react(), l10nSplit(CATALOG)],
   clearScreen: false,
   // themes/ at the repo root is shared with the Mac app and imported by themes.ts, so the dev server
   // (and Vitest) may read outside this folder. Paths here are relative to it: ../../.. is the repo.

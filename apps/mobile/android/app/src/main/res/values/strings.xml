@@ -208,6 +208,7 @@
     </plurals>
     <!-- Ask and Topics (ported from the iPhone, same wording with "phone" for "iPhone"). English only. -->
     <string name="ask_no_hosted_key">Ask on your phone needs a hosted model. Add an Anthropic, OpenAI, Google or OpenRouter key on your computer and turn on \"Sync this key\", then pull to refresh.</string>
+    <string name="ask_calendar_connect_hint">Connect a calendar in Whimbrel on your computer. It shows up here after the next sync.</string>
     <string name="ask_local_only">Local-only mode is on, so Ask stays on your computer.</string>
     <string name="ask_intro">Ask about your meetings, screen captures and routine runs.</string>
     <string name="ask_placeholder">Ask Whimbrel</string>

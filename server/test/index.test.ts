@@ -1693,14 +1693,14 @@ it("waitlist stores only allowed wants", async () => {
       idToken: "t",
       devicePublicKey: "new-key",
       platform: "windows",
-      wants: ["backups", "free_pony", "more_devices", "backups", 7],
+      wants: ["backups", "free_pony", "more_devices", "backups", "practice", 7],
     }),
     makeEnv(),
     db,
   );
   expect(await res.json()).toEqual({ status: "ok" });
   expect(db.rawWaitlist()).toEqual([
-    { account_id: account.id, wants: '["more_devices","backups"]', platform: "windows", created_at_unix_ms: expect.any(Number) },
+    { account_id: account.id, wants: '["more_devices","backups","practice"]', platform: "windows", created_at_unix_ms: expect.any(Number) },
   ]);
   const none = await handleWaitlist(post("/v1/waitlist", { idToken: "t", devicePublicKey: "k", wants: ["nope"] }), makeEnv(), db);
   expect(none.status).toBe(400);

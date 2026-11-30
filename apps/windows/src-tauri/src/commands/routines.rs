@@ -34,8 +34,10 @@ impl From<&RoutineTemplate> for RoutineKind {
             RoutineTemplate::EodRecap => RoutineKind::EodRecap,
             RoutineTemplate::WeeklyDigest => RoutineKind::WeeklyDigest,
             RoutineTemplate::ReplyPriorities => RoutineKind::ReplyPriorities,
-            // AwayFollowUp is Away Mode's, on the Mac only, and `list` leaves it out.
-            RoutineTemplate::MeetingPrep | RoutineTemplate::AwayFollowUp => RoutineKind::MeetingPrep,
+            // AwayFollowUp is Away Mode's, on the Mac only, and `list` leaves it out. `list` leaves custom
+            // routines out too until the screens that show them ship (custom routines design, PR 2 of 2),
+            // which give them a kind of their own; nothing maps one here before then.
+            RoutineTemplate::MeetingPrep | RoutineTemplate::AwayFollowUp | RoutineTemplate::Custom => RoutineKind::MeetingPrep,
         }
     }
 }
@@ -218,8 +220,9 @@ pub fn list(store: &Store, can: Capabilities) -> Result<Vec<RoutineView>, Comman
     let routines = store.list_routines().map_err(store_error)?;
     routines
         .iter()
-        // Away Mode's follow-up runs on the Mac; Windows has no way to run or show it.
-        .filter(|r| r.template != RoutineTemplate::AwayFollowUp)
+        // Away Mode's follow-up runs on the Mac; Windows has no way to run or show it. Custom routines wait
+        // for their own screens (custom routines design, PR 2 of 2).
+        .filter(|r| r.template != RoutineTemplate::AwayFollowUp && r.template != RoutineTemplate::Custom)
         .map(|r| Ok(routine_view(r, store.most_recent_routine_run(r.id).map_err(store_error)?.as_ref(), can)))
         .collect()
 }
@@ -336,6 +339,116 @@ pub async fn routine_set_schedule(state: State<'_, AppState>, id: i64, schedule:
             note_synced_edit(&state, template, "schedule");
             views
         })
+}
+
+// --- Custom routines and Run now (docs/superpowers/specs/2026-11-29-custom-routines-design.md) -----------
+//
+// Registered with no screen yet; the UI PR calls them. The limit, the bounds and "never auto-approved" are
+// enforced in core (`memory::custom_routine`).
+
+/// Why a custom routine save was refused, in words the dialog can show.
+fn custom_error(e: memory::custom_routine::CustomRoutineError) -> CommandError {
+    use memory::custom_routine::{CustomRoutineError as E, MAX_CUSTOM_ROUTINES};
+    let max = MAX_CUSTOM_ROUTINES.to_string();
+    match e {
+        E::Limit => CommandError::invalid_input(tr("You already have {max} custom routines, the most allowed. Delete one to make another.", &[("max", &max)])),
+        E::NameEmpty => CommandError::invalid_input(tr("Give the routine a name.", &[])),
+        E::NameTooLong => CommandError::invalid_input(tr("Use a shorter name.", &[])),
+        E::InstructionsEmpty => CommandError::invalid_input(tr("Say what the routine should do.", &[])),
+        E::InstructionsTooLong => CommandError::invalid_input(tr("Use shorter instructions.", &[])),
+        E::BadTime => CommandError::invalid_input(tr("Use a time like 08:30.", &[])),
+        E::BadDays => CommandError::invalid_input(tr("Pick at least one day.", &[])),
+        E::NoSources => CommandError::invalid_input(tr("Pick at least one thing to read.", &[])),
+        E::NotFound => CommandError::invalid_input(tr("That routine no longer exists.", &[])),
+        E::Db(e) => store_error(e),
+    }
+}
+
+/// Creates (`id` 0) or edits a custom routine; returns its id.
+#[tauri::command]
+pub async fn routine_custom_save(state: State<'_, AppState>, id: i64, input: memory::custom_routine::CustomRoutineInput) -> Result<i64, CommandError> {
+    state
+        .store()?
+        .call(move |s| {
+            if id == 0 {
+                s.insert_custom_routine(&input).map_err(custom_error)
+            } else {
+                s.update_custom_routine(id, &input).map(|()| id).map_err(custom_error)
+            }
+        })
+        .await?
+}
+
+/// Deletes a custom routine; its past results stay. A built-in cannot be deleted.
+#[tauri::command]
+pub async fn routine_custom_delete(state: State<'_, AppState>, id: i64) -> Result<(), CommandError> {
+    state.store()?.call(move |s| s.delete_custom_routine(id).map_err(custom_error)).await?
+}
+
+/// What Run now did, for the screen.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum RunNowView {
+    /// The runs it made; none when the spend cap, a budget or the providers stopped it.
+    Ran { runs: Vec<RoutineRun> },
+    /// A meeting is recording; routines wait until it ends.
+    Recording,
+    /// Meeting Prep runs per meeting, not on demand.
+    NotRunnable,
+}
+
+/// Why a routine cannot run on this PC, for a custom routine by what it reads and proposes. `None` when it can.
+pub fn unavailable_here(routine: &Routine, can: Capabilities) -> Option<String> {
+    use memory::custom_routine::CustomSource;
+    let Some(custom) = routine.custom.as_ref() else {
+        return unavailable(&routine.template, can);
+    };
+    if custom.reads(CustomSource::Gmail) && !can.gmail_mail {
+        return Some(tr("Needs your Gmail mail, which Windows does not read yet.", &[]));
+    }
+    if custom.reads(CustomSource::Calendar) && !can.calendar {
+        return Some(tr("Needs a Google Calendar account connected (Settings).", &[]));
+    }
+    if custom.propose_gmail_draft && !can.gmail_send {
+        return Some(tr("Needs Gmail connected (Settings).", &[]));
+    }
+    None
+}
+
+/// Runs one routine once, now, on this PC (built-in or custom): no schedule, once-a-day or primary-device
+/// check. The spend cap, budgets, client exclusions and Limited Use apply as for a scheduled run, and a
+/// routine this PC cannot run is refused with the reason.
+#[tauri::command]
+pub async fn routine_run_now(state: State<'_, AppState>, id: i64) -> Result<RunNowView, CommandError> {
+    let (routing, instructions) = {
+        let file = state.settings.lock().unwrap();
+        (file.routing(), file.instructions(crate::settings::PromptSurface::DailyDigest))
+    };
+    let keys = ApiKeys::load(&*state.secrets)?;
+    let config = routing.routing_config(&keys, &instructions);
+    let ollama_model = routing.ollama_model.clone();
+    let now = chrono::Local::now();
+    let events = state.calendar.as_ref().map(|c| crate::routines::todays_events(&c.meetings(), now)).unwrap_or_default();
+    // The slow lane: the run holds the store across a provider call.
+    state
+        .slow_store()?
+        .call(move |s| {
+            let routine = find(s, id)?;
+            if let Some(why) = unavailable_here(&routine, capabilities(s)) {
+                return Err(CommandError::invalid_input(why));
+            }
+            let (gmail_connected, recipient) = crate::routines::tick_inputs(s);
+            let outcome = api::routine_runs::run_now(s, id, now.timestamp_millis(), &ollama_model, &config, &events, gmail_connected, recipient.as_deref())
+                .map_err(store_error)?;
+            use api::routine_runs::RunNowOutcome;
+            Ok(match outcome {
+                RunNowOutcome::Ran(runs) => RunNowView::Ran { runs },
+                RunNowOutcome::Recording => RunNowView::Recording,
+                RunNowOutcome::NotRunnable => RunNowView::NotRunnable,
+                RunNowOutcome::NotFound => return Err(CommandError::invalid_input(tr("That routine no longer exists.", &[]))),
+            })
+        })
+        .await?
 }
 
 #[tauri::command]
@@ -1006,7 +1119,7 @@ mod tests {
         store
             .apply_synced_routine_run(
                 origin,
-                &memory::AppliedRoutineRun { source_run_id, template: "daily_brief".into(), ran_at_unix_ms: at, status, output_summary: summary.into(), output_json: "{}".into() },
+                &memory::AppliedRoutineRun { source_run_id, template: "daily_brief".into(), ran_at_unix_ms: at, status, output_summary: summary.into(), output_json: "{}".into(), routine_uid: None },
             )
             .unwrap()
     }

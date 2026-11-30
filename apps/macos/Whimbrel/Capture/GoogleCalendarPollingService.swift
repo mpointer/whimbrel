@@ -20,6 +20,9 @@ import OSLog
 @MainActor
 final class GoogleCalendarPollingService: ObservableObject {
     @Published private(set) var oauthMeetings: [QualifyingMeeting] = []
+    /// Every event on the connected Google calendars, meetings or not and all-day ones too, as of each account's
+    /// last good sync. Only Ask reads it (schedule questions); the meeting trigger and Today keep `oauthMeetings`.
+    @Published private(set) var oauthSchedule: [CoreScheduleEvent] = []
 
     private let log = Logger(subsystem: "com.mpointer.kestrel", category: "google-calendar-polling")
     private var pollTimer: Timer?
@@ -33,6 +36,11 @@ final class GoogleCalendarPollingService: ObservableObject {
     /// actually succeeds. Pruned of any account that's no longer connected, so a
     /// removed account's meetings don't linger forever.
     private var lastKnownGoodMeetings: [String: [QualifyingMeeting]] = [:]
+    /// The same per account for `oauthSchedule`.
+    private var lastKnownGoodSchedule: [String: [CoreScheduleEvent]] = [:]
+
+    /// Whether `email`'s calendar has been read at least once this run: until then its empty lists are not a free day.
+    func hasSynced(email: String) -> Bool { lastKnownGoodSchedule[email] != nil }
 
     func start(calendarConnectorState: CalendarConnectorState, coreStore: CoreMemoryStore?) {
         self.coreStore = coreStore
@@ -67,6 +75,7 @@ final class GoogleCalendarPollingService: ObservableObject {
         // Pruned first, so a removed account's meetings never show in a per-account publish below.
         let connectedEmails = Set(calendarConnectorState.accounts.map(\.email))
         lastKnownGoodMeetings = lastKnownGoodMeetings.filter { connectedEmails.contains($0.key) }
+        lastKnownGoodSchedule = lastKnownGoodSchedule.filter { connectedEmails.contains($0.key) }
         for account in calendarConnectorState.accounts {
             guard let helper = calendarConnectorState.oauthHelper(forEmail: account.email) else {
                 log.error("poll: no OAuth helper for \(account.email, privacy: .private) -- account listed but not connected")
@@ -80,6 +89,7 @@ final class GoogleCalendarPollingService: ObservableObject {
                 // Publish each account as it lands: a launch-time sync waits on the busy store
                 // queue twice per account, so waiting for every account kept Today empty for minutes.
                 oauthMeetings = lastKnownGoodMeetings.values.flatMap { $0 }
+                oauthSchedule = lastKnownGoodSchedule.values.flatMap { $0 }
             } catch {
                 switch error {
                 case GoogleOAuthError.notAuthorized, GoogleOAuthError.refreshTokenRevoked:
@@ -95,6 +105,7 @@ final class GoogleCalendarPollingService: ObservableObject {
             }
         }
         oauthMeetings = lastKnownGoodMeetings.values.flatMap { $0 }
+        oauthSchedule = lastKnownGoodSchedule.values.flatMap { $0 }
     }
 
     /// One account's sync iteration, in the three ADR 0001 phases core/api::connectors
@@ -123,6 +134,7 @@ final class GoogleCalendarPollingService: ObservableObject {
         }
         let resultJSON = try await Self.callConnector(tool: request.tool, argsJSON: request.argsJson, accessToken: accessToken)
         let existing = lastKnownGoodMeetings[email] ?? []
+        let existingSchedule = lastKnownGoodSchedule[email] ?? []
         let nowUnixMs = Int64(Date().timeIntervalSince1970 * 1000)
         // Removed while the connector call ran: its events were deleted with it, so nothing
         // may be written back.
@@ -131,7 +143,7 @@ final class GoogleCalendarPollingService: ObservableObject {
             return
         }
         guard let outcome = await Self.withStoreAccess({
-            coreStore.applyCalendarSync(accountEmail: email, resultJSON: resultJSON, existing: existing, nowUnixMs: nowUnixMs)
+            coreStore.applyCalendarSync(accountEmail: email, resultJSON: resultJSON, existing: existing, existingSchedule: existingSchedule, nowUnixMs: nowUnixMs)
         }) else {
             log.error("syncAccount: applying the sync result failed for \(email, privacy: .private)")
             return
@@ -147,6 +159,7 @@ final class GoogleCalendarPollingService: ObservableObject {
         }
 
         lastKnownGoodMeetings[email] = outcome.meetings
+        lastKnownGoodSchedule[email] = outcome.schedule
         if outcome.deletionFailed {
             log.error("syncAccount: deleting \(outcome.cancelledCount) cancelled calendar event(s) failed for \(email, privacy: .private) -- not saving the new sync token, so the next poll re-delivers them")
         }

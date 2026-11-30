@@ -2,8 +2,8 @@
 // or the shell. (docs/ui-redesign/screens/ask.md)
 
 import type { KeptFindFilter } from "../../api";
-import { answeredLocallyLine, isBusy } from "../../chat/chatModel";
-import type { FindFilterInput, FoundCard, FoundPage, LibraryRow, NumberedSourceView, RoutePreviewView } from "../../generated/types";
+import { answeredLocallyLine } from "../../chat/chatModel";
+import type { FindFilterInput, FoundCard, FoundPage, LibraryRow, RoutePreviewView } from "../../generated/types";
 import { t } from "../../l10n";
 import { offsetClock } from "../../meetings/redesign/noteModel";
 import type { WIconName } from "../../system";
@@ -215,20 +215,6 @@ export function dayGroups(cards: readonly FoundCard[], now: Date, locale: string
   return groups;
 }
 
-/** An answer's evidence: the sources it cites that are in the list, with their numbers, oldest first (a row with no time last). */
-export function evidenceOf(sources: readonly NumberedSourceView[], cited: readonly number[] | null): NumberedSourceView[] {
-  if (!cited) return [];
-  const byNumber = new Map(sources.map((s) => [s.n, s]));
-  const picked = cited.map((n) => byNumber.get(n)).filter((s): s is NumberedSourceView => !!s);
-  return [...picked].sort((a, b) => (a.card.tsUnixMs ?? Infinity) - (b.card.tsUnixMs ?? Infinity) || a.n - b.n);
-}
-
-/** The results that are not already shown as evidence. */
-export function withoutEvidence(results: readonly FoundCard[], evidence: readonly NumberedSourceView[]): FoundCard[] {
-  const shown = new Set(evidence.map((e) => cardKey(e.card)));
-  return results.filter((c) => !shown.has(cardKey(c)));
-}
-
 // --- filters ---------------------------------------------------------------------------------------------------
 
 /** The core's filter for the page's chips. */
@@ -314,15 +300,6 @@ export function askLabel(preview: RoutePreviewView | null): string {
   const provider = providerName(preview.provider);
   if (preview.destination === "hosted" && provider && !preview.mayFallBack) return t("Ask {provider}", { provider });
   return t("Ask");
-}
-
-/** The small line beside the button, from the same preview; null when it knows too little to say anything. */
-export function routeLine(preview: RoutePreviewView | null): string | null {
-  if (!preview) return null;
-  if (preview.destination === "local" && preview.local) {
-    return preview.model ? t("Answers are written on this PC by {model}.", { model: preview.model }) : t("Answers are written on this PC.");
-  }
-  return null;
 }
 
 /** Whether the label named a place the answer must stay: the ask then goes with `requireLocal`, and fails rather than leave it. */
@@ -425,25 +402,6 @@ export function askReadiness(state: { available: boolean; model?: string } | nul
   return state.available ? "ready" : "unavailable";
 }
 
-/** A question from another screen waits until the page knows whether it can answer: with nothing known it would read as "not set up"
- *  and send the person to Settings, and the question would be lost. A search needs no model and never waits. */
-export const requestHeld = (mode: "search" | "ask", readiness: "unknown" | "ready" | "unavailable"): boolean => mode === "ask" && readiness === "unknown";
-
-/** The follow-up field is there once the newest answer is over, however it ended; a failed or stopped question's words wait in it. */
-export const followFormShown = (last: Pick<SourcedTurn, "status"> | undefined): boolean => !!last && !isBusy(last as SourcedTurn);
-
-/** Words put back into a field never replace what the person has typed since. */
-export const restoreText = (current: string, restored: string): string => (current.trim() === "" ? restored : current);
-
-/** What to do with words that are going back into a field holding `current`: put them there (it is empty), leave it (it holds the same
- *  words, or other words typed since and the words were a stopped or failed question that the person has moved on from), or offer them
- *  (a question that was waiting must end up asked or back where the person can see it, never silently replaced). */
-export function placeRestored(current: string, restored: string, waiting: boolean): "put" | "already" | "offer" {
-  if (current.trim() === "") return "put";
-  if (current.trim() === restored.trim()) return "already";
-  return waiting ? "offer" : "already";
-}
-
 /** What a button's label promised about where the answer comes from, as one word, or null when it promised nothing (plain "Ask").
  *  "local" is "Ask, on this PC"; "hosted:<id>" is "Ask <provider>" with no other provider able to take over. */
 export function promiseOf(preview: RoutePreviewView | null): string | null {
@@ -489,22 +447,6 @@ export async function resolveSend(
     } else if (promiseOf(fresh) !== promised) return { go: false, why: "route" };
   }
   return { go: true, requireLocal: fresh ? staysLocal(fresh) : staysLocal(shown) };
-}
-
-/** Wraps an async action so a second call made while the first is still waiting does nothing (a double Ctrl+Enter). Calls are told
- *  apart by `keyOf`: a press of another control runs at once and is never dropped because this one is busy. */
-export function singleFlight<A extends unknown[]>(action: (...args: A) => Promise<void>, keyOf: (...args: A) => string = () => ""): (...args: A) => Promise<void> {
-  const running = new Set<string>();
-  return async (...args: A) => {
-    const key = keyOf(...args);
-    if (running.has(key)) return;
-    running.add(key);
-    try {
-      await action(...args);
-    } finally {
-      running.delete(key);
-    }
-  };
 }
 
 /** The small line under a finished answer, or null. A live answer knows why it was made here (a client excluded from hosted models) and

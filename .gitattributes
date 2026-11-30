@@ -4,3 +4,5 @@ core/sealed/tests/vectors.json text eol=lf
 core/sealed/VECTORS.md text eol=lf
 # The summary prompt goldens are compared byte for byte (flag-off request unchanged).
 core/llm/tests/fixtures/summary_prompts/** text eol=lf
+# The backup tests compare these committed text fixtures to generated text, so keep them LF on Windows too.
+core/backup/tests/*.txt text eol=lf

@@ -76,11 +76,6 @@ export function takeListReturn(): { id: number | null } | null {
   return taken;
 }
 
-/** Puts focus in the shell's Ask field (the header's search and Ask field), where a person who cleared an answer goes on from. */
-export function focusAskField(): void {
-  requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-section="composer"] input')?.focus());
-}
-
 /** Something stored changed: lists and an open page read again. */
 export function conversationsChanged(): void {
   set({ version: state.version + 1 });

@@ -12,8 +12,8 @@ export interface Tab {
   comingIn?: string;
 }
 
-/** The tabs with their labels in the current language; called at render, so a language change shows. Conversations is the fifth
- *  section, after Topics (it is Ctrl+7: the other sections keep their keys, see shell/redesign/shortcuts.ts). */
+/** The tabs with their labels in the current language; called at render, so a language change shows. Their Ctrl+1 to Ctrl+8 follow
+ *  this order (shell/redesign/shortcuts.ts). */
 export function tabs(): readonly Tab[] {
   return [
     { id: "today", label: t("Today") },
@@ -22,7 +22,7 @@ export function tabs(): readonly Tab[] {
     { id: "topics", label: t("Topics") },
     { id: "conversations", label: t("Conversations") },
     { id: "automations", label: t("Automations") },
-    // P2: Integrations, after Automations (Ctrl+8), as on the Mac.
+    // P2: Integrations, after Automations, as on the Mac.
     { id: "integrations", label: t("Integrations") },
     { id: "settings", label: t("Settings") },
   ];
