@@ -1,0 +1,137 @@
+CHANGELOG.md
+  s_046ab6bc09bf47::t_47e0c2d55bee7c 7-24
+VERSION
+  s_046ab6bc09bf47::t_7b1f48890aafc5 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  s_046ab6bc09bf47::t_ccf3435f5946e6 2617,2817
+apps/macos/Whimbrel/Localizable.xcstrings
+  s_046ab6bc09bf47::t_a97dc3cd172187 17221-17255,17290-17359,24193-24227,51200-51269,55990-56059
+apps/macos/Whimbrel/Support/CoreBridge.swift
+  s_046ab6bc09bf47::t_8777eb56da72f2 741-748,841-843,847-857,863-867,3554,3558-3561,3574,3580-3590,3595-3599,3605
+apps/macos/Whimbrel/Support/GmailSelfSend.swift
+  s_046ab6bc09bf47::t_ef995934bb05b8 49-50
+apps/macos/Whimbrel/Support/RecapSend.swift
+  s_046ab6bc09bf47::t_8ee5ccf2a18d23 47-48
+apps/macos/Whimbrel/Support/RoutineScheduler.swift
+  s_046ab6bc09bf47::t_5948913f7765bf 214-223,229-233,236-241,507-508
+apps/macos/Whimbrel/UI/CustomRoutinesView.swift
+  s_046ab6bc09bf47::t_54865aeee76b8c 167,177-187
+apps/macos/Whimbrel/UI/Redesign/Settings/MeetingsSettingsRedesign.swift
+  s_046ab6bc09bf47::t_e060219b4d240b 156-164,167-174
+apps/macos/Whimbrel/UI/RoutinesInboxView.swift
+  s_046ab6bc09bf47::t_20351c6f43f189 42-43,45,47,49-73,75,78-82,84-86,156-194
+apps/macos/WhimbrelTests/RoutineSyncFieldsTests.swift
+  s_046ab6bc09bf47::t_cace4ce1700094 64-79
+apps/macos/WhimbrelTests/WriteActionBridgeTests.swift
+  s_046ab6bc09bf47::t_74b047d71ce8c5 29-43
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/RoutineRunDetail.swift
+  s_046ab6bc09bf47::t_f20befe15967fc 1-50
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/RoutineRunDetailTests.swift
+  s_046ab6bc09bf47::t_93368ab76120c8 1-30
+apps/macos/project.yml
+  s_046ab6bc09bf47::t_4a535dec6abddf 222
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  s_046ab6bc09bf47::t_f8c856c8f28dc3 597,787
+apps/mobile/ios/project.yml
+  s_046ab6bc09bf47::t_bdebb23d212dd6 120
+apps/windows/package-lock.json
+  s_046ab6bc09bf47::t_3f58b7775da827 3,9
+apps/windows/package.json
+  s_046ab6bc09bf47::t_3037409f3c5bc9 3
+apps/windows/src-tauri/Cargo.lock
+  s_046ab6bc09bf47::t_50062e56dcdd73 55,172,1429,2973,3433,3513,3547,5090,5360,5714,5937,5951,6944,7456
+apps/windows/src-tauri/Cargo.toml
+  s_046ab6bc09bf47::t_b50b4c77447ae9 3
+apps/windows/src-tauri/src/capture/uia.rs
+  s_046ab6bc09bf47::t_1b0fd9b1e0b6e9 66-70,73-77,90-96,125,127,129,134-136,138-140
+apps/windows/src-tauri/src/commands/recap.rs
+  s_046ab6bc09bf47::t_9348fcb42c573d 175-177
+apps/windows/src-tauri/src/connectors/write.rs
+  s_046ab6bc09bf47::t_931787d6a8d4e3 98-99,412,415-423
+apps/windows/src-tauri/tauri.conf.json
+  s_046ab6bc09bf47::t_361b5d1c422f6a 4
+apps/windows/ui/package-lock.json
+  s_046ab6bc09bf47::t_4fc4f9658853ae 3,9
+apps/windows/ui/package.json
+  s_046ab6bc09bf47::t_40b0ad09ed2f08 3
+core/Cargo.lock
+  s_046ab6bc09bf47::t_7c3d69c1429cff 55,107,279,679,985,1096,1159,2013,2299,2365,2375,2413,2726,3359,3585,3804,3930,3944,4311
+core/Cargo.toml
+  s_046ab6bc09bf47::t_d422414067611d 28
+core/api/src/client_inventory.rs
+  s_046ab6bc09bf47::t_98f4b977666cb8 357,362-363,460-477,735,769
+core/api/src/mcp_item_coverage.rs
+  s_046ab6bc09bf47::t_909329c145eb25 637
+core/api/src/write_action.rs
+  s_046ab6bc09bf47::t_f9aacbd9f4dfe2 61-67,95-113,199-201,361,388,402,420-424,430-452
+core/backup/src/dedup.rs
+  s_046ab6bc09bf47::t_f33031d6ee3dad 94-103
+core/backup/tests/roundtrip.rs
+  s_046ab6bc09bf47::t_ab676680e21885 620-641
+core/cloud-runner/src/run.rs
+  s_046ab6bc09bf47::t_57ef8458b7d6c8 630-636,1082,1654
+core/ffi/include/whimbrel_core.h
+  s_046ab6bc09bf47::t_cd85802807fd17 2532-2533
+core/ffi/src/custom_routines_ffi.rs
+  s_046ab6bc09bf47::t_9660502f1bfb56 14-28,70-71,88,94,100,109-111,157-164,169-180
+core/memory/src/capture_twin_tests.rs
+  s_046ab6bc09bf47::t_a94eee7cc68452 667,729-986
+core/memory/src/client_delete.rs
+  s_046ab6bc09bf47::t_e75962e2bb5b04 463-470
+core/memory/src/lib.rs
+  s_046ab6bc09bf47::t_9c116b48b7869b 136-143,1930-1941,2898-2903,3769-3782,4158-4165,4170-4185,4197-4201,4304-4323,4326-4332,4336-4339,4342,4398-4416,4419,4450-4455,4460-4462,4567,4622-4623,4626-4632,4635,4641-4643,4648-4649,4652,4658-4660,4662-4664,4666-4669,4671-4672,4675-4679,4681,4683-4684,4686-4687,4701-4761,4775-4789,7733-7736,8686,8941-8942,9031,9397,13849-13850,13870-13871,13881-13882,16347,16352,16357
+core/memory/src/topics/inventory.rs
+  s_046ab6bc09bf47::t_6ee04c0c6715c0 159,231,258-259,261-270,273,588-628,632-634
+core/sync-engine/src/content.rs
+  s_046ab6bc09bf47::t_072ef1a4d4ac47 1283-1288,1302-1312,1314,8445-8530
+core/sync-engine/src/outbox.rs
+  s_046ab6bc09bf47::t_bfedfc44beca79 210-227,287,289,296-299,604-615,2759-2760,2775-2776,3256-3257,3282-3615,3929-3931,3959-3960,3964-3966
+core/sync-engine/src/restore_tests.rs
+  s_046ab6bc09bf47::t_4c131ce1356033 117-118,121
+docs/adr/0001-core-execution-boundary-and-transactional-outbox.md
+  s_046ab6bc09bf47::t_e9d5fffbc2a312 122-147
+docs/self-hosting.md
+  s_046ab6bc09bf47::t_b9f6dcfee219e3 48-58
+server/migrations/0008_backups.sql
+  s_046ab6bc09bf47::t_041243f498d442 1-68
+server/src/accounts.ts
+  s_046ab6bc09bf47::t_a826dd5c2258e3 138-202,745-759,773-783
+server/src/backup.ts
+  s_046ab6bc09bf47::t_222762ac78271f 1-919
+server/src/inactivity.ts
+  s_046ab6bc09bf47::t_e6dfa94d9dc383 6,115-118
+server/src/index.ts
+  s_046ab6bc09bf47::t_a21543623c2c2e 1,16,89-92,1623-1626,1692-2333,2348-2353,2410-2413
+server/src/wrangler.env.d.ts
+  s_046ab6bc09bf47::t_80d98de683b300 1,7
+server/test/backup.realsql.test.ts
+  s_046ab6bc09bf47::t_d06cbbfccb6993 1-1572
+server/test/backup.test.ts
+  s_046ab6bc09bf47::t_c4f24ee3867c22 1-193
+server/test/index.test.ts
+  s_046ab6bc09bf47::t_af593a95aa1090 22,1758-1798,2562,2569,2578,2586,2589,2596
+server/test/migration0008.realsql.test.ts
+  s_046ab6bc09bf47::t_dc1803808f748c 1-68
+server/test/testHelpers/backupHarness.ts
+  s_046ab6bc09bf47::t_ac77b9a5316056 1-103
+server/test/testHelpers/fakeSqlExecutor.ts
+  s_046ab6bc09bf47::t_d261c79786c84f 42-43,915-921
+server/wrangler.jsonc
+  s_046ab6bc09bf47::t_7b4ade724b34ea 28-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c836976ad5a82a31a130bd831fdf077a7a2340a",
+  "prompts": {},
+  "sessions": {
+    "s_046ab6bc09bf47": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ba43116-d286-48e5-be82-4f69c5df4f34",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
