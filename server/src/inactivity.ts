@@ -3,6 +3,7 @@ import { isUnlimited } from "./allowlist";
 import { deleteAccountDatabase } from "./turso";
 import { stripeRequest } from "./stripe";
 import { EMAIL_FROM, EMAIL_REPLY_TO, sendEmail } from "./email";
+import { queueAccountPurge } from "./backup";
 import {
   accountsToDelete,
   accountsToWarn,
@@ -111,6 +112,10 @@ export async function deleteAccount(
   const account = await findAccountById(db, claimed.id);
   if (!account) return;
   await cancelSubscription(db, env, account, fetcher);
+  // Hosted backups: queue the purge of the account's whole R2 prefix before its registry rows go (the
+  // cron works the queue over as many runs as it takes). A failure leaves the claimed account for the
+  // cron's unfinished-deletion step to finish.
+  await queueAccountPurge(db, account.id, Date.now());
   for (const name of await retiredDatabasesForAccount(db, account.id)) await deleteRetired(db, env, name);
   await deleteAccountDatabase(turso(env), account.dataDbName);
   await deleteAccountRows(db, account.id);

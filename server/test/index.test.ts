@@ -19,6 +19,7 @@ import { deleteAccount, runInactivity } from "../src/inactivity";
 import * as handoff from "../src/handoff";
 import * as inactivity from "../src/inactivity";
 import * as aiCredit from "../src/aiCredit";
+import * as backup from "../src/backup";
 import { DAILY_CRON, YEARLY_GRANTS_CRON } from "../src/schedules";
 import { fetchAndConsumeWrappedKey } from "../src/handoff";
 import { createExecutionContext, env } from "cloudflare:test";
@@ -1754,6 +1755,47 @@ it("reset from a swap-pending device revokes others, recreates the database and 
   });
 });
 
+it("reset retires the account's hosted backups: the purge it queues is the 30 day retired kind", async () => {
+  const { db, mac } = await seeded();
+  await handleSwapDevice(post("/v1/devices/swap", swapBody(mac.id)), makeEnv(), db);
+  const { res } = await resetFrom(db);
+  expect(res.status).toBe(200);
+  expect(db.backupPurges).toHaveLength(1);
+  expect(db.backupPurges[0].sql).toContain("'retired'");
+  // params: account, keep period (the due date is the newest retirement plus it, computed in SQL), created.
+  const [accountId, keep] = db.backupPurges[0].params as [string, number, number, ...unknown[]];
+  expect(accountId).toMatch(/./);
+  expect(keep).toBe(30 * 24 * 60 * 60 * 1000);
+});
+
+it("a reset that fails before the database switch retires nothing", async () => {
+  const { db, mac } = await seeded();
+  await handleSwapDevice(post("/v1/devices/swap", swapBody(mac.id)), makeEnv(), db);
+  const spies = resetSpies(db, {});
+  spies.create.mockRejectedValue(new Error("turso down"));
+  expect((await spies.call()).status).toBe(502);
+  expect(db.backupPurges).toEqual([]);
+});
+
+it("deleting an account queues the purge of its whole backup prefix before its rows go", async () => {
+  const { db, account } = await seeded();
+  vi.spyOn(turso, "deleteAccountDatabase").mockResolvedValue(undefined);
+  const res = await handleDeleteAccount(post("/v1/account/delete", { idToken: "t", devicePublicKey: "mac-key", confirm: true }), makeEnv(), db);
+  expect(res.status).toBe(200);
+  expect(db.backupPurges).toHaveLength(1);
+  expect(db.backupPurges[0].sql).toContain("'account'");
+  expect(db.backupPurges[0].params[0]).toBe(account.id);
+});
+
+it("the backup paths are routed by the Worker, and a wrong method on them is a 404", async () => {
+  const status = await worker.fetch(post("/v1/backup/status", { idToken: "t" }), makeEnv(), createExecutionContext());
+  expect(status.status).toBe(400); // routed: the body check ran
+  const chunk = await worker.fetch(new Request(`https://example.com/v1/backup/chunk/${"a".repeat(64)}`, { method: "DELETE" }), makeEnv(), createExecutionContext());
+  expect(chunk.status).toBe(404);
+  const noBucket = await worker.fetch(new Request(`https://example.com/v1/backup/chunk/${"a".repeat(64)}`, { method: "GET" }), makeEnv(), createExecutionContext());
+  expect(noBucket.status).toBe(503); // no R2 binding in this test env: backups_unavailable, before any database work
+});
+
 it("reset from an ordinary pending device is 403", async () => {
   const { db, account, mac } = await seeded();
   await accounts.enrollDevice(db, account.id, "new-key", "pending", 3, "mac");
@@ -2517,13 +2559,14 @@ async function runScheduled(controller: object) {
   const inact = vi.spyOn(inactivity, "runInactivity").mockResolvedValue({} as never);
   const settle = vi.spyOn(aiCredit, "settleStaleHolds").mockResolvedValue(2);
   const yearly = vi.spyOn(aiCredit, "grantDueYearlyMonths").mockResolvedValue(3);
+  const backups = vi.spyOn(backup, "runBackupCron").mockResolvedValue({ purged: 0, lapsed: 0, gcAccounts: 0, gcDeleted: 0, warned: 0 });
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const waits: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
   const before = Date.now();
   await worker.scheduled(controller as never, makeEnv(), ctx as never);
   await Promise.all(waits);
-  const ran = { inactivity: inact.mock.calls.length, settle: settle.mock.calls.length, yearly: yearly.mock.calls.length, waits: waits.length };
+  const ran = { inactivity: inact.mock.calls.length, settle: settle.mock.calls.length, yearly: yearly.mock.calls.length, backups: backups.mock.calls.length, waits: waits.length };
   const out = { ran, yearly, log, before };
   vi.restoreAllMocks();
   return out;
@@ -2532,7 +2575,7 @@ async function runScheduled(controller: object) {
 it("scheduled_hourly_trigger_runs_only_the_yearly_plus_grants", async () => {
   expect(YEARLY_GRANTS_CRON).toBe("30 * * * *");
   const { ran, yearly, log, before } = await runScheduled({ cron: YEARLY_GRANTS_CRON, scheduledTime: Date.now() });
-  expect(ran).toEqual({ inactivity: 0, settle: 0, yearly: 1, waits: 1 });
+  expect(ran).toEqual({ inactivity: 0, settle: 0, yearly: 1, backups: 0, waits: 1 });
   const [db, now] = yearly.mock.calls[0];
   expect(typeof db.execute).toBe("function");
   expect(now).toBeGreaterThanOrEqual(before);
@@ -2540,16 +2583,16 @@ it("scheduled_hourly_trigger_runs_only_the_yearly_plus_grants", async () => {
   expect(log).toHaveBeenCalledWith("plus yearly grants", 3);
 });
 
-it("scheduled_daily_trigger_runs_inactivity_and_the_stale_hold_settle_only", async () => {
+it("scheduled_daily_trigger_runs_inactivity_the_stale_hold_settle_and_the_backup_step_only", async () => {
   expect(DAILY_CRON).toBe("0 9 * * *");
   const { ran, log } = await runScheduled({ cron: DAILY_CRON, scheduledTime: Date.now() });
-  expect(ran).toEqual({ inactivity: 1, settle: 1, yearly: 0, waits: 2 });
+  expect(ran).toEqual({ inactivity: 1, settle: 1, yearly: 0, backups: 1, waits: 3 });
   expect(log).toHaveBeenCalledWith("ai stale holds settled", 2);
 });
 
 it("scheduled_unknown_trigger_runs_the_daily_jobs_never_the_grants", async () => {
   for (const controller of [{ cron: "*/5 * * * *" }, { cron: "" }, {}, { cron: undefined }, { cron: " 30 * * * *" }]) {
     const { ran } = await runScheduled(controller);
-    expect(ran).toEqual({ inactivity: 1, settle: 1, yearly: 0, waits: 2 });
+    expect(ran).toEqual({ inactivity: 1, settle: 1, yearly: 0, backups: 1, waits: 3 });
   }
 });

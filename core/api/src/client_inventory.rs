@@ -354,12 +354,13 @@ fn build(
             "meeting" => ItemKind::Meeting,
             "email" => ItemKind::Email,
             "calendar_event" => ItemKind::CalendarEvent,
-            "capture" => ItemKind::Capture,
+            "capture" | "capture_i" => ItemKind::Capture,
             "conversation" => ItemKind::Conversation,
             "mcp_item" => ItemKind::McpItem,
             _ => continue,
         };
-        let id = h.ref_id.to_string();
+        // `capture_i`: a capture with no `capture_item` row, listed by its `items.id`.
+        let id = if h.kind == "capture_i" { format!("i:{}", h.ref_id) } else { h.ref_id.to_string() };
         if have.contains(&(kind, id.clone())) {
             continue;
         }
@@ -454,6 +455,24 @@ mod tests {
         )
         .unwrap();
         e.c.last_insert_rowid()
+    }
+
+    /// A capture as the app stores it (its `capture_item` row and its `items` twin); returns the id the
+    /// inventory lists it by, `capture_item.id`.
+    fn capture(e: &Env, ts: i64, app: &str, title: &str, text: &str, hash: i64) -> i64 {
+        e.store
+            .insert_capture_item(&memory::NewCaptureItem {
+                device_id: "d".into(),
+                ts_unix_ms: ts,
+                app_bundle_id: app.into(),
+                window_title: title.into(),
+                url: None,
+                text: text.into(),
+                hash,
+                source: "ax".into(),
+            })
+            .unwrap()
+            .unwrap()
     }
 
     fn meeting(e: &Env, title: &str, ts: i64) -> i64 {
@@ -713,12 +732,7 @@ mod tests {
     fn a_capture_excerpt_comes_from_its_text_and_carries_its_app() {
         let e = env();
         let acme = e.store.create_seed_topic("Acme", &[], None).unwrap();
-        e.c.execute(
-            "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, text, hash) \
-             VALUES ('d', 300, 'com.apple.Terminal', 'zsh', 'ls\nclaude --resume for Acme\nexit', 1)",
-            [],
-        )
-        .unwrap();
+        capture(&e, 300, "com.apple.Terminal", "zsh", "ls\nclaude --resume for Acme\nexit", 1);
         let inv = inventory(&e.store, &acme.key).unwrap();
         assert_eq!(inv.possible[0].excerpt.as_deref(), Some("claude --resume for Acme"));
         assert_eq!(inv.possible[0].app.as_deref(), Some("com.apple.Terminal"));
@@ -752,13 +766,7 @@ mod tests {
         file(&e, acme.topic_id, "email", linked, 100, "seed");
         let loose = email(&e, "g2", "Quarterly", "Notes from the INITECH call", 200);
         email(&e, "g3", "Lunch", "nothing to see", 250);
-        e.c.execute(
-            "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, text, hash) \
-             VALUES ('d', 300, 'app', 'Doc', 'draft for Initech', 1)",
-            [],
-        )
-        .unwrap();
-        let cap = e.c.last_insert_rowid();
+        let cap = capture(&e, 300, "app", "Doc", "draft for Initech", 1);
         let conv = e.store.insert_conversation("t", 1).unwrap();
         e.store
             .append_conversation_exchange(conv, "what did initech say?", "ok", "[]", None, 400)

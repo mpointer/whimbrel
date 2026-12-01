@@ -26,5 +26,20 @@ final class WriteActionBridgeTests: XCTestCase {
         let done = store.settleWriteAction(runId: 999, plan: plan, outcome: .success(resultJson: #"{"id":"m1"}"#))
         XCTAssertEqual(done?.finalized, true)
         XCTAssertNil(done?.userMessage)
+        let refused = store.settleWriteAction(runId: 999, plan: plan, outcome: .terminalFailure(reason: "Gmail API returned 403"))
+        XCTAssertEqual(refused?.finalized, true, "a refusal with a reason still finalizes")
+    }
+
+    /// The Send recap sheet and the self-send say Google's reason the way core stores a run's.
+    func testARejectedSendSaysGooglesReason() {
+        let line = "Google rejected the email send request."
+        XCTAssertEqual(CoreWriteActionOutcome.rejected(line, reason: nil), line)
+        XCTAssertEqual(CoreWriteActionOutcome.rejected(line, reason: " \n "), line)
+        XCTAssertEqual(
+            CoreWriteActionOutcome.rejected(line, reason: "Gmail API returned 403 (insufficientPermissions)"),
+            "Google rejected the email send request. (Gmail API returned 403 (insufficientPermissions))"
+        )
+        XCTAssertEqual(CoreWriteActionOutcome.rejected(line, reason: "fetch failed\n  at line 2."), "\(line) (fetch failed at line 2)")
+        XCTAssertTrue(CoreWriteActionOutcome.rejected(line, reason: String(repeating: "x", count: 400)).hasSuffix("…)"))
     }
 }

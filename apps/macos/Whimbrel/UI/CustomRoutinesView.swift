@@ -164,7 +164,7 @@ enum CustomRoutineAdapter {
     }
 
     /// What Run now did, as the row says it.
-    static func runNowText(_ outcome: CoreRunNowOutcome?, name: String) -> String {
+    static func runNowText(_ outcome: CoreRunNowOutcome, name: String) -> String {
         switch outcome {
         case .ran(let runs) where !runs.isEmpty:
             String(localized: "Ran \(name). The result is in the Routines inbox.", comment: "After Run now. The placeholder is the routine's name.")
@@ -174,7 +174,17 @@ enum CustomRoutineAdapter {
             String(localized: "A meeting is recording. Routines wait until it ends.", comment: "After Run now while a meeting records.")
         case .notFound:
             String(localized: "That routine no longer exists.", comment: "A routine was deleted, here or on another device.")
-        case .notRunnable, .none:
+        case .paused:
+            String(localized: "Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel.", comment: "After Run now while a client delete or expiry pauses background work.")
+        case .notStarted:
+            String(localized: "Routines have not started yet. Try again in a minute.", comment: "After Run now before the routine scheduler has started.")
+        case let .failed(kind, detail) where kind == "db" && !detail.isEmpty:
+            String(localized: "Couldn't run \(name). The database said: \(detail)", comment: "After Run now when the local database refused. The first placeholder is the routine's name; the second is the database's own error, in English.")
+        case let .failed(_, detail) where !detail.isEmpty:
+            String(localized: "Couldn't run \(name). \(detail)", comment: "After Run now when the run could not start. The first placeholder is the routine's name; the second is the reason, in English.")
+        case .unreadable:
+            String(localized: "Couldn't read what the run did. Check the Routines inbox.", comment: "After Run now when the app could not read core's reply; the run may have happened.")
+        case .notRunnable, .failed:
             String(localized: "Couldn't run it. Try again.", comment: "After Run now when the run could not start.")
         }
     }

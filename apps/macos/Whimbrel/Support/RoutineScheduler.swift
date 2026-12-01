@@ -211,20 +211,35 @@ final class RoutineScheduler: ObservableObject {
     }
 
     /// Runs one routine once, now, on this Mac (built-in or custom). Its runs are announced and listed like a tick's.
-    /// Nil when the scheduler has not started, or the store refused (a client delete running, a DB error).
-    func runNow(routineId: Int64) async -> CoreRunNowOutcome? {
-        guard let inputs = runNowInputs?() else { return nil }
-        let outcome: CoreRunNowOutcome? = await withCheckedContinuation { continuation in
+    /// `.notStarted` before `start`; the outcome says why when the run could not start.
+    func runNow(routineId: Int64) async -> CoreRunNowOutcome {
+        guard let inputs = runNowInputs?() else {
+            log.error("Run now: the scheduler has not started")
+            return .notStarted
+        }
+        // Everything on `slowStore` stays on `modelQueue`, the one queue that owns that connection. Reading it from
+        // another queue (it used to read the list on `accessQueue`) races the background jobs that share the
+        // connection, and core aborts the app ("already mutably borrowed"), as a 0.9.88 crash showed.
+        let (outcome, routines, pending): (CoreRunNowOutcome, [CoreRoutine], [CoreRoutineRun]) = await withCheckedContinuation { continuation in
             inputs.modelQueue.async {
                 let outcome = inputs.slowStore.routineRunNow(
                     id: routineId, nowUnixMs: Int64(Date().timeIntervalSince1970 * 1000), ollamaModel: inputs.ollamaModel,
                     routing: inputs.routing, todayEvents: inputs.todayEvents, gmailConnected: inputs.gmailConnected,
                     recipientEmail: inputs.recipientEmail)
-                continuation.resume(returning: outcome)
+                guard case let .ran(runs) = outcome, !runs.isEmpty else {
+                    continuation.resume(returning: (outcome, [], []))
+                    return
+                }
+                continuation.resume(returning: (outcome, inputs.slowStore.listRoutines() ?? [], inputs.slowStore.pendingApprovals() ?? []))
             }
         }
+        switch outcome {
+        case .paused: log.error("Run now: routines are paused (a client delete or expiry holds the pause)")
+        case let .failed(kind, detail): log.error("Run now failed: \(kind, privacy: .public): \(detail, privacy: .private)")
+        case .unreadable: log.error("Run now: core's reply did not read")
+        default: break
+        }
         if case let .ran(runs) = outcome, !runs.isEmpty {
-            let (routines, pending) = await Self.withStoreAccess { (inputs.slowStore.listRoutines() ?? [], inputs.slowStore.pendingApprovals() ?? []) }
             pendingApprovals = pending
             handleCompletedRuns(runs, routines: routines)
         }
@@ -489,7 +504,8 @@ final class RoutineScheduler: ObservableObject {
                 return .retryableFailure(reason: "Connected, but the connector didn't report its expected capability.")
             }
             guard let resultText = host.callTool(connectorId: connectorId, toolName: plan.tool, argumentsJSON: plan.argsJson) else {
-                return .terminalFailure
+                // The connector's own words (Google's status and error code), so the failure says why.
+                return .terminalFailure(reason: host.lastError)
             }
             return .success(resultJson: resultText)
         }.value

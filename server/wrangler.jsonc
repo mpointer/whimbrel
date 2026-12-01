@@ -25,6 +25,14 @@
   // plus_yearly_grants_per_run, default 10, for the Free plan's 50
   // subrequests per invocation).
   "triggers": { "crons": ["0 9 * * *", "30 * * * *"] },
+  // The 09:00 cron also runs the backup step (src/backup.ts runBackupCron): purge queue, lapse
+  // deletion, retention and garbage collection, warning emails.
+  // Hosted backups (docs/superpowers/specs/2026-11-29-backups-restore-design.md). Sealed ciphertext
+  // only; the Worker is the only way in (no S3 credentials, no presigned URLs). The bucket must exist
+  // before `wrangler deploy`: `wrangler r2 bucket create whimbrel-backups` (private by default).
+  // A self-hosted relay uses its own bucket name, or deletes this block (the backup routes then answer
+  // 503 backups_unavailable and everything else is unchanged).
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "whimbrel-backups" }],
   "kv_namespaces": [
     {
       "binding": "ENROLLMENT_HANDOFF",

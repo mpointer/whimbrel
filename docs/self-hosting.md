@@ -45,6 +45,17 @@ allows 100 databases; each account gets one).
    pattern with a domain whose zone is on your Cloudflare account; without it the Worker
    answers on its `*.workers.dev` hostname only.
 
+   Hosted backups are optional. They need an R2 bucket: `wrangler r2 bucket create
+   whimbrel-backups` (private by default), and the `r2_buckets` block in
+   `server/wrangler.jsonc` must name it. Delete that block to run without backups: the
+   backup routes then answer `503 backups_unavailable` and nothing else changes. The bucket
+   holds only ciphertext, and the Worker is the only way in (no S3 keys). `BACKUP_EMAILS`
+   (a plain var, optional) limits who may use them while you try it. On a self-hosted relay
+   (`OPEN_SIGN_IN` off) unset or empty means every account, and every account may back up
+   because a relay of your own has no plans. On the hosted relay (`OPEN_SIGN_IN` on) it fails
+   closed: unset or empty refuses everyone, a list of emails allows only those, and `*` opens
+   it to every account on a paid plan.
+
 4. **Variables and secrets.** `server/wrangler.jsonc` sets `keep_vars: true` and carries no
    vars, so set these on the Worker once (Cloudflare dashboard, or `wrangler secret put`
    for each; secrets work for plain values too) and `wrangler deploy` leaves them alone:

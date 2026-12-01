@@ -207,6 +207,24 @@ pub(crate) async fn dispatch_outbox_until(
             }
             processed += 1;
             if op.row_type == memory::OUTBOX_ROW_TYPE_ITEMS && !items_capable {
+                // The legacy scan sends this line in the old format only while it is above the push cursor.
+                // Below it nothing would, and the row would be acknowledged to nobody's benefit (a peer
+                // enrolled between this round's push and now): hold it until every peer can read `items`.
+                if op.local_seq <= store.get_sync_push_cursor().map_err(query_error)? {
+                    store
+                        .release_outbox_after_failure(
+                            &op.operation_id,
+                            &worker_id,
+                            DeliveryFailureClass::Retryable,
+                            "peer_not_items_capable",
+                            "held until every peer can read items rows",
+                            Some(now_unix_ms + DEFERRED_RECHECK_MS),
+                            now_unix_ms,
+                        )
+                        .map_err(query_error)?;
+                    summary.deferred += 1;
+                    continue;
+                }
                 store
                     .acknowledge_outbox_operation(
                         &op.operation_id,
@@ -266,14 +284,19 @@ pub(crate) async fn dispatch_outbox_until(
                 op.local_seq = store
                     .restamp_outbox_operation(&op.operation_id)
                     .map_err(query_error)?;
-            } else if op.row_type == memory::OUTBOX_ROW_TYPE_ITEMS
+            } else if legacy_twin(&op.row_type)
                 && op.local_seq <= store.get_sync_push_cursor().map_err(query_error)?
+                && is_current_version(store, &op)?
                 && !relay_has_row(conn, &op.device_id, op.local_seq, &op.row_type).await?
             {
                 // #740: a transcript line held while its meeting was recording again (a continued meeting)
                 // waited past the push cursor, and the legacy scan skipped it. Under its old number it would
                 // land below every caught-up puller's cursor, so it gets a fresh one. A line the legacy scan
                 // already sent is on the relay under its number, and stays: a second copy would show twice.
+                // Once every peer is items-capable the scan no longer sends meetings and lines at all, so a
+                // meeting is in the same position (a capture pushed after it moved the cursor past it) and
+                // gets the same treatment, but only its newest version: an older snapshot under a fresh
+                // number would land after the newer one and roll the peer back.
                 op.local_seq = store
                     .restamp_outbox_operation(&op.operation_id)
                     .map_err(query_error)?;
@@ -576,6 +599,18 @@ fn deferral_reason(
         Some(false) => Some("parent_meeting_not_terminal"),
         Some(true) => None,
     }
+}
+
+/// A transcript line is written once, so its operation is always current. A meeting operation is a
+/// snapshot, and only the one numbered like the meeting row itself is the newest.
+fn is_current_version(store: &Store, op: &ClaimedOutboxOperation) -> Result<bool, SyncEngineError> {
+    if op.row_type != memory::OUTBOX_ROW_TYPE_MEETING {
+        return Ok(true);
+    }
+    let Ok(id) = op.aggregate_id.parse::<i64>() else {
+        return Ok(false);
+    };
+    Ok(store.meeting_row_local_seq(id).map_err(query_error)? == Some(op.local_seq))
 }
 
 /// Whether the relay already holds this device's row under this number and type.
@@ -2721,8 +2756,8 @@ mod tests {
             .unwrap()
     }
 
-    /// The legacy scan sends the newest meeting version first; the outbox delivers the
-    /// older one late. Its own pass deletes it, because a higher `local_seq` is there.
+    /// Both versions of a meeting reach the outbox in one pass (the scan sends neither once every peer reads
+    /// `items`); the older one is deleted by that pass, because a higher `local_seq` is there.
     #[tokio::test]
     async fn a_late_older_outbox_version_is_deleted_and_the_newest_survives() {
         let dir = tempfile::tempdir().unwrap();
@@ -2737,8 +2772,8 @@ mod tests {
             .unwrap();
         assert_eq!(
             relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await,
-            1,
-            "the legacy scan pushes only the newest"
+            0,
+            "the legacy scan leaves meetings to the outbox"
         );
         dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
             .await
@@ -3218,7 +3253,8 @@ mod tests {
             })
             .unwrap();
         store_a.complete_meeting(meeting_id, 2000, None).unwrap();
-        // The legacy scan sends the meeting (numbered after the alert) before the outbox runs.
+        // A capture numbered after the meeting reaches the relay first (the scan no longer sends the meeting).
+        capture_a(&store_a, "osprey", 1);
         push_content(&conn, &group_key, &store_a, "device-a")
             .await
             .unwrap();
@@ -3226,10 +3262,6 @@ mod tests {
         pull_content(&conn, &group_key, &store_c, "device-c")
             .await
             .unwrap();
-        assert!(store_c
-            .resolve_sync_meeting_map("device-a", meeting_id)
-            .unwrap()
-            .is_some());
 
         dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
             .await
@@ -3245,6 +3277,340 @@ mod tests {
             1,
             "the alert arrives"
         );
+    }
+
+    fn capture_a(store_a: &Store, text: &str, hash: i64) {
+        store_a
+            .insert_capture_item(&memory::NewCaptureItem {
+                device_id: "device-a".into(),
+                ts_unix_ms: crate::now_unix_ms(),
+                app_bundle_id: "com.a".into(),
+                window_title: "W".into(),
+                url: None,
+                text: text.into(),
+                hash,
+                source: "ax".into(),
+            })
+            .unwrap();
+    }
+
+    fn lines(meeting_id: i64, words: &[&str]) -> Vec<NewTranscriptSegment> {
+        words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| NewTranscriptSegment {
+                meeting_id,
+                start_cs: i as i64 * 100,
+                speaker_label: "Me".into(),
+                text: (*w).into(),
+            })
+            .collect()
+    }
+
+    /// A peer that has announced `items` support, so the sender is in cutover mode.
+    async fn items_capable_peer(conn: &Connection, group_key: &GroupKey, id: &str) -> Store {
+        let store = peer(id);
+        push_content(conn, group_key, &store, id).await.unwrap();
+        store
+    }
+
+    /// ADR 0001, "Retiring the legacy twin": with every peer `items`-capable the legacy scan sends
+    /// only what the outbox does not carry (captures here), and the outbox sends the meeting and its
+    /// lines exactly once.
+    #[tokio::test]
+    async fn cutover_mode_sends_a_meeting_and_its_lines_only_through_the_outbox() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let _b = items_capable_peer(&conn, &group_key, "device-b").await;
+        let (store_a, meeting_id) = own_store("device-a");
+        store_a
+            .insert_transcript_segments(&lines(meeting_id, &["pelican", "heron"]))
+            .unwrap();
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        capture_a(&store_a, "osprey", 1);
+
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await, 0);
+        assert_eq!(
+            relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await,
+            1,
+            "the scan sent the capture and nothing the outbox carries"
+        );
+
+        let summary = dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
+            .await
+            .unwrap();
+        assert_eq!(summary.delivered, 3, "{summary:?}");
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await, 1);
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await, 3);
+
+        // Further rounds add nothing.
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0() + DEFERRED_RECHECK_MS)
+            .await
+            .unwrap();
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await, 1);
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await, 3);
+
+        let store_b = peer("device-b");
+        pull_content(&conn, &group_key, &store_b, "device-b")
+            .await
+            .unwrap();
+        assert!(store_b
+            .resolve_sync_meeting_map("device-a", meeting_id)
+            .unwrap()
+            .is_some());
+        assert_eq!(line_count(&store_b, "pelican"), 1);
+        assert_eq!(line_count(&store_b, "heron"), 1);
+    }
+
+    /// Mixed versions: while a peer cannot read `items`, the scan still sends the meeting, the lines in the
+    /// old `transcript_segment` format and the capture in the old format, and a peer pulls them.
+    #[tokio::test]
+    async fn mixed_mode_keeps_the_legacy_scan_sending_everything() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        conn.execute(
+            "INSERT INTO sync_row (device_id, local_seq, row_type, ciphertext, created_at_unix_ms) VALUES ('device-old', 1, 'meeting', 'x', 0)",
+            (),
+        )
+        .await
+        .unwrap();
+        let (store_a, meeting_id) = own_store("device-a");
+        store_a
+            .insert_transcript_segments(&lines(meeting_id, &["pelican"]))
+            .unwrap();
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        capture_a(&store_a, "osprey", 1);
+
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
+            .await
+            .unwrap();
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await, 1);
+        assert_eq!(
+            relay_rows(&conn, "device-a", crate::content::ROW_TYPE_TRANSCRIPT_SEGMENT).await,
+            1
+        );
+        assert_eq!(
+            relay_rows(&conn, "device-a", crate::content::ROW_TYPE_CAPTURE_ITEM).await,
+            1
+        );
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await, 0);
+        let store_b = peer("device-b");
+        pull_content(&conn, &group_key, &store_b, "device-b")
+            .await
+            .unwrap();
+        assert!(store_b
+            .resolve_sync_meeting_map("device-a", meeting_id)
+            .unwrap()
+            .is_some());
+        assert_eq!(line_count(&store_b, "pelican"), 1);
+    }
+
+    /// An older peer's own legacy pushes (meeting, transcript_segment, capture_item) are still pulled by a
+    /// current device: the pull side did not change.
+    #[tokio::test]
+    async fn a_current_device_still_pulls_an_older_peers_legacy_rows() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        // The older peer is `device-a` here: it pushes in the old format because a third device,
+        // `device-old`, never announced `items` support.
+        conn.execute(
+            "INSERT INTO sync_row (device_id, local_seq, row_type, ciphertext, created_at_unix_ms) VALUES ('device-old', 1, 'meeting', 'x', 0)",
+            (),
+        )
+        .await
+        .unwrap();
+        let (store_a, meeting_id) = own_store("device-a");
+        store_a
+            .insert_transcript_segments(&lines(meeting_id, &["pelican"]))
+            .unwrap();
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        capture_a(&store_a, "osprey", 1);
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        // Current device C pulls what the older sender wrote.
+        let store_c = peer("device-c");
+        pull_content(&conn, &group_key, &store_c, "device-c")
+            .await
+            .unwrap();
+        assert!(store_c
+            .resolve_sync_meeting_map("device-a", meeting_id)
+            .unwrap()
+            .is_some());
+        assert_eq!(line_count(&store_c, "pelican"), 1);
+        assert!(!store_c.search_keyword("osprey", 5).unwrap().is_empty());
+    }
+
+    /// A meeting or line with no outbox operation (written before the outbox, or before the device id was
+    /// set) is still the scan's in cutover mode: nothing is left without a sender.
+    #[tokio::test]
+    async fn rows_without_an_outbox_operation_are_still_sent_by_the_scan() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let _b = items_capable_peer(&conn, &group_key, "device-b").await;
+        // Written before this device knew its own id: no operation is enqueued.
+        let store_a = Store::open_in_memory().unwrap();
+        let meeting_id = store_a
+            .insert_meeting(&NewMeeting {
+                device_id: "device-a".to_string(),
+                start_unix_ms: 1000,
+                end_unix_ms: None,
+                title: "Old standup".to_string(),
+                attendees: vec![],
+                trigger: MeetingTrigger::Calendar,
+                audio_path: None,
+                status: memory::MeetingStatus::Recording,
+            })
+            .unwrap();
+        store_a
+            .insert_transcript_segments(&lines(meeting_id, &["pelican"]))
+            .unwrap();
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        assert!(store_a.list_outbox_operations().unwrap().is_empty());
+        store_a.set_own_device_id("device-a");
+
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await, 1);
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await, 1);
+    }
+
+    /// A capture pushed after the meeting moves a puller's cursor past the meeting's number before the
+    /// outbox sends it: the meeting is renumbered and still arrives, and the older snapshot of it is not
+    /// renumbered (it would land after the newer one and roll the peer back).
+    #[tokio::test]
+    async fn a_meeting_the_scan_no_longer_sends_still_reaches_a_caught_up_puller() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let _b = items_capable_peer(&conn, &group_key, "device-b").await;
+        let (store_a, meeting_id) = own_store("device-a");
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        capture_a(&store_a, "osprey", 1);
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        let store_c = peer("device-c");
+        pull_content(&conn, &group_key, &store_c, "device-c")
+            .await
+            .unwrap();
+        assert!(store_c
+            .resolve_sync_meeting_map("device-a", meeting_id)
+            .unwrap()
+            .is_none());
+
+        // The transcript finished after the first snapshot was queued, and the summary after that.
+        store_a
+            .update_meeting_summary(meeting_id, "Final summary", &[], &[], &[], "p", "m")
+            .unwrap();
+        dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
+            .await
+            .unwrap();
+        pull_content(&conn, &group_key, &store_c, "device-c")
+            .await
+            .unwrap();
+        let local = store_c
+            .resolve_sync_meeting_map("device-a", meeting_id)
+            .unwrap()
+            .expect("the caught-up device gets the meeting");
+        assert_eq!(
+            store_c.get_meeting(local).unwrap().unwrap().summary_tldr.as_deref(),
+            Some("Final summary"),
+            "the newest snapshot wins"
+        );
+    }
+
+    /// The same, with no later snapshot: the one queued meeting row is the newest, so it is renumbered above
+    /// the puller's cursor and arrives.
+    #[tokio::test]
+    async fn the_newest_meeting_snapshot_below_a_pullers_cursor_is_renumbered() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let _b = items_capable_peer(&conn, &group_key, "device-b").await;
+        let (store_a, meeting_id) = own_store("device-a");
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        capture_a(&store_a, "osprey", 1);
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        let store_c = peer("device-c");
+        pull_content(&conn, &group_key, &store_c, "device-c")
+            .await
+            .unwrap();
+        dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
+            .await
+            .unwrap();
+        pull_content(&conn, &group_key, &store_c, "device-c")
+            .await
+            .unwrap();
+        assert!(store_c
+            .resolve_sync_meeting_map("device-a", meeting_id)
+            .unwrap()
+            .is_some());
+    }
+
+    /// A fresh sync database (push cursor reset) takes the whole history again from the scan, since the
+    /// outbox cannot resend rows it delivered.
+    #[tokio::test]
+    async fn a_push_cursor_reset_resends_delivered_meetings_and_lines() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let _b = items_capable_peer(&conn, &group_key, "device-b").await;
+        let (store_a, meeting_id) = own_store("device-a");
+        store_a
+            .insert_transcript_segments(&lines(meeting_id, &["pelican"]))
+            .unwrap();
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
+            .await
+            .unwrap();
+        // Delivered payloads are already emptied: only the tables can resend these rows now.
+        assert_eq!(store_a.drop_delivered_outbox_payloads().unwrap(), 0);
+
+        // A new, empty relay.
+        let (_dir2, conn2, _) = relay_and_store().await;
+        let _b2 = items_capable_peer(&conn2, &group_key, "device-b").await;
+        store_a.reset_sync_push_cursor().unwrap();
+        push_content(&conn2, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        assert_eq!(relay_rows(&conn2, "device-a", ROW_TYPE_MEETING).await, 1);
+        assert_eq!(relay_rows(&conn2, "device-a", ROW_TYPE_ITEMS).await, 1);
+        let store_c = peer("device-c");
+        pull_content(&conn2, &group_key, &store_c, "device-c")
+            .await
+            .unwrap();
+        assert_eq!(line_count(&store_c, "pelican"), 1);
+    }
+
+    /// A line the dispatcher would hand to the legacy scan, but which sits below the scan's cursor, is held
+    /// instead of acknowledged to nobody.
+    #[tokio::test]
+    async fn a_line_below_the_push_cursor_is_held_not_handed_to_the_legacy_scan() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        conn.execute(
+            "INSERT INTO sync_row (device_id, local_seq, row_type, ciphertext, created_at_unix_ms) VALUES ('device-old', 1, 'meeting', 'x', 0)",
+            (),
+        )
+        .await
+        .unwrap();
+        let (store_a, meeting_id) = own_store("device-a");
+        store_a
+            .insert_transcript_segments(&lines(meeting_id, &["pelican"]))
+            .unwrap();
+        store_a.complete_meeting(meeting_id, 2000, None).unwrap();
+        store_a.set_sync_push_cursor(i64::MAX).unwrap();
+        let summary = dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
+            .await
+            .unwrap();
+        assert_eq!(summary.legacy_owned, 0, "{summary:?}");
+        assert_eq!(summary.deferred, 1, "{summary:?}");
+        assert!(states(&store_a).contains(&"pending".to_string()));
     }
 
     #[tokio::test]
@@ -3560,6 +3926,9 @@ mod tests {
         push_content(&conn, &group_key, &store_b, "device-b")
             .await
             .unwrap();
+        dispatch_outbox_at(&conn, &group_key, &store_b, "device-b", t0())
+            .await
+            .unwrap();
         let (store_a, kept) = own_store("device-a");
         let line = |meeting_id, text: &str| NewTranscriptSegment {
             meeting_id,
@@ -3587,8 +3956,12 @@ mod tests {
             .insert_transcript_segments(&[line(gone, "gone")])
             .unwrap();
         store_a.complete_meeting(gone, 6000, None).unwrap();
-        // The legacy scan pushes A's rows, so only what it recorded names them for the cleanup.
+        // The outbox sends A's rows (the scan leaves them to it), so only what it recorded names them for
+        // the cleanup.
         push_content(&conn, &group_key, &store_a, "device-a")
+            .await
+            .unwrap();
+        dispatch_outbox_at(&conn, &group_key, &store_a, "device-a", t0())
             .await
             .unwrap();
         assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await, 2);

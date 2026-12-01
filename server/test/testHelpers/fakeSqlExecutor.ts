@@ -39,6 +39,8 @@ export class FakeSqlExecutor implements SqlExecutor {
   private waitlist: SqlRow[] = [];
   private retired: SqlRow[] = [];
   private creations: SqlRow[] = [];
+  /** Test peek: the backup_purge inserts the delete and reset paths made. */
+  backupPurges: { sql: string; params: unknown[] }[] = [];
   private stripeEvents = new Set<string>();
   /** SQLite's changes(): rows changed by the last UPDATE that sets it.
    * Only the AI credit statements that read it also set it. */
@@ -908,6 +910,13 @@ export class FakeSqlExecutor implements SqlExecutor {
     }
     if (q === "DELETE FROM ai_allowance_grant WHERE account_id = ?") {
       this.allowanceGrants = this.allowanceGrants.filter((g) => g.account_id !== params[0]);
+      return [];
+    }
+    // Hosted backups (src/backup.ts) have no model here: their SQL is exercised against real SQLite in
+    // backup.realsql.test.ts. The fake only records the purges the delete and reset paths queue, and
+    // accepts the rest, so the older route tests keep running through those paths.
+    if (/^(DELETE FROM|UPDATE|INSERT INTO) backup_/.test(q)) {
+      if (q.startsWith("INSERT INTO backup_purge")) this.backupPurges.push({ sql: q, params });
       return [];
     }
     throw new Error(`FakeSqlExecutor: unrecognized query: ${q}`);

@@ -1280,6 +1280,12 @@ pub async fn push_content(
         .get_sync_push_cursor()
         .map_err(|e| SyncEngineError::Query(e.to_string()))?;
     let cutover_ready = all_peers_items_capable(conn, device_id).await?;
+    // Every other device reads `items` rows: stop writing the legacy `capture_item` copy of new
+    // captures (perf item 35, step 3). Sticky, and not needed for correctness of the old format:
+    // the legacy push below is built from `items`. An error only leaves both tables written.
+    if cutover_ready {
+        let _ = store.stop_capture_item_writes();
+    }
 
     // The epoch is created on first use, which writes: do that before the read snapshot below,
     // which must not write. An unreadable epoch never fails a round (the rows go untagged).
@@ -1293,9 +1299,19 @@ pub async fn push_content(
         .with_read_snapshot(|s| {
             // `meeting` has no `items` representation, so it is pushed in its own format on
             // both sides of the cutover.
-            let mut rows = s.unpushed_meeting_rows(device_id, last_pushed)?;
+            //
+            // Once every peer is `items`-capable the outbox is the only sender of the meetings and
+            // transcript lines it carries (docs/adr/0001, "Retiring the legacy twin"): the scan sends only
+            // what no outbox operation covers (captures and calendar events, and any meeting or line
+            // written before the outbox or by a writer that does not enqueue). Until then the scan keeps
+            // sending everything, as an older peer reads only what it sends.
+            let mut rows = if cutover_ready {
+                s.unpushed_meeting_rows_unowned(device_id, last_pushed)?
+            } else {
+                s.unpushed_meeting_rows(device_id, last_pushed)?
+            };
             if cutover_ready {
-                rows.extend(s.unpushed_item_rows(device_id, last_pushed)?);
+                rows.extend(s.unpushed_item_rows_unowned(device_id, last_pushed)?);
             } else {
                 // Pre-cutover: push capture_item/transcript_segment in the old format instead
                 // of items. unpushed_rows() also re-selects meeting rows, so drop those here
@@ -8424,6 +8440,92 @@ pub(crate) mod tests {
             latest_pushed_row_type(&conn, "dev-a").await.as_deref(),
             Some(ROW_TYPE_ITEMS)
         );
+    }
+
+    /// Perf item 35, step 2: the push reads a capture from its `items` row in both formats. With the
+    /// `capture_item` copy gone (what steps 3 and 4 leave), a peer on the old format still gets its
+    /// `capture_item` row and a peer past the cutover its `items` row, and each pulls it into a store.
+    #[tokio::test]
+    async fn a_capture_held_only_in_items_reaches_old_and_cut_over_peers() {
+        for cut_over in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let conn = local_connection(&dir.path().join("shared.db")).await;
+            ensure_content_schema(&conn).await.unwrap();
+            let group_key = GroupKey::generate();
+            let path = dir.path().join("m.sqlite");
+            let store = Store::open(&path, dir.path()).unwrap();
+            let id = store
+                .insert_capture_item(&sample_new_capture_item("only in the items table"))
+                .unwrap()
+                .unwrap();
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute("DELETE FROM capture_item WHERE id = ?1", [id])
+                .unwrap();
+            if cut_over {
+                seed_peer_capability_marker(&conn, "dev-peer").await;
+            } else {
+                // A peer that has pushed rows but announced no marker.
+                let json = serde_json::to_string(&AppliedCaptureItem {
+                    ts_unix_ms: 500,
+                    app_bundle_id: "com.peer".to_string(),
+                    window_title: "W".to_string(),
+                    url: None,
+                    text: "peer text".to_string(),
+                    hash: 1,
+                    source: None,
+                })
+                .unwrap();
+                seed_content_row(&conn, &group_key, "dev-peer", 1, ROW_TYPE_CAPTURE_ITEM, &json).await;
+            }
+
+            push_content(&conn, &group_key, &store, "dev-a").await.unwrap();
+            let expected = if cut_over { ROW_TYPE_ITEMS } else { ROW_TYPE_CAPTURE_ITEM };
+            assert_eq!(latest_pushed_row_type(&conn, "dev-a").await.as_deref(), Some(expected));
+
+            let puller = Store::open_in_memory().unwrap();
+            pull_content(&conn, &group_key, &puller, "dev-b").await.unwrap();
+            let found = puller.search_keyword("only in the items table", 10).unwrap();
+            assert_eq!(found.len(), 1, "cut over: {cut_over}");
+            assert_eq!(found[0].device_id, "dev-a");
+        }
+    }
+
+    /// Perf item 35, step 3: new captures stop going to `capture_item` only once every other device
+    /// has announced `items_capability` (alone counts, as for the cutover). Sticky after that.
+    #[tokio::test]
+    async fn the_capture_item_gate_holds_only_once_every_peer_announced_the_items_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("shared.db")).await;
+        ensure_content_schema(&conn).await.unwrap();
+        let group_key = GroupKey::generate();
+        let store = Store::open_in_memory().unwrap();
+
+        // A peer that pushed rows and announced nothing.
+        let json = serde_json::to_string(&AppliedCaptureItem {
+            ts_unix_ms: 500,
+            app_bundle_id: "com.peer".to_string(),
+            window_title: "W".to_string(),
+            url: None,
+            text: "peer text".to_string(),
+            hash: 1,
+            source: None,
+        })
+        .unwrap();
+        seed_content_row(&conn, &group_key, "dev-peer", 1, ROW_TYPE_CAPTURE_ITEM, &json).await;
+        push_content(&conn, &group_key, &store, "dev-a").await.unwrap();
+        assert!(!store.capture_item_writes_stopped(), "a peer without the marker keeps both tables written");
+        store.insert_capture_item(&sample_new_capture_item("still both")).unwrap().unwrap();
+        assert_eq!(store.count().unwrap(), 1);
+
+        seed_peer_capability_marker(&conn, "dev-peer").await;
+        push_content(&conn, &group_key, &store, "dev-a").await.unwrap();
+        assert!(store.capture_item_writes_stopped());
+
+        // Sticky: a device that shows up later without the marker does not turn it off.
+        seed_content_row(&conn, &group_key, "dev-late", 1, ROW_TYPE_CAPTURE_ITEM, &json).await;
+        push_content(&conn, &group_key, &store, "dev-a").await.unwrap();
+        assert!(store.capture_item_writes_stopped());
     }
 
     #[tokio::test]

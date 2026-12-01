@@ -17218,6 +17218,41 @@
         }
       }
     },
+    "Couldn't read what the run did. Check the Routines inbox." : {
+      "comment" : "After Run now when the app could not read core's reply; the run may have happened.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das Ergebnis des Laufs konnte nicht gelesen werden. Sehen Sie im Routinen-Eingang nach."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo leer lo que hizo la ejecución. Revisa la bandeja de Rutinas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de lire ce qu'a fait l'exécution. Consultez la boîte Routines."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de lire ce qu'a fait l'exécution. Consultez la boîte Routines."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível ler o que a execução fez. Veja a caixa de Rotinas."
+          }
+        }
+      }
+    },
     "Couldn't rename this skin." : {
       "localizations" : {
         "de" : {
@@ -17248,6 +17283,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível renomear este skin."
+          }
+        }
+      }
+    },
+    "Couldn't run %@. %@" : {
+      "comment" : "After Run now when the run could not start. The first placeholder is the routine's name; the second is the reason, in English.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ konnte nicht ausgeführt werden. %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo ejecutar %1$@. %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d'exécuter %1$@. %2$@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d'exécuter %1$@. %2$@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível executar %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Couldn't run %@. The database said: %@" : {
+      "comment" : "After Run now when the local database refused. The first placeholder is the routine's name; the second is the database's own error, in English.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ konnte nicht ausgeführt werden. Die Datenbank meldete: %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo ejecutar %1$@. La base de datos dijo: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d'exécuter %1$@. La base de données a répondu : %2$@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d'exécuter %1$@. La base de données a répondu : %2$@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível executar %1$@. O banco de dados disse: %2$@"
           }
         }
       }
@@ -24081,6 +24186,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Episódios"
+          }
+        }
+      }
+    },
+    "Events" : {
+      "comment" : "Routines list: heading over the calendar events in a Daily Brief's result.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Termine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eventos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Événements"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Événements"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eventos"
           }
         }
       }
@@ -51057,6 +51197,76 @@
       },
       "shouldTranslate" : false
     },
+    "Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel." : {
+      "comment" : "After Run now while a client delete or expiry pauses background work.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Routinen sind pausiert, während die Einträge eines Kunden gelöscht werden. Wenn das anhält, beenden Sie Whimbrel und öffnen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las rutinas están en pausa mientras se eliminan los elementos de un cliente. Si continúa, cierra y vuelve a abrir Whimbrel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines sont en pause pendant la suppression des éléments d'un client. Si cela dure, quittez et rouvrez Whimbrel."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines sont en pause pendant la suppression des éléments d'un client. Si cela dure, quittez et rouvrez Whimbrel."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As rotinas estão pausadas enquanto os itens de um cliente são excluídos. Se continuar, feche e abra o Whimbrel de novo."
+          }
+        }
+      }
+    },
+    "Routines have not started yet. Try again in a minute." : {
+      "comment" : "After Run now before the routine scheduler has started.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Routinen wurden noch nicht gestartet. Versuchen Sie es in einer Minute noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las rutinas aún no se han iniciado. Inténtalo de nuevo en un minuto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines n'ont pas encore démarré. Réessayez dans une minute."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines n'ont pas encore démarré. Réessayez dans une minute."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As rotinas ainda não começaram. Tente de novo em um minuto."
+          }
+        }
+      }
+    },
     "Routines run on" : {
       "localizations" : {
         "de" : {
@@ -55773,6 +55983,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostra a pergunta \"Ainda gravando?\". Sem resposta em 5 minutos, a gravação é interrompida e salva. As gravações sempre param após 6 horas ou quando há menos de 2 GB livres. Vale a partir da próxima gravação."
+          }
+        }
+      }
+    },
+    "Shows less." : {
+      "comment" : "Routines list: spoken hint on an open result row.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zeigt weniger."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Muestra menos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Affiche moins."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Affiche moins."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra menos."
+          }
+        }
+      }
+    },
+    "Shows the whole result." : {
+      "comment" : "Routines list: spoken hint on a closed result row.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zeigt das ganze Ergebnis."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Muestra el resultado completo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Affiche le résultat complet."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Affiche le résultat complet."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra o resultado completo."
           }
         }
       }

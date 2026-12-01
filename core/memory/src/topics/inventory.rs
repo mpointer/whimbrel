@@ -156,7 +156,7 @@ impl Store {
             "capture" => match id.strip_prefix("i:").and_then(|i| i.parse::<i64>().ok()) {
                 Some(n) => one("SELECT title FROM items WHERE id = ?1", n.into())?,
                 None => match num() {
-                    Some(n) => one("SELECT window_title FROM capture_item WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)", n.into())?,
+                    Some(n) => one("SELECT title FROM items WHERE kind = 'capture' AND source_table = 'capture_item' AND source_id = ?1", n.into())?,
                     None => None,
                 },
             },
@@ -228,7 +228,7 @@ impl Store {
             "mcp_item" => num.map_or(Ok(None), |n| row2("SELECT body_text, title FROM items WHERE id = ?1 AND kind = 'mcp_item'", n)),
             "capture" => match id.strip_prefix("i:").and_then(|i| i.parse::<i64>().ok()) {
                 Some(n) => row2("SELECT body_text, title FROM items WHERE id = ?1", n),
-                None => num.map_or(Ok(None), |n| row2("SELECT text, window_title FROM capture_item WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)", n)),
+                None => num.map_or(Ok(None), |n| row2("SELECT body_text, title FROM items WHERE kind = 'capture' AND source_table = 'capture_item' AND source_id = ?1", n)),
             },
             "conversation" => {
                 let Some(n) = num else { return Ok(None) };
@@ -255,12 +255,22 @@ impl Store {
         }
     }
 
-    /// The app (bundle id) a screen capture came from, or `None` (a capture held only in `items`, or no row).
+    /// The app (bundle id) a screen capture came from, or `None` (no such row, or no app). `id` is the
+    /// inventory's: a `capture_item.id` (read through its `items` row) or `i:<items.id>`.
     pub fn client_capture_app(&self, id: &str) -> rusqlite::Result<Option<String>> {
-        let Some(n) = id.parse::<i64>().ok() else { return Ok(None) };
+        let (sql, n) = match id.strip_prefix("i:") {
+            Some(item) => {
+                let Some(n) = item.parse::<i64>().ok() else { return Ok(None) };
+                ("SELECT app_bundle_id FROM items WHERE kind = 'capture' AND id = ?1", n)
+            }
+            None => {
+                let Some(n) = id.parse::<i64>().ok() else { return Ok(None) };
+                ("SELECT app_bundle_id FROM items WHERE kind = 'capture' AND source_table = 'capture_item' AND source_id = ?1", n)
+            }
+        };
         Ok(self
             .conn
-            .query_row("SELECT app_bundle_id FROM capture_item WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)", [n], |r| r.get::<_, Option<String>>(0))
+            .query_row(sql, [n], |r| r.get::<_, Option<String>>(0))
             .optional()?
             .flatten()
             .filter(|a| !a.trim().is_empty()))
@@ -575,13 +585,53 @@ impl Store {
                 }
             }
             truncated |= n >= limit;
-            // Deliberately not filtered by `capture_item_quarantine`: this is the inventory a client forget
-            // deletes from, so a leftover that names the client must still be found. It returns ids only;
-            // the labels and excerpts shown for review (`client_item_label`, `client_item_find`) skip it.
+            // Captures, read from `items`; listed by the id the inventory has always used for a capture,
+            // its `capture_item.id` (kept in `items.source_id`).
+            let mut stmt = self.conn.prepare(
+                "SELECT i.source_id, i.ts_unix_ms, COALESCE(i.title, ''), i.body_text \
+                 FROM items_fts f CROSS JOIN items i ON i.id = f.rowid \
+                 WHERE items_fts MATCH ?1 AND i.kind = 'capture' AND i.source_table = 'capture_item' AND i.source_id IS NOT NULL \
+                 ORDER BY f.rowid DESC LIMIT ?2",
+            )?;
+            let mut rows = stmt.query(params![q, limit])?;
+            let mut n = 0i64;
+            while let Some(r) = rows.next()? {
+                n += 1;
+                let text = format!("{}\n{}", r.get::<_, String>(2)?, r.get::<_, String>(3)?);
+                if confirm(&text) {
+                    push("capture", r.get(0)?, r.get(1)?);
+                }
+            }
+            truncated |= n >= limit;
+            // Captures with no `capture_item` row (stored after the gate, or pulled as `items`): listed
+            // by `i:<items.id>`, the other form of capture id the inventory already uses.
+            let mut stmt = self.conn.prepare(
+                "SELECT i.id, i.ts_unix_ms, COALESCE(i.title, ''), i.body_text \
+                 FROM items_fts f CROSS JOIN items i ON i.id = f.rowid \
+                 WHERE items_fts MATCH ?1 AND i.kind = 'capture' AND i.source_table IS NOT 'capture_item' \
+                 ORDER BY f.rowid DESC LIMIT ?2",
+            )?;
+            let mut rows = stmt.query(params![q, limit])?;
+            let mut n = 0i64;
+            while let Some(r) = rows.next()? {
+                n += 1;
+                let text = format!("{}\n{}", r.get::<_, String>(2)?, r.get::<_, String>(3)?);
+                if confirm(&text) {
+                    push("capture_i", r.get(0)?, r.get(1)?);
+                }
+            }
+            truncated |= n >= limit;
+            // The captures held only in `capture_item` (the quarantined ones: no `items` row, see
+            // `repair_capture_items_without_twin`). Deliberately listed: this is the inventory a client
+            // forget deletes from, so a leftover that names the client must still be found. It returns
+            // ids only; the labels and excerpts shown for review (`client_item_label`, `client_item_find`)
+            // skip it.
             let mut stmt = self.conn.prepare(
                 "SELECT c.id, c.ts_unix_ms, c.window_title, c.text FROM capture_item_fts f \
                  CROSS JOIN capture_item c ON c.id = f.rowid \
-                 WHERE capture_item_fts MATCH ?1 ORDER BY f.rowid DESC LIMIT ?2",
+                 WHERE capture_item_fts MATCH ?1 \
+                   AND EXISTS (SELECT 1 FROM capture_item_quarantine x WHERE x.capture_item_id = c.id) \
+                 ORDER BY f.rowid DESC LIMIT ?2",
             )?;
             let mut rows = stmt.query(params![q, limit])?;
             let mut n = 0i64;

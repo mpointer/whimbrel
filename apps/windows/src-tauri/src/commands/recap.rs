@@ -172,7 +172,9 @@ pub async fn recap_send(
         match connectors.call(&plan, &token) {
             ToolOutcome::Success { .. } => {}
             ToolOutcome::RetryableFailure { reason } => return Err(failed(reason)),
-            ToolOutcome::TerminalFailure => return Err(failed(tr("Gmail refused it.", &[]))),
+            ToolOutcome::TerminalFailure { reason } => {
+                return Err(failed(api::write_action::failure_summary(&tr("Gmail refused it.", &[]), reason.as_deref())))
+            }
             ToolOutcome::NoToken => return Err(failed(tr("Gmail needs reconnecting in Settings to send.", &[]))),
         }
         tracing::info!(meeting_id, recipients = count, "sent a meeting recap through Gmail");

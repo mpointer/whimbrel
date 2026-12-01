@@ -4,6 +4,24 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.89] - 2026-12-01
+
+### Mac and Windows
+- Whimbrel stores each new screen capture once instead of twice, once all your devices run this version or later. Captures you already have are unchanged.
+- Whimbrel now keeps track of captured screen text in one place, a first step toward using less disk space. Nothing changes in the app yet.
+- When Google turns down an email or calendar event that Whimbrel was asked to send or add, the failure now says why in Google's own terms, for example "Google rejected the email send request. (Gmail API returned 403 (insufficientPermissions))". This covers routine results, approved actions and Send recap.
+- Syncing uploads each meeting and its transcript once instead of twice, once every device you sync with is up to date. While a device still runs an older version, syncing works as before.
+- Whimbrel uses less CPU in the background keeping your phone's topic pages up to date.
+
+### Mac
+- On Automations, click anywhere on a routine's result to open it. An open result shows all of it: the whole summary, the open loops, the day's events for the Daily Brief, and a custom routine's full text, which you can select and copy. Each result also names its routine.
+- Fixed a crash right after Run now finished a routine. Whimbrel read the routine list on the wrong connection while a background job (reply priorities) was using it, and the app quit.
+- When Run now cannot start a routine, it now says why instead of "Couldn't run it. Try again.": routines are paused while a client's items are deleted, routines have not started yet, or the database's own error, for example "Couldn't run EOD Recap. The database said: database is locked".
+- Fixed a rare crash when you opened Settings, Meetings, Voices or pressed Forget there.
+
+### Windows
+- While your excluded-sites list has sites, a browser that is slow to give its page address, as Firefox can be while it starts, no longer holds up Memory. After 2 seconds that window is skipped and nothing from it is saved, the same as a window whose address can't be read.
+
 ## [0.9.88] - 2026-11-30
 
 ### Mac and Windows

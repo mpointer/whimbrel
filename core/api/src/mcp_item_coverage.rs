@@ -634,7 +634,7 @@ const ALL_KINDS_READS: &[(&str, &str, &str)] = &[
     ),
     (
         "core/memory/src/lib.rs",
-        "SELECT EXISTS (SELECT 1 FROM capture_item) OR EXISTS (SELECT 1 FROM items)",
+        "SELECT EXISTS (SELECT 1 FROM items) OR EXISTS (SELECT 1 FROM episodes)",
         "whether the database holds any rows at all (the secrets sweep's first run); reads no row",
     ),
     (

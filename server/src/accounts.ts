@@ -135,6 +135,71 @@ CREATE TABLE IF NOT EXISTS account_creation (
   created_at_unix_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS account_creation_ip ON account_creation(ip_bucket, created_at_unix_ms);
+
+CREATE TABLE IF NOT EXISTS backup_account (
+  account_id TEXT PRIMARY KEY,
+  recovery_blob TEXT,
+  verifier_public_key TEXT,
+  recovery_version INTEGER,
+  recovery_updated_at_unix_ms INTEGER,
+  recovery_fail_count INTEGER NOT NULL DEFAULT 0,
+  recovery_fail_window_unix_ms INTEGER NOT NULL DEFAULT 0,
+  last_backup_at_unix_ms INTEGER,
+  bytes_stored INTEGER NOT NULL DEFAULT 0,
+  last_gc_at_unix_ms INTEGER NOT NULL DEFAULT 0,
+  stale7_notified_at_unix_ms INTEGER,
+  stale30_notified_at_unix_ms INTEGER,
+  lapse_notified_at_unix_ms INTEGER,
+  lapse_final_notified_at_unix_ms INTEGER,
+  bytes_pending INTEGER NOT NULL DEFAULT 0,
+  upload_session_id TEXT,
+  upload_device_id TEXT,
+  upload_session_expires_unix_ms INTEGER,
+  recovery_set_by_device TEXT
+);
+
+CREATE TABLE IF NOT EXISTS backup_series (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  created_at_unix_ms INTEGER NOT NULL,
+  last_upload_at_unix_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS backup_series_account ON backup_series(account_id);
+
+CREATE TABLE IF NOT EXISTS backup_snapshot (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  series_id TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'daily',
+  created_at_unix_ms INTEGER NOT NULL,
+  verified_at_unix_ms INTEGER,
+  retired_at_unix_ms INTEGER,
+  keep_until_unix_ms INTEGER,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  chunk_count INTEGER NOT NULL DEFAULT 0,
+  chunk_ids TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS backup_snapshot_account ON backup_snapshot(account_id, series_id);
+
+CREATE TABLE IF NOT EXISTS backup_purge (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('account','retired')),
+  due_at_unix_ms INTEGER NOT NULL,
+  sweeps_left INTEGER NOT NULL DEFAULT 1,
+  created_at_unix_ms INTEGER NOT NULL,
+  old_recovery_blob TEXT,
+  old_verifier_public_key TEXT,
+  old_recovery_version INTEGER
+);
+CREATE INDEX IF NOT EXISTS backup_purge_due ON backup_purge(due_at_unix_ms);
+
+CREATE TABLE IF NOT EXISTS backup_challenge (
+  nonce_hash TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  device_public_key TEXT NOT NULL,
+  expires_at_unix_ms INTEGER NOT NULL
+);
 `;
 
 export type PhoneAudience = "ios" | "android";
@@ -677,6 +742,21 @@ export async function forgetRetiredDatabase(db: SqlExecutor, name: string): Prom
   await db.execute("DELETE FROM retired_database WHERE name = ?", [name]);
 }
 
+/** Runs backup-table work, tolerating a database the backup migration (0008) has not reached yet: only a
+ * "no such table: backup_..." error is swallowed (and logged), so account delete and reset keep working if
+ * the Worker is deployed before the migration is applied. Any other error still throws. */
+export async function tolerateMissingBackupTables(what: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    if (/no such table:\s*"?backup_/i.test(String((err as Error)?.message ?? err))) {
+      console.warn(`backup tables missing (migration 0008 not applied yet), skipped: ${what}`);
+      return;
+    }
+    throw err;
+  }
+}
+
 /** Removes the account's registry rows. The account row goes first: if a
  * later delete fails, the leftovers are orphans nothing reads, whereas an
  * account left with no devices would auto-approve the next sign-in onto a
@@ -690,6 +770,17 @@ export async function deleteAccountRows(db: SqlExecutor, accountId: string): Pro
   await db.execute("DELETE FROM ai_hold WHERE account_id = ?", [accountId]);
   await db.execute("DELETE FROM ai_ledger WHERE account_id = ?", [accountId]);
   await db.execute("DELETE FROM ai_allowance_grant WHERE account_id = ?", [accountId]);
+  // Hosted backups: the registry rows go with the account. backup_purge is NOT cleared here: it is
+  // what deletes the account's objects from R2 (queued by deleteAccount before this runs). Its 'retired'
+  // rows carry the old recovery blob and verifier for 30 days; those die with the account (the account
+  // purge sweeps the whole prefix, retired objects included).
+  await tolerateMissingBackupTables("deleteAccountRows", async () => {
+    await db.execute("UPDATE backup_purge SET old_recovery_blob = NULL, old_verifier_public_key = NULL, old_recovery_version = NULL WHERE account_id = ?", [accountId]);
+    await db.execute("DELETE FROM backup_snapshot WHERE account_id = ?", [accountId]);
+    await db.execute("DELETE FROM backup_series WHERE account_id = ?", [accountId]);
+    await db.execute("DELETE FROM backup_challenge WHERE account_id = ?", [accountId]);
+    await db.execute("DELETE FROM backup_account WHERE account_id = ?", [accountId]);
+  });
 }
 
 /** Accounts from before last-seen existed count as seen now, never as idle. */

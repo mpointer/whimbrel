@@ -738,6 +738,14 @@ enum CoreRunNowOutcome: Equatable {
     /// Meeting Prep and the Away follow-up are not run on demand.
     case notRunnable
     case notFound
+    /// Routines are paused while a client's items are deleted or expire (`whimbrel_client_job_begin` refused).
+    case paused
+    /// The routine scheduler has not started yet, so there is nothing to run with.
+    case notStarted
+    /// Core could not start the run: `kind` is `bad_input` or `db`, `detail` the underlying error on one line.
+    case failed(kind: String, detail: String)
+    /// Core's reply could not be read.
+    case unreadable
 }
 
 /// Why core did not save or delete a custom routine; `code` is `CustomRoutineError::code`.
@@ -830,16 +838,33 @@ enum CoreWriteActionPlanResult {
 /// `noToken` did not (release, the draft survives).
 enum CoreWriteActionOutcome: Equatable {
     case success(resultJson: String)
-    case terminalFailure
+    /// `reason` is the connector's own error (for example "Gmail API returned 403 (insufficientPermissions)"), kept
+    /// after the run's summary; nil when the connector gave none.
+    case terminalFailure(reason: String?)
     case retryableFailure(reason: String)
     case noToken
+
+    /// A rejected send's line with the connector's reason after it, the way core stores a run's
+    /// (`write_action::failure_summary`): one line, at most 300 characters, in parentheses.
+    static func rejected(_ line: String, reason: String?) -> String {
+        let words = (reason ?? "").split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        var kept = words
+        while kept.hasSuffix(".") { kept.removeLast() }
+        guard !kept.isEmpty else { return line }
+        if kept.count > 300 { kept = String(kept.prefix(300)) + "…" }
+        return "\(line) (\(kept))"
+    }
 
     fileprivate var json: String {
         switch self {
         case let .success(resultJson):
             let data = (try? JSONSerialization.data(withJSONObject: ["kind": "success", "result_json": resultJson])) ?? Data()
             return String(decoding: data, as: UTF8.self)
-        case .terminalFailure: return #"{"kind":"terminal_failure"}"#
+        case let .terminalFailure(reason):
+            var object: [String: Any] = ["kind": "terminal_failure"]
+            if let reason, !reason.isEmpty { object["reason"] = reason }
+            let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+            return String(decoding: data, as: UTF8.self)
         case let .retryableFailure(reason):
             let data = (try? JSONSerialization.data(withJSONObject: ["kind": "retryable_failure", "reason": reason])) ?? Data()
             return String(decoding: data, as: UTF8.self)
@@ -3526,12 +3551,14 @@ final class CoreMemoryStore {
     func routineRunNow(
         id: Int64, nowUnixMs: Int64, ollamaModel: String, routing: CoreRoutingConfig, todayEvents: [CoreCalendarEventSummary],
         gmailConnected: Bool, recipientEmail: String?
-    ) -> CoreRunNowOutcome? {
+    ) -> CoreRunNowOutcome {
         guard let routingJSON = try? JSONEncoder().encode(routing),
               let routingString = String(data: routingJSON, encoding: .utf8),
               let eventsJSON = try? JSONEncoder().encode(todayEvents),
-              let eventsString = String(data: eventsJSON, encoding: .utf8) else { return nil }
-        guard whimbrel_client_job_begin() else { return nil }
+              let eventsString = String(data: eventsJSON, encoding: .utf8) else {
+            return .failed(kind: "bad_input", detail: "This Mac could not prepare the routine's settings.")
+        }
+        guard whimbrel_client_job_begin() else { return .paused }
         defer { whimbrel_client_job_end() }
         guard let json = ollamaModel.withCString({ m in
             routingString.withCString { r in
@@ -3544,25 +3571,38 @@ final class CoreMemoryStore {
                     return whimbrel_routine_run_now(handle, id, nowUnixMs, m, r, e, gmailConnected, nil)
                 }
             }
-        }) else { return nil }
+        }) else { return .failed(kind: "db", detail: "The routine store is not open.") }
         defer { whimbrel_core_free_string(json) }
         Self.afterGovernedCall?()
         return Self.runNowOutcome(String(cString: json))
     }
 
-    static func runNowOutcome(_ text: String) -> CoreRunNowOutcome? {
+    /// Core's Run now reply. Read directly, not through `CoreLLMEnvelope`, so an error keeps its kind and detail.
+    static func runNowOutcome(_ text: String) -> CoreRunNowOutcome {
+        struct Failure: Decodable {
+            let kind: String
+            let detail: String?
+        }
+        struct Reply: Decodable {
+            let ok: Bool
+            let data: Data_?
+            let error: Failure?
+        }
         struct Data_: Decodable {
             let outcome: String
             let runs: [CoreRoutineRun]
         }
-        guard let envelope: CoreLLMEnvelope<Data_> = try? JSONDecoder().decode(CoreLLMEnvelope<Data_>.self, from: Data(text.utf8)),
-              envelope.ok, let data = envelope.data else { return nil }
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(text.utf8)) else { return .unreadable }
+        guard reply.ok, let data = reply.data else {
+            guard let error = reply.error else { return .unreadable }
+            return .failed(kind: error.kind, detail: error.detail ?? "")
+        }
         switch data.outcome {
         case "ran": return .ran(data.runs)
         case "recording": return .recording
         case "not_runnable": return .notRunnable
         case "not_found": return .notFound
-        default: return nil
+        default: return .unreadable
         }
     }
 

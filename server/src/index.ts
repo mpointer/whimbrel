@@ -1,4 +1,4 @@
-import type { ExecutionContext, KVNamespace, ScheduledController } from "@cloudflare/workers-types";
+import type { ExecutionContext, KVNamespace, R2Bucket, ScheduledController } from "@cloudflare/workers-types";
 import { connect } from "@tursodatabase/serverless";
 import { hasDeviceLimit, isSignInAllowed } from "./allowlist";
 import { allowedAudiences, googleJwks, verifyGoogleIdToken } from "./googleAuth";
@@ -13,6 +13,7 @@ import { billingConfigured, isAiCreditEvent, isPlusSubscription, planFromSubscri
 import { handleAiMessages, offeredAiModels } from "./aiProxy";
 import { YEARLY_GRANTS_CRON } from "./schedules";
 import { EMAIL_FROM, EMAIL_REPLY_TO, sendEmail } from "./email";
+import * as bk from "./backup";
 import {
   findAccountByGoogleSub,
   getOrCreateAccount,
@@ -85,6 +86,10 @@ export interface Env {
   /** Whimbrel's own Anthropic key for the AI credit proxy; unset = 503 ai_unavailable. */
   ANTHROPIC_API_KEY?: string;
   ENROLLMENT_HANDOFF: KVNamespace;
+  /** Hosted backups (R2 bucket `whimbrel-backups`). Unset = the backup routes answer 503 backups_unavailable. */
+  BACKUPS?: R2Bucket;
+  /** Rollout flag for hosted backups and recovery: a comma-separated email list. Empty or unset = everyone. */
+  BACKUP_EMAILS?: string;
 }
 
 /** Wraps the real Turso SQL connection behind the SqlExecutor interface
@@ -1615,6 +1620,10 @@ export async function handleResetAccount(
       // failure path below (the new database is retired, the device unclaimed).
       if (!(await setAccountDatabase(db, account.id, created.name, created.url, now))) throw new AccountDeletingError();
       switched = true;
+      // The old group key is gone for good, so the old hosted backups (sealed under it) and the recovery
+      // blob that wraps it are retired: hidden now, purged after 30 days. A failure here is a failed
+      // reset (the device is unclaimed and the client retries; this step is idempotent).
+      await bk.retireAccountBackups(db, account.id, now);
       if (!(await finishReset(db, device.id))) {
         // Revoked while the reset ran: the account is reset, but this device gets nothing.
         return Response.json({ error: "device revoked" }, { status: 403 });
@@ -1680,6 +1689,648 @@ export async function handleDeleteAccount(
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Hosted backups and account recovery (docs/superpowers/specs/2026-11-29-backups-restore-design.md).
+// The logic is in ./backup; these are the routes. Google-token routes take the usual body; the chunk and
+// manifest routes take the bearer session `begin` minted. The server only ever sees ciphertext.
+
+const backupsUnavailable = () => Response.json({ error: "backups_unavailable" }, { status: 503 });
+const sessionInvalid = () => Response.json({ error: "session_invalid" }, { status: 401 });
+
+/** Why an account has no (or only restore) access, in a word the app can switch on, plus plain words. */
+function backupReason(account: AccountRecord, access: bk.BackupAccess): { reason: string; message: string } | null {
+  if (access === "full") return null;
+  if (access === "restore_only") return { reason: "plan_ended", message: "Your plan ended. You can still restore or download your backups until they expire." };
+  return account.planUntilUnixMs == null
+    ? { reason: "free_plan", message: "Hosted backups are included in Plus." }
+    : { reason: "plan_ended", message: "Your plan ended more than 30 days ago, so your hosted backups were deleted." };
+}
+
+/** The Google-token gate for the backup routes: an approved device that is not the headless runner. A
+ * revoked device never gets here (authenticateApprovedDevice refuses it). `computerOnly` also refuses a
+ * phone (phones are not backup sources, spec section 16). */
+async function backupCaller(
+  body: AuthenticatedApprovedDeviceRequestBody,
+  env: Env,
+  db: SqlExecutor,
+  now: number,
+  opts: { computerOnly?: boolean; requireRollout?: boolean } = {},
+): Promise<{ account: AccountRecord; device: DeviceRecord; access: bk.BackupAccess; rolledOut: boolean } | Response> {
+  const auth = await authenticateApprovedDevice(body, env, db);
+  if (auth instanceof Response) return auth;
+  const { account, device, phone } = auth;
+  if (device.platform === "cloud") return Response.json({ error: "backups_not_for_runner" }, { status: 403 });
+  if (opts.computerOnly && (phone || kindOf(device.platform) !== "computer")) {
+    return Response.json({ error: "backups_computer_only" }, { status: 403 });
+  }
+  const rolledOut = bk.backupRolledOut(env, account.email);
+  if (opts.requireRollout && !rolledOut) {
+    return Response.json({ error: "backups_not_available", reason: "not_rolled_out" }, { status: 403 });
+  }
+  return { account, device, access: bk.backupAccessFor(env, account, now), rolledOut };
+}
+
+/** What the app shows on its Backups card. The app decides nothing from the plan: it renders this. */
+export async function handleBackupStatus(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = await readBody(request);
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  try {
+    const caller = await backupCaller(body, env, db, now);
+    if (caller instanceof Response) return caller;
+    const { account, access, rolledOut } = caller;
+    const row = await bk.getBackupAccount(db, account.id);
+    const why = !rolledOut ? { reason: "not_rolled_out", message: "Hosted backups are not available on your account yet." } : backupReason(account, access);
+    const stored = row?.bytesStored ?? 0;
+    return Response.json({
+      available: env.BACKUPS !== undefined,
+      eligible: rolledOut && access === "full" && env.BACKUPS !== undefined,
+      access: rolledOut ? access : "none",
+      reason: why?.reason ?? null,
+      message: why?.message ?? null,
+      account_id: account.id,
+      last_backup_at: row?.lastBackupAtUnixMs ?? null,
+      bytes_stored: stored,
+      retired_bytes: await bk.retiredBytes(db, account.id),
+      soft_cap_bytes: limits.softCapBytes,
+      hard_cap_bytes: limits.hardCapBytes,
+      soft_cap_reached: stored >= limits.softCapBytes,
+      hard_cap_reached: stored >= limits.hardCapBytes,
+      series: await bk.seriesCount(db, account.id),
+      restorable_until: access === "restore_only" ? bk.restorableUntil(account, limits) : null,
+      recovery_key: {
+        exists: !!row?.recoveryBlob,
+        version: row?.recoveryVersion ?? null,
+        updated_at: row?.recoveryUpdatedAtUnixMs ?? null,
+        // The device that set it has been signed out since: ask the owner to confirm or replace the key.
+        reconfirm_needed: await bk.recoveryNeedsReconfirm(db, account.id),
+      },
+    });
+  } catch (err) {
+    return backendError("handleBackupStatus", err);
+  }
+}
+
+/** Mints a session: `upload` (a computer backing up; entitlement, cap, series and the 20 hour rule are
+ * checked here, never in the app) or `restore` (download, allowed for 30 days after a lapse). */
+export async function handleBackupBegin(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = (await readBody(request)) as (AuthenticatedApprovedDeviceRequestBody & { mode?: unknown; kind?: unknown; manual?: unknown }) | null;
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  const mode = body.mode;
+  if (mode !== "upload" && mode !== "restore") return Response.json({ error: "mode_required" }, { status: 400 });
+  const kind = body.kind === "before_restore" ? "before_restore" : "daily";
+  if (!env.BACKUPS) return backupsUnavailable();
+  try {
+    const caller = await backupCaller(body, env, db, now, { computerOnly: true, requireRollout: true });
+    if (caller instanceof Response) return caller;
+    const { account, device, access } = caller;
+    const why = backupReason(account, access);
+    if (mode === "upload" ? access !== "full" : access === "none") {
+      return Response.json({ error: "backups_not_available", ...why }, { status: 403 });
+    }
+    if (!(await rateLimit(env.ENROLLMENT_HANDOFF, `backup-begin:${account.id}`, limits.beginsPerHour, 60 * 60))) return rateLimited();
+    const row = await bk.getBackupAccount(db, account.id);
+    const stored = row?.bytesStored ?? 0;
+    if (mode === "upload") {
+      if (stored >= limits.hardCapBytes) {
+        return Response.json({ error: "backup_cap_reached", bytes_stored: stored, hard_cap_bytes: limits.hardCapBytes }, { status: 403 });
+      }
+      // Retired (reset) bytes are off the live cap but not unbounded: a loop of reset and upload must not buy
+      // storage. Live is held to the cap atomically, so live + retired <= 2 x cap while retired <= cap here.
+      // The figure is the summed `bytes` of retired snapshots (over-counts shared chunks, the safe side).
+      const retired = await bk.retiredBytes(db, account.id);
+      if (retired > limits.hardCapBytes) {
+        return Response.json({ error: "backup_cap_reached", reason: "retired_bytes", retired_bytes: retired, bytes_stored: stored, hard_cap_bytes: limits.hardCapBytes }, { status: 403 });
+      }
+      if (kind === "daily" && body.manual !== true) {
+        const recent = await bk.recentVerified(db, account.id, device.id, now - limits.alreadyDoneMs);
+        if (recent != null) return Response.json({ error: "already_done", last_backup_at: recent }, { status: 409 });
+      }
+      await bk.ensureBackupAccount(db, account.id);
+    }
+    const snapshot = crypto.randomUUID();
+    let budgetBase = stored;
+    if (mode === "upload") {
+      // One open upload session per account: a second computer waits for the first to commit or expire.
+      // The slot comes first, and the series is made only once the session is certain, so a refused
+      // computer never gets a series (which would count toward the limit) and nothing is deleted for it.
+      const claimed = await bk.claimUploadSlot(db, account.id, device.id, snapshot, now + limits.sessionTtlMs, now);
+      if (claimed === null) return Response.json({ error: "upload_in_progress" }, { status: 409 });
+      budgetBase = claimed;
+      if (budgetBase >= limits.hardCapBytes) {
+        await bk.releaseUploadSlot(db, account.id, snapshot);
+        return Response.json({ error: "backup_cap_reached", bytes_stored: budgetBase, hard_cap_bytes: limits.hardCapBytes }, { status: 403 });
+      }
+      try {
+        if (!(await bk.ensureSeries(db, account.id, device.id, now, limits))) {
+          await bk.releaseUploadSlot(db, account.id, snapshot);
+          return Response.json({ error: "too_many_series", max: limits.maxSeries }, { status: 409 });
+        }
+      } catch (err) {
+        await bk.releaseUploadSlot(db, account.id, snapshot).catch(() => {});
+        throw err;
+      }
+    }
+    const { token, session } = await bk.createSession(
+      env.ENROLLMENT_HANDOFF,
+      { account: account.id, device: device.id, snapshot, mode, kind, series: device.id, budget: Math.max(0, limits.hardCapBytes - budgetBase) },
+      now,
+      limits.sessionTtlMs,
+    );
+    return Response.json({
+      token,
+      snapshot_id: snapshot,
+      account_id: account.id,
+      expires_at: session.expires,
+      max_object_bytes: limits.maxObjectBytes,
+      budget_bytes: session.budget,
+      soft_cap_reached: budgetBase >= limits.softCapBytes,
+    });
+  } catch (err) {
+    return backendError("handleBackupBegin", err);
+  }
+}
+
+/** The caller's verified snapshots, newest first, for the restore picker (decrypted on the device). */
+export async function handleBackupSnapshots(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+): Promise<Response> {
+  const body = await readBody(request);
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  try {
+    const caller = await backupCaller(body, env, db, now, { requireRollout: true });
+    if (caller instanceof Response) return caller;
+    if (caller.access === "none") return Response.json({ error: "backups_not_available", ...backupReason(caller.account, caller.access) }, { status: 403 });
+    const snapshots = (await bk.listSnapshots(db, caller.account.id)).filter((s) => s.retiredAtUnixMs == null && s.verifiedAtUnixMs != null);
+    return Response.json({
+      account_id: caller.account.id,
+      snapshots: snapshots.map((s) => ({ id: s.id, series: s.seriesId, kind: s.kind, created_at: s.createdAtUnixMs, bytes: s.bytes, chunks: s.chunkCount, keep_until: s.keepUntilUnixMs })),
+    });
+  } catch (err) {
+    return backendError("handleBackupSnapshots", err);
+  }
+}
+
+/** The bearer-session gate for the chunk, manifest, missing, commit and verify routes. */
+async function backupSession(
+  request: Request,
+  env: Env,
+  db: SqlExecutor,
+  now: number,
+  modes: ("upload" | "restore")[],
+): Promise<{ session: bk.BackupSession; token: string; bucket: bk.BackupBucket } | Response> {
+  if (!env.BACKUPS) return backupsUnavailable();
+  const m = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "");
+  const session = await bk.readSession(env.ENROLLMENT_HANDOFF, m ? m[1] : null, now);
+  if (!session || !(await bk.sessionHolderLive(db, session))) return sessionInvalid();
+  if (!modes.includes(session.mode)) return Response.json({ error: "session_mode" }, { status: 403 });
+  return { session, token: m![1], bucket: env.BACKUPS as unknown as bk.BackupBucket };
+}
+
+/** Stores one sealed object. It needs a Content-Length (R2 wants a known length), refuses one over the
+ * limit before reading the body, then checks the bytes really are that long and start with the sealed
+ * format byte. The key comes from the caller, built from the SESSION's account. */
+async function putSealedObject(
+  request: Request,
+  s: { session: bk.BackupSession; token: string; bucket: bk.BackupBucket },
+  db: SqlExecutor,
+  key: string,
+  limits: bk.BackupLimits,
+): Promise<Response> {
+  const declared = request.headers.get("content-length");
+  if (declared === null || !/^\d{1,12}$/.test(declared)) return Response.json({ error: "length_required" }, { status: 411 });
+  const length = Number(declared);
+  if (length > limits.maxObjectBytes) return Response.json({ error: "too_large", max_object_bytes: limits.maxObjectBytes }, { status: 413 });
+  if (length < limits.minObjectBytes) return Response.json({ error: "bad_object" }, { status: 400 });
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength !== length) return Response.json({ error: "length_mismatch" }, { status: bytes.byteLength > limits.maxObjectBytes ? 413 : 400 });
+  if (new Uint8Array(bytes)[0] !== limits.sealedVersion) return Response.json({ error: "bad_object" }, { status: 400 });
+  // The cap is enforced by ONE atomic statement that every put (of every session) reserves against, before
+  // R2 is touched, so parallel sessions and parallel puts cannot together pass it. Only the GROWTH over what
+  // the key already holds is reserved: the `missing` route asks clients to re-put old chunks, and a retried
+  // put must not count twice. (Two parallel puts of one new id both see it absent and both reserve; the
+  // commit then corrects the count to the real listing.)
+  const { account, snapshot } = s.session;
+  const existing = await s.bucket.head(key);
+  const growth = Math.max(0, length - (existing?.size ?? 0));
+  if (growth === 0 ? !(await bk.slotHeld(db, account, snapshot)) : !(await bk.reserveBytes(db, account, snapshot, growth, limits.hardCapBytes))) {
+    return (await bk.slotHeld(db, account, snapshot))
+      ? Response.json({ error: "backup_cap_reached" }, { status: 403 })
+      : sessionInvalid();
+  }
+  try {
+    // Always written: re-putting an id is harmless (same plaintext, still opens) and refreshes its age.
+    await s.bucket.put(key, bytes);
+  } catch (err) {
+    await bk.releaseBytes(db, account, snapshot, growth);
+    throw err;
+  }
+  return Response.json({ stored: true, bytes: length });
+}
+
+/** PUT /v1/backup/chunk/<64 hex>: one sealed chunk, into the session account's own prefix. */
+export async function handleBackupChunkPut(
+  request: Request,
+  env: Env,
+  chunkId: string,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  try {
+    const s = await backupSession(request, env, db, now, ["upload"]);
+    if (s instanceof Response) return s;
+    if (!bk.isChunkId(chunkId)) return Response.json({ error: "invalid_chunk_id" }, { status: 400 });
+    return await putSealedObject(request, s, db, bk.chunkKey(s.session.account, chunkId), limits);
+  } catch (err) {
+    return backendError("handleBackupChunkPut", err);
+  }
+}
+
+/** PUT /v1/backup/manifest: the sealed manifest of the session's snapshot (the id comes from the session). */
+export async function handleBackupManifestPut(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  try {
+    const s = await backupSession(request, env, db, now, ["upload"]);
+    if (s instanceof Response) return s;
+    return await putSealedObject(request, s, db, bk.manifestKey(s.session.account, s.session.snapshot), limits);
+  } catch (err) {
+    return backendError("handleBackupManifestPut", err);
+  }
+}
+
+/** GET /v1/backup/chunk/<id>, for a restore session or an upload session's spot check. */
+export async function handleBackupChunkGet(
+  request: Request,
+  env: Env,
+  chunkId: string,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+): Promise<Response> {
+  try {
+    const s = await backupSession(request, env, db, now, ["upload", "restore"]);
+    if (s instanceof Response) return s;
+    if (!bk.isChunkId(chunkId)) return Response.json({ error: "invalid_chunk_id" }, { status: 400 });
+    const obj = await s.bucket.get(bk.chunkKey(s.session.account, chunkId));
+    if (!obj) return Response.json({ error: "not_found" }, { status: 404 });
+    return new Response(obj.body as never, { headers: { "content-type": "application/octet-stream", "content-length": String(obj.size) } });
+  } catch (err) {
+    return backendError("handleBackupChunkGet", err);
+  }
+}
+
+/** GET /v1/backup/manifest/<snapshot id>: a live snapshot of the session's account (or the session's own). */
+export async function handleBackupManifestGet(
+  request: Request,
+  env: Env,
+  snapshotId: string,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+): Promise<Response> {
+  try {
+    const s = await backupSession(request, env, db, now, ["upload", "restore"]);
+    if (s instanceof Response) return s;
+    if (!bk.isSafeId(snapshotId)) return Response.json({ error: "invalid_snapshot_id" }, { status: 400 });
+    if (snapshotId !== s.session.snapshot) {
+      const row = await bk.findSnapshot(db, s.session.account, snapshotId);
+      if (!row || row.retiredAtUnixMs != null) return Response.json({ error: "not_found" }, { status: 404 });
+    }
+    const obj = await s.bucket.get(bk.manifestKey(s.session.account, snapshotId));
+    if (!obj) return Response.json({ error: "not_found" }, { status: 404 });
+    return new Response(obj.body as never, { headers: { "content-type": "application/octet-stream", "content-length": String(obj.size) } });
+  } catch (err) {
+    return backendError("handleBackupManifestGet", err);
+  }
+}
+
+function chunkIdList(v: unknown, limits: bk.BackupLimits): string[] | Response {
+  if (!Array.isArray(v) || v.length > limits.maxChunksPerCall || !v.every(bk.isChunkId)) {
+    return Response.json({ error: "invalid_chunk_ids", max: limits.maxChunksPerCall }, { status: 400 });
+  }
+  return [...new Set(v as string[])];
+}
+
+/** POST /v1/backup/missing {chunkIds}: which of these the device must still upload. An object that is old
+ * and referenced by no snapshot counts as missing, because the garbage collector may take it before this
+ * snapshot commits; putting it again refreshes its age. */
+export async function handleBackupMissing(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = (await readBody(request)) as { chunkIds?: unknown } | null;
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  try {
+    const s = await backupSession(request, env, db, now, ["upload"]);
+    if (s instanceof Response) return s;
+    const ids = chunkIdList(body.chunkIds, limits);
+    if (ids instanceof Response) return ids;
+    const prefix = `${bk.accountPrefix(s.session.account)}c/`;
+    const listing = await bk.listAll(s.bucket, prefix, limits.gcListPages);
+    if (!listing.complete) return Response.json({ error: "too_many_objects" }, { status: 507 });
+    const have = new Map(listing.objects.map((o) => [o.key.slice(prefix.length), o]));
+    const refs = await bk.referencedChunkIds(db, s.session.account);
+    const reuseCutoff = now - (limits.gcMinAgeMs - limits.sessionTtlMs - 60 * 60 * 1000);
+    const missing = ids.filter((id) => {
+      const o = have.get(id);
+      return !o || (!refs.has(id) && o.uploaded.getTime() < reuseCutoff);
+    });
+    return Response.json({ missing });
+  } catch (err) {
+    return backendError("handleBackupMissing", err);
+  }
+}
+
+/** POST /v1/backup/commit {chunkIds}: records the snapshot once its manifest and every listed chunk are
+ * in the bucket, and the account's real total is within the hard cap. The snapshot is not "verified" yet. */
+export async function handleBackupCommit(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = (await readBody(request)) as { chunkIds?: unknown } | null;
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  try {
+    const s = await backupSession(request, env, db, now, ["upload"]);
+    if (s instanceof Response) return s;
+    const ids = chunkIdList(body.chunkIds, limits);
+    if (ids instanceof Response) return ids;
+    const account = s.session.account;
+    // A commit that already landed (the response was lost, or two commits raced) answers with the existing
+    // snapshot, so the client learns the backup exists instead of seeing a dead session.
+    const committed = async (): Promise<Response | null> => {
+      const row = await bk.findSnapshot(db, account, s.session.snapshot);
+      if (!row || row.retiredAtUnixMs != null) return null;
+      const stored = (await bk.getBackupAccount(db, account))?.bytesStored ?? 0;
+      return Response.json({ snapshot_id: row.id, bytes: row.bytes, chunks: row.chunkCount, bytes_stored: stored, soft_cap_reached: stored >= limits.softCapBytes, already_committed: true });
+    };
+    const prior = await committed();
+    if (prior) return prior;
+    // Every check runs BEFORE the slot closes, so a failed check (R2 listing error, a missing manifest or
+    // chunk, over the cap) leaves the session alive and the same token can retry after fixing it. The cap
+    // stays atomic meanwhile: every put reserves against the slot until the close below.
+    const listing = await bk.listAll(s.bucket, bk.accountPrefix(account), limits.gcListPages);
+    if (!listing.complete) return Response.json({ error: "too_many_objects" }, { status: 507 });
+    const sizes = new Map(listing.objects.map((o) => [o.key, o.size]));
+    const manifestSize = sizes.get(bk.manifestKey(account, s.session.snapshot));
+    if (manifestSize === undefined) return Response.json({ error: "manifest_missing" }, { status: 409 });
+    const missing = ids.filter((id) => !sizes.has(bk.chunkKey(account, id)));
+    if (missing.length) return Response.json({ error: "missing_chunks", missing: missing.slice(0, 50) }, { status: 409 });
+    // What counts against the cap leaves out objects only retired (reset) snapshots hold.
+    const total = await bk.liveBytes(db, account, listing.objects);
+    if (total > limits.hardCapBytes) return Response.json({ error: "backup_cap_reached", bytes_stored: total, hard_cap_bytes: limits.hardCapBytes }, { status: 403 });
+    const retired = await bk.retiredBytes(db, account);
+    if (total + retired > 2 * limits.hardCapBytes) {
+      return Response.json({ error: "backup_cap_reached", reason: "retired_bytes", retired_bytes: retired, bytes_stored: total, hard_cap_bytes: limits.hardCapBytes }, { status: 403 });
+    }
+    const bytes = manifestSize + ids.reduce((sum, id) => sum + sizes.get(bk.chunkKey(account, id))!, 0);
+    // Close the upload slot atomically: from here no put of this session can reserve (it gets 401), and what
+    // it reserved is counted as stored. Not the holder any more: either a racing commit already finished
+    // (answer with its result) or another computer took the slot (this session is dead).
+    if (!(await bk.closeUploadSlot(db, account, s.session.snapshot))) return (await committed()) ?? sessionInvalid();
+    let inserted: boolean;
+    try {
+      inserted = await bk.insertSnapshot(db, {
+        id: s.session.snapshot,
+        accountId: account,
+        seriesId: s.session.series,
+        kind: s.session.kind,
+        createdAt: now,
+        keepUntil: s.session.kind === "before_restore" ? now + limits.beforeRestoreKeepMs : null,
+        bytes,
+        chunkIds: ids,
+      });
+    } catch (err) {
+      // The slot is already closed: give it back to this session (if nobody took it) so the same token retries.
+      await bk.reopenUploadSlot(db, account, s.session.snapshot, s.session.device, s.session.expires).catch(() => {});
+      throw err;
+    }
+    if (!inserted) return (await committed()) ?? Response.json({ error: "already_committed" }, { status: 409 });
+    await bk.settleCommit(db, account, total);
+    return Response.json({ snapshot_id: s.session.snapshot, bytes, chunks: ids.length, bytes_stored: total, soft_cap_reached: total >= limits.softCapBytes });
+  } catch (err) {
+    return backendError("handleBackupCommit", err);
+  }
+}
+
+/** POST /v1/backup/verify: the device's spot check (5 random chunks opened) passed. Only now does the
+ * snapshot count as a backup: it sets `last_backup_at`, which the card and the warning emails read. */
+export async function handleBackupVerify(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+): Promise<Response> {
+  try {
+    const s = await backupSession(request, env, db, now, ["upload"]);
+    if (s instanceof Response) return s;
+    const row = await bk.markVerified(db, s.session.account, s.session.snapshot, now);
+    if (!row) return Response.json({ error: "snapshot_not_found" }, { status: 404 });
+    return Response.json({ verified: true, snapshot_id: row.id, verified_at: row.verifiedAtUnixMs });
+  } catch (err) {
+    return backendError("handleBackupVerify", err);
+  }
+}
+
+/** Stores the recovery blob (the group key locked under the account recovery key) and its Ed25519 verifier
+ * public key. Free accounts too (spec section 16). The server cannot open the blob. */
+export async function handleRecoveryPut(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = (await readBody(request)) as (AuthenticatedApprovedDeviceRequestBody & { blob?: unknown; verifierPublicKey?: unknown; version?: unknown }) | null;
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  const blob = bk.fromB64(body.blob);
+  const verifier = bk.fromB64(body.verifierPublicKey);
+  const proof = body as { nonce?: unknown; signature?: unknown };
+  const version = body.version;
+  if (!blob || blob.length < 16 || blob.length > 512 || !verifier || verifier.length !== 32 || typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 255 || blob[0] !== version) {
+    return Response.json({ error: "invalid_recovery_blob" }, { status: 400 });
+  }
+  try {
+    // Computers only: not a phone, not the runner (backupCaller refuses the runner).
+    const caller = await backupCaller(body, env, db, now, { requireRollout: true, computerOnly: true });
+    if (caller instanceof Response) return caller;
+    if (!(await rateLimit(env.ENROLLMENT_HANDOFF, `recovery-put:${caller.account.id}`, 20, 60 * 60))) return rateLimited();
+    const existing = await bk.getBackupAccount(db, caller.account.id);
+    const newVerifier = bk.toB64(verifier);
+    if (existing?.verifierPublicKey) {
+      // Replacing a key needs a fresh proof from the CURRENT recovery key, so a device that is briefly
+      // compromised, or was revoked since, cannot install a key of its own. First-time set needs none.
+      if (await bk.recoveryLockedOut(db, caller.account.id, now, limits)) return rateLimited();
+      const refuse = async (error: string): Promise<Response> => {
+        await bk.recordRecoveryFailure(db, caller.account.id, now, limits);
+        return Response.json({ error }, { status: 403 });
+      };
+      if (typeof proof.nonce !== "string") return Response.json({ error: "recovery_proof_required" }, { status: 403 });
+      const challenge = await bk.consumeChallenge(db, proof.nonce, now);
+      if (!challenge || challenge.accountId !== caller.account.id || challenge.devicePublicKey !== caller.device.publicKey) return await refuse("challenge_invalid");
+      const ok = typeof proof.signature === "string" && (await bk.verifyRecoveryProof(existing.verifierPublicKey, bk.recoveryReplaceMessage(caller.account.id, proof.nonce as string, caller.device.publicKey, body.verifierPublicKey as string), proof.signature));
+      if (!ok) return await refuse("recovery_proof_invalid");
+      await bk.clearRecoveryFailures(db, caller.account.id);
+    }
+    await bk.putRecovery(db, caller.account.id, caller.device.id, bk.toB64(blob), newVerifier, version, now);
+    return Response.json({ status: "ok", account_id: caller.account.id });
+  } catch (err) {
+    return backendError("handleRecoveryPut", err);
+  }
+}
+
+/** Step 1 of recovery on a new computer: Google sign-in is enough to get a one-shot nonce. The device is
+ * not enrolled yet, so this uses the sign-in recipe, not the approved-device one. */
+export async function handleRecoveryChallenge(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = await readBody(request);
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  try {
+    const caller = await verifyCaller(body, env);
+    if (caller instanceof Response) return caller;
+    if (caller.devicePublicKey.length > 512) return Response.json({ error: "invalid_device_key" }, { status: 400 });
+    const account = await liveAccount(db, caller.googleSub);
+    if (!account || !bk.backupRolledOut(env, account.email)) return Response.json({ error: "recovery_unavailable" }, { status: 404 });
+    if (!(await rateLimit(env.ENROLLMENT_HANDOFF, `recovery-challenge:${caller.googleSub}`, limits.challengesPerWindow, limits.recoveryFailWindowMs / 1000))) return rateLimited();
+    const row = await bk.getBackupAccount(db, account.id);
+    if (!row?.recoveryBlob) return Response.json({ error: "recovery_unavailable" }, { status: 404 });
+    if (await bk.recoveryLockedOut(db, account.id, now, limits)) return rateLimited();
+    const challenge = await bk.issueChallenge(db, account.id, caller.devicePublicKey, now, limits);
+    return Response.json({ account_id: account.id, nonce: challenge.nonce, expires_at: challenge.expiresAtUnixMs });
+  } catch (err) {
+    return backendError("handleRecoveryChallenge", err);
+  }
+}
+
+/** Step 2: the new computer signs the challenge with the key derived from the recovery words. A good proof
+ * approves THIS device without another device, signs out every earlier device, rotates the data database's
+ * tokens once, and returns the locked blob for the device to open. Wrong proofs are counted per account. */
+export async function handleRecoveryEnroll(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  fetcher: typeof fetch = fetch,
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = (await readBody(request)) as (AuthenticatedApprovedDeviceRequestBody & { nonce?: unknown; signature?: unknown; platform?: unknown }) | null;
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  try {
+    const caller = await verifyCaller(body, env);
+    if (caller instanceof Response) return caller;
+    const account = await liveAccount(db, caller.googleSub);
+    if (!account || !bk.backupRolledOut(env, account.email)) return Response.json({ error: "recovery_unavailable" }, { status: 404 });
+    const row = await bk.getBackupAccount(db, account.id);
+    if (!row?.recoveryBlob || !row.verifierPublicKey) return Response.json({ error: "recovery_unavailable" }, { status: 404 });
+    if (await bk.recoveryLockedOut(db, account.id, now, limits)) return rateLimited();
+    const wrong = async (error: string): Promise<Response> => {
+      await bk.recordRecoveryFailure(db, account.id, now, limits);
+      return Response.json({ error }, { status: 403 });
+    };
+    // Consumed first, in one statement: a replay finds nothing, whether or not the proof was good.
+    const challenge = typeof body.nonce === "string" ? await bk.consumeChallenge(db, body.nonce, now) : null;
+    if (!challenge || challenge.accountId !== account.id || challenge.devicePublicKey !== caller.devicePublicKey) return await wrong("challenge_invalid");
+    const proofOk = typeof body.signature === "string" && (await bk.verifyRecoveryProof(row.verifierPublicKey, bk.recoveryMessage(account.id, body.nonce as string, caller.devicePublicKey), body.signature));
+    if (!proofOk) return await wrong("recovery_proof_invalid");
+    await bk.clearRecoveryFailures(db, account.id);
+
+    let device = await findDeviceByPublicKey(db, account.id, caller.devicePublicKey);
+    if (device?.status === "revoked") return Response.json({ error: "device revoked" }, { status: 403 });
+    if (!device) device = await enrollDevice(db, account.id, caller.devicePublicKey, "approved", now, platformFor(body.platform, caller.phone));
+    else if (device.status !== "approved" && !(await approveDevice(db, device.id))) {
+      // Claimed for a reset or revoked since it was read: nothing is revoked on its behalf.
+      return Response.json({ error: "device_unavailable" }, { status: 409 });
+    }
+    // Every earlier device is signed out before the device limit could matter, then the tokens rotate once.
+    for (const other of await listDevicesForAccount(db, account.id)) {
+      if (other.id !== device.id && other.status !== "revoked") await revokeDevice(db, other.id, now);
+    }
+    await rotateAllTokens({ platformApiToken: env.TURSO_PLATFORM_API_TOKEN, organizationSlug: env.TURSO_ORG_SLUG, databaseName: account.dataDbName });
+    await touchLastSeen(db, account.id, device.id, now);
+    const tursoToken = await mintDeviceToken(
+      { platformApiToken: env.TURSO_PLATFORM_API_TOKEN, organizationSlug: env.TURSO_ORG_SLUG, databaseName: account.dataDbName },
+      DEVICE_TOKEN_EXPIRATION,
+    );
+    if (env.RESEND_API_KEY) {
+      await sendEmail(
+        env.RESEND_API_KEY,
+        {
+          from: EMAIL_FROM,
+          to: account.email,
+          replyTo: EMAIL_REPLY_TO,
+          subject: "A computer joined your Whimbrel account with your recovery key",
+          text: "A computer was added to your Whimbrel account using your account recovery key, and your other computers were signed out of sync. If this was you, there is nothing to do. If it was not, reply to this email.",
+        },
+        fetcher,
+      );
+    }
+    return Response.json({
+      status: "approved",
+      account_id: account.id,
+      recovery_blob: row.recoveryBlob,
+      recovery_version: row.recoveryVersion,
+      tursoToken,
+      tursoDatabaseUrl: account.dataDbUrl,
+    });
+  } catch (err) {
+    return backendError("handleRecoveryEnroll", err);
+  }
+}
+
+/** The backup and recovery routes, or null for a path that is not one. */
+async function routeBackups(request: Request, env: Env, path: string): Promise<Response | null> {
+  const m = request.method;
+  if (m === "POST") {
+    switch (path) {
+      case "/v1/backup/status": return handleBackupStatus(request, env);
+      case "/v1/backup/begin": return handleBackupBegin(request, env);
+      case "/v1/backup/snapshots": return handleBackupSnapshots(request, env);
+      case "/v1/backup/missing": return handleBackupMissing(request, env);
+      case "/v1/backup/commit": return handleBackupCommit(request, env);
+      case "/v1/backup/verify": return handleBackupVerify(request, env);
+      case "/v1/recovery/put": return handleRecoveryPut(request, env);
+      case "/v1/recovery/challenge": return handleRecoveryChallenge(request, env);
+      case "/v1/recovery/enroll": return handleRecoveryEnroll(request, env);
+    }
+    return null;
+  }
+  if (m === "PUT" && path === "/v1/backup/manifest") return handleBackupManifestPut(request, env);
+  const chunk = path.match(/^\/v1\/backup\/chunk\/([^/]+)$/);
+  if (chunk && m === "PUT") return handleBackupChunkPut(request, env, chunk[1]);
+  if (chunk && m === "GET") return handleBackupChunkGet(request, env, chunk[1]);
+  const manifest = path.match(/^\/v1\/backup\/manifest\/([^/]+)$/);
+  if (manifest && m === "GET") return handleBackupManifestGet(request, env, manifest[1]);
+  return null;
+}
+
 export default {
   /** Two triggers (wrangler.jsonc, values in ./schedules): the hourly one
    * runs only the yearly Plus grants; the daily one, and any other value (a
@@ -1694,6 +2345,12 @@ export default {
       runInactivity(tursoSqlExecutor(env), env, Date.now(), fetch).then((r) => console.log("inactivity", JSON.stringify(r))),
     );
     ctx.waitUntil(settleStaleHolds(tursoSqlExecutor(env), Date.now()).then((n) => console.log("ai stale holds settled", n)));
+    ctx.waitUntil(
+      bk
+        .runBackupCron(tursoSqlExecutor(env), env, Date.now(), fetch)
+        .then((r) => console.log("backups", JSON.stringify(r)))
+        .catch((err) => console.error("backup cron failed", err)),
+    );
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -1749,6 +2406,10 @@ export default {
       }
       if (url.pathname === "/v1/runner/auth" && request.method === "POST") {
         return await handleRunnerAuth(request, env, tursoSqlExecutor(env));
+      }
+      if (url.pathname.startsWith("/v1/backup/") || url.pathname.startsWith("/v1/recovery/")) {
+        const routed = await routeBackups(request, env, url.pathname);
+        if (routed) return routed;
       }
       const approveMatch = url.pathname.match(/^\/v1\/devices\/([^/]+)\/approve$/);
       if (approveMatch && request.method === "POST") {

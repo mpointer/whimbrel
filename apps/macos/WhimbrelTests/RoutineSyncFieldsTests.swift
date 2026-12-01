@@ -61,6 +61,22 @@ final class RoutineSyncFieldsTests: XCTestCase {
         XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"recording","runs":[]}}"#), .recording)
         XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"ran","runs":[]}}"#), .ran([]))
         XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"not_runnable","runs":[]}}"#), .notRunnable)
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":false,"error":{"kind":"db","detail":"database is locked"}}"#),
+                       .failed(kind: "db", detail: "database is locked"))
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":false,"error":{"kind":"bad_input"}}"#), .failed(kind: "bad_input", detail: ""))
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"later","runs":[]}}"#), .unreadable)
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome("not json"), .unreadable)
+    }
+
+    func testRunNowSaysWhyItDidNotRun() {
+        XCTAssertEqual(CustomRoutineAdapter.runNowText(.failed(kind: "db", detail: "database is locked"), name: "EOD Recap"),
+                       "Couldn't run EOD Recap. The database said: database is locked")
+        XCTAssertEqual(CustomRoutineAdapter.runNowText(.failed(kind: "bad_input", detail: "Today's calendar events did not read."), name: "EOD Recap"),
+                       "Couldn't run EOD Recap. Today's calendar events did not read.")
+        XCTAssertEqual(CustomRoutineAdapter.runNowText(.failed(kind: "db", detail: ""), name: "EOD Recap"), "Couldn't run it. Try again.")
+        XCTAssertTrue(CustomRoutineAdapter.runNowText(.paused, name: "EOD Recap").hasPrefix("Routines are paused"))
+        XCTAssertTrue(CustomRoutineAdapter.runNowText(.notStarted, name: "EOD Recap").hasPrefix("Routines have not started"))
+        XCTAssertTrue(CustomRoutineAdapter.runNowText(.unreadable, name: "EOD Recap").hasPrefix("Couldn't read what the run did"))
         XCTAssertEqual(CoreMemoryStore.customEnvelope(#"{"ok":true,"data":{"id":42}}"#), .success(42))
         XCTAssertEqual(CoreMemoryStore.customEnvelope(#"{"ok":false,"error":{"kind":"limit_reached"}}"#), .failure(CoreCustomRoutineError(code: "limit_reached")))
     }

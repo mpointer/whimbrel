@@ -11,6 +11,21 @@ fn error_envelope(code: &str) -> String {
     serde_json::json!({ "ok": false, "error": { "kind": code } }).to_string()
 }
 
+/// Longest `detail` a Run now error carries, in characters.
+const MAX_DETAIL_CHARS: usize = 300;
+
+/// Why Run now could not start: `{"ok":false,"error":{"kind":<kind>,"detail":<one line>}}`. `kind` is
+/// `bad_input` (an argument the shell sent did not parse) or `db` (the store refused); `detail` is the
+/// underlying error on one line, at most [`MAX_DETAIL_CHARS`] characters plus "…".
+fn run_now_error(kind: &str, detail: &str) -> String {
+    let line = detail.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut kept: String = line.chars().take(MAX_DETAIL_CHARS).collect();
+    if line.chars().count() > MAX_DETAIL_CHARS {
+        kept.push('…');
+    }
+    serde_json::json!({ "ok": false, "error": { "kind": kind, "detail": kept } }).to_string()
+}
+
 /// Creates (`id` 0) or edits (`id` a live custom routine) a custom routine from `input_json` (a
 /// `memory::custom_routine::CustomRoutineInput`). Returns `{"ok":true,"data":{"id":N}}`, or
 /// `{"ok":false,"error":{"kind":<code>}}` with a `CustomRoutineError::code` (`limit_reached`,
@@ -52,7 +67,8 @@ pub extern "C" fn whimbrel_routine_custom_delete(handle: *mut StoreHandle, id: i
 /// Runs one routine now, on this device (built-in or custom). Arguments as `whimbrel_routines_tick`
 /// without `gate`. Returns `{"ok":true,"data":{"outcome":"ran","runs":[...]}}` (empty `runs` when the
 /// spend cap, a budget or the providers stopped it), or `"outcome"` `recording`, `not_runnable` or
-/// `not_found` with no runs. NULL on a null handle, bad arguments or a DB error.
+/// `not_found` with no runs. When it cannot start, `{"ok":false,"error":{"kind","detail"}}` (see
+/// [`run_now_error`]) says why, so the person sees the cause instead of "try again". NULL only on a null handle.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn whimbrel_routine_run_now(
@@ -69,19 +85,19 @@ pub extern "C" fn whimbrel_routine_run_now(
         return ptr::null_mut();
     }
     let Some(ollama_model) = cstr_to_string(ollama_model) else {
-        return ptr::null_mut();
+        return json_to_c_string(run_now_error("bad_input", "The local model name was missing or not text."));
     };
     let today_events: Vec<routines::CalendarEventSummary> = match cstr_to_string(today_events_json) {
         None => Vec::new(),
         Some(raw) => match serde_json::from_str(&raw) {
             Ok(events) => events,
-            Err(_) => return ptr::null_mut(),
+            Err(e) => return json_to_c_string(run_now_error("bad_input", &format!("Today's calendar events did not read: {e}"))),
         },
     };
     let recipient_email = cstr_to_string(recipient_email);
     let routing = parse_routing_config(routing_config_json);
     let store = unsafe { &(*handle).0 };
-    let Ok(outcome) = api::routine_runs::run_now(
+    let outcome = match api::routine_runs::run_now(
         store,
         id,
         now_unix_ms,
@@ -90,8 +106,9 @@ pub extern "C" fn whimbrel_routine_run_now(
         &today_events,
         gmail_connected,
         recipient_email.as_deref(),
-    ) else {
-        return ptr::null_mut();
+    ) {
+        Ok(outcome) => outcome,
+        Err(e) => return json_to_c_string(run_now_error("db", &e.to_string())),
     };
     use api::routine_runs::RunNowOutcome;
     let (name, runs) = match outcome {
@@ -137,8 +154,28 @@ mod tests {
         let model = CString::new("gemma4:12b").unwrap();
         let ran = take(whimbrel_routine_run_now(handle, 9_999, 1, model.as_ptr(), ptr::null(), ptr::null(), false, ptr::null()));
         assert_eq!(ran["data"]["outcome"], "not_found");
+        // Events that do not parse say so, instead of a bare NULL the screen can only call "try again".
+        let bad_events = CString::new("{").unwrap();
+        let refused = take(whimbrel_routine_run_now(handle, id, 1, model.as_ptr(), ptr::null(), bad_events.as_ptr(), false, ptr::null()));
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["error"]["kind"], "bad_input");
+        assert!(refused["error"]["detail"].as_str().unwrap().starts_with("Today's calendar events did not read"));
+        let no_model = take(whimbrel_routine_run_now(handle, id, 1, ptr::null(), ptr::null(), ptr::null(), false, ptr::null()));
+        assert_eq!(no_model["error"]["kind"], "bad_input");
         assert_eq!(take(whimbrel_routine_custom_delete(handle, id))["ok"], true);
         assert_eq!(take(whimbrel_routine_custom_delete(handle, id))["error"]["kind"], "not_found");
         unsafe { drop(Box::from_raw(handle)) };
+    }
+
+    #[test]
+    fn a_run_now_error_is_one_capped_line() {
+        let e: serde_json::Value = serde_json::from_str(&run_now_error("db", "database is locked\n  in   routines")).unwrap();
+        assert_eq!(e["ok"], false);
+        assert_eq!(e["error"]["kind"], "db");
+        assert_eq!(e["error"]["detail"], "database is locked in routines");
+        let long: serde_json::Value = serde_json::from_str(&run_now_error("db", &"x".repeat(400))).unwrap();
+        let detail = long["error"]["detail"].as_str().unwrap();
+        assert_eq!(detail.chars().count(), MAX_DETAIL_CHARS + 1);
+        assert!(detail.ends_with('…'));
     }
 }

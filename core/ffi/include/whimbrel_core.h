@@ -2529,7 +2529,8 @@ char *whimbrel_routines_plan_write_action(StoreHandle *handle, int64_t run_id, c
 
 /* Records the connector call's outcome for a planned run. plan_json is the "plan"
  * object from whimbrel_routines_plan_write_action, verbatim; outcome_json is one of
- * {"kind": "success", "result_json": "..."}, {"kind": "terminal_failure"},
+ * {"kind": "success", "result_json": "..."}, {"kind": "terminal_failure", "reason": "..."}
+ * (reason optional: the connector's error, kept in parentheses after the run's summary),
  * {"kind": "retryable_failure", "reason": "..."}, {"kind": "no_token"}. success and
  * terminal_failure finalize the run; the other two release it back to pending
  * approval so the draft survives. Returns JSON {"finalized": bool, "user_message":

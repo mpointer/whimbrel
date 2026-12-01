@@ -664,7 +664,7 @@ fn uncertain_captures_are_absent_from_every_reader_and_still_deletable() {
 
     // Dedupe does not match a forgotten leftover, so a new capture with the same text is kept.
     assert!(!store.capture_hash_exists("com.test.app", 3).unwrap());
-    assert!(!store.capture_record_exists("com.test.app", 3, 1_003).unwrap());
+    assert!(!store.capture_record_exists(DEV, "com.test.app", 3, 1_003).unwrap());
     assert!(store.capture_hash_exists("com.test.app", 1).unwrap());
     assert!(store.insert_capture_item(&new_item("capture number 3", 3)).unwrap().is_some());
 
@@ -725,4 +725,262 @@ fn a_failed_copy_does_not_undo_the_record_of_the_uncertain_captures() {
     assert!(store.repair_missing_capture_twins().is_err(), "the copy of the poisoned capture fails");
     assert_eq!(quarantined(&store), forgotten, "the leftovers are still recorded");
     assert!(pushed_hashes(&store).iter().all(|h| *h != 3 && *h != 4));
+}
+
+// ---- Step 2 (perf item 35): the readers take a capture from its `items` row ----
+
+/// What steps 3 and 4 leave behind: the capture in `items` only.
+fn drop_legacy_copy(store: &Store, capture_id: i64) {
+    store.conn.execute("DELETE FROM capture_item WHERE id = ?1", [capture_id]).unwrap();
+}
+
+#[test]
+fn the_dedupe_reads_items_and_counts_only_this_devices_captures() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store.insert_capture_item(&new_item("same screen", 7)).unwrap().unwrap();
+    drop_legacy_copy(&store, id);
+    // Own device, same app and hash: the consecutive duplicate is skipped, from `items` alone.
+    assert!(store.insert_capture_item(&new_item("same screen", 7)).unwrap().is_none());
+    assert!(store.capture_record_exists(DEV, "com.test.app", 7, 1_007).unwrap());
+    assert!(store.capture_hash_exists("com.test.app", 7).unwrap());
+    // A peer's capture of the same screen is not this device's duplicate.
+    let peer = AppliedCaptureItem {
+        ts_unix_ms: 9_000,
+        app_bundle_id: "com.test.app".into(),
+        window_title: "W".into(),
+        url: None,
+        text: "peer screen".into(),
+        hash: 55,
+        source: Some("ax".into()),
+    };
+    store.apply_synced_capture_item("dev-peer", 1, &peer).unwrap();
+    let mut mine = new_item("peer screen", 55);
+    mine.ts_unix_ms = 9_500;
+    assert!(store.insert_capture_item(&mine).unwrap().is_some(), "a peer's row never suppresses a local capture");
+    assert!(!store.capture_record_exists(DEV, "com.test.app", 55, 9_000).unwrap());
+    assert!(store.capture_record_exists("dev-peer", "com.test.app", 55, 9_000).unwrap());
+}
+
+#[test]
+fn the_legacy_push_is_built_from_items_with_the_same_fields() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store.insert_capture_item(&new_item("legacy wire text", 3)).unwrap().unwrap();
+    let before: Vec<SyncableRow> = store.unpushed_rows(DEV, 0).unwrap();
+    drop_legacy_copy(&store, id);
+    let after: Vec<SyncableRow> = store.unpushed_rows(DEV, 0).unwrap();
+    assert_eq!(after.len(), 1);
+    let fields = |rows: &[SyncableRow]| match &rows[0] {
+        SyncableRow::CaptureItem { local_seq, item } => (
+            *local_seq,
+            item.ts_unix_ms,
+            item.app_bundle_id.clone(),
+            item.window_title.clone(),
+            item.url.clone(),
+            item.text.clone(),
+            item.hash,
+            item.source.clone(),
+        ),
+        _ => panic!("a capture_item row"),
+    };
+    assert_eq!(fields(&after), fields(&before), "old peers get the same row either way");
+    // The push cursor still applies.
+    let seq = fields(&after).0;
+    assert!(store.unpushed_rows(DEV, seq).unwrap().is_empty());
+}
+
+#[test]
+fn counts_and_the_retention_result_come_from_items() {
+    let store = Store::open_in_memory().unwrap();
+    for n in 1..=4 {
+        let id = store.insert_capture_item(&new_item(&format!("old capture {n}"), n)).unwrap().unwrap();
+        drop_legacy_copy(&store, id);
+    }
+    assert_eq!(store.count().unwrap(), 4);
+    let (n, bytes) = store.captures_older_than(i64::MAX / 4).unwrap();
+    assert_eq!((n, bytes), (4, "old capture 1".len() as i64 * 4));
+    let policy = crate::RetentionPolicy { capture_item_days: Some(1), meeting_days: None, conversation_days: None };
+    let now = 1_000 + 3 * 86_400_000;
+    assert_eq!(store.retention_preview(&policy, now).unwrap().capture_items, 4);
+    assert_eq!(store.apply_retention(&policy, now).unwrap().capture_items_deleted, 4);
+    assert_eq!(store.count().unwrap(), 0);
+}
+
+#[test]
+fn retention_still_clears_the_legacy_copy_and_a_quarantined_capture() {
+    let store = Store::open_in_memory().unwrap();
+    let (forgotten, _) = forgotten_device(&store);
+    let policy = crate::RetentionPolicy { capture_item_days: Some(1), meeting_days: None, conversation_days: None };
+    let result = store.apply_retention(&policy, 1_000 + 3 * 86_400_000).unwrap();
+    assert_eq!(result.capture_items_deleted, 4, "the four captures that have an items row; the leftovers are not counted");
+    assert_eq!(count(&store, "SELECT count(*) FROM capture_item"), 0, "no text outlives retention");
+    for id in &forgotten {
+        assert_eq!(count(&store, &format!("SELECT count(*) FROM capture_item WHERE id = {id}")), 0);
+    }
+}
+
+#[test]
+fn the_secrets_pass_carries_on_from_the_capture_item_stage_into_items() {
+    let store = Store::open_in_memory().unwrap();
+    let secret = "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF here";
+    store.insert_capture_item(&new_item(secret, 1)).unwrap().unwrap();
+    store
+        .conn
+        .execute("INSERT INTO kv_meta (key, value) VALUES ('secrets_redact_cursor', 'capture_item:5') ON CONFLICT(key) DO UPDATE SET value = excluded.value", [])
+        .unwrap();
+    store.conn.execute("DELETE FROM kv_meta WHERE key = 'secrets_redacted_v2'", []).unwrap();
+    while store.redact_stored_secrets_batch(10).unwrap() {}
+    let text: String = store
+        .conn
+        .query_row("SELECT body_text FROM items WHERE kind = 'capture'", [], |r| r.get(0))
+        .unwrap();
+    assert!(!text.contains("sk-ant-api03"), "{text}");
+}
+
+#[test]
+fn a_legacy_capture_id_resolves_through_the_items_twin() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store.insert_capture_item(&new_item("needle in a capture", 9)).unwrap().unwrap();
+    drop_legacy_copy(&store, id);
+    let id_s = id.to_string();
+    assert!(store.client_item_exists(None, &id_s).unwrap());
+    assert_eq!(store.client_item_label("capture", &id_s).unwrap().as_deref(), Some("Window 9"));
+    assert!(store.client_item_find("capture", &id_s, &|t| t.contains("needle").then(|| "found".into())).unwrap().is_some());
+    assert_eq!(store.client_capture_app(&id_s).unwrap().as_deref(), Some("com.test.app"));
+    assert!(!store.client_item_exists(None, "99999").unwrap());
+}
+
+#[test]
+fn the_name_scan_lists_a_capture_by_its_legacy_id_and_still_lists_a_leftover() {
+    let store = Store::open_in_memory().unwrap();
+    let (forgotten, kept) = forgotten_device(&store);
+    store.repair_missing_capture_twins().unwrap();
+    let confirm = |t: &str| t.contains("capture number");
+    let hits = store.name_hits(&["capture".to_string(), "number".to_string()], &confirm).unwrap();
+    let mut ids: Vec<i64> = hits.hits.iter().filter(|h| h.kind == "capture").map(|h| h.ref_id).collect();
+    ids.sort();
+    let mut want: Vec<i64> = kept.iter().chain(forgotten.iter()).copied().collect();
+    want.sort();
+    assert_eq!(ids, want, "kept captures through items, leftovers through the quarantine list");
+}
+
+// ---- Step 3 (perf item 35): once the gate holds, a new capture is an `items` row only ----
+
+#[test]
+fn until_the_gate_holds_both_tables_are_written() {
+    let store = Store::open_in_memory().unwrap();
+    assert!(!store.capture_item_writes_stopped());
+    let id = store.insert_capture_item(&new_item("both tables", 1)).unwrap().unwrap();
+    assert_eq!(count(&store, "SELECT count(*) FROM capture_item"), 1);
+    assert_eq!(twin_row(&store, id), capture_row(&store, id));
+}
+
+#[test]
+fn the_gate_is_sticky_and_idempotent() {
+    let store = Store::open_in_memory().unwrap();
+    store.stop_capture_item_writes().unwrap();
+    let first: String =
+        store.conn.query_row("SELECT value FROM kv_meta WHERE key = 'capture_item_writes_stopped'", [], |r| r.get(0)).unwrap();
+    store.stop_capture_item_writes().unwrap();
+    let second: String =
+        store.conn.query_row("SELECT value FROM kv_meta WHERE key = 'capture_item_writes_stopped'", [], |r| r.get(0)).unwrap();
+    assert_eq!(first, second, "the time it was first set is kept");
+    assert!(store.capture_item_writes_stopped());
+}
+
+#[test]
+fn once_the_gate_holds_a_new_capture_is_items_only_and_every_reader_still_sees_it() {
+    let store = Store::open_in_memory().unwrap();
+    let before = store.insert_capture_item(&new_item("written before the gate", 1)).unwrap().unwrap();
+    store.stop_capture_item_writes().unwrap();
+    let a = store.insert_capture_item(&new_item("needle after the gate one", 2)).unwrap().unwrap();
+    let b = store.insert_capture_item(&new_item("needle after the gate two", 3)).unwrap().unwrap();
+
+    // Existing rows stay; no new capture_item row; the returned id is the items id.
+    assert_eq!(count(&store, "SELECT count(*) FROM capture_item"), 1);
+    assert_eq!(count(&store, &format!("SELECT count(*) FROM capture_item WHERE id = {before}")), 1);
+    for id in [a, b] {
+        let (kind, source_table, local_seq): (String, Option<String>, Option<i64>) = store
+            .conn
+            .query_row("SELECT kind, source_table, local_seq FROM items WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        assert_eq!((kind.as_str(), source_table), ("capture", None));
+        assert!(local_seq.is_some(), "sequence allocated as before");
+    }
+
+    // The old wire format and the items format both carry them, once each.
+    let legacy = store.unpushed_rows(DEV, 0).unwrap();
+    let legacy_captures = legacy.iter().filter(|r| matches!(r, SyncableRow::CaptureItem { .. })).count();
+    assert_eq!(legacy_captures, 3);
+    let item_rows = store.unpushed_item_rows(DEV, 0).unwrap();
+    assert_eq!(item_rows.len(), 3);
+
+    // Search, the dedupe and the id checks.
+    assert_eq!(store.search_keyword("needle", 10).unwrap().len(), 2);
+    assert!(store.insert_capture_item(&new_item("needle after the gate two", 3)).unwrap().is_none());
+    assert!(store.client_item_exists(None, &format!("i:{a}")).unwrap());
+
+    // Retention removes them from items (nothing is left in capture_item to clear for them).
+    let policy = crate::RetentionPolicy { capture_item_days: Some(1), meeting_days: None, conversation_days: None };
+    assert_eq!(store.apply_retention(&policy, 1_000 + 3 * 86_400_000).unwrap().capture_items_deleted, 3);
+    assert_eq!(count(&store, "SELECT count(*) FROM items WHERE kind = 'capture'"), 0);
+}
+
+#[test]
+fn a_peers_legacy_capture_is_items_only_once_the_gate_holds() {
+    let store = Store::open_in_memory().unwrap();
+    store.stop_capture_item_writes().unwrap();
+    let peer = AppliedCaptureItem {
+        ts_unix_ms: 9_000,
+        app_bundle_id: "com.test.app".into(),
+        window_title: "W".into(),
+        url: None,
+        text: "from an old peer".into(),
+        hash: 55,
+        source: Some("ax".into()),
+    };
+    store.apply_synced_capture_item("dev-peer", 7, &peer).unwrap();
+    assert_eq!(count(&store, "SELECT count(*) FROM capture_item"), 0);
+    let (text, device, seq): (String, String, i64) = store
+        .conn
+        .query_row("SELECT body_text, device_id, local_seq FROM items WHERE kind = 'capture'", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .unwrap();
+    assert_eq!((text.as_str(), device.as_str(), seq), ("from an old peer", "dev-peer", 7));
+}
+
+#[test]
+fn the_name_scan_lists_a_capture_without_a_legacy_row_by_its_items_id() {
+    let store = Store::open_in_memory().unwrap();
+    store.stop_capture_item_writes().unwrap();
+    let id = store.insert_capture_item(&new_item("Acme contract draft", 4)).unwrap().unwrap();
+    let hits = store.name_hits(&["acme".to_string()], &|t: &str| t.to_lowercase().contains("acme")).unwrap();
+    let found: Vec<(&str, i64)> = hits.hits.iter().map(|h| (h.kind, h.ref_id)).collect();
+    assert_eq!(found, vec![("capture_i", id)]);
+    // The review screen's label, excerpt and app grouping read it through the same `i:<id>`.
+    let key = format!("i:{id}");
+    assert_eq!(store.client_item_label("capture", &key).unwrap().as_deref(), Some("Window 4"));
+    assert!(store.client_item_find("capture", &key, &|t| Some(t.to_string())).unwrap().is_some());
+    assert_eq!(store.client_capture_app(&key).unwrap().as_deref(), Some("com.test.app"));
+}
+
+#[test]
+fn a_database_without_the_dedupe_index_gets_it_on_the_next_migrating_open() {
+    // The dedupe queries name `idx_items_capture_app_ts` (INDEXED BY), so a store that migrated
+    // without it would fail every capture. An open on a stale schema stamp creates it.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.sqlite");
+    let models = std::path::PathBuf::from("models");
+    {
+        let store = Store::open(&path, &models).unwrap();
+        store.insert_capture_item(&new_item("before", 1)).unwrap().unwrap();
+        store.conn.execute("DROP INDEX idx_items_capture_app_ts", []).unwrap();
+        store.conn.pragma_update(None, "user_version", 0).unwrap();
+    }
+    let store = Store::open(&path, &models).unwrap();
+    assert_eq!(count(&store, "SELECT count(*) FROM sqlite_master WHERE name = 'idx_items_capture_app_ts'"), 1);
+    assert!(store.insert_capture_item(&new_item("after", 2)).unwrap().is_some());
+    assert!(store.insert_capture_item(&new_item("after", 2)).unwrap().is_none());
 }

@@ -153,10 +153,25 @@ final class MeetingsRuntime: ObservableObject {
     @Published var multilingual = AppLanguage.multilingual()
     @Published var showModelSetup = false
 
-    func loadVoices() { voices = appState.coreStore?.voicePeople() ?? [] }
+    /// The store is not thread-safe: these calls run on `accessQueue`, never on main, where they could meet another
+    /// call on the same connection and abort the app.
+    func loadVoices() {
+        guard let store = appState.coreStore else { voices = []; return }
+        CoreMemoryStore.accessQueue.async {
+            let people = store.voicePeople() ?? []
+            DispatchQueue.main.async { [weak self] in self?.voices = people }
+        }
+    }
 
     func forgetVoice(_ key: String) {
-        voices = appState.coreStore?.forgetVoice(personKey: key) ?? voices
+        guard let store = appState.coreStore else { return }
+        CoreMemoryStore.accessQueue.async {
+            let left = store.forgetVoice(personKey: key)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let left else { return }
+                self.voices = left
+            }
+        }
     }
 
     func setMultilingual(_ on: Bool) {

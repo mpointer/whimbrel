@@ -91,6 +91,16 @@ pub fn prepare_restored_library(
             )?;
         }
     }
+    // A capture this device pushed in the old `capture_item` format is, here, an `items` row (and, once the
+    // legacy table is gone, only that), so the old-format identity is mapped from the `items` captures too.
+    if table_exists(conn, "items")? && column_exists(conn, "items", "local_seq")? {
+        conn.execute(
+            "INSERT OR IGNORE INTO sync_row_map (device_id, local_seq, row_type, local_id) \
+             SELECT device_id, local_seq, 'capture_item', id FROM items \
+             WHERE kind = 'capture' AND device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2",
+            params![o, manifest.push_cursor],
+        )?;
+    }
     // (2) former-self meetings.
     if table_exists(conn, "meeting")? && table_exists(conn, "sync_meeting_map")? {
         let epoch: String = conn

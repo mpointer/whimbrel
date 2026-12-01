@@ -114,8 +114,11 @@ fn meeting(s: &Store, dev: &str, title: &str, start: i64) -> i64 {
     id
 }
 
+/// One sync round's sending, as the engine does it: the scan, then the outbox. Once every peer reads
+/// `items`, meetings and transcript lines go only through the outbox (perf item 38).
 async fn push(w: &World, s: &Store, id: &str) {
     push_content(&w.relay, &w.key, s, id).await.unwrap();
+    crate::outbox::dispatch_outbox(&w.relay, &w.key, s, id).await.unwrap();
 }
 async fn pull(w: &World, s: &Store, id: &str) {
     for _ in 0..3 {

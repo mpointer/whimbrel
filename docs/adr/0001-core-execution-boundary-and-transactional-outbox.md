@@ -119,11 +119,34 @@ What changed relative to the decisions above:
   difference is that the outbox now carries a durable per-operation delivery
   record (`sync_outbox.state`/`attempts`/`remote_receipt`).
 
+## Retiring the legacy twin (supersedes "Shadow mode continues"; perf review item 38)
+
+Shadow mode is over for meetings and transcript lines. What changed, and what did not:
+
+- **The outbox is the only sender of `meeting` and transcript `items` rows once every peer is
+  `items`-capable.** In that state `push_content` sends only rows no outbox operation carries.
+  An operation "carries" a row when one exists for the same device, `local_seq` and row type and it
+  was not acknowledged `legacy_owned:*` (`memory::OUTBOX_OWNED_SQL`). A meeting or line with no
+  operation (written before the outbox, before the device id was set, or by a writer that does not
+  enqueue) is still the scan's, so no row is left without a sender.
+- **The scan is not retired.** It is the only sender of captures and calendar events (the outbox
+  has no operation for them), the only sender of the old `capture_item` / `transcript_segment`
+  formats, and the way history goes to a new database. While any peer lacks the `items`
+  marker the scan behaves exactly as before, meetings included. An older peer that still pushes
+  through its own legacy scan is pulled as before: the pull side did not change.
+- **Reset.** `reset_sync_push_cursor` (a fresh sync database) records the highest `local_seq` as
+  `kv_meta.outbox_owned_floor_seq`; rows at or below it are the scan's again, because delivered
+  outbox payloads are emptied (item 36) and cannot be resent.
+- **Sequence numbers.** With the scan no longer sending meetings, a capture pushed after a meeting can
+  move a puller's cursor past the meeting's number before the outbox sends it. The #740 renumbering now
+  covers a meeting's newest snapshot too (older snapshots are never renumbered, as they would land after
+  the newer one).
+- **Hand-back guard.** While a peer is not `items`-capable, a line below the push cursor is held
+  rather than acknowledged `legacy_owned`, since the scan will not send it.
+- Still open: the scan still reads `capture_item` for old-format captures (perf item 35).
+
 ## Deferred work (tracked, not built yet)
 
-- Retiring the legacy `local_seq`/`sync_push_cursor` scan in favour of the
-  outbox as the single source of truth. Both mechanisms currently deliver the
-  same operations independently; pick one before removing the other.
 - Auth-aware failure classification: `SyncEngineError` has no auth variant, so
   an expired Turso token backs off (max 1h) instead of parking rows as
   `blocked` (`NeedsAuthentication`).

@@ -39,37 +39,51 @@ struct RoutinesInboxView: View {
                     .foregroundStyle(Color.whimbrelTextSecondary)
             } else {
                 ForEach(runs) { run in
+                    let open = expandedRunId == run.id
+                    let detail = WRoutineRunDetail.from(outputJson: run.outputJson)
                     VStack(alignment: .leading, spacing: Spacing.xs) {
+                        // The whole row opens and closes it (#1184), not only the date line.
                         Button {
-                            expandedRunId = (expandedRunId == run.id) ? nil : run.id
+                            expandedRunId = open ? nil : run.id
                         } label: {
-                            HStack(spacing: Spacing.xs) {
-                                Text(formattedDate(run.ranAtUnixMs) + (run.originDeviceId.map { " · from \(appState.deviceLabel(for: $0))" } ?? ""))
-                                    .restyledFont(.caption)
-                                    .foregroundStyle(Color.whimbrelTextSecondary)
-                                Image(systemName: Self.statusSymbol(run.status))
-                                    .restyledFont(.caption)
-                                    .foregroundStyle(statusInk(run.status))
-                                    .accessibilityLabel(Self.statusLabel(run.status))
-                                Spacer()
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                HStack(spacing: Spacing.xs) {
+                                    Text(verbatim: run.routineName + " · " + formattedDate(run.ranAtUnixMs) + (run.originDeviceId.map { " · from \(appState.deviceLabel(for: $0))" } ?? ""))
+                                        .restyledFont(.caption)
+                                        .foregroundStyle(Color.whimbrelTextSecondary)
+                                    Image(systemName: Self.statusSymbol(run.status))
+                                        .restyledFont(.caption)
+                                        .foregroundStyle(statusInk(run.status))
+                                        .accessibilityLabel(Self.statusLabel(run.status))
+                                    Spacer()
+                                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                                        .restyledFont(.caption)
+                                        .foregroundStyle(Color.whimbrelTextSecondary)
+                                        .accessibilityHidden(true)
+                                }
+                                if customRoutineIds.contains(run.routineId), let read = CustomRoutineAdapter.readLine(outputJson: run.outputJson, labels: CustomRoutineAdapter.labels()) {
+                                    Text(read)
+                                        .restyledFont(.caption)
+                                        .foregroundStyle(Color.whimbrelTextSecondary)
+                                }
+                                Text(run.displaySummary)
+                                    .restyledFont(.body)
+                                    .foregroundStyle(Color.whimbrelTextPrimary)
+                                    .lineLimit(open ? nil : 2)
+                                    .multilineTextAlignment(.leading)
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        if customRoutineIds.contains(run.routineId), let read = CustomRoutineAdapter.readLine(outputJson: run.outputJson, labels: CustomRoutineAdapter.labels()) {
-                            Text(read)
-                                .restyledFont(.caption)
-                                .foregroundStyle(Color.whimbrelTextSecondary)
+                        .accessibilityHint(open
+                            ? String(localized: "Shows less.", comment: "Routines list: spoken hint on an open result row.")
+                            : String(localized: "Shows the whole result.", comment: "Routines list: spoken hint on a closed result row."))
+                        if open, let detail, detail.addsTo(summaryLine: run.displaySummary) {
+                            RoutineRunDetailView(detail: detail, summaryLine: run.displaySummary)
                         }
-                        HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-                            Text(run.displaySummary)
-                                .restyledFont(.body)
-                                .foregroundStyle(Color.whimbrelTextPrimary)
-                                .lineLimit(expandedRunId == run.id ? nil : 2)
-                            if run.status == "success", prepRoutineIds.contains(run.routineId) || run.routineName == "Meeting Prep", let key = TodayLogic.prepKey(runOutputJson: run.outputJson) {
-                                Spacer()
-                                Button("Open brief") { appState.showPrepBrief(key: key) }
-                                    .restyledButton(.quiet)
-                            }
+                        if run.status == "success", prepRoutineIds.contains(run.routineId) || run.routineName == "Meeting Prep", let key = TodayLogic.prepKey(runOutputJson: run.outputJson) {
+                            Button("Open brief") { appState.showPrepBrief(key: key) }
+                                .restyledButton(.quiet)
                         }
                     }
                     Divider().overlay(Color.whimbrelBorder)
@@ -137,5 +151,44 @@ struct RoutinesInboxView: View {
 
     private func formattedDate(_ unixMs: Int64) -> String {
         Date(timeIntervalSince1970: Double(unixMs) / 1000).formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+/// The rest of an open routine result (#1184): the whole text when it says more than the summary line, then the open loops
+/// and the day's events. The text can be selected and copied.
+private struct RoutineRunDetailView: View {
+    let detail: WRoutineRunDetail
+    let summaryLine: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            if !detail.text.isEmpty, detail.text != summaryLine {
+                Text(detail.text)
+                    .restyledFont(.body)
+                    .foregroundStyle(Color.whimbrelTextPrimary)
+            }
+            if !detail.openLoops.isEmpty {
+                Text("Open loops", comment: "Routines list: heading over the open items in a routine's result.")
+                    .restyledFont(.caption)
+                    .foregroundStyle(Color.whimbrelTextSecondary)
+                ForEach(Array(detail.openLoops.enumerated()), id: \.offset) { _, loop in
+                    Text(verbatim: "• " + loop)
+                        .restyledFont(.body)
+                        .foregroundStyle(Color.whimbrelTextPrimary)
+                }
+            }
+            if !detail.events.isEmpty {
+                Text("Events", comment: "Routines list: heading over the calendar events in a Daily Brief's result.")
+                    .restyledFont(.caption)
+                    .foregroundStyle(Color.whimbrelTextSecondary)
+                ForEach(Array(detail.events.enumerated()), id: \.offset) { _, event in
+                    Text(verbatim: Date(timeIntervalSince1970: Double(event.startUnixMs) / 1000).formatted(date: .omitted, time: .shortened) + "  " + event.title)
+                        .restyledFont(.body)
+                        .foregroundStyle(Color.whimbrelTextPrimary)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

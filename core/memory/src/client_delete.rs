@@ -460,7 +460,14 @@ impl Store {
             },
             None => match local_id.strip_prefix("i:") {
                 Some(item) => one("SELECT EXISTS (SELECT 1 FROM items WHERE id = CAST(?1 AS INTEGER))", item),
-                None => one("SELECT EXISTS (SELECT 1 FROM capture_item WHERE id = CAST(?1 AS INTEGER))", local_id),
+                // A legacy id resolves through the `items` twin's `source_id`; the `capture_item` row
+                // itself answers only for a capture with no twin (the quarantined ones).
+                None => one(
+                    "SELECT EXISTS (SELECT 1 FROM items WHERE kind = 'capture' AND source_table = 'capture_item' \
+                     AND source_id = CAST(?1 AS INTEGER)) \
+                     OR EXISTS (SELECT 1 FROM capture_item WHERE id = CAST(?1 AS INTEGER))",
+                    local_id,
+                ),
             },
         }
     }

@@ -617,3 +617,25 @@ fn every_table_is_classified() {
         "the set of backed-up tables changed: review it, then update tests/kept_tables.txt"
     );
 }
+
+#[test]
+fn former_self_captures_are_marked_applied_in_the_old_format_without_the_legacy_table_rows() {
+    // Perf item 35: once `capture_item` rows are gone, a capture this device pushed in the old format is
+    // only an `items` row. Its old-format identity must still be recorded as applied after a restore, or
+    // the relay's copy would come back as a second capture.
+    let lib = library();
+    lib.raw().execute("DELETE FROM capture_item", []).unwrap();
+    let mut sink = MemoryStore::default();
+    let out = snapshot(&lib, &mut sink);
+    let dest = lib.dir.path().join("restored.sqlite");
+    restore_into(&lib, &mut sink, &dest, &out.manifest).unwrap();
+    let dst = rusqlite::Connection::open(&dest).unwrap();
+    let mapped: i64 = dst
+        .query_row(
+            "SELECT COUNT(*) FROM sync_row_map WHERE device_id = ?1 AND row_type = 'capture_item'",
+            [OLD],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(mapped, 37, "captures 4..=40, past the push cursor of 3");
+}

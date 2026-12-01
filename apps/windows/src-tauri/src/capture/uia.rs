@@ -63,7 +63,17 @@ pub struct Extraction {
 
 pub struct Uia {
     automation: IUIAutomation,
+    /// A second client for [`Uia::page_addresses`] only, whose calls give up after [`ADDRESS_CALL_TIMEOUT_MS`]. A
+    /// browser still starting its accessibility support can take seconds to answer (Firefox: 8.6 s on the first try in
+    /// the probe of 2026-11-30); the lookup then finds no address and the window is skipped, as the excluded-sites rule
+    /// says, instead of holding up capture. Text reading keeps the default limits on `automation`.
+    address: IUIAutomation,
 }
+
+/// The most one address-lookup call may take, in ms (connection and transaction).
+const ADDRESS_CALL_TIMEOUT_MS: u32 = 1_000;
+/// The most a whole address lookup may take: past it, the address bar is not asked.
+const ADDRESS_LOOKUP_BUDGET: Duration = Duration::from_secs(2);
 
 /// Cap on nodes for the walking strategies; a Gmail inbox is tens of thousands of nodes.
 pub const MAX_NODES: usize = 20_000;
@@ -77,7 +87,13 @@ impl Uia {
             // means someone initialized STA first, which UIA also tolerates.
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let automation: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
-            Ok(Self { automation })
+            let address: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            // CUIAutomation8 always offers IUIAutomation2; without it the lookup still works, just without the limit.
+            if let Ok(limited) = address.cast::<IUIAutomation2>() {
+                let _ = limited.SetConnectionTimeout(ADDRESS_CALL_TIMEOUT_MS);
+                let _ = limited.SetTransactionTimeout(ADDRESS_CALL_TIMEOUT_MS);
+            }
+            Ok(Self { automation, address })
         }
     }
 
@@ -106,18 +122,22 @@ impl Uia {
     /// The sources [`page_addresses`](Self::page_addresses) reads, separately (every Document's, the address bar's),
     /// for the probe test that checks each browser.
     pub fn page_address_sources(&self, hwnd: HWND) -> (Vec<String>, Option<String>) {
+        let started = Instant::now();
         unsafe {
-            let Ok(root) = self.automation.ElementFromHandle(hwnd) else { return (Vec::new(), None) };
+            let Ok(root) = self.address.ElementFromHandle(hwnd) else { return (Vec::new(), None) };
             let documents = self
-                .automation
+                .address
                 .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0))
                 .and_then(|is_doc| root.FindAll(TreeScope_Descendants, &is_doc))
                 .map(|found| element_urls(&found))
                 .unwrap_or_default();
+            if started.elapsed() >= ADDRESS_LOOKUP_BUDGET {
+                return (documents, None);
+            }
             let bar = (|| -> windows::core::Result<Option<String>> {
-                let omnibox = self.automation.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from("OmniboxViewViews"))?;
-                let urlbar = self.automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("urlbar-input"))?;
-                let either = self.automation.CreateOrCondition(&omnibox, &urlbar)?;
+                let omnibox = self.address.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from("OmniboxViewViews"))?;
+                let urlbar = self.address.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("urlbar-input"))?;
+                let either = self.address.CreateOrCondition(&omnibox, &urlbar)?;
                 let el = root.FindFirst(TreeScope_Descendants, &either)?;
                 let value = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)?.CurrentValue()?.to_string();
                 Ok(crate::capture::sites::address_bar_url(&value))

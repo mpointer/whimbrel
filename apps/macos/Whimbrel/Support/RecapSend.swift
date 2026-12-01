@@ -44,7 +44,8 @@ struct RecapSender {
         case .success: return .success(())
         case .noToken: return .failure(.noToken)
         case .retryableFailure(let reason): return .failure(.failed(reason))
-        case .terminalFailure: return .failure(.failed(String(localized: "Google rejected the email send request.")))
+        case let .terminalFailure(reason):
+            return .failure(.failed(CoreWriteActionOutcome.rejected(String(localized: "Google rejected the email send request."), reason: reason)))
         }
     }
 }

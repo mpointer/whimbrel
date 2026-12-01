@@ -58,7 +58,13 @@ pub enum PlanResult {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ToolOutcome {
     Success { result_json: String },
-    TerminalFailure,
+    /// `reason` is what the connector said, for example "Gmail API returned 403 (insufficientPermissions)". It is
+    /// kept after the run's summary (`failure_summary`) so the person, and whoever helps them, can see why. Older
+    /// shells send none.
+    TerminalFailure {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
     RetryableFailure { reason: String },
     NoToken,
 }
@@ -84,6 +90,25 @@ impl ToolOutcome {
             _ => None,
         }
     }
+}
+
+/// The most of a connector's error kept in a run's summary.
+const MAX_REASON_CHARS: usize = 300;
+
+/// A terminal failure's summary: the localized line, then the connector's reason in parentheses when there is one.
+/// The reason is technical text from the connector (Google's status and error code), kept as it is in every
+/// language, on one line and at most [`MAX_REASON_CHARS`] characters.
+pub fn failure_summary(summary: &str, reason: Option<&str>) -> String {
+    let reason = reason.map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    let reason = reason.trim_end_matches('.');
+    if reason.is_empty() {
+        return summary.to_string();
+    }
+    let mut kept: String = reason.chars().take(MAX_REASON_CHARS).collect();
+    if reason.chars().count() > MAX_REASON_CHARS {
+        kept.push('…');
+    }
+    format!("{summary} ({kept})")
 }
 
 /// The "not connected" line for `connector` (`"gmail"` or `"google-calendar"`).
@@ -171,8 +196,9 @@ pub fn settle(store: &Store, plan: &PlannedAction, outcome: &ToolOutcome) -> rus
             store.finalize_routine_run(plan.run_id, RunStatus::Success, plan.success_summary.clone(), result_json.clone())?;
             Ok(Settled { finalized: true, user_message: None })
         }
-        ToolOutcome::TerminalFailure => {
-            store.finalize_routine_run(plan.run_id, RunStatus::Failed, plan.terminal_failure_summary.clone(), "{}".into())?;
+        ToolOutcome::TerminalFailure { reason } => {
+            let summary = failure_summary(&plan.terminal_failure_summary, reason.as_deref());
+            store.finalize_routine_run(plan.run_id, RunStatus::Failed, summary, "{}".into())?;
             Ok(Settled { finalized: true, user_message: None })
         }
         ToolOutcome::RetryableFailure { reason } => {
@@ -332,7 +358,7 @@ mod tests {
 
         let b = seed_pending_run(&store, r#"{"kind":"send_email","to":"a@x.com","subject":"S","body":"B"}"#);
         let plan_b = planned(plan(&store, b, "").unwrap());
-        assert!(settle(&store, &plan_b, &ToolOutcome::TerminalFailure).unwrap().finalized);
+        assert!(settle(&store, &plan_b, &ToolOutcome::TerminalFailure { reason: None }).unwrap().finalized);
         let run_b = fetch_run(&store, b);
         assert_eq!((run_b.status, run_b.output_summary.as_str()), (RunStatus::Failed, "Google rejected the email send request."));
     }
@@ -359,7 +385,7 @@ mod tests {
         let outcome = ToolOutcome::RetryableFailure { reason: "Node.js isn't installed on this Mac.".into() };
         assert_eq!(outcome.user_code("gmail"), Some(("action_retryable", serde_json::json!({"reason": "Node.js isn't installed on this Mac."}))));
         assert_eq!(ToolOutcome::NoToken.user_code("gmail"), Some(("connector_not_connected", serde_json::json!({"connector": "gmail"}))));
-        assert_eq!(ToolOutcome::TerminalFailure.user_code("gmail"), None);
+        assert_eq!(ToolOutcome::TerminalFailure { reason: None }.user_code("gmail"), None);
     }
 
     #[test]
@@ -373,7 +399,7 @@ mod tests {
         assert_eq!(ToolOutcome::NoToken.user_message_in("gmail", ""), Some(keys::GMAIL_NOT_CONNECTED.to_string()));
         assert_eq!(ToolOutcome::NoToken.user_message_in("google-calendar", ""), Some(keys::CALENDAR_NOT_CONNECTED.to_string()));
         assert_ne!(ToolOutcome::NoToken.user_message_in("gmail", "fr-CA"), ToolOutcome::NoToken.user_message_in("gmail", ""));
-        assert_eq!(ToolOutcome::TerminalFailure.user_message_in("gmail", "es"), None);
+        assert_eq!(ToolOutcome::TerminalFailure { reason: None }.user_message_in("gmail", "es"), None);
     }
 
     #[test]
@@ -391,10 +417,37 @@ mod tests {
     #[test]
     fn outcome_json_shapes_match_the_header() {
         assert_eq!(serde_json::from_str::<ToolOutcome>(r#"{"kind":"success","result_json":"{}"}"#).unwrap(), ToolOutcome::Success { result_json: "{}".into() });
-        assert_eq!(serde_json::from_str::<ToolOutcome>(r#"{"kind":"terminal_failure"}"#).unwrap(), ToolOutcome::TerminalFailure);
+        assert_eq!(serde_json::from_str::<ToolOutcome>(r#"{"kind":"terminal_failure"}"#).unwrap(), ToolOutcome::TerminalFailure { reason: None });
+        assert_eq!(
+            serde_json::from_str::<ToolOutcome>(r#"{"kind":"terminal_failure","reason":"Gmail API returned 403"}"#).unwrap(),
+            ToolOutcome::TerminalFailure { reason: Some("Gmail API returned 403".into()) }
+        );
         assert_eq!(serde_json::from_str::<ToolOutcome>(r#"{"kind":"retryable_failure","reason":"r"}"#).unwrap(), ToolOutcome::RetryableFailure { reason: "r".into() });
         assert_eq!(serde_json::from_str::<ToolOutcome>(r#"{"kind":"no_token"}"#).unwrap(), ToolOutcome::NoToken);
         let json = serde_json::to_value(PlanResult::NotClaimable).unwrap();
         assert_eq!(json["status"], "not_claimable");
+    }
+
+    #[test]
+    fn a_rejected_send_keeps_googles_reason_in_the_run() {
+        let store = Store::open_in_memory().unwrap();
+        let run_id = seed_pending_run(&store, r#"{"kind":"send_email","to":"a@b.c","subject":"s","body":"b"}"#);
+        let PlanResult::Planned { plan } = super::plan(&store, run_id, "").unwrap() else { panic!("not planned") };
+        let outcome = ToolOutcome::TerminalFailure { reason: Some("Gmail API returned 403 (insufficientPermissions)".into()) };
+        assert!(settle(&store, &plan, &outcome).unwrap().finalized);
+        let run = fetch_run(&store, run_id);
+        assert_eq!(run.status, RunStatus::Failed);
+        assert_eq!(run.output_summary, "Google rejected the email send request. (Gmail API returned 403 (insufficientPermissions))");
+    }
+
+    #[test]
+    fn the_reason_is_one_short_line_and_none_leaves_the_summary_as_it_was() {
+        let s = "Google rejected the email send request.";
+        assert_eq!(failure_summary(s, None), s);
+        assert_eq!(failure_summary(s, Some("  \n ")), s);
+        assert_eq!(failure_summary(s, Some("fetch failed\n  at line 2.")), format!("{s} (fetch failed at line 2)"));
+        let long = "x".repeat(MAX_REASON_CHARS + 50);
+        let kept = failure_summary(s, Some(&long));
+        assert!(kept.ends_with("…)") && kept.chars().count() == s.chars().count() + 3 + MAX_REASON_CHARS + 1, "{kept}");
     }
 }

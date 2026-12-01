@@ -627,6 +627,13 @@ mod tests {
         chrono::Local.from_local_datetime(&local.date_naive().and_hms_opt(0, 0, 0).unwrap()).earliest().unwrap().timestamp_millis()
     }
 
+    /// Noon today, local time: a "same day" test run then and again up to an hour later never crosses midnight,
+    /// whenever CI runs it (a run at 23:39 UTC once turned "an hour later" into tomorrow). Noon is also clear of a
+    /// daylight-saving change, which moves the clock by an hour.
+    fn noon_today() -> i64 {
+        today_midnight(now_ms()) + 12 * 60 * MIN
+    }
+
     // ---- the relay: a local libsql file, as sync-engine's tests use --------------------------
 
     struct LocalRelay {
@@ -1072,7 +1079,7 @@ mod tests {
     fn a_second_run_the_same_day_does_not_run_the_brief_again() {
         let relay = LocalRelay::new();
         brief_settings(&relay);
-        let now = now_ms();
+        let now = noon_today();
         let peer = peer_store();
         record(&peer, "Standup", &[], today_midnight(now) - 12 * 60 * MIN, OTHER);
         relay.peer_round(&peer);
@@ -1644,7 +1651,7 @@ mod tests {
     fn a_failure_after_a_made_brief_still_sends_the_brief_and_returns_the_error() {
         let relay = LocalRelay::new();
         brief_settings(&relay);
-        let now = now_ms();
+        let now = noon_today();
         let peer = peer_store();
         record(&peer, "Standup", &[], today_midnight(now) - 12 * 60 * MIN, OTHER);
         relay.peer_round(&peer);

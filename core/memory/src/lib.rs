@@ -133,6 +133,14 @@ const SYNCED_RUN_MAX_FUTURE_MS: i64 = 5 * 60 * 1000;
 const SYNCED_RUN_MAX_SUMMARY_CHARS: usize = 20_000;
 const SYNCED_RUN_MAX_JSON_BYTES: usize = 200_000;
 pub const OUTBOX_ROW_TYPE_ITEMS: &str = "items";
+
+/// The correlated `EXISTS` body of "the outbox sends this row": an operation for the same device, number and
+/// row type that is not one the dispatcher handed back to the legacy scan
+/// (`legacy_owned:*`, acknowledged unsent while a peer was pre-cutover). Placeholders `{TYPE}`, `{SEQ}`
+/// and `{DEV}` are filled by the caller. A row with no operation (written before the outbox, or by a
+/// writer that does not enqueue) is the legacy scan's, so nothing is left without a sender.
+const OUTBOX_OWNED_SQL: &str = "SELECT 1 FROM sync_outbox o WHERE o.device_id = {DEV} AND o.local_seq = {SEQ} \
+     AND o.row_type = {TYPE} AND NOT (o.state = 'delivered' AND o.remote_receipt LIKE 'legacy_owned%')";
 pub const OUTBOX_CONNECTOR: &str = "kestrel_data_plane";
 
 /// Settings-sync field prefix for cross-device hidden-episode marks:
@@ -1919,6 +1927,18 @@ impl Store {
 
     /// Gives a claimed operation the next `local_seq`, so it lands above every puller's cursor (#600): an op
     /// that waited in the outbox would otherwise reach the relay below rows the legacy push already sent.
+    /// The `local_seq` the meeting row carries now (its newest version's number); `None` for no such
+    /// meeting or one never stamped.
+    pub fn meeting_row_local_seq(&self, id: i64) -> rusqlite::Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT local_seq FROM meeting WHERE id = ?1", params![id], |r| {
+                r.get::<_, Option<i64>>(0)
+            })
+            .optional()?
+            .flatten())
+    }
+
     pub fn restamp_outbox_operation(&self, operation_id: &str) -> rusqlite::Result<i64> {
         let tx = self.conn.unchecked_transaction()?;
         let seq = Self::next_local_seq_tx(&tx)?;
@@ -2875,6 +2895,12 @@ impl Store {
             "CREATE INDEX IF NOT EXISTS idx_items_device_seq ON items(device_id, local_seq) WHERE local_seq IS NOT NULL",
             [],
         )?;
+        // The capture dedupe (exists by app, ts and hash; the app's last hash) reads `items` since
+        // perf item 35 step 2: the index `idx_capture_item_app_ts` was for `capture_item`.
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_items_capture_app_ts ON items(app_bundle_id, ts_unix_ms, id) WHERE kind = 'capture'",
+            [],
+        )?;
         Ok(())
     }
 
@@ -3740,6 +3766,20 @@ impl Store {
         let embedding = self.embed_passage_ambient(&item.text);
         // The row and its `items` twin land together or not at all.
         let id = self.with_atomic(|| {
+            if self.capture_item_writes_stopped() {
+                return self.insert_capture_items_only(
+                    device_id,
+                    item.source.as_deref(),
+                    item.ts_unix_ms,
+                    &item.window_title,
+                    &item.text,
+                    item.hash,
+                    &item.app_bundle_id,
+                    item.url.as_deref(),
+                    local_seq,
+                    embedding.as_deref(),
+                );
+            }
             self.conn.execute(
                 "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -4115,8 +4155,32 @@ impl Store {
             "UPDATE sync_push_cursor SET last_pushed_seq = 0 WHERE id = 1",
             [],
         )?;
+        // The legacy scan is how history goes up to a new database, and the outbox cannot resend a row
+        // it already delivered (the payload is emptied): rows up to here are the scan's again.
+        tx.execute(
+            "INSERT INTO kv_meta (key, value) \
+             VALUES ('outbox_owned_floor_seq', CAST((SELECT next_seq - 1 FROM sync_local_seq_counter WHERE id = 1) AS TEXT)) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [],
+        )?;
         tx.execute("UPDATE synced_skin_peer SET repush = 1", [])?;
         tx.commit()
+    }
+
+    /// Meeting and transcript rows numbered at or below this are the legacy scan's even when the
+    /// outbox carries an operation for them: set by [`Self::reset_sync_push_cursor`] (a fresh sync
+    /// database needs the whole history), 0 until then.
+    pub fn outbox_owned_floor(&self) -> rusqlite::Result<i64> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM kv_meta WHERE key = 'outbox_owned_floor_seq'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0))
     }
 
     /// Every row `device_id` originated with `local_seq > since_local_seq`, across all
@@ -4130,9 +4194,11 @@ impl Store {
         let mut rows = Vec::new();
 
         let mut stmt = self.conn.prepare(
-            "SELECT local_seq, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source \
-             FROM capture_item WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 \
-               AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id)",
+            // The old wire format (`capture_item` rows for a peer that has not cut over), built from
+            // the capture's `items` row: `title` is the window title, `body_text` the text. A capture
+            // held only in `capture_item` (the quarantined ones) has no `items` row and is not sent.
+            "SELECT local_seq, ts_unix_ms, COALESCE(app_bundle_id, ''), COALESCE(title, ''), url, body_text, COALESCE(hash, 0), source \
+             FROM items WHERE kind = 'capture' AND device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2",
         )?;
         let capture_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::CaptureItem {
@@ -4236,16 +4302,44 @@ impl Store {
         device_id: &str,
         since_local_seq: i64,
     ) -> rusqlite::Result<Vec<SyncableRow>> {
+        self.unpushed_meeting_rows_filtered(device_id, since_local_seq, false)
+    }
+
+    /// [`Self::unpushed_meeting_rows`] without the meetings the outbox sends (see
+    /// [`OUTBOX_OWNED_SQL`]): the legacy scan's share once the outbox is the only sender of
+    /// `meeting` rows (docs/adr/0001, "Retiring the legacy twin").
+    pub fn unpushed_meeting_rows_unowned(
+        &self,
+        device_id: &str,
+        since_local_seq: i64,
+    ) -> rusqlite::Result<Vec<SyncableRow>> {
+        self.unpushed_meeting_rows_filtered(device_id, since_local_seq, true)
+    }
+
+    fn unpushed_meeting_rows_filtered(
+        &self,
+        device_id: &str,
+        since_local_seq: i64,
+        skip_outbox_owned: bool,
+    ) -> rusqlite::Result<Vec<SyncableRow>> {
         let mut rows = Vec::new();
-        let mut stmt = self.conn.prepare(
+        let floor = self.outbox_owned_floor()?;
+        let owned = if skip_outbox_owned {
+            format!(" AND (meeting.local_seq <= ?3 OR NOT EXISTS ({}))", OUTBOX_OWNED_SQL.replace("{TYPE}", "'meeting'").replace("{SEQ}", "meeting.local_seq").replace("{DEV}", "meeting.device_id"))
+        } else {
+            String::new()
+        };
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
              summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms \
-             FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled')",
-        )?;
+             FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled'){}{}",
+            owned,
+            if skip_outbox_owned { "" } else { " AND ?3 = ?3" }
+        ))?;
         // As the push paths: an unreadable epoch never fails a round, the row just goes without it.
         let epoch = self.sync_entity_epoch().ok();
-        let meeting_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
+        let meeting_rows = stmt.query_map(params![device_id, since_local_seq, floor], |row| {
             let attendees_json: String = row.get(5)?;
             let trigger_str: String = row.get(6)?;
             let status_str: String = row.get(7)?;
@@ -4302,7 +4396,27 @@ impl Store {
         device_id: &str,
         since_local_seq: i64,
     ) -> rusqlite::Result<Vec<SyncableRow>> {
+        self.unpushed_item_rows_filtered(device_id, since_local_seq, false)
+    }
+
+    /// [`Self::unpushed_item_rows`] without the transcript lines the outbox sends (see
+    /// [`OUTBOX_OWNED_SQL`]). Captures and calendar events stay: no outbox op carries them.
+    pub fn unpushed_item_rows_unowned(
+        &self,
+        device_id: &str,
+        since_local_seq: i64,
+    ) -> rusqlite::Result<Vec<SyncableRow>> {
+        self.unpushed_item_rows_filtered(device_id, since_local_seq, true)
+    }
+
+    fn unpushed_item_rows_filtered(
+        &self,
+        device_id: &str,
+        since_local_seq: i64,
+        skip_outbox_owned: bool,
+    ) -> rusqlite::Result<Vec<SyncableRow>> {
         let mut rows = Vec::new();
+        let floor = self.outbox_owned_floor()?;
 
         let mut stmt = self.conn.prepare(
             "SELECT local_seq, kind, source, ts_unix_ms, actors, title, body_text, refs, flags, hash, external_id, app_bundle_id, url \
@@ -4333,14 +4447,19 @@ impl Store {
             rows.push(r?);
         }
 
-        let mut stmt = self.conn.prepare(
+        let owned = if skip_outbox_owned {
+            format!(" AND (items.local_seq <= ?3 OR NOT EXISTS ({}))", OUTBOX_OWNED_SQL.replace("{TYPE}", "'items'").replace("{SEQ}", "items.local_seq").replace("{DEV}", "items.device_id"))
+        } else {
+            " AND ?3 = ?3".to_string()
+        };
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT items.local_seq, items.thread_id, items.source, items.ts_unix_ms, items.actors, items.title, items.body_text, \
              items.refs, items.flags, items.hash, items.external_id, items.app_bundle_id, items.url, meeting.local_seq \
              FROM items JOIN meeting ON meeting.id = items.thread_id \
              WHERE items.device_id = ?1 AND items.local_seq IS NOT NULL AND items.local_seq > ?2 \
-             AND items.kind = 'transcript' AND meeting.status IN ('completed', 'cancelled')",
-        )?;
-        let thread_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
+             AND items.kind = 'transcript' AND meeting.status IN ('completed', 'cancelled'){owned}"
+        ))?;
+        let thread_rows = stmt.query_map(params![device_id, since_local_seq, floor], |row| {
             Ok(SyncableRow::Item {
                 local_seq: row.get(0)?,
                 source_meeting_id: row.get(1)?,
@@ -4445,7 +4564,7 @@ impl Store {
     /// (same `hash` as that app's most recent item) — FR-CAP-6 dedupe at the storage
     /// boundary. Returns the new row id, or `None` if it was deduped away.
     pub fn insert_capture_item(&self, item: &NewCaptureItem) -> rusqlite::Result<Option<i64>> {
-        if self.last_capture_hash(&item.app_bundle_id)? == Some(item.hash) {
+        if self.last_capture_hash(&item.device_id, &item.app_bundle_id)? == Some(item.hash) {
             return Ok(None);
         }
         self.insert_capture_row(item).map(Some)
@@ -4500,67 +4619,72 @@ impl Store {
     /// The record is skipped when it repeats the app's most recent item (FR-CAP-6) or is
     /// already stored exactly (a replayed file).
     fn capture_record_is_duplicate(&self, first: &NewCaptureItem) -> rusqlite::Result<bool> {
-        Ok(self.last_capture_hash_at_or_before(&first.app_bundle_id, first.ts_unix_ms)? == Some(first.hash)
-            || self.capture_record_exists(&first.app_bundle_id, first.hash, first.ts_unix_ms)?)
+        Ok(self.last_capture_hash_at_or_before(&first.device_id, &first.app_bundle_id, first.ts_unix_ms)? == Some(first.hash)
+            || self.capture_record_exists(&first.device_id, &first.app_bundle_id, first.hash, first.ts_unix_ms)?)
     }
 
-    /// Whether a row with this app, hash AND timestamp is stored: "this exact record is
-    /// already here", unlike [`capture_hash_exists`](Self::capture_hash_exists), which would
-    /// also drop legitimately repeated text. Uses `idx_capture_item_app_ts` (app, ts), so
-    /// it reads only the rows at one timestamp for the app.
+    /// Whether a row of `device_id` with this app, hash AND timestamp is stored: "this exact
+    /// record is already here", unlike [`capture_hash_exists`](Self::capture_hash_exists), which
+    /// would also drop legitimately repeated text. Reads `items` (kind `capture`) through
+    /// `idx_items_capture_app_ts` (app, ts), so it reads only the rows at one timestamp for the
+    /// app. A capture with no `items` twin (the quarantined ones) is not in `items`, so it never
+    /// counts. Only this device's own rows count: a peer's capture of the same screen is not a
+    /// duplicate of what this device saw.
     pub fn capture_record_exists(
         &self,
+        device_id: &str,
         app_bundle_id: &str,
         hash: i64,
         ts_unix_ms: i64,
     ) -> rusqlite::Result<bool> {
         self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM capture_item \
-             WHERE app_bundle_id = ?1 AND ts_unix_ms = ?2 AND hash = ?3 \
-               AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id))",
-            params![app_bundle_id, ts_unix_ms, hash],
+            "SELECT EXISTS(SELECT 1 FROM items INDEXED BY idx_items_capture_app_ts \
+             WHERE kind = 'capture' AND app_bundle_id = ?1 AND ts_unix_ms = ?2 AND hash = ?3 AND device_id = ?4)",
+            params![app_bundle_id, ts_unix_ms, hash, device_id],
             |row| row.get(0),
         )
     }
 
-    /// Whether any item from `app_bundle_id` has this hash, so a repeat import is skipped.
+    /// Whether any capture from `app_bundle_id` has this hash, so a repeat import is skipped. Any
+    /// device's row counts (an imported file is the same file wherever it was imported).
     pub fn capture_hash_exists(&self, app_bundle_id: &str, hash: i64) -> rusqlite::Result<bool> {
         self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM capture_item WHERE app_bundle_id = ?1 AND hash = ?2 \
-               AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id))",
+            "SELECT EXISTS(SELECT 1 FROM items INDEXED BY idx_items_capture_app_ts WHERE kind = 'capture' AND app_bundle_id = ?1 AND hash = ?2)",
             params![app_bundle_id, hash],
             |row| row.get(0),
         )
     }
 
-    /// The `hash` of the app's most recent capture item — what FR-CAP-6's consecutive
-    /// dedupe compares against.
-    /// The `hash` of the app's most recent item at or before `ts_unix_ms`. A record is
-    /// compared with what preceded it, not with the app's newest row, so a replayed file makes
-    /// the same consecutive-dedupe decisions as the first pass. For live capture (newest
+    /// The `hash` of the app's most recent capture of `device_id` at or before `ts_unix_ms`. A
+    /// record is compared with what preceded it, not with the app's newest row, so a replayed file
+    /// makes the same consecutive-dedupe decisions as the first pass. For live capture (newest
     /// timestamp) this is the same row as `last_capture_hash`.
-    fn last_capture_hash_at_or_before(&self, app_bundle_id: &str, ts_unix_ms: i64) -> rusqlite::Result<Option<i64>> {
-        self.conn
+    fn last_capture_hash_at_or_before(&self, device_id: &str, app_bundle_id: &str, ts_unix_ms: i64) -> rusqlite::Result<Option<i64>> {
+        Ok(self
+            .conn
             .query_row(
-                "SELECT hash FROM capture_item WHERE app_bundle_id = ?1 AND ts_unix_ms <= ?2 \
-                 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id) \
-                 ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
-                params![app_bundle_id, ts_unix_ms],
-                |row| row.get(0),
+                "SELECT hash FROM items INDEXED BY idx_items_capture_app_ts WHERE kind = 'capture' AND app_bundle_id = ?1 AND ts_unix_ms <= ?2 \
+                 AND device_id = ?3 ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
+                params![app_bundle_id, ts_unix_ms, device_id],
+                |row| row.get::<_, Option<i64>>(0),
             )
-            .optional()
+            .optional()?
+            .flatten())
     }
 
-    fn last_capture_hash(&self, app_bundle_id: &str) -> rusqlite::Result<Option<i64>> {
-        self.conn
+    /// The `hash` of the app's most recent capture of `device_id`: what FR-CAP-6's consecutive
+    /// dedupe compares against.
+    fn last_capture_hash(&self, device_id: &str, app_bundle_id: &str) -> rusqlite::Result<Option<i64>> {
+        Ok(self
+            .conn
             .query_row(
-                "SELECT hash FROM capture_item WHERE app_bundle_id = ?1 \
-                 AND NOT EXISTS (SELECT 1 FROM capture_item_quarantine q WHERE q.capture_item_id = capture_item.id) \
+                "SELECT hash FROM items INDEXED BY idx_items_capture_app_ts WHERE kind = 'capture' AND app_bundle_id = ?1 AND device_id = ?2 \
                  ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
-                params![app_bundle_id],
-                |row| row.get(0),
+                params![app_bundle_id, device_id],
+                |row| row.get::<_, Option<i64>>(0),
             )
-            .optional()
+            .optional()?
+            .flatten())
     }
 
     /// One capture row (plus its `items` mirror and that mirror's vector), no dedupe check. The
@@ -4572,6 +4696,67 @@ impl Store {
         let id = self.with_write_tx(|| self.insert_capture_row_in_tx(item, embedding.as_deref()))?;
         self.after_ambient_inserts();
         Ok(id)
+    }
+
+    /// Whether new captures are stored in `items` only (perf item 35, step 3). Off until
+    /// [`Store::stop_capture_item_writes`] records the gate; every error answers `false`, which keeps
+    /// writing both tables.
+    pub fn capture_item_writes_stopped(&self) -> bool {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM kv_meta WHERE key = 'capture_item_writes_stopped'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
+    /// Records the gate: from now on a new capture (own, or a peer's legacy `capture_item` row) gets an
+    /// `items` row and no `capture_item` row. Called by the sync round once every other device has
+    /// announced `items_capability` (`sync-engine`, `push_content`); meant to be sticky, because the
+    /// legacy push is built from `items` and an old peer is served either way. The value is when it
+    /// was first set. Rows already in `capture_item` stay.
+    pub fn stop_capture_item_writes(&self) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO kv_meta (key, value) VALUES ('capture_item_writes_stopped', ?1) \
+             ON CONFLICT(key) DO NOTHING",
+            params![now_unix_ms().to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// The `items` row of a capture that has no `capture_item` row (the gate holds): no source link.
+    /// Returns the `items.id`, which is the id such a capture is addressed by (`i:<id>`).
+    #[allow(clippy::too_many_arguments)]
+    fn insert_capture_items_only(
+        &self,
+        device_id: &str,
+        source: Option<&str>,
+        ts_unix_ms: i64,
+        title: &str,
+        body_text: &str,
+        hash: i64,
+        app_bundle_id: &str,
+        url: Option<&str>,
+        local_seq: i64,
+        embedding: Option<&[f32]>,
+    ) -> rusqlite::Result<i64> {
+        self.conn.execute(
+            "INSERT INTO items (device_id, kind, source, thread_id, ts_unix_ms, actors, title, body_text, hash, source_table, source_id, app_bundle_id, url, local_seq) \
+             VALUES (?1, 'capture', ?2, NULL, ?3, NULL, ?4, ?5, ?6, NULL, NULL, ?7, ?8, ?9)",
+            params![device_id, source, ts_unix_ms, title, body_text, hash, app_bundle_id, url, local_seq],
+        )?;
+        let items_id = self.conn.last_insert_rowid();
+        if let Some(embedding) = embedding {
+            let _ = self.conn.execute(
+                "INSERT INTO items_vec(rowid, embedding) VALUES (?1, ?2)",
+                params![items_id, embedding_to_blob(embedding)],
+            );
+        }
+        Ok(items_id)
     }
 
     /// The body of [`insert_capture_row`](Self::insert_capture_row): the caller holds the write
@@ -4586,6 +4771,21 @@ impl Store {
         // the error is not left with half a capture).
         self.with_atomic(|| {
             let local_seq = self.next_local_seq()?;
+
+            if self.capture_item_writes_stopped() {
+                return self.insert_capture_items_only(
+                    &item.device_id,
+                    Some(item.source.as_str()),
+                    item.ts_unix_ms,
+                    &item.window_title,
+                    &item.text,
+                    item.hash,
+                    &item.app_bundle_id,
+                    item.url.as_deref(),
+                    local_seq,
+                    embedding,
+                );
+            }
 
             self.conn.execute(
                 "INSERT INTO capture_item (device_id, ts_unix_ms, app_bundle_id, window_title, url, text, hash, source, local_seq) \
@@ -7530,7 +7730,10 @@ impl Store {
                 // Read under the lock this once; the next batch reads outside it again.
                 kept = None;
             }
-            total += capture_n;
+            // The count is the captures (`items`) removed. The `capture_item` copy is cleared too
+            // while the table exists (a quarantined row has no twin and is reached only here), but
+            // it is not what is counted.
+            total += items_n;
             if items_n < batch && capture_n < batch {
                 return Ok(total);
             }
@@ -8480,7 +8683,7 @@ impl Store {
     /// of text they hold (Settings → Free up space). Same condition as `apply_retention`.
     pub fn captures_older_than(&self, cutoff_unix_ms: i64) -> rusqlite::Result<(i64, i64)> {
         self.conn.query_row(
-            &format!("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM capture_item WHERE {EXPIRED_CAPTURE_ITEMS}"),
+            &format!("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(body_text AS BLOB))), 0) FROM items WHERE kind = 'capture' AND {EXPIRED_CAPTURE_ITEMS}"),
             params![cutoff_unix_ms],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -8735,8 +8938,8 @@ impl Store {
         let preds = self.client_kept_material()?.predicates();
         Ok(RetentionCounts {
             capture_items: count(
-                "capture_item",
-                &preds.capture_item,
+                "items",
+                &format!("kind = 'capture' AND {}", preds.items),
                 policy.capture_item_days,
             )?,
             meetings: count("meeting", &preds.meetings, policy.meeting_days)?,
@@ -8825,7 +9028,7 @@ impl Store {
 
     pub fn count(&self) -> rusqlite::Result<i64> {
         self.conn
-            .query_row("SELECT COUNT(*) FROM capture_item", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM items WHERE kind = 'capture'", [], |row| row.get(0))
     }
 
     pub fn count_usage_log_rows(&self) -> rusqlite::Result<i64> {
@@ -9191,7 +9394,7 @@ impl Store {
             return Ok(());
         }
         let has_rows: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM capture_item) OR EXISTS (SELECT 1 FROM items) OR EXISTS (SELECT 1 FROM episodes)",
+            "SELECT EXISTS (SELECT 1 FROM items) OR EXISTS (SELECT 1 FROM episodes)",
             [],
             |r| r.get(0),
         )?;
@@ -13643,8 +13846,8 @@ mod tests {
         }
         assert_eq!(store.insert_capture_record(&a).unwrap(), None, "a replayed older record is not duplicated");
         assert_eq!(store.recent(10).unwrap().len(), 3);
-        assert!(store.capture_record_exists("com.app.rec", 1, 1_000).unwrap());
-        assert!(!store.capture_record_exists("com.app.rec", 1, 1_001).unwrap());
+        assert!(store.capture_record_exists("device-a", "com.app.rec", 1, 1_000).unwrap());
+        assert!(!store.capture_record_exists("device-a", "com.app.rec", 1, 1_001).unwrap());
     }
 
     #[test]
@@ -13664,8 +13867,8 @@ mod tests {
     fn capture_record_queries_use_the_app_ts_index() {
         let store = Store::open_in_memory().unwrap();
         for sql in [
-            "SELECT EXISTS(SELECT 1 FROM capture_item WHERE app_bundle_id = ?1 AND ts_unix_ms = ?2 AND hash = ?3)",
-            "SELECT hash FROM capture_item WHERE app_bundle_id = ?1 AND ts_unix_ms <= ?2 ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
+            "SELECT EXISTS(SELECT 1 FROM items INDEXED BY idx_items_capture_app_ts WHERE kind = 'capture' AND app_bundle_id = ?1 AND ts_unix_ms = ?2 AND hash = ?3 AND device_id = ?4)",
+            "SELECT hash FROM items INDEXED BY idx_items_capture_app_ts WHERE kind = 'capture' AND app_bundle_id = ?1 AND ts_unix_ms <= ?2 AND device_id = ?3 ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
         ] {
             let mut stmt = store.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
             let n = stmt.parameter_count();
@@ -13675,8 +13878,8 @@ mod tests {
                 .map(Result::unwrap)
                 .collect::<Vec<_>>()
                 .join("\n");
-            assert!(plan.contains("idx_capture_item_app_ts"), "{sql}: {plan}");
-            assert!(!plan.contains("TEMP B-TREE") && !plan.contains("SCAN capture_item"), "{sql}: {plan}");
+            assert!(plan.contains("idx_items_capture_app_ts"), "{sql}: {plan}");
+            assert!(!plan.contains("TEMP B-TREE") && !plan.contains("SCAN items"), "{sql}: {plan}");
         }
     }
 
@@ -16141,17 +16344,17 @@ mod tests {
         let mut stmt = store
             .conn
             .prepare(
-                "EXPLAIN QUERY PLAN SELECT hash FROM capture_item WHERE app_bundle_id = ?1 \
+                "EXPLAIN QUERY PLAN SELECT hash FROM items INDEXED BY idx_items_capture_app_ts WHERE kind = 'capture' AND app_bundle_id = ?1 AND device_id = ?2 \
                  ORDER BY ts_unix_ms DESC, id DESC LIMIT 1",
             )
             .unwrap();
         let plan = stmt
-            .query_map(params!["com.a"], |r| r.get::<_, String>(3))
+            .query_map(params!["com.a", "dev"], |r| r.get::<_, String>(3))
             .unwrap()
             .map(Result::unwrap)
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(plan.contains("idx_capture_item_app_ts"), "{plan}");
+        assert!(plan.contains("idx_items_capture_app_ts"), "{plan}");
         assert!(!plan.contains("TEMP B-TREE"), "{plan}");
     }
 

@@ -95,7 +95,8 @@ impl Real {
                 Err(e) => {
                     // The one step that reaches Google, so its failure is the terminal one.
                     tracing::warn!(tool = %plan.tool, error = %e, "the connector call failed");
-                    ToolOutcome::TerminalFailure
+                    // The connector's own words (Google's status and error code), kept after the run's summary.
+                    ToolOutcome::TerminalFailure { reason: Some(e.to_string()) }
                 }
             },
             Ok(_) => retry(tr("The {label} connector doesn't offer {tool}.", &[("label", label), ("tool", &plan.tool)])),
@@ -408,9 +409,18 @@ mod tests {
         assert_eq!(run_state(&store, retry).0, RunStatus::PendingApproval);
 
         let (_, refused) = pending(&store, &payload_json(&focus_event()), false, true);
-        let done = execute(&store, refused, None, "", &Fake::answering(ToolOutcome::TerminalFailure)).unwrap();
+        let done = execute(&store, refused, None, "", &Fake::answering(ToolOutcome::TerminalFailure { reason: None })).unwrap();
         assert_eq!(done, Executed::Done { finalized: true, message: None });
         assert_eq!(run_state(&store, refused), (RunStatus::Failed, "Google rejected the calendar event request.".to_string()));
+
+        // Google's own reason stays with the run, so the failure says why.
+        let (_, said_why) = pending(&store, &payload_json(&focus_event()), false, true);
+        let fake = Fake::answering(ToolOutcome::TerminalFailure { reason: Some("Calendar API returned 403 (insufficientPermissions)".into()) });
+        execute(&store, said_why, None, "", &fake).unwrap();
+        assert_eq!(
+            run_state(&store, said_why),
+            (RunStatus::Failed, "Google rejected the calendar event request. (Calendar API returned 403 (insufficientPermissions))".to_string())
+        );
     }
 
     #[test]
