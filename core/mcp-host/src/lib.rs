@@ -21,6 +21,11 @@
 //! a token expired mid-session, the caller must `disconnect()` and
 //! `connect()` again with a fresh token — retrying `call_tool` alone on
 //! the same connector id will keep using the stale token.
+//!
+//! A connector that advertises the `whimbrel/perCallToken` experimental capability (see
+//! `has_capability`) instead takes a token with each call, in the request's `_meta`
+//! (`call_tool_timeout_with_meta`), so one child can serve several accounts. The meta is
+//! sent on the child's stdin only, never on its command line, and nothing here logs it.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -28,7 +33,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use rmcp::model::CallToolRequestParams;
+use rmcp::model::{CallToolRequestParams, RequestMetaObject};
 use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::TokioChildProcess;
 use rmcp::ServiceExt;
@@ -110,8 +115,12 @@ async fn call_on_peer(
     peer: &rmcp::service::Peer<RoleClient>,
     tool_name: &str,
     arguments: serde_json::Map<String, serde_json::Value>,
+    meta: Option<RequestMetaObject>,
 ) -> Result<String, McpHostError> {
-    let params = CallToolRequestParams::new(tool_name.to_string()).with_arguments(arguments);
+    let mut params = CallToolRequestParams::new(tool_name.to_string()).with_arguments(arguments);
+    if let Some(meta) = meta {
+        params.meta = Some(meta);
+    }
     let result = peer
         .call_tool(params)
         .await
@@ -216,7 +225,7 @@ impl McpHost {
             service.peer().clone()
         };
 
-        runtime().block_on(call_on_peer(&peer, tool_name, arguments))
+        runtime().block_on(call_on_peer(&peer, tool_name, arguments, None))
     }
 
     /// Like `connect` then `list_tools`, but bounded: the spawn, the handshake and the tool list
@@ -278,10 +287,50 @@ impl McpHost {
             service.peer().clone()
         };
         runtime().block_on(async {
-            tokio::time::timeout(timeout, call_on_peer(&peer, tool_name, arguments))
+            tokio::time::timeout(timeout, call_on_peer(&peer, tool_name, arguments, None))
                 .await
                 .map_err(|_| McpHostError::TimedOut(format!("{tool_name} did not answer in time")))?
         })
+    }
+
+    /// `call_tool_timeout` with request `_meta` (a JSON object), for a connector that takes its
+    /// credential per call. Several calls may be in flight on one connector at once: requests are
+    /// matched to answers by id.
+    pub fn call_tool_timeout_with_meta(
+        &self,
+        id: ConnectorId,
+        tool_name: &str,
+        arguments_json: &str,
+        meta: serde_json::Map<String, serde_json::Value>,
+        timeout: Duration,
+    ) -> Result<String, McpHostError> {
+        let arguments: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(arguments_json)
+                .map_err(|e| McpHostError::MalformedArguments(e.to_string()))?;
+        // The meta carries a credential: a failure to read it never quotes it.
+        let meta: RequestMetaObject = serde_json::from_value(serde_json::Value::Object(meta))
+            .map_err(|_| McpHostError::MalformedArguments("request meta is not an object".to_string()))?;
+        let peer = {
+            let connectors = self.connectors.lock().unwrap();
+            let service = connectors.get(&id).ok_or(McpHostError::UnknownConnector)?;
+            service.peer().clone()
+        };
+        runtime().block_on(async {
+            tokio::time::timeout(timeout, call_on_peer(&peer, tool_name, arguments, Some(meta)))
+                .await
+                .map_err(|_| McpHostError::TimedOut(format!("{tool_name} did not answer in time")))?
+        })
+    }
+
+    /// Whether the connector at `id` advertised `name` among its experimental capabilities when it
+    /// started (false for an unknown id).
+    pub fn has_capability(&self, id: ConnectorId, name: &str) -> bool {
+        let connectors = self.connectors.lock().unwrap();
+        connectors
+            .get(&id)
+            .and_then(|service| service.peer().peer_info())
+            .and_then(|info| info.capabilities.experimental.as_ref().map(|e| e.contains_key(name)))
+            .unwrap_or(false)
     }
 
     /// Drops the connector at `id` without waiting for it to say goodbye; dropping the service

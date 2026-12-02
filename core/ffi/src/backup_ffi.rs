@@ -30,6 +30,7 @@ fn error_json(e: &BackupError) -> String {
         BackupError::Io(_) | BackupError::Db(_) => "io",
         BackupError::Cancelled => "cancelled",
         BackupError::Invalid(_) => "invalid",
+        BackupError::Server(e) => e.user_code(),
     };
     json!({ "ok": false, "code": code, "message": e.to_string() }).to_string()
 }

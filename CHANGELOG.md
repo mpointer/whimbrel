@@ -4,6 +4,22 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.90] - 2026-12-02
+
+### Mac and Windows
+- A long meeting with a percent sign or an ampersand is no longer mistaken for an excluded client's meeting, so hosted models can summarize it again.
+- A local summary that runs out of room is no longer treated as finished, and long meetings are split smaller for Ollama.
+
+### Mac
+- You can select and copy transcript text again, across several lines, and Copy transcript now shows "Copied" when you click it.
+- When a summary fails, Whimbrel says if a model was skipped or ran out of room.
+
+### Windows
+- Calendar and Gmail syncing now uses one background process for Calendar and one for Gmail, shared by all your Google accounts. Before, there was one per account and service (not one in total, as the 0.9.87 notes said), so three accounts ran five, and each hourly sign-in renewal started more for a few minutes. That is about 200 MB less memory with three accounts.
+
+### Phones
+- Android: Download in the update banner opens the new version in your browser, and Android's installer takes it from there. Whimbrel no longer installs updates itself, which Google Play Protect had flagged as harmful.
+
 ## [0.9.89] - 2026-12-01
 
 ### Mac and Windows

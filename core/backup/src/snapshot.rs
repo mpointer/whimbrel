@@ -18,8 +18,11 @@ use crate::tables::{kept_tables, select_sql, TableSpec};
 pub(crate) const CHUNK_MAGIC: &[u8; 4] = b"WBC\x01";
 /// An edge only closes a chunk that has at least this much (keeps tiny tables in one chunk).
 const MIN_CHUNK_RAW: usize = 256 * 1024;
-/// A chunk that gets this big is cut whether or not an edge came (hard cap).
-const MAX_CHUNK_RAW: usize = 128 * 1024 * 1024;
+/// A chunk that gets this big is cut whether or not an edge came (hard cap). The hosted server takes
+/// 16 MiB per sealed object (spec 19.2 item 4), and zstd can grow incompressible data a little, so the raw
+/// chunk stops at 15 MiB. One row larger than the rest of the room still makes a bigger chunk; the sealed
+/// size is checked before upload.
+pub(crate) const MAX_CHUNK_RAW: usize = 15 * 1024 * 1024;
 /// About this many chunks per large table (spec section 17.2).
 const TARGET_CHUNKS_PER_TABLE: u64 = 16;
 const EDGE_MIX: u64 = 11_400_714_819_323_198_485;

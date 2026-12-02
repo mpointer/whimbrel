@@ -45,7 +45,7 @@ object UpdateCheck {
     }
 
     /**
-     * Only an https download from this repository's GitHub releases is fetched and installed. The list comes from
+     * Only an https download from this repository's GitHub releases is opened in the browser. The list comes from
      * GitHub's API, so this guards against a malformed answer, not an attacker: Android's installer separately
      * refuses an APK not signed with the installed app's key.
      */

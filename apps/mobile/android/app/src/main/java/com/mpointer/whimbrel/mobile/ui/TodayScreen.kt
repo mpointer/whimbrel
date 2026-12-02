@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mpointer.whimbrel.mobile.R
-import com.mpointer.whimbrel.mobile.update.InstallState
 import androidx.compose.ui.semantics.Role
 import com.mpointer.whimbrel.mobile.design.WButton
 import com.mpointer.whimbrel.mobile.design.WButtonKind
@@ -132,10 +131,6 @@ fun TodayScreen(
     startWithPrep: Boolean = false,
     update: com.mpointer.whimbrel.mobile.update.AvailableUpdate? = null,
     onDismissUpdate: () -> Unit = {},
-    /** The in-app install of [update]: where it stands, and the banner's Install and Allow. */
-    installState: com.mpointer.whimbrel.mobile.update.InstallState = com.mpointer.whimbrel.mobile.update.InstallState.Idle,
-    onInstallUpdate: () -> Unit = {},
-    onAllowInstall: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope() // Main: the models are main-thread only
@@ -199,29 +194,16 @@ fun TodayScreen(
                     if (update != null) {
                         WCard(tint = LocalThemePalette.current.highlight) {
                             Text(stringResource(R.string.update_available, update.version), style = WTokens.TypeScale.subtitle.style())
-                            val browser = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(update.apkUrl))) }; Unit }
-                            when (val st = installState) {
-                                is InstallState.Downloading -> Muted(
-                                    st.fraction?.let { stringResource(R.string.update_downloading_percent, (it * 100).toInt()) } ?: stringResource(R.string.update_downloading),
-                                )
-                                InstallState.NeedsPermission -> Muted(stringResource(R.string.update_needs_permission))
-                                InstallState.Ready -> Muted(stringResource(R.string.update_ready))
-                                InstallState.Failed -> Muted(stringResource(R.string.update_failed))
-                                InstallState.Idle -> Muted(stringResource(R.string.update_available_detail))
-                            }
-                            if (installState !is InstallState.Downloading) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(WTokens.Space.sm)) {
-                                    when (installState) {
-                                        InstallState.NeedsPermission -> WButton(stringResource(R.string.update_allow), onAllowInstall, kind = WButtonKind.Quiet)
-                                        InstallState.Failed -> WButton(stringResource(R.string.update_try_again), onInstallUpdate, kind = WButtonKind.Quiet)
-                                        else -> WButton(stringResource(R.string.update_install), onInstallUpdate, kind = WButtonKind.Quiet)
+                            Muted(stringResource(R.string.update_available_detail))
+                            Row(horizontalArrangement = Arrangement.spacedBy(WTokens.Space.sm)) {
+                                // The browser downloads the APK and Android's own installer takes it from there. Whimbrel
+                                // never installs packages itself (no REQUEST_INSTALL_PACKAGES): Play Protect flagged that.
+                                WButton(stringResource(R.string.update_download), {
+                                    if (com.mpointer.whimbrel.mobile.update.UpdateCheck.isAllowedApkUrl(update.apkUrl)) {
+                                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(update.apkUrl))) }
                                     }
-                                    if (installState == InstallState.NeedsPermission || installState == InstallState.Failed) {
-                                        WButton(stringResource(R.string.update_browser), browser, kind = WButtonKind.Quiet)
-                                    } else {
-                                        WButton(stringResource(R.string.update_not_now), onDismissUpdate, kind = WButtonKind.Quiet)
-                                    }
-                                }
+                                }, kind = WButtonKind.Quiet)
+                                WButton(stringResource(R.string.update_not_now), onDismissUpdate, kind = WButtonKind.Quiet)
                             }
                         }
                     }

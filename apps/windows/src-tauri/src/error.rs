@@ -84,6 +84,9 @@ impl From<llm::ProviderFailureKind> for ProviderFailureReason {
             K::CreditExhausted => Self::credit_exhausted(),
             K::Other { provider, status } => Self::Other { provider: provider.as_str().into(), status },
             K::ModelUnavailable { provider, model } => Self::ModelUnavailable { provider: provider.as_str().into(), model },
+            // The Ollama "didn't finish" line already says what to do.
+            K::OllamaCutOff { .. } => Self::Other { provider: "ollama".into(), status: None },
+            K::GoogleDataWithheld { provider } => Self::Other { provider: provider.as_str().into(), status: None },
             K::ExcludedClient => Self::ExcludedClient,
             K::ExclusionUnreadable => Self::ExclusionUnreadable,
         }

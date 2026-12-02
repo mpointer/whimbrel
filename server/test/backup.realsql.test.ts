@@ -10,6 +10,7 @@ import {
   handleBackupManifestGet,
   handleBackupManifestPut,
   handleBackupMissing,
+  handleBackupRemoveAll,
   handleBackupSnapshots,
   handleBackupStatus,
   handleBackupVerify,
@@ -1569,4 +1570,247 @@ it("commit_refuses_when_live_plus_retired_bytes_pass_twice_the_cap", async () =>
   await w.db.execute("INSERT INTO backup_snapshot (id, account_id, series_id, kind, created_at_unix_ms, retired_at_unix_ms, bytes, chunk_count, chunk_ids) VALUES ('old', ?, 's', 'daily', 1, 2, 1500, 0, '')", [w.accountId]);
   const c = await handleBackupCommit(bearerJson("/c", token, { chunkIds: [chunkId(1)] }), w.env, w.db, w.now, limits);
   expect([c.status, ((await c.json()) as Record<string, unknown>).error]).toEqual([403, "backup_cap_reached"]);
+});
+
+// ---------------------------------------------------------------------------------------------
+// "Remove from backups too", the status device fields, and the key-replaced email (phase 3, PR b)
+
+const removeAll = (w: World, key = "mac-key", limits = LIMITS, now = w.now, extra: object = { confirm: "remove_all" }) => handleBackupRemoveAll(json(authBody(extra, key)), w.env, w.db, now, limits);
+const statusOf = async (w: World) => (await (await handleBackupStatus(json(authBody()), w.env, w.db, w.now)).json()) as Record<string, any>;
+const objectsOf = (w: World) => [...w.bucket.objects.keys()].filter((k) => k.startsWith(accountPrefix(w.accountId)));
+
+it("remove_all_deletes_every_snapshot_and_chunk_of_the_account_only", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1, 2, 3]);
+  await uploadSnapshot(w, [3, 4], { extra: { manual: true } });
+  // Another account's objects sit beside ours and must survive.
+  const other = chunkKey("other-account", chunkId(9));
+  await w.bucket.put(other, new Uint8Array(100).buffer as ArrayBuffer);
+  expect(objectsOf(w).length).toBeGreaterThanOrEqual(6);
+  const res = await removeAll(w);
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ removed_snapshots: 2, done: true });
+  expect(objectsOf(w)).toEqual([]);
+  expect(w.bucket.objects.has(other)).toBe(true);
+  expect(await w.db.execute("SELECT id FROM backup_snapshot WHERE account_id = ?", [w.accountId])).toEqual([]);
+  const s = await statusOf(w);
+  expect(s.bytes_stored).toBe(0);
+  expect(s.last_backup_at).toBeNull();
+  expect(s.last_backup_device_id).toBeNull();
+});
+
+it("remove_all_leaves_retired_backups_to_their_own_30_day_rule", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1, 2]);
+  await retireAccountBackups(w.db, w.accountId, w.now, LIMITS);
+  await uploadSnapshot(w, [5, 6], { extra: { manual: true } });
+  const retiredBefore = await w.db.execute("SELECT id FROM backup_snapshot WHERE account_id = ? AND retired_at_unix_ms IS NOT NULL", [w.accountId]);
+  expect(retiredBefore.length).toBe(1);
+  const res = await removeAll(w);
+  expect(await res.json()).toMatchObject({ removed_snapshots: 1, done: true });
+  expect((await w.db.execute("SELECT id FROM backup_snapshot WHERE account_id = ? AND retired_at_unix_ms IS NOT NULL", [w.accountId])).length).toBe(1);
+  const keys = objectsOf(w);
+  expect(keys.some((k) => k.endsWith(chunkId(1)))).toBe(true); // the retired snapshot's chunks stay
+  expect(keys.some((k) => k.endsWith(chunkId(5)))).toBe(false);
+});
+
+it("remove_all_is_refused_for_a_phone_free_and_long_lapsed_accounts_but_allowed_in_the_grace", async () => {
+  const w = await world("plus");
+  await accounts.enrollDevice(w.db, w.accountId, "phone-key", "approved", 4, "ios");
+  expect((await removeAll(w, "phone-key")).status).toBe(403);
+  await uploadSnapshot(w, [1]);
+  await w.db.execute("UPDATE account SET plan_until_unix_ms = ? WHERE id = ?", [NOW - DAY, w.accountId]);
+  expect((await removeAll(w)).status).toBe(200); // restore_only: allowed
+  expect((await removeAll(await world("free"))).status).toBe(403);
+  expect((await removeAll(await world("lapsed-31d"))).status).toBe(403);
+  const unlisted = await world("plus", { BACKUP_EMAILS: "someone-else@example.com" });
+  expect(await (await removeAll(unlisted)).json()).toMatchObject({ error: "backups_not_available", reason: "not_rolled_out" });
+});
+
+it("remove_all_answers_409_while_an_upload_holds_the_slot_and_deletes_nothing", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  const b = await begin(w, { manual: true }); // a live upload session
+  expect(b.res.status).toBe(200);
+  const before = objectsOf(w).length;
+  const res = await removeAll(w);
+  expect([res.status, await res.json()]).toEqual([409, { error: "upload_in_progress" }]);
+  expect(objectsOf(w).length).toBe(before);
+  expect((await w.db.execute("SELECT id FROM backup_snapshot WHERE account_id = ?", [w.accountId])).length).toBe(1);
+});
+
+it("remove_all_resumes_when_a_pass_is_cut_short_and_frees_the_slot_each_time", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1, 2, 3]);
+  const first = await removeAll(w, "mac-key", { ...LIMITS, gcDeleteCallsPerAccount: 0 });
+  expect(await first.json()).toMatchObject({ removed_snapshots: 1, removed_objects: 0, done: false });
+  expect(objectsOf(w).length).toBeGreaterThan(0);
+  const second = await removeAll(w);
+  expect(await second.json()).toMatchObject({ done: true });
+  expect(objectsOf(w)).toEqual([]);
+  expect((await w.db.execute("SELECT upload_session_id FROM backup_account WHERE account_id = ?", [w.accountId]))[0].upload_session_id).toBeNull();
+});
+
+it("after_remove_all_the_next_backup_is_not_already_done", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  expect((await begin(w)).res.status).toBe(409); // already_done today
+  await removeAll(w);
+  const again = await begin(w);
+  expect(again.res.status).toBe(200);
+});
+
+it("status_names_the_computer_that_made_the_newest_verified_backup", async () => {
+  const w = await world("plus");
+  let s = await statusOf(w);
+  expect(s.series_devices).toEqual([]);
+  expect(s.last_backup_device_id).toBeNull();
+  await uploadSnapshot(w, [1]);
+  s = await statusOf(w);
+  expect(s.last_backup_device_id).toBe(w.deviceId);
+  expect(s.series_devices).toEqual([{ device_id: w.deviceId, last_backup_at: expect.any(Number) }]);
+  // A second computer that began but never verified has a series with no backup yet.
+  const second = await accounts.enrollDevice(w.db, w.accountId, "mac2-key", "approved", 7, "mac");
+  const b2 = await handleBackupBegin(json(authBody({ mode: "upload" }, "mac2-key")), w.env, w.db, w.now);
+  expect(b2.status).toBe(200);
+  s = await statusOf(w);
+  expect(s.last_backup_device_id).toBe(w.deviceId);
+  // A series with no live verified backup is not listed (it has nothing to name).
+  expect(s.series_devices).toEqual([{ device_id: w.deviceId, last_backup_at: expect.any(Number) }]);
+  expect(s.series_devices.some((d: { device_id: string }) => d.device_id === second.id)).toBe(false);
+});
+
+it("replacing_the_recovery_key_emails_the_owner_but_the_first_key_does_not", async () => {
+  const sent: { to: string[]; subject: string; text: string }[] = [];
+  const fetcher = (async (_url: unknown, init: { body: string }) => {
+    sent.push(JSON.parse(init.body));
+    return new Response("{}", { status: 200 });
+  }) as unknown as typeof fetch;
+  const w = await world("free", { RESEND_API_KEY: "re_test" });
+  const keys = await recoveryKeypair();
+  const first = await handleRecoveryPut(json(authBody({ blob: BLOB, verifierPublicKey: keys.publicKey, version: 1 })), w.env, w.db, w.now, LIMITS, fetcher);
+  expect(first.status).toBe(200);
+  expect(sent).toEqual([]);
+  const fresh = await recoveryKeypair();
+  const proof = await replaceProof(w, keys, fresh.publicKey);
+  const second = await handleRecoveryPut(json(authBody({ blob: RBLOB2, verifierPublicKey: fresh.publicKey, version: 1, ...proof })), w.env, w.db, w.now, LIMITS, fetcher);
+  expect(second.status).toBe(200);
+  expect(sent.length).toBe(1);
+  expect(sent[0].to).toEqual(["owner@example.com"]);
+  expect(sent[0].subject).toBe("Your Whimbrel recovery key was replaced");
+  expect(JSON.stringify(sent[0])).not.toContain(RBLOB2);
+  expect(JSON.stringify(sent[0])).not.toContain(fresh.publicKey);
+  // A refused replacement sends nothing.
+  const refused = await handleRecoveryPut(json(authBody({ blob: BLOB, verifierPublicKey: keys.publicKey, version: 1 })), w.env, w.db, w.now, LIMITS, fetcher);
+  expect(refused.status).toBe(403);
+  expect(sent.length).toBe(1);
+});
+
+it("replacing_the_recovery_key_sends_nothing_without_a_resend_key", async () => {
+  let calls = 0;
+  const fetcher = (async () => {
+    calls++;
+    return new Response("{}");
+  }) as unknown as typeof fetch;
+  const { w, keys } = await recoveryWorld("free");
+  const fresh = await recoveryKeypair();
+  const proof = await replaceProof(w, keys, fresh.publicKey);
+  const res = await handleRecoveryPut(json(authBody({ blob: RBLOB2, verifierPublicKey: fresh.publicKey, version: 1, ...proof })), w.env, w.db, w.now, LIMITS, fetcher);
+  expect(res.status).toBe(200);
+  expect(calls).toBe(0);
+});
+
+// ---- review fixes for PR (b) ----
+
+it("a_before_restore_snapshot_moves_neither_the_time_nor_the_name", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1], { extra: { kind: "before_restore" } });
+  const s = await statusOf(w);
+  // `last_backup_at` is for daily backups only, so the phone never sees a time without a name.
+  expect(s.last_backup_at).toBeNull();
+  expect(s.last_backup_device_id).toBeNull();
+  expect(s.series_devices).toEqual([]);
+});
+
+it("a_manual_only_series_is_named_too", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1], { extra: { manual: true } }); // "Back up now" is a daily snapshot with the manual flag
+  const s = await statusOf(w);
+  expect(s.last_backup_at).toEqual(expect.any(Number));
+  expect(s.last_backup_device_id).toBe(w.deviceId);
+  expect(s.series_devices).toEqual([{ device_id: w.deviceId, last_backup_at: s.last_backup_at }]);
+});
+
+it("after_remove_all_stored_bytes_are_zero_while_retired_objects_stay_and_are_reported_separately", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1, 2]);
+  await retireAccountBackups(w.db, w.accountId, w.now, LIMITS);
+  await uploadSnapshot(w, [5, 6], { extra: { manual: true } });
+  const res = await removeAll(w);
+  expect(await res.json()).toMatchObject({ done: true });
+  const retiredObjectBytes = [...w.bucket.objects.entries()].filter(([k]) => k.startsWith(accountPrefix(w.accountId))).reduce((n, [, o]) => n + o.bytes.byteLength, 0);
+  expect(retiredObjectBytes).toBeGreaterThan(0); // chunks 1 and 2 and the retired manifest remain
+  const row = (await w.db.execute("SELECT bytes_stored FROM backup_account WHERE account_id = ?", [w.accountId]))[0];
+  expect(row.bytes_stored).toBe(0); // retired bytes never count against the cap (they are in retired_bytes)
+  const s = await statusOf(w);
+  expect(s.retired_bytes).toBeGreaterThan(0);
+  expect(s.series_devices).toEqual([]);
+});
+
+it("a_failed_delete_midway_still_clears_the_last_backup_time", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1, 2]);
+  expect((await statusOf(w)).last_backup_at).not.toBeNull();
+  w.bucket.delete = async () => {
+    throw new Error("r2 down");
+  };
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const res = await removeAll(w);
+  expect(res.status).toBe(502); // backendError
+  const s = await statusOf(w);
+  expect(s.last_backup_at).toBeNull(); // the rows are gone, so no backup is claimed
+  expect(s.last_backup_device_id).toBeNull();
+});
+
+it("an_identical_recovery_put_does_not_email_and_a_real_replacement_does_not_wait_for_resend", async () => {
+  const sent: string[] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const fetcher = (async (_u: unknown, init: { body: string }) => {
+    await gate;
+    sent.push(JSON.parse(init.body).subject);
+    return new Response("{}", { status: 200 });
+  }) as unknown as typeof fetch;
+  const pending: Promise<unknown>[] = [];
+  const waitUntil = (p: Promise<unknown>) => void pending.push(p);
+  const w = await world("free", { RESEND_API_KEY: "re_test" });
+  const keys = await recoveryKeypair();
+  await handleRecoveryPut(json(authBody({ blob: BLOB, verifierPublicKey: keys.publicKey, version: 1 })), w.env, w.db, w.now, LIMITS, fetcher, waitUntil);
+  // The same key and blob again (a lost response retried), with a valid proof: stored, no mail.
+  const same = await replaceProof(w, keys, keys.publicKey);
+  const again = await handleRecoveryPut(json(authBody({ blob: BLOB, verifierPublicKey: keys.publicKey, version: 1, ...same })), w.env, w.db, w.now, LIMITS, fetcher, waitUntil);
+  expect(again.status).toBe(200);
+  expect(pending.length).toBe(0);
+  // A real replacement answers at once (Resend is still blocked) and mails through waitUntil.
+  const fresh = await recoveryKeypair();
+  const proof = await replaceProof(w, keys, fresh.publicKey);
+  const res = await handleRecoveryPut(json(authBody({ blob: RBLOB2, verifierPublicKey: fresh.publicKey, version: 1, ...proof })), w.env, w.db, w.now, LIMITS, fetcher, waitUntil);
+  expect(res.status).toBe(200);
+  expect(pending.length).toBe(1);
+  expect(sent).toEqual([]);
+  release();
+  await Promise.all(pending);
+  expect(sent).toEqual(["Your Whimbrel recovery key was replaced"]);
+});
+
+it("remove_all_needs_an_explicit_confirm_and_is_rate_limited_per_account", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  for (const extra of [{}, { confirm: "yes" }, { confirm: true }]) {
+    const r = await removeAll(w, "mac-key", LIMITS, w.now, extra);
+    expect([r.status, await r.json()]).toEqual([400, { error: "confirm_required" }]);
+  }
+  expect((await w.db.execute("SELECT id FROM backup_snapshot WHERE account_id = ?", [w.accountId])).length).toBe(1);
+  for (let i = 0; i < 10; i++) expect((await removeAll(w)).status).toBe(200);
+  expect((await removeAll(w)).status).toBe(429);
 });

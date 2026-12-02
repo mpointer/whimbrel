@@ -1747,6 +1747,7 @@ export async function handleBackupStatus(
     const row = await bk.getBackupAccount(db, account.id);
     const why = !rolledOut ? { reason: "not_rolled_out", message: "Hosted backups are not available on your account yet." } : backupReason(account, access);
     const stored = row?.bytesStored ?? 0;
+    const devices = await bk.seriesDevices(db, account.id);
     return Response.json({
       available: env.BACKUPS !== undefined,
       eligible: rolledOut && access === "full" && env.BACKUPS !== undefined,
@@ -1762,6 +1763,8 @@ export async function handleBackupStatus(
       soft_cap_reached: stored >= limits.softCapBytes,
       hard_cap_reached: stored >= limits.hardCapBytes,
       series: await bk.seriesCount(db, account.id),
+      series_devices: devices,
+      last_backup_device_id: devices.find((d) => d.last_backup_at != null)?.device_id ?? null,
       restorable_until: access === "restore_only" ? bk.restorableUntil(account, limits) : null,
       recovery_key: {
         exists: !!row?.recoveryBlob,
@@ -2163,6 +2166,8 @@ export async function handleRecoveryPut(
   db: SqlExecutor = tursoSqlExecutor(env),
   now: number = Date.now(),
   limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+  fetcher: typeof fetch = fetch,
+  waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<Response> {
   const body = (await readBody(request)) as (AuthenticatedApprovedDeviceRequestBody & { blob?: unknown; verifierPublicKey?: unknown; version?: unknown }) | null;
   if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
@@ -2196,6 +2201,24 @@ export async function handleRecoveryPut(
       await bk.clearRecoveryFailures(db, caller.account.id);
     }
     await bk.putRecovery(db, caller.account.id, caller.device.id, bk.toB64(blob), newVerifier, version, now);
+    // Only a real REPLACEMENT is mailed: not the first key (the owner's own setup) and not an identical re-put
+    // after a lost response. Without RESEND_API_KEY nothing is sent. Resend never delays the answer.
+    const replaced = !!existing?.verifierPublicKey && (existing.verifierPublicKey !== newVerifier || existing.recoveryBlob !== bk.toB64(blob));
+    if (replaced && env.RESEND_API_KEY) {
+      const mail = sendEmail(
+        env.RESEND_API_KEY,
+        {
+          from: EMAIL_FROM,
+          to: caller.account.email,
+          replyTo: EMAIL_REPLY_TO,
+          subject: "Your Whimbrel recovery key was replaced",
+          text: "The account recovery key for your Whimbrel backups was just replaced from one of your computers. If this was you, there is nothing to do. If it was not, reply to this email right away.",
+        },
+        fetcher,
+      );
+      if (waitUntil) waitUntil(mail);
+      else await mail;
+    }
     return Response.json({ status: "ok", account_id: caller.account.id });
   } catch (err) {
     return backendError("handleRecoveryPut", err);
@@ -2305,8 +2328,40 @@ export async function handleRecoveryEnroll(
   }
 }
 
+/** POST /v1/backup/remove_all: "Remove from backups too" on a client delete. Deletes every live snapshot of
+ * the account and its objects now; the computer then starts a fresh backup. A computer may do it while
+ * backups are allowed or in the 30 day grace after a lapse. 409 `upload_in_progress` while an upload or
+ * cleanup holds the slot. `done: false` means more is left: ask again. */
+export async function handleBackupRemoveAll(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  limits: bk.BackupLimits = bk.BACKUP_LIMITS,
+): Promise<Response> {
+  const body = (await readBody(request)) as (AuthenticatedApprovedDeviceRequestBody & { confirm?: unknown }) | null;
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  // Irreversible: the app must say so in the request, so a stray or replayed call cannot do it.
+  if (body.confirm !== "remove_all") return Response.json({ error: "confirm_required" }, { status: 400 });
+  if (!env.BACKUPS) return backupsUnavailable();
+  try {
+    const caller = await backupCaller(body, env, db, now, { computerOnly: true, requireRollout: true });
+    if (caller instanceof Response) return caller;
+    if (caller.access === "none") {
+      return Response.json({ error: "backups_not_available", ...backupReason(caller.account, caller.access) }, { status: 403 });
+    }
+    // A big account needs a few calls (done: false), so this is generous but bounded.
+    if (!(await rateLimit(env.ENROLLMENT_HANDOFF, `backup-remove:${caller.account.id}`, 10, 60 * 60))) return rateLimited();
+    const r = await bk.removeAllBackups(db, env.BACKUPS as unknown as bk.BackupBucket, caller.account.id, now, limits);
+    if (!r) return Response.json({ error: "upload_in_progress" }, { status: 409 });
+    return Response.json({ removed_snapshots: r.removedSnapshots, removed_objects: r.removedObjects, done: r.done });
+  } catch (err) {
+    return backendError("handleBackupRemoveAll", err);
+  }
+}
+
 /** The backup and recovery routes, or null for a path that is not one. */
-async function routeBackups(request: Request, env: Env, path: string): Promise<Response | null> {
+async function routeBackups(request: Request, env: Env, path: string, ctx?: ExecutionContext): Promise<Response | null> {
   const m = request.method;
   if (m === "POST") {
     switch (path) {
@@ -2316,7 +2371,8 @@ async function routeBackups(request: Request, env: Env, path: string): Promise<R
       case "/v1/backup/missing": return handleBackupMissing(request, env);
       case "/v1/backup/commit": return handleBackupCommit(request, env);
       case "/v1/backup/verify": return handleBackupVerify(request, env);
-      case "/v1/recovery/put": return handleRecoveryPut(request, env);
+      case "/v1/backup/remove_all": return handleBackupRemoveAll(request, env);
+      case "/v1/recovery/put": return handleRecoveryPut(request, env, undefined, undefined, undefined, undefined, ctx ? (p) => ctx.waitUntil(p) : undefined);
       case "/v1/recovery/challenge": return handleRecoveryChallenge(request, env);
       case "/v1/recovery/enroll": return handleRecoveryEnroll(request, env);
     }
@@ -2408,7 +2464,7 @@ export default {
         return await handleRunnerAuth(request, env, tursoSqlExecutor(env));
       }
       if (url.pathname.startsWith("/v1/backup/") || url.pathname.startsWith("/v1/recovery/")) {
-        const routed = await routeBackups(request, env, url.pathname);
+        const routed = await routeBackups(request, env, url.pathname, ctx);
         if (routed) return routed;
       }
       const approveMatch = url.pathname.match(/^\/v1\/devices\/([^/]+)\/approve$/);

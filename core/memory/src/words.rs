@@ -187,7 +187,8 @@ pub const READING_BUDGET_FLOOR: usize = 64 * 1024;
 ///   `Ac%26%23109%3Be%2541`) is still read alone.
 ///
 /// Each chain is bounded at `4 × passes + 2` steps, and all of it at `budget × len + floor` bytes
-/// of decoded or visited text. Returns (stopped by `visit`, undecidable): still decoding at a bound
+/// of decoded or visited text (a step that changes nothing, and a reading already visited, are not
+/// counted). Returns (stopped by `visit`, undecidable): still decoding at a bound
 /// makes the text undecidable. Keeps only each chain's current text, so memory stays linear.
 pub fn visit_readings(text: &str, passes: usize, budget: usize, visit: &mut dyn FnMut(&str) -> bool) -> (bool, bool) {
     let limit = budget.saturating_mul(text.len()).saturating_add(READING_BUDGET_FLOOR);
@@ -201,10 +202,11 @@ pub fn visit_readings(text: &str, passes: usize, budget: usize, visit: &mut dyn 
     };
     // Visits `t` (and its plus-tag reading) unless already visited; true when `visit` stopped.
     let mut seen = |t: &str, spent: &mut usize, visit: &mut dyn FnMut(&str) -> bool| -> bool {
-        *spent += t.len();
         if !visited.insert(hash(t)) {
             return false;
         }
+        // Charged once per distinct reading: several chains reach the same one.
+        *spent += t.len();
         visit(t) || without_plus_tags(t).is_some_and(|u| {
             *spent += u.len();
             visited.insert(hash(&u)) && visit(&u)
@@ -256,9 +258,13 @@ pub fn visit_readings(text: &str, passes: usize, budget: usize, visit: &mut dyn 
                 let (cur, percent, strict, idle, settled) = chain;
                 let mut changed = false;
                 let bytes = if *percent { percent_bytes(cur.as_bytes(), &mut changed) } else { entity_bytes(cur.as_bytes(), &mut changed) };
-                spent += bytes.len();
                 let next: String = String::from_utf8_lossy(&bytes).chars().filter(|&c| !invisible(c)).collect();
                 if next != *cur {
+                    // Only a step that decoded something spends the budget. Charging the idle ones
+                    // made any text over 64 KB with a plain "%" or "&" undecidable, so every hosted
+                    // model refused it as an excluded client's. A chain has at most two idle steps
+                    // between changes, so they stay bounded by the step count.
+                    spent += bytes.len();
                     if seen(&next, &mut spent, visit) {
                         return (true, false);
                     }
@@ -670,6 +676,23 @@ mod tests {
 
     /// Review 4, M3: the "could not be decoded" marker names every term in a fingerprint lookup,
     /// and nothing when there is no term.
+    // A two-hour transcript: "20%" or "R&D" decodes to nothing new, however long the text around it is.
+    #[test]
+    fn long_text_with_a_percent_or_ampersand_that_escapes_nothing_is_decidable() {
+        for mark in ["We grew 20% this year. ", "The R & D plan. ", "Up 5% in R&D. "] {
+            let long = format!("{}{mark}", "We talked about the roadmap. ".repeat(6_000));
+            assert!(long.len() > 2 * READING_BUDGET_FLOOR && !readings(&long).undecidable, "{mark}");
+        }
+    }
+
+    #[test]
+    fn long_text_with_one_real_escape_is_decidable_and_read_decoded() {
+        for mark in ["see a%20b ", "see a &amp; b ", "see \u{200B}a 20% "] {
+            let r = readings(&format!("{}{mark}", "We talked about the roadmap. ".repeat(6_000)));
+            assert!(!r.undecidable, "{mark:?}");
+        }
+    }
+
     #[test]
     fn the_undecidable_marker_names_every_term_and_only_when_there_is_one() {
         let deep = format!("R&{}D", "amp;".repeat(MAX_DECODE_PASSES + 1));

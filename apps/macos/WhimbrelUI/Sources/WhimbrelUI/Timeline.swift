@@ -346,6 +346,7 @@ public struct WTranscriptView: View {
                 })
         }
         .padding(.bottom, theme.space(6))
+        .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
         .wCard(radius: .card)
         .accessibilityElement(children: .contain)

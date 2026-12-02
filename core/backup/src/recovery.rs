@@ -42,6 +42,16 @@ impl RecoveryKey {
             .map_err(|_| BackupError::Invalid("those words are not a recovery key".into()))
     }
 
+    /// The 32 byte seed of the recovery verifier: `HKDF-SHA256(key, info = "whimbrel recovery verifier v1")`,
+    /// no salt (server contract, spec section 19.1).
+    pub(crate) fn verifier_seed(&self) -> Zeroizing<[u8; 32]> {
+        let hk = Hkdf::<Sha256>::new(None, &*self.0);
+        let mut k = Zeroizing::new([0u8; 32]);
+        hk.expand(b"whimbrel recovery verifier v1", &mut *k)
+            .expect("32 bytes is a valid HKDF output length");
+        k
+    }
+
     fn wrap_key(&self) -> Zeroizing<[u8; 32]> {
         let hk = Hkdf::<Sha256>::new(None, &*self.0);
         let mut k = Zeroizing::new([0u8; 32]);

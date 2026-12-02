@@ -1,9 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { accessToken, PER_CALL_TOKEN_CAPABILITY } from "./token.js";
 import { createEvent, listEvents, syncEvents } from "./calendar.js";
 
-const server = new McpServer({ name: "whimbrel-google-calendar", version: "0.0.1" });
+const server = new McpServer(
+  { name: "whimbrel-google-calendar", version: "0.0.1" },
+  { capabilities: { experimental: { [PER_CALL_TOKEN_CAPABILITY]: {} } } },
+);
 
 server.registerTool(
   "list_events",
@@ -11,11 +15,8 @@ server.registerTool(
     description: "List events on the primary Google Calendar between two ISO 8601 timestamps",
     inputSchema: { time_min: z.string(), time_max: z.string() },
   },
-  async ({ time_min, time_max }) => {
-    const token = process.env.GOOGLE_CALENDAR_ACCESS_TOKEN;
-    if (!token) {
-      throw new Error("GOOGLE_CALENDAR_ACCESS_TOKEN is not set");
-    }
+  async ({ time_min, time_max }, extra) => {
+    const token = accessToken(extra._meta, "GOOGLE_CALENDAR_ACCESS_TOKEN");
     const events = await listEvents(time_min, time_max, token);
     return { content: [{ type: "text" as const, text: JSON.stringify(events) }] };
   },
@@ -27,11 +28,8 @@ server.registerTool(
     description: "Create an event on the primary Google Calendar. start_iso/end_iso are full ISO 8601 datetimes with timezone offset.",
     inputSchema: { title: z.string(), start_iso: z.string(), end_iso: z.string() },
   },
-  async ({ title, start_iso, end_iso }) => {
-    const token = process.env.GOOGLE_CALENDAR_ACCESS_TOKEN;
-    if (!token) {
-      throw new Error("GOOGLE_CALENDAR_ACCESS_TOKEN is not set");
-    }
+  async ({ title, start_iso, end_iso }, extra) => {
+    const token = accessToken(extra._meta, "GOOGLE_CALENDAR_ACCESS_TOKEN");
     const event = await createEvent(title, start_iso, end_iso, token);
     return { content: [{ type: "text" as const, text: JSON.stringify(event) }] };
   },
@@ -44,11 +42,8 @@ server.registerTool(
       "Incrementally sync events on the primary Google Calendar. Pass the sync_token from a previous call to get only what changed since; omit it for an initial full sync. If the response has needsFullResync: true, the token expired -- retry with no sync_token.",
     inputSchema: { sync_token: z.string().optional() },
   },
-  async ({ sync_token }) => {
-    const token = process.env.GOOGLE_CALENDAR_ACCESS_TOKEN;
-    if (!token) {
-      throw new Error("GOOGLE_CALENDAR_ACCESS_TOKEN is not set");
-    }
+  async ({ sync_token }, extra) => {
+    const token = accessToken(extra._meta, "GOOGLE_CALENDAR_ACCESS_TOKEN");
     const result = await syncEvents(sync_token, token);
     return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
   },

@@ -163,6 +163,8 @@ pub fn try_chain_with_failures<T>(
 pub enum ProviderFailureKind {
     OllamaNotRunning,
     OllamaModelMissing { model: String },
+    /// Ollama's answer filled the model's context window before it was finished.
+    OllamaCutOff { model: String },
     NoProviderConfigured,
     Unauthorized { #[serde(serialize_with = "provider_id")] provider: Provider },
     RateLimited { #[serde(serialize_with = "provider_id")] provider: Provider },
@@ -175,6 +177,8 @@ pub enum ProviderFailureKind {
     /// The provider answered that `model` does not exist (`crate::is_model_not_found`), and
     /// no fallback answered for it either.
     ModelUnavailable { #[serde(serialize_with = "provider_id")] provider: Provider, model: String },
+    /// Not sent to `provider`: the meeting may hold Google Calendar text, which it may not receive.
+    GoogleDataWithheld { #[serde(serialize_with = "provider_id")] provider: Provider },
     /// The exclusion gate held the request back from a hosted model (`crate::guard`). Never
     /// names the client.
     ExcludedClient,
@@ -200,6 +204,7 @@ impl ProviderFailureKind {
             {
                 Self::OllamaModelMissing { model: model.to_string() }
             }
+            LlmError::Provider(m) if ollama && m == crate::OLLAMA_CUT_OFF => Self::OllamaCutOff { model: model.to_string() },
             LlmError::Http { status: 402, .. } if provider == Provider::Whimbrel => Self::CreditExhausted,
             _ if crate::is_model_not_found(provider, err) => Self::ModelUnavailable { provider, model: model.to_string() },
             LlmError::Http { status: 401 | 403, .. } => Self::Unauthorized { provider },
@@ -225,6 +230,13 @@ impl ProviderFailureKind {
         match self {
             Self::OllamaModelMissing { model } => format!(
                 "Ollama doesn't have the model {model}. Pick one you have in Settings → AI Providers, or run: ollama pull {model}"
+            ),
+            Self::OllamaCutOff { model } => format!(
+                "{model} ran out of room before it finished. Choose another model in Settings → AI Providers."
+            ),
+            Self::GoogleDataWithheld { provider } => format!(
+                "Not sent to {}: this meeting may hold Google Calendar text, which it isn't allowed to receive.",
+                name(provider)
             ),
             Self::OllamaNotRunning => "Ollama isn't running on this computer. Start Ollama, or add an API key in Settings → AI Providers.".into(),
             Self::NoProviderConfigured => "No AI provider is set up. Add one in Settings → AI Providers.".into(),

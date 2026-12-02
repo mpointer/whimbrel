@@ -103,12 +103,6 @@ fun RootScreen(
         )
     }
     val update by updates.available.collectAsState()
-    val installer = remember {
-        val platform = com.mpointer.whimbrel.mobile.update.AndroidInstallerPlatform(context.applicationContext)
-        platform.cleanUp(com.mpointer.whimbrel.mobile.BuildConfig.VERSION_NAME)
-        com.mpointer.whimbrel.mobile.update.UpdateInstaller(platform)
-    }
-    val installState by installer.state.collectAsState()
 
     val meetings = remember { MeetingsModel() }
     val routines = remember { RoutinesModel() }
@@ -118,7 +112,6 @@ fun RootScreen(
     DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch {
-                installer.onResume() // back from "Install unknown apps": carries on with the install
                 updates.checkIfDue()
                 updates.takeNotification() // seen in the app: the background check won't announce this version too
             }
@@ -200,9 +193,6 @@ fun RootScreen(
                     startWithPrep = start.prepOpen,
                     update = update,
                     onDismissUpdate = { updates.dismiss() },
-                    installState = installState,
-                    onInstallUpdate = { update?.let { u -> scope.launch { installer.install(u) } } },
-                    onAllowInstall = { installer.openPermission() },
                 )
                 RootTab.Ask -> AskScreen(sync, ask, enrollment.deviceLabels, onOpenMeeting = { id -> openFrom(RootTab.Ask, id) })
                 RootTab.Meetings -> MeetingsScreen(sync, meetings, enrollment.deviceLabels, navigator, openMeeting)

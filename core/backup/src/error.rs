@@ -30,6 +30,8 @@ pub enum BackupError {
     WrongPassphrase,
     Cancelled,
     Invalid(String),
+    /// The hosted backup server said no (or could not be reached).
+    Server(crate::http::ServerError),
 }
 
 impl fmt::Display for BackupError {
@@ -61,6 +63,7 @@ impl fmt::Display for BackupError {
             BackupError::WrongPassphrase => write!(f, "that passphrase is not right"),
             BackupError::Cancelled => write!(f, "cancelled"),
             BackupError::Invalid(m) => write!(f, "invalid request: {m}"),
+            BackupError::Server(e) => write!(f, "{e}"),
         }
     }
 }

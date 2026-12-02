@@ -107,7 +107,21 @@ pub fn ready(root: &Path, connector: &str) -> Result<(), CommandError> {
 const START_WITHIN: Duration = Duration::from_secs(30);
 const CALL_WITHIN: Duration = Duration::from_secs(120);
 
-/// The real children: `node <script>` with the token in the environment, through `core/mcp-host`.
+/// The connector's capability for taking each call's token in the request's `_meta`
+/// (`mcp-servers/*/src/token.ts`), and the key the token goes under.
+const PER_CALL_TOKEN_CAPABILITY: &str = "whimbrel/perCallToken";
+const TOKEN_META_KEY: &str = "whimbrel/accessToken";
+
+/// The request `_meta` that carries one call's token. Sent on the child's stdin only, never on its
+/// command line or in the tool's arguments, and never logged.
+fn token_meta(token: &str) -> serde_json::Map<String, serde_json::Value> {
+    let mut meta = serde_json::Map::new();
+    meta.insert(TOKEN_META_KEY.to_string(), serde_json::Value::String(token.to_string()));
+    meta
+}
+
+/// The real children: one `node <script>` per connector, shared by every account, through
+/// `core/mcp-host`. Each call carries its account's token.
 struct NodeBackend {
     host: McpHost,
     root: OnceLock<PathBuf>,
@@ -116,22 +130,27 @@ struct NodeBackend {
 impl Backend for NodeBackend {
     type Id = ConnectorId;
 
-    fn connect(&self, connector: &str, token: &str) -> Result<(ConnectorId, Vec<String>), String> {
-        let (_, token_env) = [GOOGLE_CALENDAR, GMAIL].into_iter().find(|(name, _)| *name == connector).ok_or("unknown connector")?;
+    fn connect(&self, connector: &str) -> Result<(ConnectorId, Vec<String>), String> {
+        [GOOGLE_CALENDAR, GMAIL].into_iter().find(|(name, _)| *name == connector).ok_or("unknown connector")?;
         let node = node_path().ok_or_else(|| missing_node().to_string())?;
         let root = self.root.get().ok_or("connector folder unknown")?;
         let script = script(root, connector).map_err(|e| e.to_string())?;
-        // The token goes in the environment, never on the command line, where other processes could read it.
-        let started = self
+        // No token in the environment: the child serves every account, each call bringing its own.
+        let (id, tools) = self
             .host
-            .connect_checked(&node.to_string_lossy(), &[script.to_string_lossy().into_owned()], &[(token_env.to_string(), token.to_string())], START_WITHIN)
+            .connect_checked(&node.to_string_lossy(), &[script.to_string_lossy().into_owned()], &[], START_WITHIN)
             .map_err(|e| e.to_string())?;
-        tracing::info!(connector, "started a connector process (kept for the next polls)");
-        Ok(started)
+        if !self.host.has_capability(id, PER_CALL_TOKEN_CAPABILITY) {
+            // A connector staged before this change (development builds only: an install ships both).
+            self.host.kill(id);
+            return Err(format!("it is out of date (no per-call token); run {PREPARE_SCRIPT}"));
+        }
+        tracing::info!(connector, "started a connector process for every account (kept for the next polls)");
+        Ok((id, tools))
     }
 
-    fn call(&self, id: ConnectorId, tool: &str, args_json: &str) -> Result<String, CallError> {
-        self.host.call_tool_timeout(id, tool, args_json, CALL_WITHIN).map_err(|e| match e {
+    fn call(&self, id: ConnectorId, tool: &str, args_json: &str, token: &str) -> Result<String, CallError> {
+        self.host.call_tool_timeout_with_meta(id, tool, args_json, token_meta(token), CALL_WITHIN).map_err(|e| match e {
             // The connector answered, with an error or something unusable: the child itself is fine.
             e @ (McpHostError::ToolError(_) | McpHostError::MalformedArguments(_) | McpHostError::MalformedToolResult(_)) => CallError::Tool(e.to_string()),
             // Dead pipe, protocol failure, no answer in time: the child goes.
@@ -152,8 +171,8 @@ static POOL: OnceLock<Pool<NodeBackend>> = OnceLock::new();
 
 fn pool(root: &Path) -> &'static Pool<NodeBackend> {
     let pool = POOL.get_or_init(|| {
-        // Stops children nobody has polled for a while (the PC was locked or asleep, an account was
-        // removed, a token rotated), so an idle Whimbrel holds no node.exe.
+        // Stops children nobody has polled for a while (the PC was locked or asleep, no accounts), so
+        // an idle Whimbrel holds no node.exe.
         let spawned = std::thread::Builder::new().name("whimbrel-connector-reaper".into()).spawn(|| loop {
             std::thread::sleep(Duration::from_secs(60));
             if let Some(pool) = POOL.get() {
@@ -184,9 +203,9 @@ pub fn stop_children() {
     }
 }
 
-/// One connector call, on the long-lived child for this connector and token (started on first use,
-/// replaced after a crash or hang, see `pool`). The token goes in the child's environment, never on
-/// the command line. `label` names the connector in messages ("calendar", "Gmail").
+/// One connector call, on the connector's long-lived child that every account shares (started on
+/// first use, replaced after a crash or hang, see `pool`). The token goes with the call, never on a
+/// command line. `label` names the connector in messages ("calendar", "Gmail").
 pub fn call_connector(
     root: &Path,
     (connector, _token_env): (&str, &str),
@@ -214,6 +233,19 @@ pub fn call_connector(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_call_carries_its_token_under_the_key_the_connectors_read() {
+        // Must match TOKEN_META_KEY and PER_CALL_TOKEN_CAPABILITY in mcp-servers/*/src/token.ts.
+        let meta = token_meta("ya29.example");
+        assert_eq!(meta.len(), 1);
+        assert_eq!(meta["whimbrel/accessToken"], "ya29.example");
+        assert_eq!(PER_CALL_TOKEN_CAPABILITY, "whimbrel/perCallToken");
+        for connector in ["gmail", "google-calendar"] {
+            let ts = std::fs::read_to_string(format!("{}/../../../mcp-servers/{connector}/src/token.ts", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            assert!(ts.contains(&format!("\"{TOKEN_META_KEY}\"")) && ts.contains(&format!("\"{PER_CALL_TOKEN_CAPABILITY}\"")), "{connector}");
+        }
+    }
 
     #[test]
     fn a_staged_connector_resolves_to_its_entry_script() {

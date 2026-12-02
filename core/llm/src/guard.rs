@@ -754,4 +754,17 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(client.provider(), Provider::Anthropic);
     }
+
+    /// Over 64 KB with a plain "%": allowed when it names nobody, refused when it does, however written.
+    #[test]
+    fn a_long_text_with_a_percent_is_refused_only_for_a_name_or_too_deep_an_encoding() {
+        let gate = ExclusionSet::new(vec!["Acme".to_string()]);
+        let long = "We grew 20% this year. ".repeat(6_000);
+        assert!(gate.check(&long).is_ok());
+        let deep = format!("A&{}#99;me", "amp;".repeat(memory::words::MAX_DECODE_PASSES + 2));
+        for named in ["Acme", "Ac%6De", "Ac&#109;e", deep.as_str()] {
+            assert!(gate.check(&format!("{long}{named}")).is_err(), "{named}");
+        }
+    }
+
 }

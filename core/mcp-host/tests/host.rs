@@ -195,3 +195,42 @@ fn a_timed_out_start_ends_the_process() {
     assert!(gone_soon(pid), "a start that timed out must not leave node.exe running");
     let _ = std::fs::remove_file(&file);
 }
+
+fn meta(token: &str) -> serde_json::Map<String, serde_json::Value> {
+    let mut m = serde_json::Map::new();
+    m.insert("whimbrel/accessToken".to_string(), serde_json::Value::String(token.to_string()));
+    m
+}
+
+#[test]
+fn a_call_carries_its_own_meta_and_the_capability_is_seen() {
+    let host = McpHost::new();
+    let (id, _) = host.connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30)).unwrap();
+    assert!(host.has_capability(id, "whimbrel/perCallToken"));
+    assert!(!host.has_capability(id, "something/else"));
+    assert!(!host.has_capability(id + 1000, "whimbrel/perCallToken"), "unknown id");
+    let two_secs = std::time::Duration::from_secs(10);
+    assert_eq!(host.call_tool_timeout_with_meta(id, "echo", r#"{"message": "meta"}"#, meta("tok-a"), two_secs).unwrap(), "tok-a");
+    assert_eq!(host.call_tool_timeout(id, "echo", r#"{"message": "meta"}"#, two_secs).unwrap(), "none", "no meta without asking");
+    host.kill(id);
+}
+
+#[test]
+fn calls_with_different_meta_overlap_on_one_child() {
+    let host = std::sync::Arc::new(McpHost::new());
+    let (id, _) = host.connect_checked("node", &[fixture_path()], &[], std::time::Duration::from_secs(30)).unwrap();
+    let started = std::time::Instant::now();
+    let calls: Vec<_> = ["tok-a", "tok-b", "tok-c"]
+        .into_iter()
+        .map(|token| {
+            let host = host.clone();
+            std::thread::spawn(move || {
+                host.call_tool_timeout_with_meta(id, "echo", r#"{"message": "slow-meta"}"#, meta(token), std::time::Duration::from_secs(10)).unwrap()
+            })
+        })
+        .collect();
+    let answers: Vec<_> = calls.into_iter().map(|c| c.join().unwrap()).collect();
+    assert_eq!(answers, vec!["tok-a", "tok-b", "tok-c"], "each call got its own token back");
+    assert!(started.elapsed() < std::time::Duration::from_millis(850), "they ran together, not one after another: {:?}", started.elapsed());
+    host.kill(id);
+}

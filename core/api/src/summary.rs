@@ -551,6 +551,9 @@ pub(crate) fn summarize_meeting_routed_as(
     local_chain: impl FnOnce() -> Vec<llm::ChainLink>,
 ) -> ApiResult<MeetingSummaryData> {
     let local_only = meeting_is_excluded(store, meeting_id, &[notes, transcript, slides]);
+    if local_only {
+        eprintln!("[summarize_meeting] excluded-client rule: every hosted model is left out, only models on this computer are tried");
+    }
     let mut chain = if local_only { local_chain() } else { chain() };
     if forced {
         chain = match forced_chain(chain, routing) {
@@ -710,7 +713,9 @@ fn summarize_over_chain(
     for entry in chain {
         if calendar_text_policy.is_some_and(|policy| !llm::limited_use::link_may_receive_google_data(entry, policy)) {
             withheld_any = true;
-            failures.push(llm::ProviderFailureKind::Other { provider: entry.provider, status: None });
+            // Provider and model only: never the meeting's or a client's words.
+            eprintln!("[summarize_meeting] {} ({}) skipped: Gmail or Calendar text may not go to it", entry.provider.as_str(), entry.model);
+            failures.push(llm::ProviderFailureKind::GoogleDataWithheld { provider: entry.provider });
             if Some(entry.provider) == preferred {
                 preferred_reason.get_or_insert((fallback_reason::GOOGLE_DATA_WITHHELD, None));
             }
@@ -718,6 +723,7 @@ fn summarize_over_chain(
         }
         if llm::is_hosted(entry.provider, &entry.model) {
             if let Err(refusal) = gate.check(&whole) {
+                eprintln!("[summarize_meeting] {} ({}) skipped: excluded-client rule ({:?})", entry.provider.as_str(), entry.model, refusal.failure_kind());
                 failures.push(refusal.failure_kind());
                 continue;
             }
@@ -789,6 +795,11 @@ fn summarize_over_chain(
                     crate::envelope::note_google_data_withheld();
                 }
                 set_last_failure_reason(preferred_reason);
+                // No hosted model was even in the chain. Said last, so a local model's own reason (cut
+                // off, not running) still comes first and a bare failure does not hide the exclusion.
+                if local_only {
+                    failures.push(llm::ProviderFailureKind::ExcludedClient);
+                }
                 crate::chain_failed(failures)
             }
         });
@@ -1148,11 +1159,12 @@ mod tests {
     #[test]
     fn a_local_model_splits_by_its_window_and_each_later_chunk_gets_the_previous_tldr() {
         let (calls, _, prompts) = governed_calls(llm::Provider::Ollama);
-        // 62.5k characters over a 37k chunk: two chunks and a reduce, not the old (8192-900)*4 three-plus.
-        assert_eq!(calls, 3);
+        // 62.5k characters over a 25k chunk: three parts and a reduce. A bigger chunk left gemma4 too
+        // little of its window for the answer.
+        assert_eq!(calls, 4);
         assert!(!prompts[0].contains("previous part"));
         assert!(prompts[1].contains("previous part ended with this summary: ok"), "{}", prompts[1]);
-        assert!(prompts[2].contains("Part 1:") && prompts[2].contains("\"task\":\"send it\""), "{}", prompts[2]);
+        assert!(prompts[3].contains("Part 1:") && prompts[3].contains("\"task\":\"send it\""), "{}", prompts[3]);
     }
 
     // --- The fallback notice: a summary meant for Whimbrel AI that another provider wrote ---
@@ -1199,6 +1211,33 @@ mod tests {
 
     fn counter() -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
         std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0))
+    }
+
+    #[test]
+    fn a_failed_excluded_client_summary_says_the_exclusion_not_only_the_local_failure() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let id = manual_meeting(&store);
+        let chain = [failing_link(llm::Provider::Ollama, || llm::LlmError::Provider("cut off".into()))];
+        let result = summarize_over_chain(&store, &chain, &llm::SpendCapConfig::default(), id, "notes", "transcript", "", "", &RoutingConfig::default(), true, SourceMode::Off);
+        assert!(matches!(result, Err(ApiError::ProviderFailure)), "{result:?}");
+        assert_eq!(crate::envelope::last_provider_failure(), Some(llm::ProviderFailureKind::ExcludedClient));
+    }
+
+    #[test]
+    fn a_model_skipped_for_google_calendar_text_is_named_as_the_reason() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let id = manual_meeting(&store);
+        store.set_meeting_calendar_source(id, "google").unwrap();
+        let chain = [
+            failing_link(llm::Provider::Google, || llm::LlmError::Provider("never called".into())),
+            failing_link(llm::Provider::Anthropic, || llm::LlmError::Provider("broke".into())),
+        ];
+        let result = walk(&store, id, &chain, &RoutingConfig::default());
+        assert!(matches!(result, Err(ApiError::ProviderFailure)), "{result:?}");
+        assert_eq!(
+            crate::envelope::last_provider_failure(),
+            Some(llm::ProviderFailureKind::GoogleDataWithheld { provider: llm::Provider::Google })
+        );
     }
 
     #[test]

@@ -148,6 +148,8 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
     @State private var cardHeights: [String: CGFloat] = [:]
     @State private var introHeight: CGFloat = 0
     @State private var lanesHeight: CGFloat = 0
+    /// Shows "Copied" on the Copy transcript button for a moment, so a click is seen to have worked.
+    @State private var copiedTranscript = false
 
     /// - options: the meeting options menu, last in the header. It is built once, whatever the width.
     /// - notices: every notice the old page shows (fallback, names changed, device, away), above the note.
@@ -231,9 +233,20 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
     @ViewBuilder
     private var copyControl: some View {
         if model.mode == .transcript {
-            Button(action: actions.copyTranscript) { chrome(glyph: "doc.on.doc", strings.note.copyTranscript) }
+            Button {
+                actions.copyTranscript()
+                copiedTranscript = true
+                AccessibilityNotification.Announcement(strings.copied).post()
+            } label: {
+                chrome(glyph: copiedTranscript ? "checkmark" : "doc.on.doc", copiedTranscript ? strings.copied : strings.note.copyTranscript)
+            }
                 .buttonStyle(.plain)
-                .accessibilityLabel(strings.note.copyTranscript)
+                .accessibilityLabel(copiedTranscript ? strings.copied : strings.note.copyTranscript)
+                .task(id: copiedTranscript) {
+                    guard copiedTranscript else { return }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    copiedTranscript = false
+                }
                 .opacity(model.canCopyTranscript ? 1 : 0.5)
                 .disabled(!model.canCopyTranscript)
                 .fixedSize()
@@ -681,9 +694,11 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 0) { segmentRows }
                                 .padding(.bottom, theme.space(16))
+                                .textSelection(.enabled)
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 0) { segmentRows }
+                            .textSelection(.enabled)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).clipped()
                     }
                 }
@@ -699,7 +714,7 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
                 }
             }
         } else if !model.turns.isEmpty {
-            scrolling(VStack(alignment: .leading, spacing: 0) { turnRows }.padding(.bottom, theme.space(16)))
+            scrolling(VStack(alignment: .leading, spacing: 0) { turnRows }.padding(.bottom, theme.space(16)).textSelection(.enabled))
         } else if let message = model.transcriptMessage {
             Text(message).wFont(.body).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -747,7 +762,6 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
                     .strokeBorder(theme.accentPrimary, lineWidth: theme.isHighContrast ? 1.5 : 1)
             }
         }
-        .textSelection(.enabled)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(highlighted ? .isSelected : [])
     }

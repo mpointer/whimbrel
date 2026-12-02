@@ -382,7 +382,13 @@ struct OllamaStreamLine {
     done: bool,
     #[serde(default)]
     error: Option<String>,
+    /// On the last line: `length` when the answer was cut off at the context limit.
+    #[serde(default)]
+    done_reason: Option<String>,
 }
+
+/// The error for an answer Ollama cut off ([`ProviderFailureKind::OllamaCutOff`] reads it).
+pub(crate) const OLLAMA_CUT_OFF: &str = "Ollama cut the answer off at the model's context limit";
 
 const OLLAMA_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Streamed, so the timeouts bound a silence, not a whole generation (which on a slow PC with a
@@ -483,6 +489,9 @@ fn read_ollama_events(
         }
         text.push_str(&part.response);
         if part.done {
+            if part.done_reason.as_deref() == Some("length") {
+                return Err(LlmError::Provider(OLLAMA_CUT_OFF.into()));
+            }
             return Ok(text);
         }
         if elapsed() > total {
@@ -2234,6 +2243,8 @@ pub fn context_window_tokens(provider: Provider) -> usize {
 /// Tokens held back from the window for a summary's own prompt text, the notes and slides,
 /// and the answer (a JSON summary with structured action items runs to a few thousand).
 const SUMMARY_RESERVE_TOKENS: usize = 4_000;
+/// Ollama's window is small and cuts the answer off when the prompt leaves too little of it.
+const OLLAMA_SUMMARY_RESERVE_TOKENS: usize = 8_000;
 /// Meeting transcripts with timestamps and speaker labels tokenize worse than prose, so
 /// this is lower than [`CHARS_PER_TOKEN_ESTIMATE`].
 pub const CONTEXT_CHARS_PER_TOKEN_ESTIMATE: usize = 3;
@@ -2246,7 +2257,7 @@ pub fn summary_chunk_chars(provider: Provider) -> usize {
     match provider {
         Provider::Local => max_transcript_chars_per_chunk(),
         p => context_window_tokens(p)
-            .saturating_sub(SUMMARY_RESERVE_TOKENS)
+            .saturating_sub(if p == Provider::Ollama { OLLAMA_SUMMARY_RESERVE_TOKENS } else { SUMMARY_RESERVE_TOKENS })
             .saturating_mul(CONTEXT_CHARS_PER_TOKEN_ESTIMATE),
     }
 }
@@ -5346,6 +5357,25 @@ mod tests {
         StreamEvent::Line(s.to_string())
     }
 
+    // The final line Ollama 0.40 sends when the answer fills the context window.
+    #[test]
+    fn an_answer_ollama_cut_off_at_its_context_limit_is_an_error_not_a_complete_answer() {
+        let lines = "{\"response\":\"{\\\"tldr\\\":\\\"half\",\"done\":false}\n{\"response\":\"\",\"done\":true,\"done_reason\":\"length\",\"prompt_eval_count\":13423,\"eval_count\":2961}\n";
+        let err = read_ollama_stream(std::io::Cursor::new(lines), || std::time::Duration::ZERO, OLLAMA_TOTAL_TIMEOUT).unwrap_err();
+        assert!(matches!(&err, LlmError::Provider(m) if m == OLLAMA_CUT_OFF), "{err:?}");
+        assert_eq!(
+            ProviderFailureKind::classify(Provider::Ollama, "gemma4:12b", &err),
+            ProviderFailureKind::OllamaCutOff { model: "gemma4:12b".into() }
+        );
+    }
+
+    #[test]
+    fn an_ollama_summary_part_leaves_at_least_7000_tokens_for_the_answer() {
+        // gemma4:12b spent about 13,000 of 16,384 tokens on a 37,000 character part and was cut off.
+        let prompt_tokens = summary_chunk_chars(Provider::Ollama) / CONTEXT_CHARS_PER_TOKEN_ESTIMATE;
+        assert!(OLLAMA_NUM_CTX as usize - prompt_tokens >= 7_000, "{prompt_tokens}");
+    }
+
     #[test]
     fn ollama_waits_long_for_the_first_line_and_short_between_lines() {
         let first = std::time::Duration::from_secs(600);
@@ -6895,7 +6925,7 @@ mod summary_quality_tests {
     #[test]
     fn summary_chunks_are_sized_from_the_model_context() {
         // Ollama is asked for 16,384 tokens: 4,000 held back, 3 chars a token.
-        assert_eq!(summary_chunk_chars(Provider::Ollama), (16_384 - 4_000) * 3);
+        assert_eq!(summary_chunk_chars(Provider::Ollama), (16_384 - 8_000) * 3);
         // The bundled model keeps its fixed size.
         assert_eq!(summary_chunk_chars(Provider::Local), max_transcript_chars_per_chunk());
         // A 62.5k-character, 67-minute transcript is several chunks locally and one call on a hosted model.

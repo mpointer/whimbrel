@@ -155,7 +155,10 @@ jobs:
     # Nightly and on demand only (#ci-minutes, 2026-11-12): pull requests already test core/
     # on the self-hosted Windows runner (and on the Mac after merge), so Linux only adds
     # lld's stricter linking and the retrieval eval, which a nightly run catches.
-    if: needs.changes.outputs.run_core == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux))
+    # Nightly paused 2026-12-02 (Mike): on the hosted runner every nightly since 11-28 hit the 45 min limit
+    # mid-build and answered nothing. Manual runs only (workflow_dispatch, linux=true) until it moves to
+    # Mike's own Linux box as a self-hosted runner; then restore `github.event_name == 'schedule' ||`.
+    if: needs.changes.outputs.run_core == 'true' && github.event_name == 'workflow_dispatch' && inputs.linux
     runs-on: ubuntu-latest
     # 45: since the encrypted suites were added (X4 Task 13), runs that finished took 11-29 min,
     # and 12 of 27 manual runs (2026-11-12..17) hit the old 30-min limit with no result. A timed-out

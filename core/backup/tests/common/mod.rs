@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 //! Shared fixtures: a real library with the kinds of rows a user has.
 
+pub mod fake_server;
+
 use std::path::{Path, PathBuf};
 
 use backup::{BackupKeys, Hooks, MemoryStore, SnapshotRequest};

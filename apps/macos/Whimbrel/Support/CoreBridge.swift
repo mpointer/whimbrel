@@ -1531,6 +1531,10 @@ enum CoreLLMError: Error, Equatable, Decodable {
         /// Not sent: the request involves a client excluded from hosted models (core never names the client).
         /// A refused stream is retried with local-only routing (Task 10).
         case excludedClient
+        /// Ollama's answer filled the model's context window before it was finished.
+        case ollamaCutOff(model: String)
+        /// Not sent to `provider`: the meeting may hold Google Calendar text.
+        case googleDataWithheld(provider: String)
         /// Not sent: the exclusion setting could not be read, so no hosted request goes until it can.
         case exclusionUnreadable
 
@@ -1550,6 +1554,8 @@ enum CoreLLMError: Error, Equatable, Decodable {
                     provider: try container.decode(String.self, forKey: .provider),
                     model: try container.decode(String.self, forKey: .model))
             case "excluded_client": self = .excludedClient
+            case "ollama_cut_off": self = .ollamaCutOff(model: try container.decode(String.self, forKey: .model))
+            case "google_data_withheld": self = .googleDataWithheld(provider: try container.decode(String.self, forKey: .provider))
             case "exclusion_unreadable": self = .exclusionUnreadable
             default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no message of its own")
             }
@@ -1621,6 +1627,11 @@ enum CoreLLMError: Error, Equatable, Decodable {
         case .providerFailureBecause(.modelUnavailable(let provider, let model)):
             let name = Self.providerNames[provider] ?? provider
             return String(localized: "\(name) doesn't offer the model \(model) to your key. Choose another in Settings → AI Providers.")
+        case .providerFailureBecause(.ollamaCutOff(let model)):
+            return String(localized: "\(model) ran out of room before it finished. Choose another model in Settings → AI Providers.")
+        case .providerFailureBecause(.googleDataWithheld(let provider)):
+            let name = Self.providerNames[provider] ?? provider
+            return String(localized: "Not sent to \(name): this meeting may hold Google Calendar text, which it isn't allowed to receive.")
         case .providerFailureBecause(.excludedClient):
             return Self.excludedClientMessage
         case .providerFailureBecause(.exclusionUnreadable):
@@ -1669,7 +1680,7 @@ enum CoreLLMError: Error, Equatable, Decodable {
         case .budgetSpent, .localModelMissing, .providerFailureBecause(.ollamaModelMissing), .providerFailureBecause(.ollamaNotRunning),
              .providerFailureBecause(.noProviderConfigured), .providerFailureBecause(.unauthorized),
              .providerFailureBecause(.creditExhausted), .providerFailureBecause(.modelUnavailable),
-             .providerFailureBecause(.excludedClient):
+             .providerFailureBecause(.excludedClient), .providerFailureBecause(.ollamaCutOff):
             return true
         default:
             return false

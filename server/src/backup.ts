@@ -872,6 +872,71 @@ async function gcAccountHeld(db: SqlExecutor, bucket: BackupBucket, accountId: s
   return deleted;
 }
 
+/** "Remove from backups too": every live snapshot of the account and the objects only they hold, at once
+ * (no 48 hour margin). It takes the account's one upload slot under a `gc:rm:` id, so a running upload (or
+ * GC) makes it return null and no session can begin or commit meanwhile. Retired snapshots (a reset's old
+ * backups) are left to their own 30 day rule. Bounded like GC: `done` is false when more is left and the
+ * caller asks again. */
+export async function removeAllBackups(
+  db: SqlExecutor,
+  bucket: BackupBucket,
+  accountId: string,
+  now: number,
+  limits: BackupLimits = BACKUP_LIMITS,
+): Promise<{ removedSnapshots: number; removedObjects: number; done: boolean } | null> {
+  const session = `gc:rm:${crypto.randomUUID()}`;
+  const started = Date.now();
+  if ((await claimUploadSlot(db, accountId, "rm", session, now + limits.gcClaimMs, now)) === null) return null;
+  const extend = (): Promise<unknown> =>
+    db.execute("UPDATE backup_account SET upload_session_expires_unix_ms = ? WHERE account_id = ? AND upload_session_id = ?", [now + (Date.now() - started) + limits.gcClaimMs, accountId, session]);
+  try {
+    const live = (await listSnapshots(db, accountId)).filter((s) => s.retiredAtUnixMs == null);
+    for (const s of live) await db.execute("DELETE FROM backup_snapshot WHERE account_id = ? AND id = ? AND retired_at_unix_ms IS NULL", [accountId, s.id]);
+    // With no live snapshot there is no last backup, even if a delete below fails and the pass is retried.
+    await db.execute("UPDATE backup_account SET last_backup_at_unix_ms = NULL WHERE account_id = ?", [accountId]);
+    await extend();
+    const prefix = accountPrefix(accountId);
+    const listing = await listAll(bucket, prefix, limits.gcListPages);
+    await extend();
+    const rows = new Set((await listSnapshots(db, accountId)).map((r) => r.id));
+    const referenced = await referencedChunkIds(db, accountId); // only retired snapshots remain
+    const victims = listing.objects.filter((o) => {
+      const parsed = parseKey(prefix, o.key);
+      if (!parsed) return false; // never touch a key this module did not write
+      return parsed.kind === "chunk" ? !referenced.has(parsed.id) : !rows.has(parsed.id);
+    });
+    let removedObjects = 0;
+    let removedBytes = 0;
+    for (let i = 0, calls = 0; i < victims.length && calls < limits.gcDeleteCallsPerAccount; i += 1000, calls++) {
+      const batch = victims.slice(i, i + 1000);
+      await extend();
+      await bucket.delete(batch.map((o) => o.key));
+      removedObjects += batch.length;
+      removedBytes += batch.reduce((sum, o) => sum + o.size, 0);
+    }
+    const done = listing.complete && removedObjects >= victims.length;
+    if (listing.complete) {
+      const total = (await liveBytes(db, accountId, listing.objects)) - removedBytes;
+      await db.execute("UPDATE backup_account SET bytes_stored = ?, last_gc_at_unix_ms = ? WHERE account_id = ?", [Math.max(0, total), now, accountId]);
+    }
+    return { removedSnapshots: live.length, removedObjects, done };
+  } finally {
+    await releaseUploadSlot(db, accountId, session).catch((err) => console.error("backup remove: slot release failed", accountId, err));
+  }
+}
+
+/** The computers with a live verified backup, newest first, for the phone's "Backed up by ...". The series
+ * id is the computer's device id. Exactly the snapshots that move `last_backup_at` count (`markVerified`:
+ * kind `daily`, which includes "Back up now"; a before-restore snapshot moves neither), so the time and the
+ * name always agree. A series with nothing live to name (after a removal or a reset) is left out. */
+export async function seriesDevices(db: SqlExecutor, accountId: string): Promise<{ device_id: string; last_backup_at: number | null }[]> {
+  const rows = await db.execute(
+    "SELECT s.id AS id, (SELECT MAX(b.verified_at_unix_ms) FROM backup_snapshot b WHERE b.account_id = s.account_id AND b.series_id = s.id AND b.kind = 'daily' AND b.retired_at_unix_ms IS NULL AND b.verified_at_unix_ms IS NOT NULL) AS at FROM backup_series s WHERE s.account_id = ? AND at IS NOT NULL ORDER BY at DESC, s.id ASC",
+    [accountId],
+  );
+  return rows.map((r) => ({ device_id: r.id as string, last_backup_at: nOrNull(r.at) }));
+}
+
 /** The warning emails, one per lapse or gap: a stamp is "already sent" when it is newer than the thing
  * it warns about (the last verified backup, or the plan end). Without RESEND_API_KEY nothing is sent and
  * nothing is stamped. The log carries ids only. */

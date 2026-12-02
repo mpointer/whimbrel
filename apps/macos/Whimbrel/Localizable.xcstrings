@@ -42355,6 +42355,76 @@
         }
       }
     },
+    "%@ ran out of room before it finished. Choose another model in Settings → AI Providers." : {
+      "comment" : "The placeholder is a local model's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ging vor dem Ende der Platz aus. Wählen Sie unter Einstellungen → KI-Anbieter ein anderes Modell."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ se quedó sin espacio antes de terminar. Elige otro modelo en Ajustes → Proveedores de IA."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → Fournisseurs d’IA."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → Fournisseurs d'IA."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ficou sem espaço antes de terminar. Escolha outro modelo em Configurações → Provedores de IA."
+          }
+        }
+      }
+    },
+    "Not sent to %@: this meeting may hold Google Calendar text, which it isn't allowed to receive." : {
+      "comment" : "The placeholder is an AI provider's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht an %@ gesendet: Diese Besprechung enthält möglicherweise Google-Kalender-Text, den der Anbieter nicht erhalten darf."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se envió a %@: esta reunión puede contener texto de Google Calendar, que no tiene permitido recibir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non envoyé à %@ : cette réunion peut contenir du texte de Google Agenda, qu’il n’est pas autorisé à recevoir."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non envoyé à %@ : cette réunion peut contenir du texte de Google Agenda, qu'il n'est pas autorisé à recevoir."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não enviado para %@: esta reunião pode conter texto do Google Agenda, que ele não tem permissão para receber."
+          }
+        }
+      }
+    },
     "Ollama isn't running on this computer. Start Ollama, or add an API key in Settings → AI Providers." : {
       "localizations" : {
         "de" : {
