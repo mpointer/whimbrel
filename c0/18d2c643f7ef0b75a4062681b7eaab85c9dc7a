@@ -1,0 +1,65 @@
+CHANGELOG.md
+  s_e199499d595059::t_ce777ac954f592 7-22
+core/Cargo.lock
+  s_e199499d595059::t_4804cda75823b2 55,107,279,281,284,297,682,751-756,860,962-971,1005,1065-1088,1140,1203,2057,2343,2409,2419,2457,2770,2808-2817,3413,3639,3828-3836,3867,3911-3920,4003,4017,4384
+core/Cargo.toml
+  s_e199499d595059::t_d2ca4824e904bf 28
+core/api/src/summary.rs
+  s_e199499d595059::t_9f010fc3043a31 554-556,716-718,726,798-802,1162-1164,1167,1216-1242
+core/backup/Cargo.toml
+  s_e199499d595059::t_468057ff532f01 32-36
+core/backup/src/error.rs
+  s_e199499d595059::t_45ab786cbc114a 33-34,66
+core/backup/src/hosted.rs
+  s_e199499d595059::t_cca97855d8d4af 1-32,34-38,40-51,53-62,64-68,70-81,84-85,88-89,93-96,98-102,104-110,112,114-125,128,130-210,212-236,238-249,251-356
+core/backup/src/http.rs
+  s_e199499d595059::t_8cbfed9ad35a96 1-640
+core/backup/src/lib.rs
+  s_e199499d595059::t_edf6d16cb47e50 16-17,20,25
+core/backup/src/proof.rs
+  s_e199499d595059::t_d13a304304b80b 1-2,4-6,8,10-12,14-17,19-21,23-63,65-77,79-87,90-98,101-108,111-126,129-134
+core/backup/src/recovery.rs
+  s_e199499d595059::t_ec10871f872d0e 45-54
+core/backup/src/schedule.rs
+  s_e199499d595059::t_34b62693a12cd9 1-429
+core/backup/src/snapshot.rs
+  s_e199499d595059::t_97521caa3d390f 21-25
+core/backup/tests/common/fake_server.rs
+  s_e199499d595059::t_f69b37cf81a218 1-476
+core/backup/tests/common/mod.rs
+  s_e199499d595059::t_2feea3e5e94732 4-5
+core/backup/tests/hosted.rs
+  s_e199499d595059::t_08f9a4afd77290 1-533
+core/ffi/src/backup_ffi.rs
+  s_e199499d595059::t_005fc05124aaea 33
+core/llm/src/guard.rs
+  s_e199499d595059::t_29c42ed8b197ab 757-769
+core/llm/src/lib.rs
+  s_e199499d595059::t_ce5ae415b94f14 385-387,390-392,492-494,2246-2247,2260,5360-5378,6928
+core/llm/src/routing.rs
+  s_e199499d595059::t_f3cc18806b5842 166-167,180-181,207,234-240
+core/mcp-host/src/lib.rs
+  s_e199499d595059::t_805aac121268cb 24-28,36,118,120-123,228,290-319,325-335
+core/mcp-host/tests/fixtures/echo-server.mjs
+  s_e199499d595059::t_0c8cf02701e2b8 5-8,16-23
+core/mcp-host/tests/host.rs
+  s_e199499d595059::t_7178da00559743 198-236
+core/memory/src/words.rs
+  s_e199499d595059::t_12357068cf14aa 190-191,208-209,263-267,679-695
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c018d2c643f7ef0b75a4062681b7eaab85c9dc7a",
+  "prompts": {},
+  "sessions": {
+    "s_e199499d595059": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "90711228-3263-479b-abbc-d8314e0ffcd5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
