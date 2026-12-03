@@ -140,51 +140,43 @@ export async function syncEvents(
   const endpoint = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
   const headers = { Authorization: `Bearer ${accessToken}` };
 
-  if (syncToken) {
+  // Initial baseline sync (no token): bounded to the same "recent past onward" scope
+  // listEvents already covers, rather than pulling the account's entire event history.
+  // timeMin is safe on the baseline call -- timeMax is not, since an upper bound would
+  // limit what future changes the resulting sync token can ever report.
+  const timeMin = syncToken ? undefined : new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const items: unknown[] = [];
+  let pageToken: string | undefined;
+  for (;;) {
     const url = new URL(endpoint);
     // singleEvents must be identical on EVERY call of a sync sequence, including the
-    // token-based ones -- omitting it here makes Google return recurring-event masters
-    // whose ids don't match the expanded occurrences the baseline call stored, silently
-    // breaking deletion for recurring meetings. showDeleted is deliberately NOT set:
-    // with a syncToken deleted events are always included regardless, and Google
-    // rejects the combination.
+    // token-based ones -- omitting it makes Google return recurring-event masters whose
+    // ids don't match the expanded occurrences the baseline call stored, silently
+    // breaking deletion for recurring meetings.
     url.searchParams.set("singleEvents", "true");
-    url.searchParams.set("syncToken", syncToken);
+    if (syncToken) {
+      // showDeleted is deliberately NOT set: with a syncToken deleted events are always
+      // included regardless, and Google rejects the combination.
+      url.searchParams.set("syncToken", syncToken);
+    } else {
+      url.searchParams.set("showDeleted", "true");
+      url.searchParams.set("timeMin", timeMin as string);
+    }
+    if (pageToken) {
+      url.searchParams.set("pageToken", pageToken);
+    }
     const response = await fetchFn(url, { headers });
-    if (response.status === 410) {
+    if (syncToken && response.status === 410) {
       return { needsFullResync: true };
     }
     if (!response.ok) {
       throw await apiError(response);
     }
-    // ponytail: incremental calls return a single page only -- a busy interval just
-    // catches up over the next poll or two, nothing is lost. The baseline branch below
-    // does page fully, because only its last page carries nextSyncToken.
-    return response.json();
-  }
-
-  // Initial baseline sync: bounded to the same "recent past onward" scope listEvents
-  // already covers, rather than pulling the account's entire event history. timeMin is
-  // safe on the baseline call -- timeMax is not, since an upper bound would limit what
-  // future changes the resulting sync token can ever report.
-  const timeMin = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-  const items: unknown[] = [];
-  let pageToken: string | undefined;
-  for (;;) {
-    const url = new URL(endpoint);
-    url.searchParams.set("showDeleted", "true");
-    url.searchParams.set("singleEvents", "true");
-    url.searchParams.set("timeMin", timeMin);
-    if (pageToken) {
-      url.searchParams.set("pageToken", pageToken);
-    }
-    const response = await fetchFn(url, { headers });
-    if (!response.ok) {
-      throw await apiError(response);
-    }
     const page = (await response.json()) as { items?: unknown[]; nextPageToken?: string };
     items.push(...(page.items ?? []));
-    // Only the last page carries nextSyncToken, so return that page's other fields.
+    // Every page is read, incremental ones included: only the last page carries
+    // nextSyncToken, so stopping early would leave the stored token unchanged and every
+    // later poll would ask for the same first page again, never catching up.
     if (!page.nextPageToken) {
       return { ...page, items };
     }

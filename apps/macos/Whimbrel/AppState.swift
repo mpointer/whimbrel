@@ -682,6 +682,10 @@ final class AppState: ObservableObject {
     let frontmostTracker = FrontmostAppTracker()
     let retention = RetentionSettings()
     let retentionScheduler = RetentionScheduler()
+    /// Hosted backups on this Mac's schedule (docs/superpowers/plans/2026-12-01-backups-phase3-apps.md). It reads
+    /// `syncState` and the library only when a tick or the card asks.
+    lazy var backupScheduler: BackupScheduler = BackupScheduler.live(
+        syncState: syncState, store: coreStore, deviceId: deviceId, isAsleep: { [weak self] in self?.systemActivity.state.asleep ?? false })
     let routineScheduler = RoutineScheduler()
     /// Which routines are running from Run now, and what the last one said (Automations and Settings).
     let routineRunNow = RoutineRunNowState()
@@ -1204,6 +1208,12 @@ final class AppState: ObservableObject {
         if recordingGate.allowsMeetingDetection { meetingTrigger.start(meetingsProvider: { [weak self] in self?.allUpcomingMeetings ?? [] }) }
         retentionScheduler.start(retention: retention, media: mediaSettings, deviceId: deviceId, store: coreStore, backgroundStore: backgroundStore, audio: audio,
                                  runner: mediaRetention)
+        #if DEBUG
+        // A proof run (ProofMode, DEBUG only) never backs up.
+        if !ProofMode.isActive { backupScheduler.start() }
+        #else
+        backupScheduler.start()
+        #endif
         // A drive mounting may be the media folder (or hold stored media) coming back.
         mountObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didMountNotification, object: nil, queue: .main
@@ -3726,7 +3736,7 @@ final class AppState: ObservableObject {
                 return
             }
             let insertedId = store.insertMeeting(newMeeting)
-            if let insertedId, meeting.source == .googleCalendar { store.setMeetingCalendarSource(meetingId: insertedId, source: "google") }
+            if let insertedId, let source = meeting.source.confirmedCalendarSource { store.setMeetingCalendarSource(meetingId: insertedId, source: source) }
             if let insertedId, !meeting.attendeeDetails.isEmpty { store.setMeetingAttendeeDetails(meetingId: insertedId, attendees: meeting.attendeeDetails) }
             let partIndex = insertedId.flatMap { store.beginMeetingPart(meetingId: $0, startUnixMs: partStartMs, continueKey: continueKey) }
             PendingRecordingStarts.shared.end()
@@ -3760,7 +3770,7 @@ final class AppState: ObservableObject {
                 store.undoMeetingReopen(meetingId: id, partIndex: 0)
                 MeetingContinuation.log.error("meeting \(id): could not add a part; starting a new meeting instead")
                 let insertedId = store.insertMeeting(newMeeting)
-                if let insertedId, meeting.source == .googleCalendar { store.setMeetingCalendarSource(meetingId: insertedId, source: "google") }
+                if let insertedId, let source = meeting.source.confirmedCalendarSource { store.setMeetingCalendarSource(meetingId: insertedId, source: source) }
                 if let insertedId, !meeting.attendeeDetails.isEmpty { store.setMeetingAttendeeDetails(meetingId: insertedId, attendees: meeting.attendeeDetails) }
                 let newPart = insertedId.flatMap { store.beginMeetingPart(meetingId: $0, startUnixMs: partStartMs, continueKey: continueKey) }
                 PendingRecordingStarts.shared.end()

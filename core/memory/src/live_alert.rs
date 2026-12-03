@@ -445,6 +445,7 @@ mod tests {
                     summary_model: None,
                     keep_media: None,
                     trimmed_keep_ms: None,
+                    calendar_source: None,
                 },
             )
             .unwrap();

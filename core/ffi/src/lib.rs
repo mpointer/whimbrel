@@ -20,6 +20,8 @@ use memory::Store;
 mod ask_sourced_ffi;
 mod backup_ffi;
 pub use backup_ffi::*;
+mod backup_hosted_ffi;
+pub use backup_hosted_ffi::*;
 mod client_controls_ffi;
 mod cloud_routines_ffi;
 mod custom_routines_ffi;
@@ -9202,6 +9204,7 @@ mod tests {
             summary_model: None,
             keep_media: None,
             trimmed_keep_ms: None,
+            calendar_source: None,
         };
         store
             .apply_synced_meeting("device-a", 1, None, &meeting)

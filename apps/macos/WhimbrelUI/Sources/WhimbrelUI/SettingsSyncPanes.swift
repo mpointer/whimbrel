@@ -55,6 +55,11 @@ public struct WSyncDevicesSettingsView: View {
             phoneCard
             devicesCard
             syncCard
+            if let backups = model.backups {
+                WBackupsCard(model: backups, action: actions.backupsAction)
+                    .wSettingsAnchored(model.anchors.backups, highlighted: highlighted)
+                    .wAnchor(model.anchors.backups)
+            }
             if let labels = model.tellAFriend {
                 WTellAFriendCard(labels: labels, copy: actions.tellAFriend)
                     .wSettingsAnchored(model.anchors.tellAFriend, highlighted: highlighted)

@@ -232,6 +232,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
     @ObservedObject var content: ContentSyncCoordinator
     @ObservedObject var settingsSync: SettingsSyncCoordinator
     @ObservedObject var cloud: CloudRoutineSettings
+    @ObservedObject var backups: BackupScheduler
     let highlighted: String?
     private let presentationContextProvider = WindowPresentationContextProvider()
     @StateObject private var syncNow: SyncNowModel
@@ -246,6 +247,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
         self.content = appState.contentSyncCoordinator
         self.settingsSync = appState.settingsSyncCoordinator
         self.cloud = appState.settingsSyncCoordinator.cloudRoutines
+        self.backups = appState.backupScheduler
         self.highlighted = highlighted
         let sync = appState.contentSyncCoordinator
         _syncNow = StateObject(wrappedValue: SyncNowModel(
@@ -265,6 +267,10 @@ private struct SyncDevicesSettingsRedesignBody: View {
             syncState.startDevicesPolling()
             Task { await syncState.refreshPlan() }
             Task { await syncState.refreshAIBalance() }
+            Task {
+                await backups.loadState()
+                await backups.refreshStatus()
+            }
         }
         .onChange(of: syncState.status) { old, status in
             // A token renewal is .ready to .ready: not a new arrival.
@@ -333,7 +339,8 @@ private struct SyncDevicesSettingsRedesignBody: View {
             staleLine: staleLine(now: now),
             syncNow: WSyncNowModel(
                 isEnabled: state == .enabled, isSyncing: state == .syncing, message: syncNow.message, messageIsError: syncNow.phase != .synced),
-            notes: isReady ? notes() : [], pending: pendingModel, anchors: SettingsAnchorID.sync, tellAFriend: TellAFriend.labels())
+            notes: isReady ? notes() : [], pending: pendingModel, anchors: SettingsAnchorID.sync, tellAFriend: TellAFriend.labels(),
+            backups: isReady ? BackupCardModel.make(backups.cardInputs()) : nil)
     }
 
     private func staleLine(now: Date) -> String? {
@@ -416,6 +423,17 @@ private struct SyncDevicesSettingsRedesignBody: View {
                 }
             },
             copy: { SettingsPasteboard.copy($0) },
-            tellAFriend: { TellAFriend.copy() })
+            tellAFriend: { TellAFriend.copy() },
+            backupsAction: { id in
+                BackupsCardActions(
+                    scheduler: backups,
+                    signIn: { Task { await syncState.enableSync(presentationContextProvider: presentationContextProvider) } },
+                    freeUpSpace: { appState.openFreeUpSpace() },
+                    checkForUpdates: { Task { await appState.updateChecker.checkNow() } },
+                    openURL: { NSWorkspace.shared.open($0) },
+                    copy: { _ = SettingsPasteboard.copy($0) },
+                    appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+                ).handle(id)
+            })
     }
 }

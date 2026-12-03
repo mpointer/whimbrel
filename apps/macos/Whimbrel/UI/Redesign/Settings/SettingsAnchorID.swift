@@ -62,6 +62,7 @@ enum SettingsAnchorID: String, CaseIterable {
     case devicesPhone = "devices.phone"
     case devicesDeleteAccount = "devices.deleteAccount"
     case devicesTellAFriend = "devices.tellAFriend"
+    case devicesBackups = "devices.backups"
     case connectorsCalendar = "connectors.calendar"
     case connectorsGmail = "connectors.gmail"
     case connectorsOutlook = "connectors.outlook"
@@ -112,7 +113,8 @@ enum SettingsAnchorID: String, CaseIterable {
     static var sync: WSyncAnchors {
         WSyncAnchors(
             overview: devicesOverview.rawValue, syncNow: devicesSyncNow.rawValue, name: devicesName.rawValue, phone: devicesPhone.rawValue,
-            deleteAccount: devicesDeleteAccount.rawValue, tellAFriend: devicesTellAFriend.rawValue)
+            deleteAccount: devicesDeleteAccount.rawValue, tellAFriend: devicesTellAFriend.rawValue,
+            backups: devicesBackups.rawValue)
     }
 
     static var connectors: WConnectorsAnchors {

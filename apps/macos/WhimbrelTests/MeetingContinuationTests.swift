@@ -232,3 +232,18 @@ final class MeetingContinuationTests: XCTestCase {
         XCTAssertEqual(MeetingContinuation.partEnding(partIndex: nil, continued: true, hasAudio: false), .unknownContinuedPart)
     }
 }
+
+/// Which calendar source the Mac records for a new meeting (synced to other devices when final).
+final class MeetingSourceCalendarSourceTests: XCTestCase {
+    func testGoogleConnectorMeetingsAreGoogle() {
+        XCTAssertEqual(MeetingSource.googleCalendar.confirmedCalendarSource, "google")
+    }
+
+    func testMacCalendarMeetingsAreConfirmedOther() {
+        XCTAssertEqual(MeetingSource.calendar.confirmedCalendarSource, "other")
+    }
+
+    func testDetectedMeetingsRecordNothing() {
+        XCTAssertNil(MeetingSource.detected.confirmedCalendarSource)
+    }
+}

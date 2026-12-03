@@ -140,6 +140,9 @@ impl Store {
     /// A capture held only in `capture_item` (never mirrored to `items`), shaped as an export row: `id` is
     /// the `capture_item.id`, `source` is `capture_item`.
     pub fn capture_item_export_row(&self, capture_item_id: i64) -> rusqlite::Result<Option<ExportItemRow>> {
+        if !crate::capture_item_drop::legacy_table_exists(&self.conn) {
+            return Ok(None);
+        }
         self.conn
             .query_row(
                 "SELECT id, device_id, ts_unix_ms, app_bundle_id, window_title, url, text FROM capture_item WHERE id = ?1 \

@@ -80,6 +80,27 @@ pub const CALENDAR_SOURCE_OTHER: &str = "other";
 const STORED_OTHER_INFERRED: &str = "other";
 const STORED_OTHER_CONFIRMED: &str = "other_confirmed";
 
+/// The value a peer's synced `calendar_source` is stored as. Only final values travel:
+/// `google` and `other_confirmed`. An inferred `other` is not synced (the origin sends
+/// none, and one received is dropped): it is only safe where it is re-checked against
+/// the device's own Google Calendar items, which a receiving device may not hold (a pull
+/// filter can drop them), and the origin's later upgrade to `google` on read is never
+/// re-pushed. Anything else, like no value at all, is `None` and leaves the local column
+/// as it is, so a meeting with nothing recorded still counts as Google. A local `google`
+/// is never replaced (`Store::apply_synced_meeting`).
+pub(crate) fn synced_calendar_source(source: Option<&str>) -> Option<&'static str> {
+    match source? {
+        CALENDAR_SOURCE_GOOGLE => Some(CALENDAR_SOURCE_GOOGLE),
+        STORED_OTHER_CONFIRMED => Some(STORED_OTHER_CONFIRMED),
+        _ => None,
+    }
+}
+
+/// SQL for the `calendar_source` a pushed meeting carries: the final values only (see
+/// [`synced_calendar_source`]).
+pub(crate) const PUSHED_CALENDAR_SOURCE_SQL: &str =
+    "CASE WHEN calendar_source IN ('google', 'other_confirmed') THEN calendar_source END";
+
 /// How far from a meeting's start a calendar event with its title still counts as the
 /// event the meeting came from.
 const CALENDAR_MATCH_WINDOW_MS: i64 = 12 * 60 * 60 * 1000;
@@ -345,6 +366,150 @@ mod tests {
         assert!(s.meeting_may_hold_google_calendar_data(calendar));
         assert!(!s.set_meeting_calendar_source(calendar, "nonsense").unwrap());
         assert!(!s.set_meeting_calendar_source(9_999, CALENDAR_SOURCE_OTHER).unwrap());
+    }
+
+    fn peer_calendar_meeting(source: Option<&str>) -> crate::AppliedMeeting {
+        crate::AppliedMeeting {
+            attendee_details: vec![],
+            start_unix_ms: 1_000_000,
+            end_unix_ms: Some(2_000_000),
+            title: "Board sync".to_string(),
+            attendees: vec![],
+            trigger: crate::MeetingTrigger::Calendar,
+            status: crate::MeetingStatus::Completed,
+            transcript_path: None,
+            notes: None,
+            summary_tldr: None,
+            summary_decisions: vec![],
+            summary_action_items: vec![],
+            summary_open_questions: vec![],
+            summary_provider: None,
+            summary_model: None,
+            keep_media: None,
+            trimmed_keep_ms: None,
+            calendar_source: source.map(str::to_string),
+        }
+    }
+
+    fn stored_source(s: &crate::Store, id: i64) -> Option<String> {
+        s.conn.query_row("SELECT calendar_source FROM meeting WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_synced_meeting_carries_its_calendar_source() {
+        let s = crate::Store::open_in_memory().unwrap();
+        let confirmed = s.apply_synced_meeting("peer", 1, None, &peer_calendar_meeting(Some(STORED_OTHER_CONFIRMED))).unwrap();
+        assert_eq!(stored_source(&s, confirmed).as_deref(), Some(STORED_OTHER_CONFIRMED));
+        assert!(!s.meeting_may_hold_google_calendar_data(confirmed));
+
+        let google = s.apply_synced_meeting("peer", 2, None, &peer_calendar_meeting(Some(CALENDAR_SOURCE_GOOGLE))).unwrap();
+        assert!(s.meeting_may_hold_google_calendar_data(google));
+
+        // A peer's inferred `other` is not final: it is dropped and the meeting counts as Google,
+        // even with no Google Calendar event on this device to re-check against.
+        let inferred = s.apply_synced_meeting("peer", 3, None, &peer_calendar_meeting(Some(STORED_OTHER_INFERRED))).unwrap();
+        assert_eq!(stored_source(&s, inferred), None);
+        assert!(s.meeting_may_hold_google_calendar_data(inferred));
+
+        // No value (an older peer) or an unknown one stays unrecorded, which counts as Google.
+        let legacy = s.apply_synced_meeting("peer", 4, None, &peer_calendar_meeting(None)).unwrap();
+        assert_eq!(stored_source(&s, legacy), None);
+        assert!(s.meeting_may_hold_google_calendar_data(legacy));
+        let unknown = s.apply_synced_meeting("peer", 5, None, &peer_calendar_meeting(Some("nonsense"))).unwrap();
+        assert_eq!(stored_source(&s, unknown), None);
+        assert!(s.meeting_may_hold_google_calendar_data(unknown));
+        let public_name_only = s.apply_synced_meeting("peer", 6, None, &peer_calendar_meeting(Some("Google"))).unwrap();
+        assert_eq!(stored_source(&s, public_name_only), None, "exact stored values only");
+    }
+
+    #[test]
+    fn a_synced_calendar_source_never_moves_a_meeting_away_from_google() {
+        let s = crate::Store::open_in_memory().unwrap();
+        let id = s.apply_synced_meeting("peer", 1, None, &peer_calendar_meeting(Some(CALENDAR_SOURCE_GOOGLE))).unwrap();
+        for (seq, later) in [(2, Some(STORED_OTHER_CONFIRMED)), (3, Some(STORED_OTHER_INFERRED)), (4, None), (5, Some("nonsense"))] {
+            s.apply_synced_meeting("peer", seq, Some(id), &peer_calendar_meeting(later)).unwrap();
+            assert_eq!(stored_source(&s, id).as_deref(), Some(CALENDAR_SOURCE_GOOGLE), "{later:?}");
+            assert!(s.meeting_may_hold_google_calendar_data(id));
+        }
+
+    }
+
+    #[test]
+    fn a_synced_update_without_a_calendar_source_keeps_the_local_one() {
+        let s = crate::Store::open_in_memory().unwrap();
+        let id = s.apply_synced_meeting("peer", 1, None, &peer_calendar_meeting(Some(STORED_OTHER_CONFIRMED))).unwrap();
+        s.apply_synced_meeting("peer", 2, Some(id), &peer_calendar_meeting(None)).unwrap();
+        assert_eq!(stored_source(&s, id).as_deref(), Some(STORED_OTHER_CONFIRMED));
+        s.apply_synced_meeting("peer", 3, Some(id), &peer_calendar_meeting(Some("nonsense"))).unwrap();
+        assert_eq!(stored_source(&s, id).as_deref(), Some(STORED_OTHER_CONFIRMED));
+        s.apply_synced_meeting("peer", 3, Some(id), &peer_calendar_meeting(Some(STORED_OTHER_INFERRED))).unwrap();
+        assert_eq!(stored_source(&s, id).as_deref(), Some(STORED_OTHER_CONFIRMED));
+        // Toward Google is always taken.
+        s.apply_synced_meeting("peer", 4, Some(id), &peer_calendar_meeting(Some(CALENDAR_SOURCE_GOOGLE))).unwrap();
+        assert!(s.meeting_may_hold_google_calendar_data(id));
+    }
+
+    #[test]
+    fn the_calendar_source_payload_field_is_optional_both_ways() {
+        let legacy = serde_json::json!({
+            "start_unix_ms": 1000, "end_unix_ms": 2000, "title": "Old", "attendees": [],
+            "trigger": "calendar", "status": "completed", "transcript_path": null, "notes": null,
+            "summary_tldr": null, "summary_decisions": [], "summary_action_items": [],
+            "summary_open_questions": [], "summary_provider": null, "summary_model": null
+        });
+        let m: crate::AppliedMeeting = serde_json::from_value(legacy).unwrap();
+        assert_eq!(m.calendar_source, None);
+        assert!(serde_json::to_value(&m).unwrap().get("calendar_source").is_none(), "None is not serialized");
+
+        let m = peer_calendar_meeting(Some(STORED_OTHER_CONFIRMED));
+        let wire = serde_json::to_value(&m).unwrap();
+        assert_eq!(wire["calendar_source"], STORED_OTHER_CONFIRMED);
+        let back: crate::AppliedMeeting = serde_json::from_value(wire).unwrap();
+        assert_eq!(back.calendar_source.as_deref(), Some(STORED_OTHER_CONFIRMED));
+    }
+
+    #[test]
+    fn a_pushed_meeting_carries_its_stored_calendar_source() {
+        let s = crate::Store::open_in_memory().unwrap();
+        s.set_own_device_id("d");
+        let mut m = new_meeting("Board sync", crate::MeetingTrigger::Calendar);
+        m.status = crate::MeetingStatus::Recording;
+        let confirmed = s.insert_meeting(&m).unwrap();
+        assert!(s.set_meeting_calendar_source(confirmed, CALENDAR_SOURCE_OTHER).unwrap());
+        s.complete_meeting(confirmed, 2_000_000, None).unwrap();
+        let unrecorded = s.insert_meeting(&m).unwrap();
+        s.complete_meeting(unrecorded, 2_000_000, None).unwrap();
+        let inferred = s.insert_meeting(&m).unwrap();
+        s.conn.execute("UPDATE meeting SET calendar_source = ?1 WHERE id = ?2", rusqlite::params![STORED_OTHER_INFERRED, inferred]).unwrap();
+        s.complete_meeting(inferred, 2_000_000, None).unwrap();
+        let google = s.insert_meeting(&m).unwrap();
+        assert!(s.set_meeting_calendar_source(google, CALENDAR_SOURCE_GOOGLE).unwrap());
+        s.complete_meeting(google, 2_000_000, None).unwrap();
+
+        let sent = |rows: Vec<crate::SyncableRow>, id: i64| {
+            rows.into_iter().find_map(|r| match r {
+                crate::SyncableRow::Meeting { source_meeting_id, meeting, .. } if source_meeting_id == id => Some(meeting.calendar_source),
+                _ => None,
+            })
+        };
+        let want = Some(Some(STORED_OTHER_CONFIRMED.to_string()));
+        assert_eq!(sent(s.unpushed_rows("d", 0).unwrap(), confirmed), want, "the stored value, not the public name");
+        assert_eq!(sent(s.unpushed_meeting_rows("d", 0).unwrap(), confirmed), want);
+        assert_eq!(sent(s.unpushed_rows("d", 0).unwrap(), unrecorded), Some(None));
+        assert_eq!(sent(s.unpushed_rows("d", 0).unwrap(), inferred), Some(None), "an inferred other is not final");
+        assert_eq!(sent(s.unpushed_meeting_rows("d", 0).unwrap(), inferred), Some(None));
+        assert_eq!(sent(s.unpushed_rows("d", 0).unwrap(), google), Some(Some(CALENDAR_SOURCE_GOOGLE.to_string())));
+
+        // The outbox payload carries it too, and leaves it out when unrecorded.
+        let payloads: Vec<serde_json::Value> = {
+            let mut stmt = s.conn.prepare("SELECT payload_json FROM sync_outbox WHERE row_type = 'meeting'").unwrap();
+            stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(|p| serde_json::from_str(&p.unwrap()).unwrap()).collect()
+        };
+        let by_id = |id: i64| payloads.iter().rev().find(|p| p["source_meeting_id"] == id).cloned().expect("outbox row");
+        assert_eq!(by_id(confirmed)["calendar_source"], STORED_OTHER_CONFIRMED);
+        assert!(by_id(unrecorded).get("calendar_source").is_none());
+        assert!(by_id(inferred).get("calendar_source").is_none(), "an inferred other is not final");
+        assert_eq!(by_id(google)["calendar_source"], CALENDAR_SOURCE_GOOGLE);
     }
 
     #[test]

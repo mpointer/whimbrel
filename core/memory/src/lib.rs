@@ -83,6 +83,8 @@ pub(crate) mod test_store;
 mod capture_twin_tests;
 pub mod skin_sync;
 mod sync_backfill;
+pub mod capture_item_drop;
+pub use capture_item_drop::{DropOutcome, DropRefusal, DropReport};
 mod sync_outbox;
 pub use client_forget::{is_unsent_ops, ClientItemForgotten, ClientItemKind, Reach, TombstoneOutcome};
 pub use forget::MeetingForgotten;
@@ -929,6 +931,12 @@ pub struct AppliedMeeting {
     /// (never trimmed, or an older peer's payload) leaves the local value untouched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trimmed_keep_ms: Option<i64>,
+    /// The recording device's final `meeting.calendar_source`: `google` or
+    /// `other_confirmed`. An inferred `other` is never sent. `None` (unrecorded, inferred,
+    /// or an older peer's payload) leaves the local value untouched, and a local `google`
+    /// is never replaced (see `limited_use::synced_calendar_source`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_source: Option<String>,
     // `estimated_speaker_count` (the `meeting` table column backing the heuristic
     // speaker-count-hint feature) is deliberately absent here: it's a device-local
     // diarization hint derived from that device's own Accessibility reads, not
@@ -2275,15 +2283,14 @@ impl Store {
         Self::ensure_secrets_redact_job_seeded(conn)
     }
 
-    fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
-        conn.execute_batch(&format!(
+    /// The legacy capture tables, unless [`Store::drop_legacy_capture_item`] has dropped them (then
+    /// they are never created again).
+    fn ensure_legacy_capture_tables(conn: &Connection) -> rusqlite::Result<()> {
+        if capture_item_drop::was_dropped(conn) {
+            return Ok(());
+        }
+        conn.execute_batch(
             "
-            PRAGMA journal_mode=WAL;
-            -- A checkpoint that resets the WAL truncates it to this size (see WAL_SIZE_LIMIT_BYTES).
-            PRAGMA journal_size_limit={WAL_SIZE_LIMIT_BYTES};
-            -- Checkpoints use F_FULLFSYNC on macOS (`checkpoint_durable`); ordinary
-            -- commits keep plain fsync, so everyday writes are not slowed.
-            PRAGMA checkpoint_fullfsync=ON;
             CREATE TABLE IF NOT EXISTS capture_item (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 device_id TEXT NOT NULL,
@@ -2316,6 +2323,19 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS capture_item_ad AFTER DELETE ON capture_item BEGIN
                 INSERT INTO capture_item_fts(capture_item_fts, rowid, text, window_title) VALUES ('delete', old.id, old.text, old.window_title);
             END;
+            ",
+        )
+    }
+
+    fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+        conn.execute_batch(&format!(
+            "
+            PRAGMA journal_mode=WAL;
+            -- A checkpoint that resets the WAL truncates it to this size (see WAL_SIZE_LIMIT_BYTES).
+            PRAGMA journal_size_limit={WAL_SIZE_LIMIT_BYTES};
+            -- Checkpoints use F_FULLFSYNC on macOS (`checkpoint_durable`); ordinary
+            -- commits keep plain fsync, so everyday writes are not slowed.
+            PRAGMA checkpoint_fullfsync=ON;
             -- Capture and transcript vectors live only in items_vec, which every search reads.
             -- The per-table copies were written but never searched (perf review item 34).
             DROP TRIGGER IF EXISTS capture_item_vec_ad;
@@ -2644,13 +2664,19 @@ impl Store {
             );
             "
         ))?;
+        Self::ensure_legacy_capture_tables(conn)?;
+        let legacy = capture_item_drop::legacy_table_exists(conn);
         Self::ensure_meeting_lifecycle_columns(conn)?;
         Self::ensure_meeting_snapshot_columns(conn)?;
-        Self::ensure_capture_item_source_column(conn)?;
+        if legacy {
+            Self::ensure_capture_item_source_column(conn)?;
+        }
         Self::ensure_conversation_exchange_model_column(conn)?;
         Self::ensure_conversation_scope_columns(conn)?;
         Self::ensure_conversation_exchange_ask_columns(conn)?;
-        Self::ensure_capture_item_local_seq_column(conn)?;
+        if legacy {
+            Self::ensure_capture_item_local_seq_column(conn)?;
+        }
         Self::ensure_meeting_local_seq_column(conn)?;
         Self::ensure_meeting_estimated_speaker_count_column(conn)?;
         Self::ensure_meeting_away_outcome_column(conn)?;
@@ -2662,7 +2688,9 @@ impl Store {
         Self::ensure_routine_run_pending_action_column(conn)?;
         Self::ensure_routine_run_sync_columns(conn)?;
         Self::ensure_embedding_schema_migrated(conn)?;
-        Self::ensure_items_backfilled(conn)?;
+        if legacy {
+            Self::ensure_items_backfilled(conn)?;
+        }
         Self::ensure_failed_summaries_requeued(conn)?;
         Self::ensure_thread_priority_table(conn)?;
         prep::ensure_meeting_prep_table(conn)?;
@@ -2684,14 +2712,18 @@ impl Store {
         custom_routine::ensure_custom_routine_tables(conn)?;
         recap_sent::ensure_recap_sent_table(conn)?;
         Self::ensure_items_app_fields_columns(conn)?;
-        Self::ensure_items_app_fields_backfilled(conn)?;
-        Self::ensure_items_sync_reconciled(conn)?;
+        if legacy {
+            Self::ensure_items_app_fields_backfilled(conn)?;
+            Self::ensure_items_sync_reconciled(conn)?;
+        }
         Self::ensure_items_local_seq_column(conn)?;
-        Self::ensure_items_local_seq_backfilled(conn)?;
-        // Not a reason to refuse to open: the repair only replays inserts, and a row that cannot be
-        // mirrored (it failed once already) must not stop the app from starting on every launch.
-        if let Err(e) = Self::repair_capture_items_without_twin(conn) {
-            eprintln!("[memory] repair of captures without an items twin failed: {e}");
+        if legacy {
+            Self::ensure_items_local_seq_backfilled(conn)?;
+            // Not a reason to refuse to open: the repair only replays inserts, and a row that cannot be
+            // mirrored (it failed once already) must not stop the app from starting on every launch.
+            if let Err(e) = Self::repair_capture_items_without_twin(conn) {
+                eprintln!("[memory] repair of captures without an items twin failed: {e}");
+            }
         }
         Self::ensure_episode_segment_cursor_migrated_per_device(conn)?;
         Self::ensure_episodes_hidden_column(conn)?;
@@ -3021,6 +3053,9 @@ impl Store {
     /// The embedding is not written here: `reindex_batch` embeds a row with no
     /// vector, as for any other new `items` row. Returns the number of twins created.
     fn repair_capture_items_without_twin(conn: &Connection) -> rusqlite::Result<usize> {
+        if !capture_item_drop::legacy_table_exists(conn) {
+            return Ok(0);
+        }
         // Recorded first and on its own: a copy that fails (a row that cannot be mirrored) must not
         // undo the record of the uncertain captures, or they would stay exposed on every build.
         conn.execute_batch("SAVEPOINT capture_quarantine")?;
@@ -3834,7 +3869,9 @@ impl Store {
                  transcript_path = ?7, notes = ?8, summary_tldr = ?9, summary_decisions_json = ?10, summary_action_items_json = ?11, \
                  summary_open_questions_json = ?12, summary_provider = ?13, summary_model = ?14, local_seq = ?15, \
                  keep_media = COALESCE(?17, keep_media), attendee_details = ?18, \
-                 trimmed_keep_ms = COALESCE(?19, trimmed_keep_ms) WHERE id = ?16",
+                 trimmed_keep_ms = COALESCE(?19, trimmed_keep_ms), \
+                 calendar_source = CASE WHEN calendar_source = 'google' OR ?20 IS NULL THEN calendar_source ELSE ?20 END \
+                 WHERE id = ?16",
                 params![
                     meeting.start_unix_ms,
                     meeting.end_unix_ms,
@@ -3855,6 +3892,7 @@ impl Store {
                     meeting.keep_media,
                     serde_json::to_string(&meeting.attendee_details).unwrap_or_else(|_| "[]".to_string()),
                     meeting.trimmed_keep_ms,
+                    crate::limited_use::synced_calendar_source(meeting.calendar_source.as_deref()),
                 ],
             )?;
             if changed > 0 {
@@ -3878,8 +3916,8 @@ impl Store {
         self.conn.execute(
             "INSERT INTO meeting (device_id, start_unix_ms, end_unix_ms, title, attendees, trigger, audio_path, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
-             summary_provider, summary_model, local_seq, keep_media, attendee_details, trimmed_keep_ms) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, COALESCE(?17, 0), ?18, ?19)",
+             summary_provider, summary_model, local_seq, keep_media, attendee_details, trimmed_keep_ms, calendar_source) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, COALESCE(?17, 0), ?18, ?19, ?20)",
             params![
                 device_id,
                 meeting.start_unix_ms,
@@ -3900,6 +3938,7 @@ impl Store {
                 meeting.keep_media,
                 serde_json::to_string(&meeting.attendee_details).unwrap_or_else(|_| "[]".to_string()),
                 meeting.trimmed_keep_ms,
+                crate::limited_use::synced_calendar_source(meeting.calendar_source.as_deref()),
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -4218,12 +4257,13 @@ impl Store {
             rows.push(r?);
         }
 
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
-             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms \
+             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
              FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled')",
-        )?;
+            crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL
+        ))?;
         // As the push paths: an unreadable epoch never fails a round, the row just goes without it.
         let epoch = self.sync_entity_epoch().ok();
         let meeting_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
@@ -4263,6 +4303,7 @@ impl Store {
                     keep_media: Some(row.get(16)?),
                     attendee_details: speaker_names::attendee_details_from(row.get(17)?),
                     trimmed_keep_ms: row.get(18)?,
+                    calendar_source: row.get(19)?,
                 },
             })
         })?;
@@ -4332,8 +4373,9 @@ impl Store {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
-             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms \
+             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
              FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled'){}{}",
+            crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL,
             owned,
             if skip_outbox_owned { "" } else { " AND ?3 = ?3" }
         ))?;
@@ -4376,6 +4418,7 @@ impl Store {
                     keep_media: Some(row.get(16)?),
                     attendee_details: speaker_names::attendee_details_from(row.get(17)?),
                     trimmed_keep_ms: row.get(18)?,
+                    calendar_source: row.get(19)?,
                 },
             })
         })?;
@@ -4704,7 +4747,7 @@ impl Store {
     pub fn capture_item_writes_stopped(&self) -> bool {
         self.conn
             .query_row(
-                "SELECT 1 FROM kv_meta WHERE key = 'capture_item_writes_stopped'",
+                "SELECT 1 FROM kv_meta WHERE key IN ('capture_item_writes_stopped', 'capture_item_dropped_at')",
                 [],
                 |r| r.get::<_, i64>(0),
             )
@@ -6956,11 +6999,13 @@ impl Store {
         // The legacy `capture_item` twins go first (they are found through the `items` rows about
         // to be deleted). Left behind, they would hold the forgotten text, and the repair of
         // captures without an `items` twin would bring it back.
-        tx.execute(
-            "DELETE FROM capture_item WHERE id IN (SELECT source_id FROM items \
-             WHERE kind = 'capture' AND source_table = 'capture_item' AND device_id = ?1 AND id BETWEEN ?2 AND ?3)",
-            params![device_id, start_item_id, end_item_id],
-        )?;
+        if capture_item_drop::legacy_table_exists(&tx) {
+            tx.execute(
+                "DELETE FROM capture_item WHERE id IN (SELECT source_id FROM items \
+                 WHERE kind = 'capture' AND source_table = 'capture_item' AND device_id = ?1 AND id BETWEEN ?2 AND ?3)",
+                params![device_id, start_item_id, end_item_id],
+            )?;
+        }
         tx.execute(
             "DELETE FROM items WHERE kind = 'capture' AND device_id = ?1 AND id BETWEEN ?2 AND ?3",
             params![device_id, start_item_id, end_item_id],
@@ -7717,13 +7762,17 @@ impl Store {
                     ),
                     params![cutoff_unix_ms],
                 )?;
-                let capture_n = self.conn.execute(
-                    &format!(
-                        "DELETE FROM capture_item WHERE id IN \
-                         (SELECT id FROM capture_item WHERE {capture_pred} LIMIT {batch})"
-                    ),
-                    params![cutoff_unix_ms],
-                )?;
+                let capture_n = if capture_item_drop::legacy_table_exists(&self.conn) {
+                    self.conn.execute(
+                        &format!(
+                            "DELETE FROM capture_item WHERE id IN \
+                             (SELECT id FROM capture_item WHERE {capture_pred} LIMIT {batch})"
+                        ),
+                        params![cutoff_unix_ms],
+                    )?
+                } else {
+                    0
+                };
                 Ok((items_n, capture_n, reread))
             })?;
             if reread {
@@ -7749,10 +7798,13 @@ impl Store {
 
     /// FR-MEM-4: hard-delete by app (per-app deletion).
     pub fn delete_by_app(&self, app_bundle_id: &str) -> rusqlite::Result<usize> {
-        self.conn.execute(
+        let items_n = self.conn.execute(
             "DELETE FROM items WHERE kind = 'capture' AND app_bundle_id = ?1",
             params![app_bundle_id],
         )?;
+        if !capture_item_drop::legacy_table_exists(&self.conn) {
+            return Ok(items_n);
+        }
         self.conn.execute(
             "DELETE FROM capture_item WHERE app_bundle_id = ?1",
             params![app_bundle_id],
@@ -9292,6 +9344,12 @@ impl Store {
             .optional()?
             .unwrap_or_else(|| "capture_item:0".to_string());
         let (table, after) = cursor.split_once(':').unwrap_or(("capture_item", "0"));
+        // The `capture_item` stage is over once the table is gone: carry on with `items`.
+        let (table, after) = if table == "capture_item" && !capture_item_drop::legacy_table_exists(&tx) {
+            ("items", "0")
+        } else {
+            (table, after)
+        };
         let after: i64 = after.parse().unwrap_or(0);
         let opt = |s: &Option<String>| s.as_deref().map(|v| redact::redact_secrets(v).into_owned());
         let next_cursor = if table == "capture_item" {
@@ -9559,6 +9617,11 @@ impl Store {
         {
             return Ok(());
         }
+        let (trimmed_keep_ms, calendar_source): (Option<i64>, Option<String>) = tx.query_row(
+            &format!("SELECT trimmed_keep_ms, {} FROM meeting WHERE id = ?1", crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL),
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let applied = AppliedMeeting {
             start_unix_ms: meeting.start_unix_ms,
             end_unix_ms: meeting.end_unix_ms,
@@ -9576,11 +9639,8 @@ impl Store {
             summary_provider: meeting.summary_provider,
             summary_model: meeting.summary_model,
             keep_media: Some(meeting.keep_media),
-            trimmed_keep_ms: tx.query_row(
-                "SELECT trimmed_keep_ms FROM meeting WHERE id = ?1",
-                params![id],
-                |r| r.get(0),
-            )?,
+            trimmed_keep_ms,
+            calendar_source,
         };
         let mut payload = serde_json::to_value(&applied).map_err(json_to_sql_error)?;
         payload["source_meeting_id"] = serde_json::json!(id);
@@ -12915,6 +12975,7 @@ mod tests {
             summary_model: None,
             keep_media,
             trimmed_keep_ms: None,
+            calendar_source: None,
         }
     }
 
@@ -16214,6 +16275,7 @@ mod tests {
             summary_model: Some("claude-haiku-4-5".to_string()),
             keep_media: None,
             trimmed_keep_ms: None,
+            calendar_source: None,
         };
         let local_id = store
             .apply_synced_meeting("peer-device", 5, None, &peer_meeting)
@@ -16251,6 +16313,7 @@ mod tests {
             summary_model: None,
             keep_media: None,
             trimmed_keep_ms: None,
+            calendar_source: None,
         };
         let first_local_id = store
             .apply_synced_meeting("device-a", 5, None, &first_snapshot)
@@ -19178,6 +19241,7 @@ mod tests {
             summary_model: None,
             keep_media: None,
             trimmed_keep_ms: None,
+            calendar_source: None,
         }
     }
 

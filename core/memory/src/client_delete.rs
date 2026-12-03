@@ -366,6 +366,9 @@ impl Store {
         if let Some(items_id) = self.capture_items_id(capture_item_id)? {
             return self.delete_client_item_in(ClientItemKind::Capture, &items_id.to_string(), reach);
         }
+        if !crate::capture_item_drop::legacy_table_exists(&self.conn) {
+            return Ok(None);
+        }
         let tx = self.conn.unchecked_transaction()?;
         let row: Option<(String, Option<i64>)> = tx
             .query_row(
@@ -462,12 +465,20 @@ impl Store {
                 Some(item) => one("SELECT EXISTS (SELECT 1 FROM items WHERE id = CAST(?1 AS INTEGER))", item),
                 // A legacy id resolves through the `items` twin's `source_id`; the `capture_item` row
                 // itself answers only for a capture with no twin (the quarantined ones).
-                None => one(
-                    "SELECT EXISTS (SELECT 1 FROM items WHERE kind = 'capture' AND source_table = 'capture_item' \
-                     AND source_id = CAST(?1 AS INTEGER)) \
-                     OR EXISTS (SELECT 1 FROM capture_item WHERE id = CAST(?1 AS INTEGER))",
-                    local_id,
-                ),
+                None => {
+                    let legacy_row = if crate::capture_item_drop::legacy_table_exists(&self.conn) {
+                        " OR EXISTS (SELECT 1 FROM capture_item WHERE id = CAST(?1 AS INTEGER))"
+                    } else {
+                        ""
+                    };
+                    one(
+                        &format!(
+                            "SELECT EXISTS (SELECT 1 FROM items WHERE kind = 'capture' AND source_table = 'capture_item' \
+                             AND source_id = CAST(?1 AS INTEGER)){legacy_row}"
+                        ),
+                        local_id,
+                    )
+                }
             },
         }
     }
@@ -568,7 +579,7 @@ impl Store {
                     self.forget_filed_from_tx(tx, "episode", e, reach)?;
                     delete_episode(tx, e)?;
                 }
-                if let Some(twin) = twin {
+                if let Some(twin) = twin.filter(|_| crate::capture_item_drop::legacy_table_exists(tx)) {
                     tx.execute("DELETE FROM capture_item WHERE id = ?1", [twin])?;
                 }
                 tx.execute("DELETE FROM items WHERE id = ?1 AND kind = 'capture'", [id()?])?;
@@ -794,7 +805,7 @@ impl Store {
     pub(crate) fn finish_client_delete_with(&self, mode: &str) -> rusqlite::Result<()> {
         crate::topics::schema::prune_orphans(&self.conn)?;
         client_forget::clear_model_error_notes(&self.conn)?;
-        for fts in ["items_fts", "transcript_segment_fts", "capture_item_fts"] {
+        for fts in self.fts_tables() {
             self.conn.execute(&format!("INSERT INTO {fts}({fts}) VALUES ('optimize')"), [])?;
         }
         // In memory or not in WAL mode this is a no-op.
@@ -807,7 +818,7 @@ impl Store {
     /// segment until the index is merged.
     pub fn fts_pages_naming(&self, term: &str) -> rusqlite::Result<i64> {
         let mut n = 0;
-        for fts in ["items_fts", "transcript_segment_fts", "capture_item_fts"] {
+        for fts in self.fts_tables() {
             n += self.conn.query_row(
                 &format!("SELECT COUNT(*) FROM {fts}_data WHERE instr(block, CAST(?1 AS BLOB)) > 0"),
                 [term],
@@ -815,6 +826,15 @@ impl Store {
             )?;
         }
         Ok(n)
+    }
+
+    /// The full-text indexes this database has (`capture_item_fts` goes with the legacy table).
+    fn fts_tables(&self) -> Vec<&'static str> {
+        let mut v = vec!["items_fts", "transcript_segment_fts"];
+        if crate::capture_item_drop::legacy_table_exists(&self.conn) {
+            v.push("capture_item_fts");
+        }
+        v
     }
 
     /// The main database file's path; `None` for an in-memory store.

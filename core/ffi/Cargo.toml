@@ -59,6 +59,8 @@ zeroize = "1"
 api = { path = "../api", features = ["migration-test-hooks"] }
 rusqlite = "0.32"
 tempfile = "3"
+# The fake backup Worker of core/backup, included by tests/backup_hosted_ffi.rs.
+ed25519-dalek = "2"
 chrono = "0.4"
 # Encodes a test image for whimbrel_skin_downscale; same as core/skins.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

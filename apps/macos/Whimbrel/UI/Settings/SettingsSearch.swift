@@ -82,6 +82,7 @@ enum SettingsSearch {
         e("devices.name", "This device's name", .devices, ["rename", "device name"]),
         e("devices.phone", "Whimbrel on your phone", .devices, ["iphone", "android", "mobile", "phone", "beta", "qr"]),
         e("devices.deleteAccount", "Delete my sync account", .devices, ["remove account", "erase"]),
+        SettingsSearchEntry(id: "devices.backups", title: "Backups", section: .devices, keywords: ["backup", "restore", "recovery key", "back up now", "history"], inClassicPane: false),
         SettingsSearchEntry(id: "devices.tellAFriend", title: "Tell a friend", section: .devices, keywords: ["share", "recommend", "invite", "link", "copy message", "friend"], inClassicPane: false),
         // Connectors
         e("connectors.calendar", "Google Calendar", .connectors, ["calendar", "accounts", "connect", "add account"]),

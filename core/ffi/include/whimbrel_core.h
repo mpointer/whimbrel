@@ -3000,6 +3000,50 @@ char *whimbrel_backup_retention_keep(const char *snapshots_json);
  * its unpushed rows reached the relay, else null). NULL for a null store. */
 char *whimbrel_backup_restore_state(StoreHandle *store);
 
+/* ---- Hosted backups (spec section 19). The shell passes a fresh Google ID token and the device public key in
+ * every request_json ("base_url", "id_token", "device_public_key") and never stores them here. Failures use the
+ * pinned shape above, with the server's stable codes: not_available, not_rolled_out, storage_full,
+ * retired_bytes, already_done, too_many_computers, busy, incomplete_upload, already_committed, proof_required,
+ * wrong_key, recovery_paused, no_recovery_key, device_unavailable, signed_out, session_expired, not_set_up,
+ * not_found, too_large, forbidden, offline, server_error. */
+
+/* What the server says about the account's backups: {"ok":true,"status":{available, eligible, access, reason,
+ * message, account_id, last_backup_at, bytes_stored, retired_bytes, soft_cap_bytes, hard_cap_bytes,
+ * soft_cap_reached, hard_cap_reached, series, restorable_until, recovery_key:{exists, version, updated_at,
+ * reconfirm_needed}}}. */
+char *whimbrel_backup_status(const char *request_json);
+
+/* One hosted backup, blocking (call it off the main thread). request_json adds: library, scratch_dir,
+ * device_id, device_name, app_version, created_at_unix_ms, manual ("Back up now"). group_key: 32 bytes.
+ * library_key: 32 bytes when the library is encrypted, else NULL/0. cancel: NULL or a flag from
+ * whimbrel_backup_cancel_new (set it from any thread; the run stops at the next piece with code "cancelled").
+ * progress: NULL or a callback on the running thread with {"table","tables_done","tables_total","rows_done"}
+ * (the string is valid only during the call). Result: {"ok":true,"outcome":"verified","report":{...}},
+ * {"ok":true,"outcome":"already_done"} or {"ok":true,"outcome":"busy"}. */
+typedef void (*whimbrel_backup_progress_fn)(const char *json, void *ctx);
+char *whimbrel_backup_run(
+    const char *request_json, const uint8_t *group_key, size_t group_key_len,
+    const uint8_t *library_key, size_t library_key_len, void *cancel,
+    whimbrel_backup_progress_fn progress, void *progress_ctx);
+void *whimbrel_backup_cancel_new(void);
+void whimbrel_backup_cancel_set(void *flag);
+void whimbrel_backup_cancel_free(void *flag);
+
+/* The scheduler's rules (schedule::decide, or decide_manual for "Back up now"). state_json: enabled,
+ * key_confirmed, last_verified_ms, last_attempt_ms, attempts_today, failures_in_row, last_test_restore_ms.
+ * conditions_json: signed_in, on_ac, asleep, free_disk_bytes, scratch_needed_bytes, metered. Result:
+ * {"ok":true,"decision":"run"} or {"decision":"wait","wait":"off|needs_key|signed_out|not_due|asleep|power|
+ * disk|daily_limit|backoff|wifi"} ("disk" adds needed_bytes, "backoff" adds until_ms). */
+char *whimbrel_backup_decide(int64_t now_unix_ms, const char *state_json, const char *conditions_json, bool manual);
+/* {"ok":true,"health":"no_backup_yet|healthy|behind|overdue|failing"}; last_verified_ms < 0 means never. */
+char *whimbrel_backup_health(int64_t now_unix_ms, int64_t last_verified_ms, uint32_t failures_in_row);
+/* {"ok":true,"bytes":n}: scratch space a snapshot of the library needs (keep 1.2 times this free). */
+char *whimbrel_backup_scratch_needed(const char *library);
+/* The library kv the backup shell keeps (last_attempt, failures_in_row, ...). Keys start with "backup:";
+ * others are refused. get: {"ok":true,"value":"..."|null}; set with a NULL value deletes. NULL for a null store. */
+char *whimbrel_backup_kv_get(StoreHandle *store, const char *key);
+char *whimbrel_backup_kv_set(StoreHandle *store, const char *key, const char *value);
+
 /* The account recovery key: 24 words (free with whimbrel_core_free_secret_string), three positions to type
  * back, the check (1 = right), and locking/unlocking the group key under the words. */
 char *whimbrel_recovery_key_generate(void);

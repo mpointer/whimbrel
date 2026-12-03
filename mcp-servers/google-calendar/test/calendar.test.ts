@@ -124,6 +124,49 @@ describe("syncEvents", () => {
     expect(result).toEqual({ items: [{ id: "evt-1" }, { id: "evt-2" }], nextSyncToken: "token-final" });
   });
 
+  it("pages through an incremental fetch so a delta over one page is not repeated forever", async () => {
+    // Google puts nextSyncToken only on the last page. Returning page 1 alone leaves the
+    // stored token unchanged, so every later poll would ask for the same page 1 again.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ items: [{ id: "evt-1" }], nextPageToken: "page-2" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ items: [{ id: "evt-2", status: "cancelled" }], nextSyncToken: "token-next" }),
+      });
+
+    const result = await syncEvents("token-abc", "access-token", fetchMock);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstUrl = fetchMock.mock.calls[0][0] as URL;
+    expect(firstUrl.searchParams.get("pageToken")).toBeNull();
+    const secondUrl = fetchMock.mock.calls[1][0] as URL;
+    expect(secondUrl.searchParams.get("pageToken")).toBe("page-2");
+    expect(secondUrl.searchParams.get("syncToken")).toBe("token-abc");
+    expect(secondUrl.searchParams.get("singleEvents")).toBe("true");
+    expect(secondUrl.searchParams.get("showDeleted")).toBeNull();
+    expect(secondUrl.searchParams.get("timeMin")).toBeNull();
+    expect(result).toEqual({ items: [{ id: "evt-1" }, { id: "evt-2", status: "cancelled" }], nextSyncToken: "token-next" });
+  });
+
+  it("returns needsFullResync when the sync token expires on a later page", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ items: [{ id: "evt-1" }], nextPageToken: "page-2" }),
+      })
+      .mockResolvedValueOnce({ ok: false, status: 410, json: async () => ({}) });
+    const result = await syncEvents("token-abc", "access-token", fetchMock);
+    expect(result).toEqual({ needsFullResync: true });
+  });
+
   it("returns needsFullResync on a 410 response instead of throwing", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 410, json: async () => ({}) });
     const result = await syncEvents("stale-token", "access-token", fetchMock);

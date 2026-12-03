@@ -19,7 +19,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::{cstr_to_string, json_to_c_string, StoreHandle};
 
-fn error_json(e: &BackupError) -> String {
+pub(crate) fn error_json(e: &BackupError) -> String {
     let code = match e {
         BackupError::WrongPassphrase => "wrong_passphrase",
         BackupError::NewerThanThisApp { .. } => "newer_than_this_app",
@@ -35,11 +35,11 @@ fn error_json(e: &BackupError) -> String {
     json!({ "ok": false, "code": code, "message": e.to_string() }).to_string()
 }
 
-fn invalid(msg: &str) -> String {
+pub(crate) fn invalid(msg: &str) -> String {
     json!({ "ok": false, "code": "invalid", "message": msg }).to_string()
 }
 
-fn key32(ptr: *const u8, len: usize) -> Result<Option<Zeroizing<[u8; 32]>>, ()> {
+pub(crate) fn key32(ptr: *const u8, len: usize) -> Result<Option<Zeroizing<[u8; 32]>>, ()> {
     if ptr.is_null() {
         return Ok(None);
     }
@@ -51,7 +51,7 @@ fn key32(ptr: *const u8, len: usize) -> Result<Option<Zeroizing<[u8; 32]>>, ()> 
     Ok(Some(b))
 }
 
-fn db_key(ptr: *const u8, len: usize) -> Result<Option<DbKey>, ()> {
+pub(crate) fn db_key(ptr: *const u8, len: usize) -> Result<Option<DbKey>, ()> {
     Ok(key32(ptr, len)?.map(|k| DbKey::new(*k)))
 }
 
@@ -82,7 +82,7 @@ impl Args {
     }
 }
 
-fn str_field<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
+pub(crate) fn str_field<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
     v.get(k).and_then(Value::as_str).ok_or_else(|| invalid(&format!("missing {k}")))
 }
 
@@ -98,7 +98,7 @@ fn manifest_json(m: &backup::Manifest) -> Value {
     })
 }
 
-fn run(f: impl FnOnce() -> Result<Value, String>) -> *mut c_char {
+pub(crate) fn run(f: impl FnOnce() -> Result<Value, String>) -> *mut c_char {
     let out = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(Ok(v)) => v.to_string(),
         Ok(Err(e)) => e,

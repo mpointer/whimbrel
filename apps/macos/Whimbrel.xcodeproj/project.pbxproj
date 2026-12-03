@@ -276,6 +276,9 @@
 		7FEA16E1913E33902EA13AC4 /* SyncWaitingRedesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA465C4F6269FC9A4B979C43 /* SyncWaitingRedesign.swift */; };
 		800416D2F60475FA1B7284CF /* DbKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A396264F6D895AA101B9D225 /* DbKeyStore.swift */; };
 		80252E71B6010EB9F4E30950 /* RetentionScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 186B07E56021D8DB927325BF /* RetentionScheduler.swift */; };
+		BA0C00000000000000001003 /* BackupSchedulerLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000003 /* BackupSchedulerLive.swift */; };
+		BA0C00000000000000001002 /* BackupScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000002 /* BackupScheduler.swift */; };
+		BA0C00000000000000001001 /* BackupCoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000001 /* BackupCoreBridge.swift */; };
 		8050134EB8734C15C90F5879 /* MeetingHeuristicDetectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC23B303F0FE180B0D68EBA3 /* MeetingHeuristicDetectorTests.swift */; };
 		80629EAFCD7FA6ED2E07C511 /* ConnectedAccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3E63A4260DBEEBDFD367F2C /* ConnectedAccountStore.swift */; };
 		80942AFD56704A49D7736ECD /* StorageFootprintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEF908476DCD9B1A4F68B43B /* StorageFootprintTests.swift */; };
@@ -393,6 +396,8 @@
 		B446EE1736940BC9E4F8E2BC /* removed-by-host.json in Resources */ = {isa = PBXBuildFile; fileRef = 8907E49021E8B6B9267CB445 /* removed-by-host.json */; };
 		B4C458C557CA4DEF974FAEB3 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B285468A8F352E730638AA8D /* Localizable.xcstrings */; };
 		B65452CC58FC6DFE941BE05B /* TopicsSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322CC5BF23A56B7C3D0D7B0D /* TopicsSettingsPane.swift */; };
+		BA0C00000000000000001005 /* BackupsSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000005 /* BackupsSettingsPane.swift */; };
+		BA0C00000000000000001004 /* BackupCardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000004 /* BackupCardModel.swift */; };
 		B6F9D161F399F86AFDFB9485 /* SkinImageryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50993E8FE0839179434A5DF9 /* SkinImageryTests.swift */; };
 		B728353A5EF6F27A43DDE48C /* SettingsRedesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B6F74CF01FDF41A8271176B /* SettingsRedesignTests.swift */; };
 		B74F25D90C7C2194AE815902 /* LaunchMigrationRedesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D12C5437496E71581B5B7F /* LaunchMigrationRedesign.swift */; };
@@ -439,6 +444,10 @@
 		C968703240C7FB34EC0A454A /* MeetingNoteRedesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F74A6F75ECED88CAC0F4EC /* MeetingNoteRedesignTests.swift */; };
 		F3C8CA7C1AC7EB4C379BA786 /* NoteFeedbackStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB49B355C8518B8F42F1B037 /* NoteFeedbackStoreTests.swift */; };
 		9A5E000000000000000000B2 /* SystemActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A5E000000000000000000A2 /* SystemActivityTests.swift */; };
+		BA0C00000000000000001009 /* BackupsCardActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000009 /* BackupsCardActionsTests.swift */; };
+		BA0C00000000000000001008 /* BackupCoreBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000008 /* BackupCoreBridgeTests.swift */; };
+		BA0C00000000000000001007 /* BackupCardModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000007 /* BackupCardModelTests.swift */; };
+		BA0C00000000000000001006 /* BackupSchedulerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0C00000000000000000006 /* BackupSchedulerTests.swift */; };
 		308C8228D0041845E64875A1 /* OneMainAskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 839161DA3B74F19C0855D5F1 /* OneMainAskTests.swift */; };
 		C9E6A41F6B09A2A48E489F66 /* McpServerStdinKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90599901F7B124A754DC0597 /* McpServerStdinKeyTests.swift */; };
 		C9F0EEFE90A5E1FFDC07DE81 /* AlertPanelRedesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9D46691DF4FED04B1DC7D7B /* AlertPanelRedesignTests.swift */; };
@@ -627,6 +636,9 @@
 		177C3A1EAA3B6B86D61F18DD /* WhimbrelUI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = WhimbrelUI; path = WhimbrelUI; sourceTree = SOURCE_ROOT; };
 		18393666D8039E013745AE5A /* CoreFind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreFind.swift; sourceTree = "<group>"; };
 		186B07E56021D8DB927325BF /* RetentionScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetentionScheduler.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000003 /* BackupSchedulerLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSchedulerLive.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000002 /* BackupScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupScheduler.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000001 /* BackupCoreBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCoreBridge.swift; sourceTree = "<group>"; };
 		19409A5BC29EF802DEE1C503 /* AutomationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationsView.swift; sourceTree = "<group>"; };
 		92D093A66170E6E1F849BCD6 /* CustomRoutinesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomRoutinesView.swift; sourceTree = "<group>"; };
 		1955C70FD0B7363AE05262FF /* SnapshotsStripCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotsStripCopyTests.swift; sourceTree = "<group>"; };
@@ -679,6 +691,8 @@
 		2E56E40C2B8D57ECEA7ADB8F /* EncryptionPrintPageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptionPrintPageTests.swift; sourceTree = "<group>"; };
 		3028268B6C07A636C4E61760 /* ZoomParticipantCountReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomParticipantCountReaderTests.swift; sourceTree = "<group>"; };
 		322CC5BF23A56B7C3D0D7B0D /* TopicsSettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopicsSettingsPane.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000005 /* BackupsSettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupsSettingsPane.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000004 /* BackupCardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCardModel.swift; sourceTree = "<group>"; };
 		33C1A261CA9CFBC3F1A6B668 /* MenuBarRedesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarRedesign.swift; sourceTree = "<group>"; };
 		3401D0C66D3FCE755E4FC67B /* RoutineSyncFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineSyncFields.swift; sourceTree = "<group>"; };
 		34D9088BDB4AD3E55F931C5B /* CalendarSyncHorizonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncHorizonTests.swift; sourceTree = "<group>"; };
@@ -1024,6 +1038,10 @@
 		D9F74A6F75ECED88CAC0F4EC /* MeetingNoteRedesignTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingNoteRedesignTests.swift; sourceTree = "<group>"; };
 		AB49B355C8518B8F42F1B037 /* NoteFeedbackStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFeedbackStoreTests.swift; sourceTree = "<group>"; };
 		9A5E000000000000000000A2 /* SystemActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemActivityTests.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000009 /* BackupsCardActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupsCardActionsTests.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000008 /* BackupCoreBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCoreBridgeTests.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000007 /* BackupCardModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCardModelTests.swift; sourceTree = "<group>"; };
+		BA0C00000000000000000006 /* BackupSchedulerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSchedulerTests.swift; sourceTree = "<group>"; };
 		839161DA3B74F19C0855D5F1 /* OneMainAskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneMainAskTests.swift; sourceTree = "<group>"; };
 		DA5615457F104F5DF427C627 /* node_modules */ = {isa = PBXFileReference; lastKnownFileType = folder; name = node_modules; path = "../../mcp-servers/outlook365/node_modules"; sourceTree = SOURCE_ROOT; };
 		DAE04397B5D1EB2BF0C0AB39 /* RedesignOnboardingAdapterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedesignOnboardingAdapterTests.swift; sourceTree = "<group>"; };
@@ -1233,6 +1251,9 @@
 				6A79BBAB0D7BB78D2057C9D0 /* RelaunchHelper.sh */,
 				EB2827FAE93D956B911093C3 /* ReplyPrioritySettings.swift */,
 				186B07E56021D8DB927325BF /* RetentionScheduler.swift */,
+				BA0C00000000000000000003 /* BackupSchedulerLive.swift */,
+				BA0C00000000000000000002 /* BackupScheduler.swift */,
+				BA0C00000000000000000001 /* BackupCoreBridge.swift */,
 				05A165F5D04BD2B1444AC834 /* RetentionSettings.swift */,
 				551AAEADAFB414751B1EE157 /* RoutineHostSettings.swift */,
 				B3872D4BE13A6C77C504B717 /* RoutineScheduler.swift */,
@@ -1373,6 +1394,10 @@
 				D9F74A6F75ECED88CAC0F4EC /* MeetingNoteRedesignTests.swift */,
 				AB49B355C8518B8F42F1B037 /* NoteFeedbackStoreTests.swift */,
 				9A5E000000000000000000A2 /* SystemActivityTests.swift */,
+				BA0C00000000000000000009 /* BackupsCardActionsTests.swift */,
+				BA0C00000000000000000008 /* BackupCoreBridgeTests.swift */,
+				BA0C00000000000000000007 /* BackupCardModelTests.swift */,
+				BA0C00000000000000000006 /* BackupSchedulerTests.swift */,
 				839161DA3B74F19C0855D5F1 /* OneMainAskTests.swift */,
 				B7E60E8C9ABEE339CB5BFEE4 /* MeetingOptionsMenuTests.swift */,
 				08B9DEEDA563BC711B14BFF2 /* MeetingPageLogicTests.swift */,
@@ -1614,6 +1639,8 @@
 				439929102D0E2BD3663938EB /* SkinChatView.swift */,
 				437CEA6B0FFE3B8982A1C971 /* SkinGallery.swift */,
 				322CC5BF23A56B7C3D0D7B0D /* TopicsSettingsPane.swift */,
+				BA0C00000000000000000005 /* BackupsSettingsPane.swift */,
+				BA0C00000000000000000004 /* BackupCardModel.swift */,
 				E546B376D41AF80C0EC6BB1A /* YourDataSettingsPane.swift */,
 			);
 			path = Settings;
@@ -2287,6 +2314,9 @@
 				9B4F230593161FAFCDAB5E5B /* ReplyPrioritySettings.swift in Sources */,
 				43B523B176775ED1DD61182B /* Restyle.swift in Sources */,
 				80252E71B6010EB9F4E30950 /* RetentionScheduler.swift in Sources */,
+				BA0C00000000000000001003 /* BackupSchedulerLive.swift in Sources */,
+				BA0C00000000000000001002 /* BackupScheduler.swift in Sources */,
+				BA0C00000000000000001001 /* BackupCoreBridge.swift in Sources */,
 				DFECD80B471D7BE032C58DF9 /* RetentionSettings.swift in Sources */,
 				53D56059E24C1983C5368EA0 /* RetentionSettingsPane.swift in Sources */,
 				4E6A0895C718CC079783C045 /* RoutineHostSettings.swift in Sources */,
@@ -2362,6 +2392,8 @@
 				271F5ECBBCD21FE05014949A /* TopicChip.swift in Sources */,
 				F5FFC9A2661112429E2F9780 /* TopicSortSettings.swift in Sources */,
 				B65452CC58FC6DFE941BE05B /* TopicsSettingsPane.swift in Sources */,
+				BA0C00000000000000001005 /* BackupsSettingsPane.swift in Sources */,
+				BA0C00000000000000001004 /* BackupCardModel.swift in Sources */,
 				744EF90A8A5D72B0E639A51F /* TopicsSettingsRedesign.swift in Sources */,
 				D2281AB17E1CC79AC79AEC4A /* TopicsView.swift in Sources */,
 				42F6CB07596879D6E7625DD3 /* TranscriptionEngine.swift in Sources */,
@@ -2478,6 +2510,10 @@
 				C968703240C7FB34EC0A454A /* MeetingNoteRedesignTests.swift in Sources */,
 				F3C8CA7C1AC7EB4C379BA786 /* NoteFeedbackStoreTests.swift in Sources */,
 				9A5E000000000000000000B2 /* SystemActivityTests.swift in Sources */,
+				BA0C00000000000000001009 /* BackupsCardActionsTests.swift in Sources */,
+				BA0C00000000000000001008 /* BackupCoreBridgeTests.swift in Sources */,
+				BA0C00000000000000001007 /* BackupCardModelTests.swift in Sources */,
+				BA0C00000000000000001006 /* BackupSchedulerTests.swift in Sources */,
 				308C8228D0041845E64875A1 /* OneMainAskTests.swift in Sources */,
 				C70FFFCCB002A2C633D3BEF1 /* MeetingOptionsMenuTests.swift in Sources */,
 				287B56CAEB3E243975C599DB /* MeetingPageLogicTests.swift in Sources */,
@@ -2614,7 +2650,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../core/target/release";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.90;
+				MARKETING_VERSION = 0.9.91;
 				OTHER_LDFLAGS = "-lwhimbrel_core -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.mpointer.kestrel;
 				PRODUCT_NAME = Whimbrel;
@@ -2814,7 +2850,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../core/target/release";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.90;
+				MARKETING_VERSION = 0.9.91;
 				OTHER_LDFLAGS = "-lwhimbrel_core -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.mpointer.kestrel;
 				PRODUCT_NAME = Whimbrel;

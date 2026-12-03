@@ -5892,6 +5892,7 @@ pub(crate) mod tests {
             summary_model: None,
             keep_media: None,
             trimmed_keep_ms: None,
+            calendar_source: None,
         }
     }
 
@@ -5916,6 +5917,78 @@ pub(crate) mod tests {
         let decoded: MeetingPayload = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded.source_meeting_id, Some(100));
         assert_eq!(decoded.meeting.title, "Standup");
+    }
+
+    #[tokio::test]
+    async fn a_meetings_calendar_source_travels_from_push_to_pull() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("shared.db")).await;
+        ensure_content_schema(&conn).await.unwrap();
+        let group_key = GroupKey::generate();
+
+        let store_a = Store::open_in_memory().unwrap();
+        let record = |title: &str, source: Option<&str>| {
+            let id = store_a
+                .insert_meeting(&memory::NewMeeting {
+                    device_id: "device-a".to_string(),
+                    start_unix_ms: 1000,
+                    end_unix_ms: None,
+                    title: title.to_string(),
+                    attendees: vec![],
+                    trigger: memory::MeetingTrigger::Calendar,
+                    audio_path: None,
+                    status: memory::MeetingStatus::Recording,
+                })
+                .unwrap();
+            if let Some(source) = source {
+                assert!(store_a.set_meeting_calendar_source(id, source).unwrap());
+            }
+            store_a.complete_meeting(id, 2000, None).unwrap();
+        };
+        record("Board sync", Some(memory::limited_use::CALENDAR_SOURCE_OTHER));
+        record("Vendor call", Some(memory::limited_use::CALENDAR_SOURCE_GOOGLE));
+        record("Unknown calendar", None);
+        push_content(&conn, &group_key, &store_a, "device-a").await.unwrap();
+
+        let store_b = Store::open_in_memory().unwrap();
+        pull_content(&conn, &group_key, &store_b, "device-b").await.unwrap();
+        let google = |title: &str| {
+            let m = store_b.recent_meetings(10).unwrap().into_iter().find(|m| m.title == title).expect(title);
+            store_b.meeting_may_hold_google_calendar_data(m.id)
+        };
+        assert!(!google("Board sync"), "another calendar, confirmed on the recording device");
+        assert!(google("Vendor call"));
+        assert!(google("Unknown calendar"), "unrecorded still counts as Google");
+    }
+
+    #[tokio::test]
+    async fn a_calendar_meeting_without_a_final_source_still_counts_as_google() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = local_connection(&dir.path().join("shared.db")).await;
+        ensure_content_schema(&conn).await.unwrap();
+        let group_key = GroupKey::generate();
+        let mut legacy = sample_applied_meeting("Old build");
+        legacy.trigger = memory::MeetingTrigger::Calendar;
+        let mut json: serde_json::Value = serde_json::to_value(&legacy).unwrap();
+        assert!(json.get("calendar_source").is_none());
+        json.as_object_mut().unwrap().remove("calendar_source");
+        seed_content_row(&conn, &group_key, "device-a", 1, ROW_TYPE_MEETING, &json.to_string()).await;
+        let mut tampered = sample_applied_meeting("Odd value");
+        tampered.trigger = memory::MeetingTrigger::Calendar;
+        tampered.calendar_source = Some("not_google".to_string());
+        let mut inferred = sample_applied_meeting("Inferred elsewhere");
+        inferred.trigger = memory::MeetingTrigger::Calendar;
+        inferred.calendar_source = Some("other".to_string());
+        seed_content_row(&conn, &group_key, "device-a", 3, ROW_TYPE_MEETING, &serde_json::to_string(&inferred).unwrap()).await;
+        seed_content_row(&conn, &group_key, "device-a", 2, ROW_TYPE_MEETING, &serde_json::to_string(&tampered).unwrap()).await;
+
+        let store_b = Store::open_in_memory().unwrap();
+        pull_content(&conn, &group_key, &store_b, "device-b").await.unwrap();
+        let meetings = store_b.recent_meetings(10).unwrap();
+        assert_eq!(meetings.len(), 3);
+        for m in meetings {
+            assert!(store_b.meeting_may_hold_google_calendar_data(m.id), "{}", m.title);
+        }
     }
 
     #[tokio::test]
@@ -10058,6 +10131,7 @@ mod newest_first_tests {
                 summary_model: None,
                 keep_media: None,
                 trimmed_keep_ms: None,
+                calendar_source: None,
             },
         })
         .unwrap()
@@ -11750,6 +11824,7 @@ mod runner_round_tests {
                 summary_model: None,
                 keep_media: None,
                 trimmed_keep_ms: None,
+                calendar_source: None,
             },
         })
         .unwrap()
@@ -13615,6 +13690,7 @@ mod filtered_pull_tests {
                 summary_model: None,
                 keep_media: None,
                 trimmed_keep_ms: None,
+                calendar_source: None,
             },
         })
         .unwrap();

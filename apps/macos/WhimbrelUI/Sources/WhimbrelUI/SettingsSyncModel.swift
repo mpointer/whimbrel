@@ -13,8 +13,13 @@ public struct WSyncAnchors: Equatable, Sendable {
     public var phone: String
     public var deleteAccount: String
     public var tellAFriend: String
+    public var backups: String
 
-    public init(overview: String, syncNow: String, name: String, phone: String, deleteAccount: String, tellAFriend: String) {
+    public init(
+        overview: String, syncNow: String, name: String, phone: String, deleteAccount: String, tellAFriend: String,
+        backups: String
+    ) {
+        self.backups = backups
         self.tellAFriend = tellAFriend
         self.overview = overview
         self.syncNow = syncNow
@@ -23,7 +28,7 @@ public struct WSyncAnchors: Equatable, Sendable {
         self.deleteAccount = deleteAccount
     }
 
-    public var all: [String] { [overview, syncNow, name, phone, deleteAccount, tellAFriend] }
+    public var all: [String] { [overview, syncNow, name, phone, deleteAccount, tellAFriend, backups] }
 }
 
 public struct WConnectorsAnchors: Equatable, Sendable {
@@ -288,12 +293,15 @@ public struct WSyncModel {
     public var anchors: WSyncAnchors
     /// The words of the Tell a friend card, or nil for no card.
     public var tellAFriend: WTellAFriendLabels?
+    /// The Backups card, or nil for none (nothing to show yet, or the app is still asking).
+    public var backups: WBackupsCardModel?
 
     public init(
         labels: WSyncLabels = WSyncLabels(), planLabels: WPlanLabels = WPlanLabels(), phase: WSyncPhase, phone: WPhoneCardModel,
         deviceName: String = "", actionError: String? = nil, devices: [WDeviceRow] = [], showsAddRunner: Bool = false, limit: WLimitModel? = nil,
         deleteMessage: String = "", staleLine: String? = nil, syncNow: WSyncNowModel, notes: [WSyncNote] = [],
-        pending: WPendingClientsModel? = nil, anchors: WSyncAnchors, tellAFriend: WTellAFriendLabels? = nil
+        pending: WPendingClientsModel? = nil, anchors: WSyncAnchors, tellAFriend: WTellAFriendLabels? = nil,
+        backups: WBackupsCardModel? = nil
     ) {
         self.labels = labels
         self.planLabels = planLabels
@@ -311,6 +319,7 @@ public struct WSyncModel {
         self.pending = pending
         self.anchors = anchors
         self.tellAFriend = tellAFriend
+        self.backups = backups
     }
 }
 
@@ -342,6 +351,8 @@ public struct WSyncActions {
     public var copy: (String) -> Bool
     /// Copies the Tell a friend message to the pasteboard; true when it worked.
     public var tellAFriend: () -> Bool
+    /// A Backups card button, by the id of its `WBackupButton`.
+    public var backupsAction: (String) -> Void
 
     public init(
         enableSync: @escaping () -> Void = {}, setDeviceName: @escaping (String) -> Void = { _ in }, saveDeviceName: @escaping () -> Void = {},
@@ -350,8 +361,10 @@ public struct WSyncActions {
         joinWaitlist: @escaping (Set<String>) -> Void = { _ in }, buy: @escaping (String) -> Void = { _ in }, syncNow: @escaping () -> Void = {},
         openURL: @escaping (String) -> Void = { _ in }, pendingAsk: @escaping (String) -> Void = { _ in }, pendingCancel: @escaping () -> Void = {},
         pendingConfirm: @escaping () -> Void = {}, registerRunner: @escaping (String) async -> WRunnerRegistration = { _ in .failure("") },
-        copy: @escaping (String) -> Bool = { _ in true }, tellAFriend: @escaping () -> Bool = { true }
+        copy: @escaping (String) -> Bool = { _ in true }, tellAFriend: @escaping () -> Bool = { true },
+        backupsAction: @escaping (String) -> Void = { _ in }
     ) {
+        self.backupsAction = backupsAction
         self.tellAFriend = tellAFriend
         self.enableSync = enableSync
         self.setDeviceName = setDeviceName

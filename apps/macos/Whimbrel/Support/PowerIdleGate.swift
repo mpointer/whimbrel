@@ -69,7 +69,8 @@ enum PowerIdleGate {
         return providingType == (kIOPMBatteryPowerKey as String)
     }
 
-    private static func currentIsOnACPower() -> Bool {
+    /// Whether macOS says mains is the power source (false when unknown). The backup scheduler reads it too.
+    static func currentIsOnACPower() -> Bool {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
             return false
         }

@@ -4,6 +4,16 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.91] - 2026-12-03
+
+### Mac and Windows
+- Whimbrel no longer stops picking up Google Calendar changes after a lot of events change at once, such as a long recurring series being moved.
+- Groundwork for freeing about 475 MB of disk on large libraries that hold an old duplicate copy of captured screen text. Nothing is removed by this release: the cleanup only runs when it is started on purpose, and only after a backup.
+- A meeting synced from your other computer now keeps which calendar it came from, so hosted models such as Gemini can summarize meetings from your Mac's Calendar app.
+
+### Mac
+- Sync & Devices has a Backups card showing when your library was last backed up, with Back up now.
+
 ## [0.9.90] - 2026-12-02
 
 ### Mac and Windows

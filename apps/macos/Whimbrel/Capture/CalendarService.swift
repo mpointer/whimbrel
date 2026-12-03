@@ -12,6 +12,22 @@ enum MeetingSource: String, Codable, Equatable {
     case detected
 }
 
+extension MeetingSource {
+    /// The calendar source to record in core for a meeting started from this source
+    /// (`whimbrel_memory_set_meeting_calendar_source`): Google for the Google Calendar
+    /// connector, "other" (final, and synced) for a macOS Calendar (EventKit) event, nil
+    /// for a detected meeting. Every EventKit calendar counts as "other", a Google account
+    /// the person added to macOS Calendar included: Whimbrel did not fetch that event
+    /// from Google, macOS did, at the person's choice (Mike, 2026-12-03).
+    var confirmedCalendarSource: String? {
+        switch self {
+        case .googleCalendar: return "google"
+        case .calendar: return "other"
+        case .detected: return nil
+        }
+    }
+}
+
 /// FR-MTG-1/2: a meeting that qualifies for a recording prompt — either a calendar
 /// event (conferencing link or ≥1 other attendee) or a heuristically detected one (a
 /// known meeting app running with sustained bidirectional audio). Just the fields the

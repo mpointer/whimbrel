@@ -426,6 +426,10 @@ pub(crate) fn ensure_exclusion_schema(conn: &rusqlite::Connection) -> rusqlite::
         ));
     }
     for (table, tag, id, extra, delete_bumps, columns) in CONTENT_TABLES {
+        // The legacy capture table is gone once it has been dropped; its triggers went with it.
+        if table == "capture_item" && !crate::capture_item_drop::legacy_table_exists(conn) {
+            continue;
+        }
         sql.push_str(&format!(
             "CREATE TRIGGER IF NOT EXISTS exclusion_note_{table}_insert AFTER INSERT ON {table} WHEN {extra}{on} BEGIN {} END;\n\
              CREATE TRIGGER IF NOT EXISTS exclusion_note_{table}_update AFTER UPDATE OF {columns} ON {table} WHEN {extra}{on} BEGIN {} END;\n",
@@ -1294,8 +1298,13 @@ impl Store {
                 newly.item(m, id);
             }
             // Legacy capture rows: the `items` twin is the id every path uses.
+            let legacy_rows = if crate::capture_item_drop::legacy_table_exists(&self.conn) {
+                "capture_item"
+            } else {
+                "(SELECT 0 AS id, '' AS window_title, '' AS text WHERE 0)"
+            };
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT id, window_title, text FROM capture_item WHERE id IN ({})",
+                "SELECT id, window_title, text FROM {legacy_rows} WHERE id IN ({})",
                 dirty("capture_item")
             ))?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;

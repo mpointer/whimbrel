@@ -626,13 +626,17 @@ impl Store {
             // forget deletes from, so a leftover that names the client must still be found. It returns
             // ids only; the labels and excerpts shown for review (`client_item_label`, `client_item_find`)
             // skip it.
-            let mut stmt = self.conn.prepare(
+            let leftovers = if crate::capture_item_drop::legacy_table_exists(&self.conn) {
                 "SELECT c.id, c.ts_unix_ms, c.window_title, c.text FROM capture_item_fts f \
                  CROSS JOIN capture_item c ON c.id = f.rowid \
                  WHERE capture_item_fts MATCH ?1 \
                    AND EXISTS (SELECT 1 FROM capture_item_quarantine x WHERE x.capture_item_id = c.id) \
-                 ORDER BY f.rowid DESC LIMIT ?2",
-            )?;
+                 ORDER BY f.rowid DESC LIMIT ?2"
+            } else {
+                // Dropped: no leftovers can exist.
+                "SELECT 0, 0, '', '' WHERE ?1 = ?1 AND 0 LIMIT ?2"
+            };
+            let mut stmt = self.conn.prepare(leftovers)?;
             let mut rows = stmt.query(params![q, limit])?;
             let mut n = 0i64;
             while let Some(r) = rows.next()? {

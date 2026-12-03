@@ -583,10 +583,14 @@ fn delete_local(
                     own_capture_cleanup(conn, seq, *ts, at)?;
                 }
             }
-            conn.execute(
-                "DELETE FROM capture_item WHERE device_id = ?1 AND local_seq = ?2",
-                params![device, seq],
-            )? + conn.execute(
+            (if crate::capture_item_drop::legacy_table_exists(conn) {
+                conn.execute(
+                    "DELETE FROM capture_item WHERE device_id = ?1 AND local_seq = ?2",
+                    params![device, seq],
+                )?
+            } else {
+                0
+            }) + conn.execute(
                 "DELETE FROM items WHERE kind = 'capture' AND device_id = ?1 AND local_seq = ?2",
                 params![device, seq],
             )?

@@ -212,8 +212,8 @@ import Testing
     /// must not be words a person reads. After comments are removed:
     /// 1. A literal with no letters once `\(...)`, `\u{...}` and `%` formats are taken out ("%d:%02d",
     ///    "\u{2022}", "\(number)") is not text.
-    /// 2. A literal that is a symbol name or a token key (`circle.fill`, `backgroundPage`: no space, no
-    ///    capital first letter) is not text, unless it sits directly in `Text(`, `Button(`, `WButton(`,
+    /// 2. A literal that is a symbol name or a token key (`circle.fill`, `backgroundPage`, a JSON field
+    ///    `open_loops`: no space, no capital first letter) is not text, unless it sits directly in `Text(`, `Button(`, `WButton(`,
     ///    `Label(`, `Toggle(`, `TextField(`, `accessibilityLabel(`, `accessibilityHint(`,
     ///    `accessibilityValue(`, `Announcement(` or `.help(`, or is the default of a `String` parameter.
     /// 3. Everything else is text, and text lives in WStrings.swift.
@@ -253,7 +253,7 @@ import Testing
         let literal = try! NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)""#)
         let sinks = try! NSRegularExpression(pattern: #"(?:\b(?:Text|Button|WButton|Label|Toggle|TextField|accessibilityLabel|accessibilityHint|accessibilityValue|Announcement)\(|\.help\(|\bString\??\s*=\s*)\s*$"#)
         let symbolDefault = try! NSRegularExpression(pattern: #"(?i)(?:glyph|icon|symbol)\s*:\s*String\??\s*=\s*$"#)
-        let symbolOrKey = try! NSRegularExpression(pattern: #"^[a-z][A-Za-z0-9]*(\.[a-z0-9]+)*$"#)
+        let symbolOrKey = try! NSRegularExpression(pattern: #"^[a-z][A-Za-z0-9]*(?:_[a-z0-9]+)*(\.[a-z0-9]+)*$"#)
         let ns = clean as NSString
         var found: [String] = []
         for match in literal.matches(in: clean, range: NSRange(location: 0, length: ns.length)) {
@@ -303,6 +303,8 @@ import Testing
         #expect(Self.userFacingLiterals(in: #"WGlyph(name: "circle.fill")"#).isEmpty)
         #expect(Self.userFacingLiterals(in: #"init(appGlyph: String = "waveform")"#).isEmpty)
         #expect(Self.userFacingLiterals(in: #"palette["backgroundPage"]"#).isEmpty)
+        #expect(Self.userFacingLiterals(in: #"object["open_loops"]"#).isEmpty)
+        #expect(!Self.userFacingLiterals(in: #"Text("open_loops")"#).isEmpty)
         #expect(Self.userFacingLiterals(in: #"String(format: "%d:%02d", m, s)"#).isEmpty)
         #expect(Self.userFacingLiterals(in: #"Text("\(number)")"#).isEmpty)
         #expect(Self.userFacingLiterals(in: "// Text(\"Recording\")\n/// \"Now\" on the time line\nlet a = 1").isEmpty)

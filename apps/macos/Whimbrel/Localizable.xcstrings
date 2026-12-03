@@ -915,6 +915,41 @@
         }
       }
     },
+    "%@ ran out of room before it finished. Choose another model in Settings → AI Providers." : {
+      "comment" : "The placeholder is a local model's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ging vor dem Ende der Platz aus. Wählen Sie unter Einstellungen → KI-Anbieter ein anderes Modell."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ se quedó sin espacio antes de terminar. Elige otro modelo en Ajustes → Proveedores de IA."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → Fournisseurs d’IA."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → Fournisseurs d'IA."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ficou sem espaço antes de terminar. Escolha outro modelo em Configurações → Provedores de IA."
+          }
+        }
+      }
+    },
     "%@ reached this month's budget. Whimbrel will use your other providers until %@ ends." : {
       "localizations" : {
         "de" : {
@@ -1847,6 +1882,47 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld days ago" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vor %lld Tagen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld days ago"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hace %lld días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "il y a %lld jours"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "il y a %lld jours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "há %lld dias"
           }
         }
       }
@@ -4450,6 +4526,47 @@
         }
       }
     },
+    "A backup is already running." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein Backup läuft bereits."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A backup is already running."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya hay una copia en curso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une sauvegarde est déjà en cours."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une sauvegarde est déjà en cours."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um backup já está em andamento."
+          }
+        }
+      }
+    },
     "A client" : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -5217,6 +5334,47 @@
       "comment" : "Button on the Plan & billing page: opens the AI settings page.",
       "shouldTranslate" : false
     },
+    "About %lld hours left." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch etwa %lld Stunden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "About %lld hours left."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quedan aproximadamente %lld horas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ %lld heures restantes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ %lld heures restantes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Faltam cerca de %lld horas."
+          }
+        }
+      }
+    },
     "About %lld items, about %@. Start?" : {
       "localizations" : {
         "de" : {
@@ -5385,6 +5543,129 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "About %lld minutes left." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch etwa %lld Minuten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "About %lld minutes left."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quedan aproximadamente %lld minutos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ %lld minutes restantes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ %lld minutes restantes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Faltam cerca de %lld minutos."
+          }
+        }
+      }
+    },
+    "About 1 hour left." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch etwa 1 Stunde."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "About 1 hour left."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Queda aproximadamente 1 hora."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 heure restante."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 heure restante."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Falta cerca de 1 hora."
+          }
+        }
+      }
+    },
+    "About 1 minute left." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch etwa 1 Minute."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "About 1 minute left."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Queda aproximadamente 1 minuto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 minute restante."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 minute restante."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Falta cerca de 1 minuto."
           }
         }
       }
@@ -7531,6 +7812,47 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Outro app já usa este atalho"
+          }
+        }
+      }
+    },
+    "Another computer is backing up. This one will try again soon." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein anderer Computer sichert gerade. Dieser versucht es bald erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Another computer is backing up. This one will try again soon."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otro equipo está haciendo una copia. Este lo intentará pronto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un autre ordinateur est en train de sauvegarder. Celui-ci réessaiera bientôt."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un autre ordinateur est en train de sauvegarder. Celui-ci réessaiera bientôt."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Outro computador está fazendo backup. Este tentará novamente em breve."
           }
         }
       }
@@ -10037,6 +10359,88 @@
     "Away Mode" : {
       "shouldTranslate" : false
     },
+    "Back up now" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jetzt sichern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Back up now"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hacer copia ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder maintenant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazer backup agora"
+          }
+        }
+      }
+    },
+    "Back up to a file" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "In einer Datei sichern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Back up to a file"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hacer copia en un archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder dans un fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder dans un fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazer backup em um arquivo"
+          }
+        }
+      }
+    },
     "Background work didn't finish in time. Nothing was deleted. Try again in a moment." : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -10068,6 +10472,293 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O trabalho em segundo plano não terminou a tempo. Nada foi excluído. Tente novamente em instantes."
+          }
+        }
+      }
+    },
+    "Backing up..." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backup läuft ..."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backing up..."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Haciendo copia..."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde..."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde..."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazendo backup..."
+          }
+        }
+      }
+    },
+    "Backing up: %@. %@" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backup läuft: %1$@. %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backing up: %1$@. %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Haciendo copia: %1$@. %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde en cours : %1$@. %2$@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde en cours : %1$@. %2$@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazendo backup: %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Backups" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backups"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copias de seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegardes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegardes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups"
+          }
+        }
+      }
+    },
+    "Backups are failing: %@." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups schlagen fehl: %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backups are failing: %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad están fallando: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes échouent : %@."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes échouent : %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups estão falhando: %@."
+          }
+        }
+      }
+    },
+    "Backups are full (%@). Nothing was deleted." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Backup-Speicher ist voll (%@). Es wurde nichts gelöscht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backups are full (%@). Nothing was deleted."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad están llenas (%@). No se borró nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes occupent tout l’espace (%@). Rien n’a été supprimé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes occupent tout l’espace (%@). Rien n’a été supprimé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups estão cheios (%@). Nada foi excluído."
+          }
+        }
+      }
+    },
+    "Backups are not open to your account yet." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups sind für Ihr Konto noch nicht freigeschaltet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backups are not open to your account yet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad aún no están abiertas para tu cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas encore ouvertes à votre compte."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas encore ouvertes à votre compte."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups ainda não estão abertos para a sua conta."
+          }
+        }
+      }
+    },
+    "Backups are not set up on this server." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auf diesem Server sind Backups nicht eingerichtet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backups are not set up on this server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad no están configuradas en este servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas configurées sur ce serveur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas configurées sur ce serveur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups não estão configurados neste servidor."
           }
         }
       }
@@ -10171,6 +10862,47 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Antes de criptografar, você pode exportar uma cópia legível dos seus dados. Uma exportação é uma pasta comum e não é criptografada, então guarde-a em um lugar seguro."
+          }
+        }
+      }
+    },
+    "Behind" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Im Rückstand"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Behind"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atrasado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En retard"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En retard"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atrasado"
           }
         }
       }
@@ -10732,6 +11464,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A agenda não está conectada ou precisa ser reconectada. Verifique Configurações → Conectores e tente aprovar novamente."
+          }
+        }
+      }
+    },
+    "Can't encrypt backups on this computer. Sign in to sync again." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups können auf diesem Computer nicht verschlüsselt werden. Melden Sie sich an, um wieder zu synchronisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Can't encrypt backups on this computer. Sign in to sync again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pueden cifrar las copias en este equipo. Inicia sesión para volver a sincronizar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de chiffrer les sauvegardes sur cet ordinateur. Connectez-vous pour synchroniser à nouveau."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de chiffrer les sauvegardes sur cet ordinateur. Connectez-vous pour synchroniser à nouveau."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não é possível criptografar backups neste computador. Entre para sincronizar novamente."
           }
         }
       }
@@ -13728,6 +14501,47 @@
         }
       }
     },
+    "Confirm key" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schlüssel bestätigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Confirm key"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer la clé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer la clé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar chave"
+          }
+        }
+      }
+    },
     "Confirm that you want to start fresh to continue." : {
       "localizations" : {
         "de" : {
@@ -15204,6 +16018,47 @@
         }
       }
     },
+    "Copy details" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Details kopieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy details"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar detalles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les détails"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les détails"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar detalhes"
+          }
+        }
+      }
+    },
     "Copy message" : {
       "comment" : "Settings: button on the Tell a friend card.",
       "localizations" : {
@@ -15613,6 +16468,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível mesclar os tópicos."
+          }
+        }
+      }
+    },
+    "Could not reach the server." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Server ist nicht erreichbar."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Could not reach the server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo conectar con el servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de joindre le serveur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de joindre le serveur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível acessar o servidor."
           }
         }
       }
@@ -26688,6 +27584,88 @@
         }
       }
     },
+    "Getting full" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wird voll"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Getting full"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Casi lleno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ficando cheio"
+          }
+        }
+      }
+    },
+    "Getting full: backups use %@ of %@." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wird voll: Backups belegen %1$@ von %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Getting full: backups use %1$@ of %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Casi lleno: las copias usan %1$@ de %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein : les sauvegardes occupent %1$@ sur %2$@."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein : les sauvegardes occupent %1$@ sur %2$@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ficando cheio: os backups usam %1$@ de %2$@."
+          }
+        }
+      }
+    },
     "Give the routine a name." : {
       "comment" : "Custom routine sheet: the name is empty.",
       "localizations" : {
@@ -29338,6 +30316,47 @@
         }
       }
     },
+    "Included in Plus." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Im Plus-Tarif enthalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Included in Plus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Incluido en Plus."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inclus dans Plus."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inclus dans Plus."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Incluído no Plus."
+          }
+        }
+      }
+    },
     "Includes your other computers." : {
       "localizations" : {
         "de" : {
@@ -31112,6 +32131,129 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Últimos 7 dias"
+          }
+        }
+      }
+    },
+    "Last backup %@." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letztes Backup %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last backup %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última copia %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde %@."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último backup %@."
+          }
+        }
+      }
+    },
+    "Last backup %@. %@ stored." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letztes Backup %1$@. %2$@ gespeichert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last backup %1$@. %2$@ stored."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última copia %1$@. %2$@ almacenados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde %1$@. %2$@ stockés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde %1$@. %2$@ stockés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último backup %1$@. %2$@ armazenados."
+          }
+        }
+      }
+    },
+    "Last backup %@. This computer was asleep or offline." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letztes Backup %@. Dieser Computer war im Ruhezustand oder offline."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last backup %@. This computer was asleep or offline."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última copia %@. Este equipo estaba en reposo o sin conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde %@. Cet ordinateur était en veille ou hors ligne."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde %@. Cet ordinateur était en veille ou hors ligne."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último backup %@. Este computador estava em repouso ou offline."
           }
         }
       }
@@ -37681,6 +38823,47 @@
         }
       }
     },
+    "No backups yet." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch keine Backups."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No backups yet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aún no hay copias de seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde pour l’instant."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde pour l’instant."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ainda não há backups."
+          }
+        }
+      }
+    },
     "No calendar connected" : {
       "localizations" : {
         "de" : {
@@ -39671,6 +40854,47 @@
         }
       }
     },
+    "Not available" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht verfügbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not available"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non disponible"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non disponible"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Indisponível"
+          }
+        }
+      }
+    },
     "Not available yet" : {
       "localizations" : {
         "de" : {
@@ -40189,6 +41413,47 @@
         }
       }
     },
+    "Not included" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht enthalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not included"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No incluido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non inclus"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non inclus"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não incluído"
+          }
+        }
+      }
+    },
     "Not known yet how many of your other devices still need to update to apply this delete. Sync works it out on a later round." : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -40431,6 +41696,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ainda não salvo. Escolha por quanto tempo manter e salve."
+          }
+        }
+      }
+    },
+    "Not sent to %@: this meeting may hold Google Calendar text, which it isn't allowed to receive." : {
+      "comment" : "The placeholder is an AI provider's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht an %@ gesendet: Diese Besprechung enthält möglicherweise Google-Kalender-Text, den der Anbieter nicht erhalten darf."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se envió a %@: esta reunión puede contener texto de Google Calendar, que no tiene permitido recibir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non envoyé à %@ : cette réunion peut contenir du texte de Google Agenda, qu’il n’est pas autorisé à recevoir."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non envoyé à %@ : cette réunion peut contenir du texte de Google Agenda, qu'il n'est pas autorisé à recevoir."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não enviado para %@: esta reunião pode conter texto do Google Agenda, que ele não tem permissão para receber."
           }
         }
       }
@@ -42176,6 +43476,47 @@
         }
       }
     },
+    "Offline" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Offline"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Offline"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin conexión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hors ligne"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hors ligne"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Offline"
+          }
+        }
+      }
+    },
     "Older" : {
       "localizations" : {
         "de" : {
@@ -42351,76 +43692,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O Ollama é gratuito, roda neste Mac e nada sai dele. O plano gratuito do Gemini é gratuito, e o Google pode usar os prompts para melhorar seus produtos. Ou cole abaixo qualquer chave da Anthropic, OpenAI ou Google."
-          }
-        }
-      }
-    },
-    "%@ ran out of room before it finished. Choose another model in Settings → AI Providers." : {
-      "comment" : "The placeholder is a local model's name.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ ging vor dem Ende der Platz aus. Wählen Sie unter Einstellungen → KI-Anbieter ein anderes Modell."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ se quedó sin espacio antes de terminar. Elige otro modelo en Ajustes → Proveedores de IA."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → Fournisseurs d’IA."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → Fournisseurs d'IA."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ ficou sem espaço antes de terminar. Escolha outro modelo em Configurações → Provedores de IA."
-          }
-        }
-      }
-    },
-    "Not sent to %@: this meeting may hold Google Calendar text, which it isn't allowed to receive." : {
-      "comment" : "The placeholder is an AI provider's name.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nicht an %@ gesendet: Diese Besprechung enthält möglicherweise Google-Kalender-Text, den der Anbieter nicht erhalten darf."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se envió a %@: esta reunión puede contener texto de Google Calendar, que no tiene permitido recibir."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Non envoyé à %@ : cette réunion peut contenir du texte de Google Agenda, qu’il n’est pas autorisé à recevoir."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Non envoyé à %@ : cette réunion peut contenir du texte de Google Agenda, qu'il n'est pas autorisé à recevoir."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Não enviado para %@: esta reunião pode conter texto do Google Agenda, que ele não tem permissão para receber."
           }
         }
       }
@@ -43713,6 +44984,7 @@
       }
     },
     "Open loops" : {
+      "comment" : "Routines list: heading over the open items in a routine's result.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -45445,6 +46717,47 @@
         }
       }
     },
+    "Paused at %@." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pausiert bei %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Paused at %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En pausa en %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En pause à %@."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En pause à %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pausado em %@."
+          }
+        }
+      }
+    },
     "Paused until %@" : {
       "comment" : "Work memory state in the sidebar footer. The placeholder is a clock time, for example 10:52 AM.",
       "localizations" : {
@@ -45831,6 +47144,47 @@
     "Plan & billing" : {
       "comment" : "Name of the Plan & billing page in Settings and its search entry.",
       "shouldTranslate" : false
+    },
+    "Plan ended" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tarif beendet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Plan ended"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plan finalizado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forfait terminé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forfait terminé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plano encerrado"
+          }
+        }
+      }
     },
     "Plus" : {
       "comment" : "Plan row for a Plus plan with no end date known.",
@@ -50506,6 +51860,47 @@
         }
       }
     },
+    "Restore" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restore"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar"
+          }
+        }
+      }
+    },
     "Restoring a library backup" : {
       "localizations" : {
         "de" : {
@@ -52024,6 +53419,47 @@
         }
       }
     },
+    "Save recovery key" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsschlüssel sichern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save recovery key"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer la clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer la clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salvar chave de recuperação"
+          }
+        }
+      }
+    },
     "Save report…" : {
       "localizations" : {
         "de" : {
@@ -52123,6 +53559,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Salvar slides e telas compartilhadas"
+          }
+        }
+      }
+    },
+    "Save your recovery key to turn on backups." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sichern Sie Ihren Wiederherstellungsschlüssel, um Backups zu aktivieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save your recovery key to turn on backups."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guarda tu clave de recuperación para activar las copias de seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération pour activer les sauvegardes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération pour activer les sauvegardes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salve sua chave de recuperação para ativar os backups."
           }
         }
       }
@@ -54249,6 +55726,47 @@
         }
       }
     },
+    "See Plus" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plus ansehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "See Plus"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver Plus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voir Plus"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voir Plus"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver o Plus"
+          }
+        }
+      }
+    },
     "Seen on screen" : {
       "comment" : "Kind of a source card: something Whimbrel saw on the screen.",
       "localizations" : {
@@ -55379,6 +56897,47 @@
         }
       }
     },
+    "Setup needed" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einrichtung nötig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Setup needed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Falta configurar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuration requise"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuration requise"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuração necessária"
+          }
+        }
+      }
+    },
     "Shortcut" : {
       "comment" : "Label of the row that shows the Hotkey panel's keyboard shortcut.",
       "localizations" : {
@@ -56383,6 +57942,47 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Sign in" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anmelden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar sesión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se connecter"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se connecter"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entrar"
           }
         }
       }
@@ -61368,6 +62968,47 @@
         }
       }
     },
+    "Test restore now" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellung jetzt testen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Test restore now"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Probar restauración ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tester la restauration maintenant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tester la restauration maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testar restauração agora"
+          }
+        }
+      }
+    },
     "Thanks. Your answer stays on this Mac." : {
       "comment" : "Shown in place of \"How are these notes?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere.",
       "localizations" : {
@@ -62704,6 +64345,47 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O registro do cliente já foi removido, então não há mais nada a executar novamente. O que sobrou está listado abaixo."
+          }
+        }
+      }
+    },
+    "The computer that saved your recovery key was signed out. Confirm or replace your key." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Computer, der Ihren Wiederherstellungsschlüssel gesichert hat, wurde abgemeldet. Bestätigen oder ersetzen Sie Ihren Schlüssel."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The computer that saved your recovery key was signed out. Confirm or replace your key."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se cerró la sesión del equipo que guardó tu clave de recuperación. Confirma o sustituye tu clave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’ordinateur qui a enregistré votre clé de récupération a été déconnecté. Confirmez ou remplacez votre clé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’ordinateur qui a enregistré votre clé de récupération a été déconnecté. Confirmez ou remplacez votre clé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O computador que salvou sua chave de recuperação foi desconectado. Confirme ou substitua sua chave."
           }
         }
       }
@@ -71196,6 +72878,47 @@
         }
       }
     },
+    "Up to date" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktuell"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Up to date"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Al día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Em dia"
+          }
+        }
+      }
+    },
     "Up to date." : {
       "localizations" : {
         "de" : {
@@ -71226,6 +72949,47 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Tudo atualizado."
+          }
+        }
+      }
+    },
+    "Update Whimbrel" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel aktualisieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update Whimbrel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Actualizar Whimbrel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mettre Whimbrel à jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mettre Whimbrel à jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atualizar o Whimbrel"
           }
         }
       }
@@ -72503,6 +74267,88 @@
         }
       }
     },
+    "Waiting" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wartet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En espera"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguardando"
+          }
+        }
+      }
+    },
+    "Waiting for Wi-Fi." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wartet auf WLAN."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting for Wi-Fi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esperando Wi-Fi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du Wi-Fi."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du Wi-Fi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguardando Wi-Fi."
+          }
+        }
+      }
+    },
     "Waiting for a device to finish setting this one up" : {
       "localizations" : {
         "de" : {
@@ -72613,6 +74459,47 @@
     "Waiting for background work…" : {
       "comment" : "Ask spinner text when a question has waited a moment for its turn because other work holds the model. Plain wording, no model or client name.",
       "shouldTranslate" : false
+    },
+    "Waiting for power." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wartet auf Netzstrom."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting for power."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esperando conexión a la corriente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du secteur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du secteur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguardando energia."
+          }
+        }
+      }
     },
     "Waiting for the transcription model…" : {
       "localizations" : {
@@ -77368,6 +79255,47 @@
         }
       }
     },
+    "Working..." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wird bearbeitet ..."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Working..."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trabajando..."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Traitement en cours..."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Traitement en cours..."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trabalhando..."
+          }
+        }
+      }
+    },
     "Working…" : {
       "comment" : "Shown while Settings works on a cleanup or a measurement.",
       "localizations" : {
@@ -78152,6 +80080,47 @@
       "comment" : "Ask and summary error for a Plus account whose credit or allowance is used up.",
       "shouldTranslate" : false
     },
+    "Your backups are kept until %@. You can restore or download them." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Backups bleiben bis zum %@ erhalten. Sie können sie wiederherstellen oder herunterladen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your backups are kept until %@. You can restore or download them."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus copias se conservan hasta el %@. Puedes restaurarlas o descargarlas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos sauvegardes sont conservées jusqu’au %@. Vous pouvez les restaurer ou les télécharger."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos sauvegardes sont conservées jusqu’au %@. Vous pouvez les restaurer ou les télécharger."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seus backups ficam guardados até %@. Você pode restaurá-los ou baixá-los."
+          }
+        }
+      }
+    },
     "Your data" : {
       "localizations" : {
         "de" : {
@@ -78566,6 +80535,88 @@
         }
       }
     },
+    "Your library has an error." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Bibliothek hat einen Fehler."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your library has an error."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca tiene un error."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca tem um erro."
+          }
+        }
+      }
+    },
+    "Your library has an error. Your last good backup is from %@." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Bibliothek hat einen Fehler. Ihr letztes gutes Backup ist vom %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your library has an error. Your last good backup is from %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca tiene un error. Tu última copia buena es del %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur. Votre dernière bonne sauvegarde date du %@."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur. Votre dernière bonne sauvegarde date du %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca tem um erro. Seu último backup bom é de %@."
+          }
+        }
+      }
+    },
     "Your library is an ordinary file on this Mac. Encrypting it makes a copy of the file unreadable without a key kept in your Mac Keychain." : {
       "comment" : "Library encryption card, not encrypted: what the library is.",
       "localizations" : {
@@ -78945,6 +80996,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suas notas"
+          }
+        }
+      }
+    },
+    "Your old backups from before the fresh start are over the storage limit, so new backups wait while they clear. They clear after 30 days at the latest." : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre alten Backups aus der Zeit vor dem Neustart überschreiten das Speicherlimit, deshalb warten neue Backups, bis sie gelöscht sind. Das geschieht spätestens nach 30 Tagen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your old backups from before the fresh start are over the storage limit, so new backups wait while they clear. They clear after 30 days at the latest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus copias antiguas anteriores al nuevo comienzo superan el límite de almacenamiento, así que las nuevas esperan a que se borren. Se borran como máximo a los 30 días."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos anciennes sauvegardes d’avant le nouveau départ dépassent la limite de stockage, donc les nouvelles attendent leur suppression. Elles sont supprimées au plus tard après 30 jours."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos anciennes sauvegardes d’avant le nouveau départ dépassent la limite de stockage, donc les nouvelles attendent leur suppression. Elles sont supprimées au plus tard après 30 jours."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seus backups antigos de antes do recomeço excedem o limite de armazenamento, então os novos aguardam a limpeza. Eles são apagados em no máximo 30 dias."
           }
         }
       }
@@ -79704,6 +81796,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "pedido em %@"
+          }
+        }
+      }
+    },
+    "backup storage is full" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "der Backup-Speicher ist voll"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "backup storage is full"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "el almacenamiento de copias está lleno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le stockage des sauvegardes est plein"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le stockage des sauvegardes est plein"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "o armazenamento de backups está cheio"
           }
         }
       }
@@ -80744,6 +82877,47 @@
         }
       }
     },
+    "no internet" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kein Internet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "no internet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sin internet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pas d’internet"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pas d’internet"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sem internet"
+          }
+        }
+      }
+    },
     "not measured" : {
       "localizations" : {
         "de" : {
@@ -80984,6 +83158,47 @@
         }
       }
     },
+    "something went wrong" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "etwas ist schiefgegangen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "something went wrong"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "algo salió mal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "quelque chose s’est mal passé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "quelque chose s’est mal passé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "algo deu errado"
+          }
+        }
+      }
+    },
     "system audio" : {
       "localizations" : {
         "de" : {
@@ -81123,6 +83338,88 @@
         }
       }
     },
+    "the disk is full (needs %@)" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "der Datenträger ist voll (benötigt %@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "the disk is full (needs %@)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "el disco está lleno (necesita %@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le disque est plein (il faut %@)"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le disque est plein (il faut %@)"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "o disco está cheio (precisa de %@)"
+          }
+        }
+      }
+    },
+    "the server had a problem" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "der Server hatte ein Problem"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "the server had a problem"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "el servidor tuvo un problema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le serveur a rencontré un problème"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le serveur a rencontré un problème"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "o servidor teve um problema"
+          }
+        }
+      }
+    },
     "this Mac" : {
       "localizations" : {
         "de" : {
@@ -81153,6 +83450,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "este Mac"
+          }
+        }
+      }
+    },
+    "this version is too old, update Whimbrel" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "diese Version ist zu alt, aktualisieren Sie Whimbrel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "this version is too old, update Whimbrel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "esta versión es demasiado antigua, actualiza Whimbrel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cette version est trop ancienne, mettez Whimbrel à jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cette version est trop ancienne, mettez Whimbrel à jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "esta versão é muito antiga, atualize o Whimbrel"
+          }
+        }
+      }
+    },
+    "today at %@" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "heute um %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "today at %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hoy a las %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aujourd’hui à %@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aujourd’hui à %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hoje às %@"
           }
         }
       }
@@ -81629,6 +84008,88 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "texto visível"
+          }
+        }
+      }
+    },
+    "yesterday at %@" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gestern um %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "yesterday at %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ayer a las %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hier à %@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hier à %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ontem às %@"
+          }
+        }
+      }
+    },
+    "you are signed out of Google" : {
+      "comment" : "Backups card (phase 3, PR c1).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sie sind von Google abgemeldet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "you are signed out of Google"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "has cerrado la sesión de Google"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vous êtes déconnecté de Google"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vous êtes déconnecté de Google"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "você saiu do Google"
           }
         }
       }

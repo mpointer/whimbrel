@@ -2646,6 +2646,21 @@ final class CoreMemoryStore {
         whimbrel_memory_close(handle)
     }
 
+    /// The library `kv` the backup scheduler keeps. Keys start with `backup:`; core refuses any other. Call on
+    /// `accessQueue`.
+    func backupKVGet(_ key: String) -> String? {
+        key.withCString { LiveBackupEngine.kvValue(whimbrel_backup_kv_get(handle, $0)) }
+    }
+
+    /// Sets a `backup:` key, or deletes it for nil. False when core refused or the write failed.
+    @discardableResult
+    func backupKVSet(_ key: String, _ value: String?) -> Bool {
+        key.withCString { k in
+            if let value { return value.withCString { LiveBackupEngine.kvOK(whimbrel_backup_kv_set(handle, k, $0)) } }
+            return LiveBackupEngine.kvOK(whimbrel_backup_kv_set(handle, k, nil))
+        }
+    }
+
     /// "Check encryption speed" (core `api::speed_check::run_with`), local only: the JSON
     /// `{"ok":true,"report":{...}}` (timings and hardware class only) or
     /// `{"ok":false,"error":"..."}`. `openMs`: the main store's open time at launch
