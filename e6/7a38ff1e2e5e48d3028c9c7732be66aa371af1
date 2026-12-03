@@ -1,0 +1,151 @@
+.github/workflows/release-integrity.yml
+  s_c5325df8d8aabf::t_05e4fc3d4d222f 243
+CHANGELOG.md
+  s_c5325df8d8aabf::t_a78a5ffd2144b9 7-16
+VERSION
+  s_c5325df8d8aabf::t_e53835c06d4fa1 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  s_c5325df8d8aabf::t_a0ab03847cd26e 279-281,399-400,447-450,639-641,694-695,1041-1044,1254-1256,1397-1400,1642-1643,2317-2319,2395-2396,2513-2516,2653,2853
+apps/macos/Whimbrel/AppState.swift
+  s_c5325df8d8aabf::t_c2cb47082b0c3d 685-688,1211-1216,3739,3773
+apps/macos/Whimbrel/Capture/CalendarService.swift
+  s_c5325df8d8aabf::t_6a5eb05fcd3062 15-30
+apps/macos/Whimbrel/Localizable.xcstrings
+  s_c5325df8d8aabf::t_c324ab111caa36 918-952,1889-1929,4529-4569,5337-5377,5550-5672,7819-7859,10362-10443,10479-10765,10869-10909,11471-11511,14504-14544,16021-16061,16475-16515,27587-27668,30319-30359,32138-32260,38826-38866,40857-40897,41416-41456,41703-41737,43479-43519,44987,46720-46760,47148-47188,51863-51903,53422-53462,53566-53606,55729-55769,56900-56940,57949-57989,62971-63011,64352-64392,72881-72921,72956-72996,74270-74351,74463-74503,79258-79298,80083-80123,80538-80619,81003-81043,81803-81843,82880-82920,83161-83201,83341-83422,83457-83538,84015-84096
+apps/macos/Whimbrel/Support/BackupCoreBridge.swift
+  s_c5325df8d8aabf::t_5eb73ce481cf42 1-335
+apps/macos/Whimbrel/Support/BackupScheduler.swift
+  s_c5325df8d8aabf::t_ce385e1af6e935 1-396
+apps/macos/Whimbrel/Support/BackupSchedulerLive.swift
+  s_c5325df8d8aabf::t_cc4df68dcf1be4 1-83
+apps/macos/Whimbrel/Support/CoreBridge.swift
+  s_c5325df8d8aabf::t_c84024e2c25f47 2649-2663
+apps/macos/Whimbrel/Support/PowerIdleGate.swift
+  s_c5325df8d8aabf::t_fdc2511dbcffa0 72-73
+apps/macos/Whimbrel/UI/Redesign/Settings/SettingsAnchorID.swift
+  s_c5325df8d8aabf::t_bf544ee4a8e618 65,116-117
+apps/macos/Whimbrel/UI/Redesign/Settings/SyncDevicesSettingsRedesign.swift
+  s_c5325df8d8aabf::t_c8d6bb0ed590a8 235,250,270-273,342-343,426-437
+apps/macos/Whimbrel/UI/Settings/BackupCardModel.swift
+  s_c5325df8d8aabf::t_bd8200572c5d8d 1-301
+apps/macos/Whimbrel/UI/Settings/BackupsSettingsPane.swift
+  s_c5325df8d8aabf::t_b1f31c207db1a9 1-60
+apps/macos/Whimbrel/UI/Settings/SettingsSearch.swift
+  s_c5325df8d8aabf::t_24692cceac0ced 85
+apps/macos/WhimbrelTests/BackupCardModelTests.swift
+  s_c5325df8d8aabf::t_1162cf95f8c6d0 1-304
+apps/macos/WhimbrelTests/BackupCoreBridgeTests.swift
+  s_c5325df8d8aabf::t_a055d5ea664075 1-91
+apps/macos/WhimbrelTests/BackupSchedulerTests.swift
+  s_c5325df8d8aabf::t_8ef1fe274025a6 1-380
+apps/macos/WhimbrelTests/BackupsCardActionsTests.swift
+  s_c5325df8d8aabf::t_4e56357fb82ea8 1-88
+apps/macos/WhimbrelTests/MeetingContinuationTests.swift
+  s_c5325df8d8aabf::t_65cc964322c51c 235-249
+apps/macos/WhimbrelTests/SettingsRedesignSyncConnectorsTests.swift
+  s_c5325df8d8aabf::t_f4c54f24873bdf 19
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsBackups.swift
+  s_c5325df8d8aabf::t_d13880db7ed163 1-98
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsSyncGallery.swift
+  s_c5325df8d8aabf::t_fa74fa5e4cf469 11
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsSyncModel.swift
+  s_c5325df8d8aabf::t_a38e109d84e234 16,18-22,31,296-297,303-304,322,354-355,364-365,367
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/SettingsSyncPanes.swift
+  s_c5325df8d8aabf::t_785aace2819506 58-62
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/SettingsSyncTests.swift
+  s_c5325df8d8aabf::t_b969c4930ec391 137-138
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/WhimbrelUITests.swift
+  s_c5325df8d8aabf::t_657961c76642ed 215-216,256,306-307
+apps/macos/project.yml
+  s_c5325df8d8aabf::t_e216fe6f7881dd 222
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  s_c5325df8d8aabf::t_f72024e398f290 597,787
+apps/mobile/ios/project.yml
+  s_c5325df8d8aabf::t_579a2222765099 120
+apps/windows/package-lock.json
+  s_c5325df8d8aabf::t_30457ac026ebc7 3,9
+apps/windows/package.json
+  s_c5325df8d8aabf::t_38f6c949b0d1bd 3
+apps/windows/src-tauri/Cargo.lock
+  s_c5325df8d8aabf::t_6a8e0a33c64285 55,172,1040,1042,1429,2973,3433,3513,3547,5090,5360,5714,5937,5951,6944,7456
+apps/windows/src-tauri/Cargo.toml
+  s_c5325df8d8aabf::t_cd7c4679e9a88e 3
+apps/windows/src-tauri/tauri.conf.json
+  s_c5325df8d8aabf::t_ec91be5832db9a 4
+apps/windows/ui/package-lock.json
+  s_c5325df8d8aabf::t_e3cd6272ac579f 3,9
+apps/windows/ui/package.json
+  s_c5325df8d8aabf::t_eb3586bfd01add 3
+core/Cargo.lock
+  s_c5325df8d8aabf::t_bef37ef9483472 55,107,279,682,1005,1140,1203,1211,2058,2344,2410,2420,2458,2771,3414,3640,3868,4004,4018,4385
+core/Cargo.toml
+  s_c5325df8d8aabf::t_e35041fad01ab5 28
+core/ffi/Cargo.toml
+  s_c5325df8d8aabf::t_79f320499c3ead 62-63
+core/ffi/include/whimbrel_core.h
+  s_c5325df8d8aabf::t_1f6ee20018d535 3003-3046
+core/ffi/src/backup_ffi.rs
+  s_c5325df8d8aabf::t_8b8b0d4c12e7b1 22,38,42,54,85,101
+core/ffi/src/backup_hosted_ffi.rs
+  s_c5325df8d8aabf::t_4e10cb8efc767f 1-322
+core/ffi/src/lib.rs
+  s_c5325df8d8aabf::t_0d6168e8bb0f6e 23-24,9207
+core/ffi/tests/backup_hosted_ffi.rs
+  s_c5325df8d8aabf::t_832066dde3323c 1-284
+core/memory/src/capture_item_drop.rs
+  s_c5325df8d8aabf::t_77e07385d569a3 1-483
+core/memory/src/client_delete.rs
+  s_c5325df8d8aabf::t_e931a95757ebde 369-371,468-481,582,808,821,831-839
+core/memory/src/client_export.rs
+  s_c5325df8d8aabf::t_b7640055d66e5d 143-145
+core/memory/src/client_forget.rs
+  s_c5325df8d8aabf::t_9cb9d70c9c43e0 586-593
+core/memory/src/lib.rs
+  s_c5325df8d8aabf::t_1057c99695f4be 86-87,934-939,2286-2292,2326-2338,2667-2668,2671-2673,2677-2679,2691-2693,2715-2718,2720-2726,3056-3058,3872-3874,3895,3919-3920,3941,4260,4263,4265-4266,4306,4376,4378,4421,4750,7002-7008,7765-7775,7801,7805-7807,9347-9352,9620-9624,9642-9643,12978,16278,16316,19244
+core/memory/src/limited_use.rs
+  s_c5325df8d8aabf::t_ee4e8209ce6f8b 83-103,371-514
+core/memory/src/live_alert.rs
+  s_c5325df8d8aabf::t_366d313e2028ec 448
+core/memory/src/topics/exclusion.rs
+  s_c5325df8d8aabf::t_c3f8ec9be4983a 429-432,1301-1305,1307
+core/memory/src/topics/inventory.rs
+  s_c5325df8d8aabf::t_098322bffee918 629,634-639
+core/sync-engine/src/content.rs
+  s_c5325df8d8aabf::t_367f5d87306aae 5895,5922-5993,10134,11827,13693
+mcp-servers/google-calendar/dist/calendar.js
+  s_c5325df8d8aabf::t_c8debb09e14b89 117-121,126-129,131-139,144-146,152-154
+mcp-servers/google-calendar/src/calendar.ts
+  s_c5325df8d8aabf::t_44a5fc1ccfb02e 143-147,152-155,157-164,169-171,177-179
+mcp-servers/google-calendar/test/calendar.test.ts
+  s_c5325df8d8aabf::t_d632ca7f6b1ca0 127-169
+server-updates/package-lock.json
+  s_c5325df8d8aabf::t_fd5c36b07b8326 2761-2763
+server-updates/package.json
+  s_c5325df8d8aabf::t_5df31d2d905e2b 20
+server/package-lock.json
+  s_c5325df8d8aabf::t_ea26804f55f4ec 2780-2782
+server/package.json
+  s_c5325df8d8aabf::t_1833e69b6c7742 24
+website/package-lock.json
+  s_c5325df8d8aabf::t_79bc8d8484cce0 3422-3424
+website/package.json
+  s_c5325df8d8aabf::t_a5cd95babddf1f 23
+website/site/pages/compare/index.html
+  s_c5325df8d8aabf::t_e16e04df1d6481 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e67a38ff1e2e5e48d3028c9c7732be66aa371af1",
+  "prompts": {},
+  "sessions": {
+    "s_c5325df8d8aabf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a91258ef-fd7b-443d-ba8b-357a0da77745",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
