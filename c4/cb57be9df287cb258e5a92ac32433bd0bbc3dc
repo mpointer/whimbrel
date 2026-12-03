@@ -1,0 +1,67 @@
+CHANGELOG.md
+  s_6d5f75bae01ef0::t_8fd347e7c3dcad 7-11
+VERSION
+  s_6d5f75bae01ef0::t_316cea5f412aaa 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  s_6d5f75bae01ef0::t_0026e36fef7776 2653,2853
+apps/macos/project.yml
+  s_6d5f75bae01ef0::t_a4560aade0caf2 222
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  s_6d5f75bae01ef0::t_08427b7b334f8f 597,787
+apps/mobile/ios/project.yml
+  s_6d5f75bae01ef0::t_edc3211449618f 120
+apps/windows/package-lock.json
+  s_6d5f75bae01ef0::t_1f075935676551 3,9
+apps/windows/package.json
+  s_6d5f75bae01ef0::t_87f072c4450232 3
+apps/windows/src-tauri/Cargo.lock
+  s_6d5f75bae01ef0::t_3136788498c555 55,172,1429,2973,3433,3513,3547,5090,5360,5714,5937,5951,6944,7456
+apps/windows/src-tauri/Cargo.toml
+  s_6d5f75bae01ef0::t_a279d68bbe61f7 3
+apps/windows/src-tauri/src/capture/proc_stats.rs
+  s_6d5f75bae01ef0::t_2a045c3e20d68c 118-119,127,153-249,277-287,360-402
+apps/windows/src-tauri/src/connectors/calendar.rs
+  s_6d5f75bae01ef0::t_52b96f4637d6e0 117-126
+apps/windows/src-tauri/src/error.rs
+  s_6d5f75bae01ef0::t_8c7e2b4b6e8a40 71-75,92-93,149-158,338-346
+apps/windows/src-tauri/src/perf_log.rs
+  s_6d5f75bae01ef0::t_6f6cd7005e3f3b 155-159,161,473,477
+apps/windows/src-tauri/tauri.conf.json
+  s_6d5f75bae01ef0::t_8cbb34d74274c8 4
+apps/windows/ui/package-lock.json
+  s_6d5f75bae01ef0::t_4875c2ffb52326 3,9
+apps/windows/ui/package.json
+  s_6d5f75bae01ef0::t_747be207038625 3
+apps/windows/ui/src/errors.test.ts
+  s_6d5f75bae01ef0::t_6d651a618db2ed 63-74
+apps/windows/ui/src/errors.ts
+  s_6d5f75bae01ef0::t_4da0ae9fc3f7f2 71-78
+apps/windows/ui/src/generated/schema.json
+  s_6d5f75bae01ef0::t_55e5be12ce7f44 6039-6072
+apps/windows/ui/src/generated/types.ts
+  s_6d5f75bae01ef0::t_1412a1cd98d545 282-289
+apps/windows/ui/src/l10n/Localizable.xcstrings
+  s_6d5f75bae01ef0::t_f19bf7e8e8946e 35954-35988,78647-78681
+core/Cargo.lock
+  s_6d5f75bae01ef0::t_4ae51f0332a06b 55,107,279,682,1005,1140,1203,2058,2344,2410,2420,2458,2771,3414,3640,3868,4004,4018,4385
+core/Cargo.toml
+  s_6d5f75bae01ef0::t_c36e9e10787de8 28
+core/api/src/connectors/calendar.rs
+  s_6d5f75bae01ef0::t_14db91587a468a 442-446,466,507-508,985,991-992
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c4cb57be9df287cb258e5a92ac32433bd0bbc3dc",
+  "prompts": {},
+  "sessions": {
+    "s_6d5f75bae01ef0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0cd687b5-f590-441a-bff0-e1a1dc6593c5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
