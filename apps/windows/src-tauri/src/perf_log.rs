@@ -152,12 +152,13 @@ pub fn whimbrel_pids(all: &[ProcInfo]) -> Vec<u32> {
     proc_stats::process_tree(std::process::id(), all)
 }
 
-/// Memory summed over `pids`: private bytes and working set, and how many of `pids` Windows let us
-/// read. Both measures are logged, because a model's weights that Ollama memory-maps count in the
-/// working set, not in private bytes. The count keeps "unreadable" from reading as 0 MB: an Ollama
-/// started by another account or elevated (as on a PC that serves it to the LAN) can't be opened.
+/// Memory summed over `pids`: private bytes and working set, and how many of `pids` were measured.
+/// Both measures are logged, because a model's weights that Ollama memory-maps count in the working
+/// set, not in private bytes. The count keeps "unmeasured" from reading as 0 MB. An Ollama started
+/// elevated (its "Ollama Server" task runs at the highest level) or by another account can't be
+/// opened, so its numbers come from the system process list instead, which needs no handle.
 fn memory_of(pids: &[u32]) -> (proc_stats::Memory, usize) {
-    let read: Vec<proc_stats::Memory> = pids.iter().filter_map(|&p| proc_stats::memory(p)).collect();
+    let read = proc_stats::memory_of_each(pids);
     let total = read.iter().fold(proc_stats::Memory::default(), |a, m| proc_stats::Memory {
         working_set_bytes: a.working_set_bytes + m.working_set_bytes,
         private_bytes: a.private_bytes + m.private_bytes,
@@ -469,10 +470,11 @@ fn only_ollamas_processes_are_picked_out() {
             p(11, 10, "ollama.exe"),
             p(12, 11, "ollama.exe"),
             p(13, 11, "ollama_llama_server.exe"),
+            p(14, 11, "llama-server.exe"), // newer Ollama's runner, found as ollama.exe's child
             p(20, 1, "chrome.exe"),
             p(21, 20, "chrome.exe"),
         ];
-        assert_eq!(ollama_pids(&all), vec![10, 11, 12, 13]);
+        assert_eq!(ollama_pids(&all), vec![10, 11, 12, 13, 14]);
         assert!(ollama_pids(&[p(1, 0, "explorer.exe"), p(2, 1, "notepad.exe")]).is_empty());
     }
 

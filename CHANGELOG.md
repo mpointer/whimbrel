@@ -4,6 +4,11 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.92] - 2026-12-03
+
+### Windows
+- When a summary can't go to a hosted model because the meeting may hold Google Calendar text, Whimbrel now says so instead of saying no model could answer.
+
 ## [0.9.91] - 2026-12-03
 
 ### Mac and Windows

@@ -114,7 +114,16 @@ impl Poller {
             tracing::info!(email, "the calendar sync token was rejected; asking for a full resync");
             return self.poll_account_with(email, Vec::new(), Vec::new(), 1);
         }
-        tracing::info!(email, meetings = outcome.meetings.len(), cancelled = outcome.cancelled_count, "calendar sync applied");
+        // `changed` is what Google sent this poll; `known_meetings` is the whole merged list (recurring
+        // occurrences years ahead), which is not rows written: unchanged rows are left alone.
+        tracing::info!(
+            email,
+            changed = outcome.changed,
+            baseline = outcome.baseline,
+            cancelled = outcome.cancelled_count,
+            known_meetings = outcome.meetings.len(),
+            "calendar sync applied"
+        );
         Ok((outcome.meetings, outcome.schedule))
     }
 

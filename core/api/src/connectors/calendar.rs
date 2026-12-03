@@ -439,6 +439,11 @@ pub struct ApplyOutcome {
     /// This device's rows the result hid / brought back.
     pub marked: usize,
     pub unmarked: usize,
+    /// How many events this poll's result named (active meetings, cancelled and dropped): the
+    /// delta Google sent, unlike `meetings`, which is the whole merged list. For logs.
+    pub changed: usize,
+    /// The result was a full listing (no stored token before it), not a delta. For logs.
+    pub baseline: bool,
 }
 
 /// Phase 2: apply one `sync_events` result. Rows are never deleted: the result is
@@ -458,7 +463,7 @@ pub fn apply(
     let result = sync_result_from_json(result_json);
     if result.needs_full_resync {
         store.clear_calendar_sync_token(account_email)?;
-        return Ok(ApplyOutcome { needs_full_resync: true, meetings: existing.to_vec(), schedule: existing_schedule.to_vec(), cancelled_count: 0, deletion_failed: false, token_saved: false, marked: 0, unmarked: 0 });
+        return Ok(ApplyOutcome { needs_full_resync: true, meetings: existing.to_vec(), schedule: existing_schedule.to_vec(), cancelled_count: 0, deletion_failed: false, token_saved: false, marked: 0, unmarked: 0, changed: 0, baseline: false });
     }
     let meetings = apply_sync_result(existing, &result, now_unix_ms);
     let schedule = apply_schedule(existing_schedule, &result, now_unix_ms);
@@ -499,6 +504,8 @@ pub fn apply(
         token_saved,
         marked: marks.marked,
         unmarked: marks.unmarked,
+        changed: result.active_meetings.len() + result.cancelled_external_ids.len() + result.dropped_event_ids.len(),
+        baseline: was_baseline,
     })
 }
 
@@ -975,11 +982,14 @@ mod tests {
         let baseline = result_json(&[event_json("evt-1", ""), event_json("evt-2", "")], Some("tok-0"));
         let out = apply(&store, "a@x.com", &baseline, &[], &[], 0).unwrap();
         assert!(!out.deletion_failed && out.token_saved);
+        assert_eq!((out.changed, out.baseline), (2, true));
         assert_eq!(shown(&store), [xid("evt-1"), xid("evt-2")]);
 
         let delta = result_json(&[r#"{"id": "evt-2", "status": "cancelled"}"#.into()], Some("tok-1"));
         let out = apply(&store, "a@x.com", &delta, &[], &[], 5).unwrap();
         assert!(!out.deletion_failed && out.token_saved);
+        // The log's delta size: one cancelled event, while `meetings` is the whole merged list.
+        assert_eq!((out.changed, out.baseline), (1, false));
         assert_eq!((out.marked, out.unmarked), (1, 0));
         assert_eq!(shown(&store), [xid("evt-1")]);
         // Bringing it back un-hides it.

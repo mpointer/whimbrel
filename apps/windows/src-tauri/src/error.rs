@@ -68,6 +68,11 @@ pub enum ProviderFailureReason {
     ExcludedClient,
     /// The exclusion setting could not be read, so no hosted request is sent until it can.
     ExclusionUnreadable,
+    /// The meeting may hold Google Calendar text, which this hosted provider may not receive, so it
+    /// was not sent there.
+    GoogleDataWithheld { provider: String },
+    /// Ollama stopped the answer at the model's context limit, so it was not used.
+    OllamaCutOff { model: String },
 }
 
 impl From<llm::ProviderFailureKind> for ProviderFailureReason {
@@ -84,9 +89,8 @@ impl From<llm::ProviderFailureKind> for ProviderFailureReason {
             K::CreditExhausted => Self::credit_exhausted(),
             K::Other { provider, status } => Self::Other { provider: provider.as_str().into(), status },
             K::ModelUnavailable { provider, model } => Self::ModelUnavailable { provider: provider.as_str().into(), model },
-            // The Ollama "didn't finish" line already says what to do.
-            K::OllamaCutOff { .. } => Self::Other { provider: "ollama".into(), status: None },
-            K::GoogleDataWithheld { provider } => Self::Other { provider: provider.as_str().into(), status: None },
+            K::OllamaCutOff { model } => Self::OllamaCutOff { model },
+            K::GoogleDataWithheld { provider } => Self::GoogleDataWithheld { provider: provider.as_str().into() },
             K::ExcludedClient => Self::ExcludedClient,
             K::ExclusionUnreadable => Self::ExclusionUnreadable,
         }
@@ -142,6 +146,16 @@ impl ProviderFailureReason {
             // English only for now: not in the translation catalogs yet.
             Self::ExcludedClient => llm::guard::REFUSED_MESSAGE.to_string(),
             Self::ExclusionUnreadable => llm::guard::UNREADABLE_MESSAGE.to_string(),
+            // The Mac's sentence (CoreBridge `googleDataWithheld`).
+            Self::GoogleDataWithheld { provider } => tr(
+                "Not sent to {provider}: this meeting may hold Google Calendar text, which it isn't allowed to receive.",
+                &[("provider", &name(provider))],
+            ),
+            // The Mac's sentence with this app's section name (Settings → AI).
+            Self::OllamaCutOff { model } => tr(
+                "{model} ran out of room before it finished. Choose another model in Settings → AI.",
+                &[("model", model)],
+            ),
             Self::ModelUnavailable { provider, model } => tr(
                 "{provider} doesn't offer the model {model} to your key. Choose another in Settings → AI.",
                 &[("provider", &name(provider)), ("model", model)],
@@ -321,6 +335,15 @@ mod tests {
             serde_json::json!({"kind": "model_unavailable", "provider": "google", "model": "gemini-2.5-pro"})
         );
         assert_eq!(gone.message().unwrap(), "Google doesn't offer the model gemini-2.5-pro to your key. Choose another in Settings → AI.");
+        let withheld: ProviderFailureReason = llm::ProviderFailureKind::GoogleDataWithheld { provider: llm::Provider::Anthropic }.into();
+        assert_eq!(serde_json::to_value(&withheld).unwrap(), serde_json::json!({"kind": "google_data_withheld", "provider": "anthropic"}));
+        assert_eq!(
+            withheld.message().unwrap(),
+            "Not sent to Anthropic: this meeting may hold Google Calendar text, which it isn't allowed to receive."
+        );
+        let cut: ProviderFailureReason = llm::ProviderFailureKind::OllamaCutOff { model: "gemma4:12b".into() }.into();
+        assert_eq!(serde_json::to_value(&cut).unwrap(), serde_json::json!({"kind": "ollama_cut_off", "model": "gemma4:12b"}));
+        assert_eq!(cut.message().unwrap(), "gemma4:12b ran out of room before it finished. Choose another model in Settings → AI.");
     }
 
     #[test]

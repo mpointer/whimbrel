@@ -68,6 +68,14 @@ export function providerFailureReason(reason: ProviderFailureReason): string | n
       return t(
         "Not sent: Whimbrel couldn't read which clients are excluded from hosted models, so nothing goes to a hosted model until it can. Try again in a moment, or use a local model.",
       );
+    // The Mac's sentence: the meeting may hold Google Calendar text this hosted provider may not receive.
+    case "google_data_withheld":
+      return t("Not sent to {provider}: this meeting may hold Google Calendar text, which it isn't allowed to receive.", {
+        provider: name(reason.provider),
+      });
+    // Ollama stopped the answer at the model's context limit (the Mac's sentence, this app's Settings → AI).
+    case "ollama_cut_off":
+      return t("{model} ran out of room before it finished. Choose another model in Settings → AI.", { model: reason.model });
     // Ollama answered and then didn't finish (stalled or timed out): too much for a slower computer.
     case "network":
       return reason.provider === "ollama" ? localModelDidNotFinish() : null;

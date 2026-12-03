@@ -279,6 +279,14 @@ export type ProviderFailureReason =
     }
   | {
       kind: "exclusion_unreadable";
+    }
+  | {
+      kind: "google_data_withheld";
+      provider: string;
+    }
+  | {
+      kind: "ollama_cut_off";
+      model: string;
     };
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema

@@ -115,7 +115,8 @@ fn open(pid: u32) -> Option<ProcHandle> {
 }
 
 /// Kernel + user CPU time consumed so far, in 100 ns units. `None` if the process is
-/// gone or protected.
+/// gone or protected, or runs elevated while Whimbrel does not (an Ollama started by its
+/// "Ollama Server" task does); [`system_processes`] still has its numbers.
 pub fn cpu_time_100ns(pid: u32) -> Option<u64> {
     let h = open(pid)?;
     let (mut c, mut e, mut k, mut u) = Default::default();
@@ -123,7 +124,7 @@ pub fn cpu_time_100ns(pid: u32) -> Option<u64> {
     Some(filetime_100ns(k) + filetime_100ns(u))
 }
 
-#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Memory {
     pub working_set_bytes: u64,
     pub private_bytes: u64,
@@ -147,6 +148,103 @@ pub fn memory(pid: u32) -> Option<Memory> {
         working_set_bytes: pmc.WorkingSetSize as u64,
         private_bytes: pmc.PrivateUsage as u64,
     })
+}
+
+/// One process's numbers as the system process list holds them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Listed {
+    /// Kernel + user CPU time, in 100 ns units.
+    pub cpu_100ns: u64,
+    pub memory: Memory,
+}
+
+// Offsets in a 64-bit SYSTEM_PROCESS_INFORMATION (x64 and ARM64 share the layout).
+const SPI_NEXT_ENTRY: usize = 0x00;
+const SPI_USER_TIME: usize = 0x28;
+const SPI_KERNEL_TIME: usize = 0x30;
+const SPI_PID: usize = 0x50;
+const SPI_WORKING_SET: usize = 0x90;
+const SPI_PRIVATE_PAGE_COUNT: usize = 0xC8;
+const SPI_FIXED_LEN: usize = 0x100;
+
+fn read_u32(buf: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(buf.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn read_u64(buf: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(buf.get(at..at + 8)?.try_into().ok()?))
+}
+
+/// Reads the buffer `NtQuerySystemInformation(SystemProcessInformation)` fills: entries
+/// chained by `NextEntryOffset`, the last one's 0. Pure, so it is unit-testable; stops at
+/// the first entry that would run past the buffer rather than read beyond it.
+pub fn parse_system_process_info(buf: &[u8]) -> HashMap<u32, Listed> {
+    let mut out = HashMap::new();
+    let mut at = 0usize;
+    loop {
+        if at.checked_add(SPI_FIXED_LEN).map_or(true, |end| end > buf.len()) {
+            break;
+        }
+        let field = |off: usize| read_u64(buf, at + off).unwrap_or(0);
+        let pid = field(SPI_PID) as u32;
+        out.insert(
+            pid,
+            Listed {
+                cpu_100ns: field(SPI_KERNEL_TIME).saturating_add(field(SPI_USER_TIME)),
+                memory: Memory { working_set_bytes: field(SPI_WORKING_SET), private_bytes: field(SPI_PRIVATE_PAGE_COUNT) },
+            },
+        );
+        match read_u32(buf, at + SPI_NEXT_ENTRY) {
+            Some(0) | None => break,
+            Some(next) => at = at.saturating_add(next as usize),
+        }
+    }
+    out
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtQuerySystemInformation(class: u32, info: *mut std::ffi::c_void, len: u32, return_len: *mut u32) -> i32;
+}
+
+/// Every process's CPU time and memory from the system process list. Unlike [`open`], this
+/// needs no handle, so it reads elevated processes too, as Task Manager and `Get-Process` do.
+/// Empty if Windows won't say.
+pub fn system_processes() -> HashMap<u32, Listed> {
+    const SYSTEM_PROCESS_INFORMATION: u32 = 5;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
+    if cfg!(not(target_pointer_width = "64")) {
+        return HashMap::new();
+    }
+    // u64s so the buffer is 8-byte aligned, as the kernel expects.
+    let mut buf: Vec<u64> = vec![0; 128 * 1024];
+    for _ in 0..5 {
+        let len = (buf.len() * 8) as u32;
+        let mut needed = 0u32;
+        let status = unsafe { NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, buf.as_mut_ptr().cast(), len, &mut needed) };
+        if status == STATUS_INFO_LENGTH_MISMATCH {
+            // Processes start between calls; leave room for them.
+            let want = (needed.max(len) as usize).saturating_mul(2);
+            buf = vec![0; want.div_ceil(8)];
+            continue;
+        }
+        if status < 0 {
+            return HashMap::new();
+        }
+        let filled = (needed as usize).min(buf.len() * 8);
+        let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), buf.len() * 8) };
+        return parse_system_process_info(&bytes[..if filled == 0 { bytes.len() } else { filled }]);
+    }
+    HashMap::new()
+}
+
+/// [`memory`] for each pid, from the system process list for the ones that can't be opened.
+/// Pids found in neither are left out, so the length is how many were measured.
+pub fn memory_of_each(pids: &[u32]) -> Vec<Memory> {
+    let mut listed: Option<HashMap<u32, Listed>> = None;
+    pids.iter()
+        .filter_map(|&p| memory(p).or_else(|| listed.get_or_insert_with(system_processes).get(&p).map(|l| l.memory)))
+        .collect()
 }
 
 pub fn logical_cpus() -> usize {
@@ -176,7 +274,17 @@ pub struct CpuSnapshot {
 
 impl CpuSnapshot {
     pub fn take(pids: &[u32]) -> Self {
-        let per_pid = pids.iter().filter_map(|&p| cpu_time_100ns(p).map(|t| (p, t))).collect();
+        // Processes that can't be opened (elevated, say) are read from the system process list,
+        // fetched at most once per snapshot and only if one is needed.
+        let mut listed: Option<HashMap<u32, Listed>> = None;
+        let per_pid = pids
+            .iter()
+            .filter_map(|&p| {
+                cpu_time_100ns(p)
+                    .or_else(|| listed.get_or_insert_with(system_processes).get(&p).map(|l| l.cpu_100ns))
+                    .map(|t| (p, t))
+            })
+            .collect();
         Self { at: Instant::now(), per_pid }
     }
 
@@ -247,6 +355,49 @@ mod tests {
         let mut t = process_tree(5, &all);
         t.sort();
         assert_eq!(t, vec![5, 6]);
+    }
+
+    /// A 64-bit SYSTEM_PROCESS_INFORMATION entry with the fields we read; image name and
+    /// threads left out, as `next` may skip past them.
+    fn entry(next: u32, pid: u64, user: u64, kernel: u64, working_set: u64, private: u64) -> Vec<u8> {
+        let mut e = vec![0u8; SPI_FIXED_LEN];
+        e[SPI_NEXT_ENTRY..SPI_NEXT_ENTRY + 4].copy_from_slice(&next.to_le_bytes());
+        for (off, v) in [
+            (SPI_USER_TIME, user),
+            (SPI_KERNEL_TIME, kernel),
+            (SPI_PID, pid),
+            (SPI_WORKING_SET, working_set),
+            (SPI_PRIVATE_PAGE_COUNT, private),
+        ] {
+            e[off..off + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        e
+    }
+
+    #[test]
+    fn the_system_process_list_is_read_entry_by_entry() {
+        let mut buf = entry(0x140, 0, 0, 5, 0, 0); // the idle process
+        buf.resize(0x140, 0xAA); // threads after the fixed part, which `next` skips
+        buf.extend(entry(0x100, 4242, 30, 12, 6_600 << 20, 19_400 << 20));
+        buf.extend(entry(0, 4243, 1, 2, 3, 4));
+        let read = parse_system_process_info(&buf);
+        assert_eq!(read.len(), 3);
+        assert_eq!(
+            read[&4242],
+            Listed { cpu_100ns: 42, memory: Memory { working_set_bytes: 6_600 << 20, private_bytes: 19_400 << 20 } }
+        );
+        assert_eq!(read[&4243], Listed { cpu_100ns: 3, memory: Memory { working_set_bytes: 3, private_bytes: 4 } });
+        assert_eq!(read[&0].cpu_100ns, 5);
+    }
+
+    #[test]
+    fn a_short_system_process_list_reads_safely() {
+        assert!(parse_system_process_info(&[]).is_empty());
+        // Points past the end: the first entry is read, nothing beyond.
+        let read = parse_system_process_info(&entry(0x1000, 7, 1, 1, 1, 1));
+        assert_eq!(read.keys().copied().collect::<Vec<_>>(), vec![7]);
+        // A truncated entry is not read.
+        assert!(parse_system_process_info(&entry(0, 7, 1, 1, 1, 1)[..SPI_FIXED_LEN - 1]).is_empty());
     }
 
     #[test]

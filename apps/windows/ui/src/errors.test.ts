@@ -60,6 +60,18 @@ describe("a provider failure says why, when core knows", () => {
     );
   });
 
+  it("says a meeting that may hold Google Calendar text was not sent to a provider that may not receive it", () => {
+    expect(describeError({ kind: "provider_failure", reason: { kind: "google_data_withheld", provider: "anthropic" } })).toBe(
+      "Not sent to Anthropic: this meeting may hold Google Calendar text, which it isn't allowed to receive.",
+    );
+  });
+
+  it("says which local model ran out of room and where to choose another", () => {
+    expect(describeError({ kind: "provider_failure", reason: { kind: "ollama_cut_off", model: "gemma4:12b" } })).toBe(
+      "gemma4:12b ran out of room before it finished. Choose another model in Settings → AI.",
+    );
+  });
+
   it("names the missing Ollama model and how to get it", () => {
     expect(describeError({ kind: "provider_failure", reason: { kind: "ollama_model_missing", model: "gemma4:12b" } })).toBe(
       "Ollama doesn't have the model gemma4:12b. Pick one you have in Settings → AI, or run: ollama pull gemma4:12b",

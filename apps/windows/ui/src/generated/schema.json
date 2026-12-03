@@ -6036,6 +6036,40 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "description": "The meeting may hold Google Calendar text, which this hosted provider may not receive, so it\nwas not sent there.",
+          "properties": {
+            "kind": {
+              "const": "google_data_withheld",
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Ollama stopped the answer at the model's context limit, so it was not used.",
+          "properties": {
+            "kind": {
+              "const": "ollama_cut_off",
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "model"
+          ],
+          "type": "object"
         }
       ]
     },

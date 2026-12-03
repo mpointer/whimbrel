@@ -35951,6 +35951,41 @@
         }
       }
     },
+    "Not sent to {provider}: this meeting may hold Google Calendar text, which it isn't allowed to receive." : {
+      "comment" : "The placeholder is an AI provider's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht an {provider} gesendet: Diese Besprechung enthält möglicherweise Google-Kalender-Text, den der Anbieter nicht erhalten darf."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se envió a {provider}: esta reunión puede contener texto de Google Calendar, que no tiene permitido recibir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non envoyé à {provider} : cette réunion peut contenir du texte de Google Agenda, qu’il n’est pas autorisé à recevoir."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non envoyé à {provider} : cette réunion peut contenir du texte de Google Agenda, qu'il n'est pas autorisé à recevoir."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não enviado para {provider}: esta reunião pode conter texto do Google Agenda, que ele não tem permissão para receber."
+          }
+        }
+      }
+    },
     "Not sent: Whimbrel couldn't read which clients are excluded from hosted models, so nothing goes to a hosted model until it can. Try again in a moment, or use a local model." : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -78605,6 +78640,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "{model} não está instalado. O Whimbrel está usando {fallback} até você instalá-lo ou escolher outro modelo."
+          }
+        }
+      }
+    },
+    "{model} ran out of room before it finished. Choose another model in Settings → AI." : {
+      "comment" : "The placeholder is a local model's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{model} ging vor dem Ende der Platz aus. Wählen Sie unter Einstellungen → KI ein anderes Modell."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{model} se quedó sin espacio antes de terminar. Elige otro modelo en Ajustes → IA."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{model} a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → IA."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{model} a manqué de place avant de terminer. Choisissez un autre modèle dans Réglages → IA."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{model} ficou sem espaço antes de terminar. Escolha outro modelo em Configurações → IA."
           }
         }
       }
