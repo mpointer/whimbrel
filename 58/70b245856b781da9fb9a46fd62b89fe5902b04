@@ -1,0 +1,293 @@
+.github/workflows/release-integrity.yml
+  s_d1b677d2be1075::t_1e947630b61487 243
+CHANGELOG.md
+  s_d1b677d2be1075::t_e904728d42aec4 7-24
+VERSION
+  s_d1b677d2be1075::t_e9875f537a6f09 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  s_d1b677d2be1075::t_3f9872f5c4c6c3 18,25,36,38,58,68,104,129-130,155,168,173,200,216,270,273,282,305,341,379,403,411,422,424,430,435,439,483,504,510,519,527,532-533,536,541,547,575-576,586-587,596,633,635,643,676,678,693,695,705,728,787,792-793,797,818,847,861,867,877,882,894,904,911,913,936,964,969,979,983,991,1003,1010,1093,1103,1124,1131,1144,1146,1176-1178,1241,1249,1256,1259,1290,1307-1316,1332-1335,1386,1432-1433,1443,1451-1452,1495,1503,1528,1531-1532,1534,1603,1606-1607,1609,1612,1615-1627,1631,1634,1643-1644,1650-1652,1657-1658,1682-1690,1715-1722,1807-1818,1834,1928,1931,2042,2044-2047,2172-2176,2204,2258-2260,2316,2338,2349-2351,2356,2417,2471-2474,2525,2571-2572,2582,2590-2591,2637,2646,2679,2693,2879,2893
+apps/macos/Whimbrel/AppState.swift
+  s_d1b677d2be1075::t_7f9a1e0e266fb2 516-517,530,570-581,586-587,1454,1691,1696
+apps/macos/Whimbrel/Capture/CalendarService.swift
+  s_d1b677d2be1075::t_481b6e5cd9ad03 145-147,266,291-295,326
+apps/macos/Whimbrel/Localizable.xcstrings
+  s_d1b677d2be1075::t_6c468a56ffa4ba 1513-1547,8661-8695,11934-11968,12379-12413,14644-14679,16446-16480,29528-29562,29631-29665,29906-29940,32317-32351,39177-39211,41628-41662,44856-44890,45511-45545,46169-46238,46866-46900,48205-48239,50802-50836,52460-52494,52570-52674,52709-52743,54159-54228,54442-54476,58311-58345,60169-60203,61276-61310,64302-64336,65992-66026,66815-66849,68163-68197,68615-68649,68684-68753,69029-69098,69618-69652,70607-70641,70676-70710,71114-71148,71462-71502,71755-71789,73712-73746,74054-74088,75506-75540,80800-80869,81805-81839,83216-83250,85903
+apps/macos/Whimbrel/Support/BackupCoreBridge.swift
+  s_d1b677d2be1075::t_2e7c0708c13e05 22-23,141-142
+apps/macos/Whimbrel/Support/BackupScheduler.swift
+  s_d1b677d2be1075::t_32a0fc3dbdcb28 161-177
+apps/macos/Whimbrel/Support/CoreBridge.swift
+  s_d1b677d2be1075::t_81f0dea195a675 2655-2661,4551-4555
+apps/macos/Whimbrel/Support/DbKeyStore.swift
+  s_d1b677d2be1075::t_9cec76dca6892d 85-87,133-141,283
+apps/macos/Whimbrel/Support/MeetingTranscriptionQueue.swift
+  s_d1b677d2be1075::t_881503247de984 32-34,60-78,216-220,230,273-279
+apps/macos/Whimbrel/Support/RecoveryKeyBridge.swift
+  s_d1b677d2be1075::t_789c3efabce1df 1-110
+apps/macos/Whimbrel/Support/RestoreBridge.swift
+  s_d1b677d2be1075::t_abe12cd4a50537 1-233
+apps/macos/Whimbrel/Support/SyncState.swift
+  s_d1b677d2be1075::t_00d056b91cee59 167-185,201-202,386-387,434-435,471-511,694-696
+apps/macos/Whimbrel/UI/EncryptionSetupView.swift
+  s_d1b677d2be1075::t_621c91ccefba27 341-347
+apps/macos/Whimbrel/UI/MeetingDetailView.swift
+  s_d1b677d2be1075::t_757780bc91923d 622-638,786-789,1652-1656
+apps/macos/Whimbrel/UI/Redesign/HomeRedesign.swift
+  s_d1b677d2be1075::t_2ca8a06b3c7e12 230
+apps/macos/Whimbrel/UI/Redesign/LiveMeetingRedesign.swift
+  s_d1b677d2be1075::t_d08f8ffa90aec0 98-99,103,189-190
+apps/macos/Whimbrel/UI/Redesign/MeetingNoteRedesign.swift
+  s_d1b677d2be1075::t_13fa082c5a192a 412
+apps/macos/Whimbrel/UI/Redesign/Settings/SettingsRedesignView.swift
+  s_d1b677d2be1075::t_7c8530dded376a 137-138
+apps/macos/Whimbrel/UI/Redesign/Settings/SyncDevicesSettingsRedesign.swift
+  s_d1b677d2be1075::t_e38c2f7bf0ffe0 223-224,227,239,246-247,249,251,290-292,444-450
+apps/macos/Whimbrel/UI/Redesign/SyncWaitingRedesign.swift
+  s_d1b677d2be1075::t_d6e9187bba0938 10-20,24-32,74-78
+apps/macos/Whimbrel/UI/Settings/BackupsSettingsPane.swift
+  s_d1b677d2be1075::t_034e09b98afc4d 14-15,44-45,47
+apps/macos/Whimbrel/UI/Settings/LibraryRestoreLive.swift
+  s_d1b677d2be1075::t_aa8e4452365233 1-57
+apps/macos/Whimbrel/UI/Settings/LibraryRestoreModel.swift
+  s_d1b677d2be1075::t_e4fa2b8e364ac9 1-435
+apps/macos/Whimbrel/UI/Settings/LibraryRestoreSheet.swift
+  s_d1b677d2be1075::t_67a9d271440f5a 1-146
+apps/macos/Whimbrel/UI/Settings/RecoveryKeyModel.swift
+  s_d1b677d2be1075::t_d108c1b13f278b 1-268
+apps/macos/Whimbrel/UI/Settings/RecoveryKeySheet.swift
+  s_d1b677d2be1075::t_5a6d10d602b45e 1-122
+apps/macos/Whimbrel/UI/WhimbrelUIStrings.swift
+  s_d1b677d2be1075::t_aec79b40396479 202-211
+apps/macos/WhimbrelTests/CalendarSyncHorizonTests.swift
+  s_d1b677d2be1075::t_38d1cb21c69fef 4-6,19-50,57-60,130
+apps/macos/WhimbrelTests/LibraryRestoreModelTests.swift
+  s_d1b677d2be1075::t_103e2ce6b993ee 1-321
+apps/macos/WhimbrelTests/LiveMeetingRedesignTests.swift
+  s_d1b677d2be1075::t_0a65e3ba6552b2 39-45
+apps/macos/WhimbrelTests/RecoveryKeyModelTests.swift
+  s_d1b677d2be1075::t_0c40c6274b7fe7 1-444
+apps/macos/WhimbrelTests/RecoveryRestoreSyncTests.swift
+  s_d1b677d2be1075::t_d06c5db5539e04 1-78
+apps/macos/WhimbrelTests/SpeakerNamesTests.swift
+  s_d1b677d2be1075::t_e78cad099b2a8c 109-110,128,179-231
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/AttendeeChips.swift
+  s_d1b677d2be1075::t_f644c3a330ca13 1-229
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/HomeModel.swift
+  s_d1b677d2be1075::t_adffee41f38765 139-141,144
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/HomeViews.swift
+  s_d1b677d2be1075::t_16be64d814e01d 471,511-524,549-558,560
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/LiveModel.swift
+  s_d1b677d2be1075::t_7558ee1c52ef4c 82,84-85,105,112
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/LiveViews.swift
+  s_d1b677d2be1075::t_c847c54e2570e7 190-192
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/NoteModel.swift
+  s_d1b677d2be1075::t_89e74c2ade775c 154-156,197,244-247
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/NoteViews.swift
+  s_d1b677d2be1075::t_4b2cc3138afb2e 417-426,465,469,476,481,494
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/Timeline.swift
+  s_d1b677d2be1075::t_40f4ba9ed873a4 74
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/WGallery.swift
+  s_d1b677d2be1075::t_14d97387edd5a8 851-864,999,1001-1007,1089-1097,1248,1251,1301-1303,1399,1405,1522-1526
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/WStrings.swift
+  s_d1b677d2be1075::t_5e00b57ccd2806 318,364-382,496-498,528-529,532
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/AttendeeChipsTests.swift
+  s_d1b677d2be1075::t_9b0bbce251af9f 1-186
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/NoteReadabilityTests.swift
+  s_d1b677d2be1075::t_36e93bc9d0e804 72-75,77
+apps/macos/WhimbrelUI/Tests/WhimbrelUITests/NoteTests.swift
+  s_d1b677d2be1075::t_60e4f08a16c060 211,213-214,222
+apps/macos/project.yml
+  s_d1b677d2be1075::t_a1c36c4fbef56b 222
+apps/mobile/android/app/src/debug/java/com/mpointer/whimbrel/mobile/read/DemoFixtures.kt
+  s_d1b677d2be1075::t_072f61fd5a9de8 103-122,129-130
+apps/mobile/android/app/src/main/cpp/whimbrel_jni.c
+  s_d1b677d2be1075::t_a22103e8e0e498 296-303
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/ask/PhoneAskCalendar.kt
+  s_d1b677d2be1075::t_1ac8e2aa536312 18-21
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/core/CoreMemoryStore.kt
+  s_d1b677d2be1075::t_b78435603c68f9 14,86-87,89-91
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/core/CoreNative.kt
+  s_d1b677d2be1075::t_e1dcd7b1e24310 55-56
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/core/Native.kt
+  s_d1b677d2be1075::t_d846598f56341e 64-65,127
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/read/LookAhead.kt
+  s_d1b677d2be1075::t_76d5d837b9759d 1-38
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/read/PhoneModels.kt
+  s_d1b677d2be1075::t_6685d04103826c 71-77
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/read/PhoneReadStore.kt
+  s_d1b677d2be1075::t_c7ab28ade33a35 14-22
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/read/TodayModel.kt
+  s_d1b677d2be1075::t_ea8686cc823599 3,6,12-20,38-60,76-78,115-147
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/ui/RootScreen.kt
+  s_d1b677d2be1075::t_39e25f46163bcd 114
+apps/mobile/android/app/src/main/java/com/mpointer/whimbrel/mobile/ui/TodayScreen.kt
+  s_d1b677d2be1075::t_b34eb4c7511c68 18-19,72,81-84,126,128,179-188,212-214,236-249,251-264,268-287,302-359
+apps/mobile/android/app/src/main/res/values/strings.xml
+  s_d1b677d2be1075::t_f90f066895618b 85-90
+apps/mobile/android/app/src/test/java/com/mpointer/whimbrel/mobile/core/CoreMemoryStoreTest.kt
+  s_d1b677d2be1075::t_1208508d29d28c 80-84
+apps/mobile/android/app/src/test/java/com/mpointer/whimbrel/mobile/read/LookAheadTest.kt
+  s_d1b677d2be1075::t_bfc7baede2565e 1-197
+apps/mobile/android/app/src/test/java/com/mpointer/whimbrel/mobile/read/ReadTestSupport.kt
+  s_d1b677d2be1075::t_4441d8b240aa9c 28-40
+apps/mobile/android/app/src/test/java/com/mpointer/whimbrel/mobile/sync/SyncModelTest.kt
+  s_d1b677d2be1075::t_1eb9edb18e4d58 89
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  s_d1b677d2be1075::t_63056982cbcfb2 17,42,125,168,232,312,507,562,605,795
+apps/mobile/ios/Whimbrel/AskModel.swift
+  s_d1b677d2be1075::t_008cc4b643907c 241-244
+apps/mobile/ios/Whimbrel/DemoFixtures.swift
+  s_d1b677d2be1075::t_56a77ac828a3e8 69-84,86-88,90,97-110
+apps/mobile/ios/Whimbrel/DesignSystem/WTimeline.swift
+  s_d1b677d2be1075::t_bac6552b678c0f 6-11,27,32
+apps/mobile/ios/Whimbrel/Localizable.xcstrings
+  s_d1b677d2be1075::t_b108365c881024 2643-2646,2891-2894,2929-2932,2967-2970,5972-5975,5979-5982
+apps/mobile/ios/Whimbrel/LookAhead.swift
+  s_d1b677d2be1075::t_133f60027d11da 1-88
+apps/mobile/ios/Whimbrel/PhoneModels.swift
+  s_d1b677d2be1075::t_44a1a56cff5e3d 48-55
+apps/mobile/ios/Whimbrel/PhoneReadStore.swift
+  s_d1b677d2be1075::t_4ec32dc24d4ce1 14-18,60-70
+apps/mobile/ios/Whimbrel/RootView.swift
+  s_d1b677d2be1075::t_1cc831228b64f9 13-15,81,96
+apps/mobile/ios/Whimbrel/TodayModel.swift
+  s_d1b677d2be1075::t_09ff028e803545 1,14-20,26-27,81-141
+apps/mobile/ios/Whimbrel/TodayView.swift
+  s_d1b677d2be1075::t_fe5554da1b3e0c 5,8,17-29,32-48,50-53,55-56,75,80-83,86,105-169,283-313
+apps/mobile/ios/Whimbrel/WhimbrelApp.swift
+  s_d1b677d2be1075::t_c2a2bcc4851ebe 71-72
+apps/mobile/ios/WhimbrelTests/DemoFixturesTests.swift
+  s_d1b677d2be1075::t_0d22b4f33d9608 29-37
+apps/mobile/ios/WhimbrelTests/DesignTokensTests.swift
+  s_d1b677d2be1075::t_868c2b0f858733 5-11
+apps/mobile/ios/WhimbrelTests/LookAheadTests.swift
+  s_d1b677d2be1075::t_961b2ac65b8214 1-225
+apps/mobile/ios/WhimbrelTests/SyncModelTests.swift
+  s_d1b677d2be1075::t_b461589a41c353 63-73,75-79
+apps/mobile/ios/project.yml
+  s_d1b677d2be1075::t_8d67f3b7119c30 120
+apps/windows/package-lock.json
+  s_d1b677d2be1075::t_9983f954427fc4 3,9
+apps/windows/package.json
+  s_d1b677d2be1075::t_c9a4312f7e4bcd 3
+apps/windows/src-tauri/Cargo.lock
+  s_d1b677d2be1075::t_71f6aafd9f2ae4 55,172,1429,2973,3433,3513,3547,5090,5360,5714,5937,5951,6944,7456
+apps/windows/src-tauri/Cargo.toml
+  s_d1b677d2be1075::t_7108ed9d028e5f 3
+apps/windows/src-tauri/src/connectors/calendar.rs
+  s_d1b677d2be1075::t_a2152a4c02c623 12-18,133-134,179-182,189-191,519,522,526-530,533,629-641
+apps/windows/src-tauri/tauri.conf.json
+  s_d1b677d2be1075::t_9ba68d668457e7 4
+apps/windows/ui/package-lock.json
+  s_d1b677d2be1075::t_289b1803be47d6 3,9
+apps/windows/ui/package.json
+  s_d1b677d2be1075::t_50cb6af535db00 3
+apps/windows/ui/src/meetings/redesign/FinishedNote.tsx
+  s_d1b677d2be1075::t_83f8035ad948ca 33,208,383
+apps/windows/ui/src/meetings/redesign/noteModel.test.ts
+  s_d1b677d2be1075::t_a91b59de79e2a4 3,156,158
+apps/windows/ui/src/meetings/redesign/noteModel.ts
+  s_d1b677d2be1075::t_bc51d6f761ce9e 187-189,191
+core/Cargo.lock
+  s_d1b677d2be1075::t_fec2fa0ca508a2 55,107,279,682,1005,1140,1203,1219,2059,2345,2411,2421,2459,2772,3415,3641,3869,4005,4019,4386
+core/Cargo.toml
+  s_d1b677d2be1075::t_b622925d5cb1d3 28
+core/api/src/exclusion_sweep.rs
+  s_d1b677d2be1075::t_d81ffa2e5e3882 1756-1787
+core/api/src/meeting_prep.rs
+  s_d1b677d2be1075::t_4877135806c6e5 211,217-218,220-221,326-330,342,363,730-736
+core/api/src/speaker_names.rs
+  s_d1b677d2be1075::t_b5ca941868a2cf 6-9,28-47,54-57,60-64,67-99,108-112,115-119,124-125,127-131,133-134,136-137,141-142,144,147-168,170-189,191-199,201-219,222,226-241,244-249,256-269,280-285,318-320,323-328,351-358,375-415,435-441,473-488,506-508,517-524,534-540,553-604,622-629,638-640,644-651,668-675,683-686,696-700,703-712,714-727
+core/backup/src/hosted.rs
+  s_d1b677d2be1075::t_888d17e996e03d 311-312
+core/backup/src/http.rs
+  s_d1b677d2be1075::t_a2e5b153edf637 568-574
+core/backup/src/lib.rs
+  s_d1b677d2be1075::t_e8877979d3688a 20
+core/backup/src/newcomputer.rs
+  s_d1b677d2be1075::t_5b806bee0c6977 1-233
+core/backup/src/recovery.rs
+  s_d1b677d2be1075::t_9f204158140a94 17-18,46-59,160-170
+core/backup/tests/common/fake_server.rs
+  s_d1b677d2be1075::t_5fb4cc6eba61e6 382-386
+core/backup/tests/hosted.rs
+  s_d1b677d2be1075::t_9809a1db3f9212 318,323,327-329
+core/backup/tests/newcomputer.rs
+  s_d1b677d2be1075::t_685c118222a7b6 1-283
+core/cloud-runner/src/run.rs
+  s_d1b677d2be1075::t_823c7a3fd27981 1260-1298
+core/diarize/src/lib.rs
+  s_d1b677d2be1075::t_37500c9d22f5f1 96-198,276-282,297-298,355-361,369,375,385-386,504-606
+core/ffi/Cargo.toml
+  s_d1b677d2be1075::t_43a4c19ef9cedc 48
+core/ffi/include/whimbrel_core.h
+  s_d1b677d2be1075::t_6a1de563e4dc4e 1145-1149,2843-2846,3066-3119
+core/ffi/src/backup_ffi.rs
+  s_d1b677d2be1075::t_5d0779606b7c27 35-40,295,353-365
+core/ffi/src/backup_hosted_ffi.rs
+  s_d1b677d2be1075::t_b154c84834eecb 19,37,43,92-122
+core/ffi/src/backup_restore_ffi.rs
+  s_d1b677d2be1075::t_616311f9d5f402 1-232
+core/ffi/src/lib.rs
+  s_d1b677d2be1075::t_d67cb883ec92f9 24,26,1958-1984,10658-10688
+core/ffi/src/speaker_names_ffi.rs
+  s_d1b677d2be1075::t_ef076c4589cabd 212-219,322-324
+core/ffi/tests/backup_hosted_ffi.rs
+  s_d1b677d2be1075::t_a98aade29849dd 87-95,294-522
+core/llm/src/lib.rs
+  s_d1b677d2be1075::t_b6f9724c3d8823 1106-1107,1119-1124,1376-1379,2221-2223
+core/llm/src/limited_use.rs
+  s_d1b677d2be1075::t_135880db48e29a 125,140-142
+core/llm/src/meeting_prep.rs
+  s_d1b677d2be1075::t_6526adeaa47d60 67-115,126-129,170-183,281-313
+core/llm/tests/meeting_summary_ask.rs
+  s_d1b677d2be1075::t_5cd41a9d863bd9 1-222
+core/memory/src/cards.rs
+  s_d1b677d2be1075::t_d8c92eb4109c18 21,230-262,314-322,327,347-349,662-677
+core/memory/src/lib.rs
+  s_d1b677d2be1075::t_ad6d20e4eb0bb3 39
+core/memory/src/meeting_summary_search.rs
+  s_d1b677d2be1075::t_fef88781a16f65 1-269
+core/memory/src/prep.rs
+  s_d1b677d2be1075::t_35d0f4a7344542 88-94,258-269,360-405,648-751,778-796
+core/memory/src/speaker_match.rs
+  s_d1b677d2be1075::t_2a94605c07ffba 96-155,168-177
+core/memory/src/speaker_names.rs
+  s_d1b677d2be1075::t_39f382ae25be9c 361-383,726-767
+core/memory/src/topics/index.rs
+  s_d1b677d2be1075::t_5c6be8159c491a 4-5,455-456,512-517,531-556,570-571,576-591,612,614-624,683-690,1170-1315
+core/memory/src/topics/page.rs
+  s_d1b677d2be1075::t_ec0eb30f419f75 256-263,928-948,1050-1051,1069,1107-1108,1131-1132,1185,1191,1193,1209,1216,1219,1222
+core/memory/src/topics/read.rs
+  s_d1b677d2be1075::t_3bfb3303d6c98e 244-248,251,255,259,858-860,877,881-896,935-936,979
+core/memory/src/topics/snapshot.rs
+  s_d1b677d2be1075::t_de17d05897f082 744,749
+core/memory/src/topics/steps.rs
+  s_d1b677d2be1075::t_4cab80e53ae687 659-660,663,1255-1268,1362-1374
+core/sealed/src/recovery.rs
+  s_d1b677d2be1075::t_14190afdc26a44 37-56,146-163,171,173-174,195-198,205,215-220,226,228-229,264-297,306-361,366-369,378-381
+mcp-servers/gmail/dist/gmail.js
+  s_d1b677d2be1075::t_b8ace28f795db9 168-179,188-189
+mcp-servers/gmail/src/gmail.test.ts
+  s_d1b677d2be1075::t_b0eeb63c052ba7 250-259
+mcp-servers/gmail/src/gmail.ts
+  s_d1b677d2be1075::t_bd05b94dd07bb6 250-262,271-272
+scripts/paywall-allow.txt
+  s_d1b677d2be1075::t_6a1081f76d0d6f 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5870b245856b781da9fb9a46fd62b89fe5902b04",
+  "prompts": {},
+  "sessions": {
+    "s_d1b677d2be1075": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "875e72fe-6468-4578-b389-e0282c388742",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
