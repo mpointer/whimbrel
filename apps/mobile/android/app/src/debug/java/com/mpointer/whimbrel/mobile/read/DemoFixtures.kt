@@ -100,15 +100,34 @@ class DemoSyncStore(
     }
 
     override fun prep(eventId: String): PhoneMeetingPrep? =
-        if (eventId == "demo-next") PhoneMeetingPrep(eventId, "Customer call: Acme pricing", clock(), PREP_BRIEF) else null
+        if (eventId == "demo-next" || eventId == "demo-ahead-1") PhoneMeetingPrep(eventId, "Customer call: Acme pricing", clock(), PREP_BRIEF) else null
+
+    /** The demo's own meetings stand in for core's match: same title, started before. */
+    override fun lastLike(title: String, beforeMs: Long, attendees: List<String>): PhoneLastRecording? =
+        meetings().filter { it.title.equals(title.trim(), ignoreCase = true) && it.startUnixMs < beforeMs }
+            .maxByOrNull { it.startUnixMs }?.let { PhoneLastRecording(it.id, it.startUnixMs) }
+
+    /** Meetings on later days for the look-ahead views: days from today, hour, title. Some days stay empty. */
+    private fun laterEvents(): List<PhoneCalendarEvent> {
+        val priya = listOf("Priya Nair", "Sam Rivera", "Ann Lee")
+        return listOf(
+            Triple(1L, 9, "1:1 with Sam"), Triple(1L, 14, "Customer call: Acme pricing"), Triple(2L, 11, "Design review"),
+            Triple(3L, 10, "Vendor intro"), Triple(5L, 15, "Roadmap"), Triple(8L, 9, "Planning"),
+        ).mapIndexed { i, (days, hour, title) ->
+            val start = startOfToday.toLocalDate().plusDays(days).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+            PhoneCalendarEvent("demo-ahead-$i", "google_calendar", title, start, if (title == "1:1 with Sam") listOf("Sam Rivera") else priya)
+        }
+    }
+
+    override fun readUpcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int) = upcomingEvents(fromUnixMs, untilUnixMs, limit)
 
     override fun upcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent> {
         // 40 minutes out, or halfway to midnight when that is sooner.
         val now = clock()
         val endOfToday = startOfToday.plusDays(1).toInstant().toEpochMilli()
         val start = now + minOf(40 * MINUTE, (endOfToday - now) / 2)
-        if (start < fromUnixMs || start >= untilUnixMs) return emptyList()
-        return listOf(PhoneCalendarEvent("demo-next", "google_calendar", "Customer call: Acme pricing", start, listOf("Priya Nair", "Sam Rivera", "Ann Lee"))).take(limit)
+        val next = PhoneCalendarEvent("demo-next", "google_calendar", "Customer call: Acme pricing", start, listOf("Priya Nair", "Sam Rivera", "Ann Lee"))
+        return (listOf(next) + laterEvents()).filter { it.startUnixMs >= fromUnixMs && it.startUnixMs < untilUnixMs }.take(limit)
     }
 
     private fun isoDay(offset: Long) = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().plusDays(offset).toString()

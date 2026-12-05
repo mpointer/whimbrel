@@ -26,6 +26,15 @@ final class DemoFixturesTests: XCTestCase {
         XCTAssertNotNil(today.prep?.brief)
         XCTAssertEqual(today.recent.count, 10)
 
+        // The look-ahead views: later meetings with "Last time", and one with prep.
+        await today.reloadAhead(sync: sync, look: .tomorrow, today: Date(), calendar: .current)
+        let tomorrow = today.ahead?.days.flatMap(\.meetings) ?? []
+        XCTAssertEqual(tomorrow.count, 2)
+        XCTAssertTrue(tomorrow.allSatisfy { $0.last != nil })
+        XCTAssertEqual(tomorrow.compactMap { $0.prep?.brief }.count, 1)
+        await today.reloadAhead(sync: sync, look: .nextWeek, today: Date(), calendar: .current)
+        XCTAssertFalse((today.ahead?.days.flatMap(\.meetings) ?? []).isEmpty, "on any weekday the demo has something next week")
+
         let meetings = MeetingsModel()
         await meetings.reload(sync: sync)
         XCTAssertEqual(meetings.meetings.count, 12)

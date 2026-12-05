@@ -18,6 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::params_from_iter;
+use rusqlite::OptionalExtension;
 use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 
@@ -226,6 +227,39 @@ impl Store {
             .collect())
     }
 
+    /// The cards of meeting summaries, by the negated meeting ids a summary item carries.
+    fn summary_cards(&self, negated_ids: &[i64]) -> rusqlite::Result<Vec<SourceCard>> {
+        let mut out = Vec::new();
+        for id in negated_ids {
+            let row = self
+                .conn
+                .query_row(
+                    "SELECT title, start_unix_ms, device_id, coalesce(summary_tldr, '') FROM meeting WHERE id = ?1",
+                    [-id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
+                )
+                .optional()?;
+            if let Some((title, start, device, tldr)) = row {
+                out.push(SourceCard {
+                    kind: "transcript".into(),
+                    id: *id,
+                    found: true,
+                    ts_unix_ms: Some(start),
+                    title: title.clone(),
+                    text: Some(cut_text(&tldr)),
+                    device_id: Some(device),
+                    meeting_id: Some(-id),
+                    meeting_title: Some(title),
+                    meeting_start_unix_ms: Some(start),
+                    speaker_label: Some(crate::meeting_summary_search::SUMMARY_SPEAKER_LABEL.to_string()),
+                    start_cs: Some(0),
+                    ..Default::default()
+                });
+            }
+        }
+        Ok(out)
+    }
+
     fn cards_of_kind(&self, kind: &str, ids: &[i64]) -> rusqlite::Result<Vec<SourceCard>> {
         let list = placeholders(ids.len());
         let vals = || params_from_iter(ids.iter().map(|i| Value::Integer(*i)));
@@ -277,11 +311,20 @@ impl Store {
                 rows.collect()
             }
             "transcript" => {
+                // A meeting's summary in Ask's prompt (`meeting_summary_search`) is a transcript item with the
+                // meeting's id, negated: its card is the meeting, with the summary as its text.
+                let (summaries, ids): (Vec<i64>, Vec<i64>) = ids.iter().copied().partition(|i| *i < 0);
+                let mut cards = self.summary_cards(&summaries)?;
+                if ids.is_empty() {
+                    return Ok(cards);
+                }
+                let list = placeholders(ids.len());
+                let vals = || params_from_iter(ids.iter().map(|i| Value::Integer(*i)));
                 let mut stmt = self.conn.prepare(&format!(
                     "SELECT i.id, i.thread_id, m.title, m.start_unix_ms, m.device_id, i.ts_unix_ms, json_extract(i.actors, '$[0]'), i.body_text \
                      FROM items i JOIN meeting m ON m.id = i.thread_id WHERE i.kind = 'transcript' AND i.id IN ({list})"
                 ))?;
-                let mut cards: Vec<SourceCard> = stmt
+                let lines: Vec<SourceCard> = stmt
                     .query_map(vals(), |r| {
                         let (start, ts): (i64, i64) = (r.get(3)?, r.get(5)?);
                         Ok(SourceCard {
@@ -301,7 +344,9 @@ impl Store {
                         })
                     })?
                     .collect::<rusqlite::Result<_>>()?;
-                self.name_speakers(&mut cards)?;
+                let mut lines = lines;
+                self.name_speakers(&mut lines)?;
+                cards.extend(lines);
                 Ok(cards)
             }
             "snapshot" => {
@@ -612,6 +657,22 @@ pub(crate) mod tests {
 
     fn transcript_ids(s: &Store, meeting: i64) -> Vec<i64> {
         s.get_transcript_segments_page(meeting, 0, 100).unwrap().0.iter().map(|x| x.id).collect()
+    }
+
+    #[test]
+    fn a_meeting_summary_in_a_prompt_has_a_card_that_is_its_meeting() {
+        let (_d, s) = store();
+        let m = meeting(&s, 1_000_000, "Harbor tools overview", &[], &["welcome"]);
+        s.update_meeting_summary(m, "Covered the Marlin Toolkit.", &[], &[], &[], "p", "m").unwrap();
+        let line = transcript_ids(&s, m)[0];
+        let cards = s.resolve_cards(&[("transcript".into(), -m), ("transcript".into(), line), ("transcript".into(), -(m + 100))]).unwrap();
+        assert!(cards[0].found, "a summary's card is found");
+        assert_eq!((cards[0].id, cards[0].meeting_id), (-m, Some(m)));
+        assert_eq!(cards[0].title, "Harbor tools overview");
+        assert_eq!(cards[0].text.as_deref(), Some("Covered the Marlin Toolkit."));
+        assert_eq!(cards[0].speaker_label.as_deref(), Some("summary"));
+        assert_eq!(cards[1].text.as_deref(), Some("welcome"), "a spoken line still resolves beside it");
+        assert!(!cards[2].found, "a summary of a meeting that is gone is gone");
     }
 
     #[test]

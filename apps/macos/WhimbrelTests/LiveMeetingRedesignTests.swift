@@ -36,6 +36,13 @@ final class LiveMeetingRedesignTests: XCTestCase {
 
     // MARK: State, time and text
 
+    func testTheDetailLineHoldsTheTimeOnlyAndNeverTheNames() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let line = LiveMeetingAdapter.detail(start: now, now: now)
+        XCTAssertTrue(line.hasSuffix("."))
+        XCTAssertEqual(line.filter { $0 == "." }.count, 1, "one sentence, the time: the names are chips under the line now: \(line)")
+    }
+
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testTheStateFollowsThePauseModel() {

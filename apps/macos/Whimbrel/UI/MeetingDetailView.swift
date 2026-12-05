@@ -619,6 +619,23 @@ struct MeetingDetailContentView: View {
         }
     }
 
+    /// "Confirm all": every guessed name becomes confirmed, so those voices are remembered.
+    func confirmAllGuesses() {
+        guard let store = appState.coreStore else { return }
+        let meetingId = meeting.id
+        let loaded = segments
+        CoreMemoryStore.accessQueue.async {
+            guard store.confirmAllMeetingGuesses(meetingId: meetingId) != nil else { return }
+            let names = Self.speakerNames(store: store, meetingId: meetingId, segments: loaded)
+            DispatchQueue.main.async {
+                speakerNames = names
+                regenerateError = nil
+                appState.clearSummaryFailure(meetingId: meetingId)
+                namesChanged = true
+            }
+        }
+    }
+
     /// Loads the parts off main, then (for a continued meeting) rebuilds the file-text
     /// fallback from every part's transcript file, since `meeting.transcriptPath` is part 1's.
     func loadParts(reloadTranscript: Bool = false) {
@@ -766,6 +783,10 @@ struct MeetingDetailContentView: View {
         if !fullTranscriptText.isEmpty {
             HStack {
                 Spacer()
+                if MeetingDetailLogic.confirmAllOffered(names: speakerNames) {
+                    Button("Confirm all names", action: confirmAllGuesses)
+                        .buttonStyle(.whimbrelSecondary).controlSize(.small)
+                }
                 Button("Copy") { copyToClipboard(fullTranscriptText) }.buttonStyle(.whimbrelSecondary).controlSize(.small)
             }
         }
@@ -1626,6 +1647,11 @@ enum MeetingDetailLogic {
     /// Only a diarized speaker of a single-part meeting can be named (parts diarize apart).
     static func speakerMenuOffered(rawLabel: String, partCount: Int) -> Bool {
         speakerId(rawLabel: rawLabel) != nil && partCount <= 1
+    }
+
+    /// "Confirm all" is offered while any shown name is a guess.
+    static func confirmAllOffered(names: [String: CoreDisplayLabel]) -> Bool {
+        names.values.contains { $0.guess && $0.personKey != nil }
     }
 
     enum SpeakerMenuItem: Equatable {

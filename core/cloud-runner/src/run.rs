@@ -1257,6 +1257,45 @@ mod tests {
         assert!(!prompts[0].contains(CANARY), "the client's filed meeting was left out");
     }
 
+    /// Known gap (runner gate case 4b): a client made by accepting a suggested topic keeps that
+    /// topic's grouped items on the computer that accepted it. The grouping is not synced, so
+    /// another computer and the runner exclude only what the name, aliases and filings reach.
+    #[test]
+    #[ignore = "known gap: an accepted suggestion's grouped items are not excluded off this computer"]
+    fn an_accepted_suggestions_grouped_meetings_are_excluded_everywhere() {
+        let relay = LocalRelay::new();
+        brief_settings(&relay);
+        let now = now_ms();
+        let peer = peer_store();
+        let yesterday = today_midnight(now) - 12 * 60 * MIN;
+        let grouped: Vec<i64> = (0..5).map(|n| record(&peer, &format!("Call {n}"), &["Bob Lee", "Dana Fox"], yesterday + n * MIN, CANARY)).collect();
+        record(&peer, "Standup", &["Carol Vance"], yesterday + 60 * MIN, OTHER);
+        while memory::topics::run_topic_batch(&peer, 200).unwrap() {}
+        let sources = peer.topic_source_refs().unwrap().into_iter().filter(|(_, k, r, _)| k == "meeting" && r.is_some_and(|r| grouped.contains(&r))).map(|(s, ..)| s).collect();
+        let topic = *peer.topics_holding_sources(&sources).unwrap().iter().next().expect("the meetings grouped");
+        let acme = peer.accept_suggestion(topic, "Acme").unwrap();
+        peer.set_client_control(&acme.key, &ClientControl { exclude_hosted: true, keep_months: None }).unwrap();
+        while memory::topics::run_topic_batch(&peer, 200).unwrap() {}
+        let here = peer.excluded_material().unwrap().meetings;
+        assert!(grouped.iter().all(|m| here.contains(m)), "control: the accepting computer excludes every grouped meeting");
+        relay.peer_round(&peer);
+
+        let second = memory::Store::open_in_memory().unwrap();
+        second.set_own_device_id("dev-second");
+        relay.rt.block_on(sync_engine::pull_content(&relay.conn, &relay.key, &second, "dev-second")).unwrap();
+        while memory::topics::run_topic_batch(&second, 200).unwrap() {}
+        assert!(second.excluded_terms().unwrap().iter().any(|t| t.eq_ignore_ascii_case("Acme")), "control: the exclusion synced");
+        let there = second.excluded_material().unwrap().meetings;
+        let excluded_there = second.recent_meetings(20).unwrap().iter().filter(|m| m.title.starts_with("Call ") && there.contains(&m.id)).count();
+
+        let (report, prompts, _) = run(&relay, now, BRIEF_REPLY);
+        assert_eq!(report.unwrap().ran, vec!["daily_brief".to_string()]);
+        let prompts = prompts.all();
+        assert!(prompts.iter().any(|p| p.contains(OTHER)), "control: other material reaches the brief");
+        let leaked = prompts.iter().any(|p| p.contains(CANARY));
+        assert_eq!((excluded_there, leaked), (grouped.len(), false), "(grouped meetings excluded on a second computer, one reached the cloud prompt)");
+    }
+
     /// The filing is what excludes it: the same pull without the filing step leaves the meeting
     /// outside the excluded material; with it, the meeting is the client's.
     #[test]

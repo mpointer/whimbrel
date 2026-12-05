@@ -16,7 +16,7 @@ use backup::{BackupError, Hooks};
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
-use crate::backup_ffi::{db_key, error_json, invalid, key32, run, str_field};
+use crate::backup_ffi::{db_key, error_json, invalid, key32, run, str_field, words_arg};
 use crate::{cstr_to_string, StoreHandle};
 
 /// An [`AuthSource`] over the one token the shell passed for this call.
@@ -34,13 +34,13 @@ impl AuthSource for CallAuth {
     }
 }
 
-fn parse(request_json: *const c_char) -> Result<Value, String> {
+pub(crate) fn parse(request_json: *const c_char) -> Result<Value, String> {
     serde_json::from_str(&cstr_to_string(request_json).ok_or_else(|| invalid("no request"))?)
         .map_err(|_| invalid("request is not JSON"))
 }
 
 /// `base_url`, `id_token` and `device_public_key` of a request.
-fn client_for(req: &Value) -> Result<BackupClient, String> {
+pub(crate) fn client_for(req: &Value) -> Result<BackupClient, String> {
     let auth = CallAuth {
         id_token: Zeroizing::new(str_field(req, "id_token")?.to_string()),
         device_public_key: str_field(req, "device_public_key")?.to_string(),
@@ -86,6 +86,37 @@ pub extern "C" fn whimbrel_backup_status(request_json: *const c_char) -> *mut c_
         let req = parse(request_json)?;
         let status = client_for(&req)?.status().map_err(server_error_json)?;
         Ok(json!({ "ok": true, "status": status_json(&status) }))
+    })
+}
+
+/// Stores this account's FIRST recovery key (spec section 8): the sync group key locked under the 24 words, and
+/// the verifier. `request_json` carries `base_url`, `id_token`, `device_public_key` and `account_id` exactly as
+/// `status` gave it. `{"ok":true}`, or the server's code: a key that already exists answers `proof_required`
+/// (replacing one needs the current key, which this call never takes). The words are never sent.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_recovery_put_first(
+    request_json: *const c_char,
+    words_json: *const c_char,
+    group_key: *const u8,
+    group_key_len: usize,
+) -> *mut c_char {
+    run(|| {
+        let req = parse(request_json)?;
+        let rk = backup::recovery::RecoveryKey::from_words(&words_arg(words_json)?).map_err(|e| error_json(&e))?;
+        let gk = key32(group_key, group_key_len)
+            .map_err(|_| invalid("the sync key must be 32 bytes"))?
+            .ok_or_else(|| invalid("no sync key"))?;
+        let account_id = str_field(&req, "account_id")?;
+        let client = client_for(&req)?;
+        backup::hosted::recovery_set_first(
+            &client,
+            &rk,
+            &sync::GroupKey::from_bytes(*gk),
+            account_id,
+            i64::from(backup::recovery::WRAP_VERSION),
+        )
+        .map_err(|e| error_json(&e))?;
+        Ok(json!({ "ok": true }))
     })
 }
 

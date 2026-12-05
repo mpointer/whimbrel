@@ -227,7 +227,7 @@ enum HomeRedesignAdapter {
                 let source = content.events.first { $0.id == row.event.id }
                 var facts = [WHomeFact(label: String(localized: "Time", comment: "Row label in the next meeting box on Today."), value: source.map { MeetingCardModel.timeRange(start: $0.startDate, end: $0.endDate) } ?? row.timeText)]
                 if let names = source?.attendees, !names.isEmpty {
-                    facts.append(WHomeFact(label: String(localized: "With", comment: "Row label in the next meeting box on Today. The people in the meeting follow."), value: names.joined(separator: ", ")))
+                    facts.append(WHomeFact(label: String(localized: "With", comment: "Row label in the next meeting box on Today. The people in the meeting follow."), value: names.joined(separator: ", "), people: names))
                 }
                 var hasBrief = false
                 if case .ready = row.prep { hasBrief = true }

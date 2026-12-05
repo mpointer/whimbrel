@@ -111,6 +111,7 @@ fun RootScreen(
     val lifecycle = remember { androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle }
     DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            today.onAppLifecycle(event) // leaving the app returns Today's selector to Today
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch {
                 updates.checkIfDue()
                 updates.takeNotification() // seen in the app: the background check won't announce this version too

@@ -17,6 +17,7 @@ pub mod hosted;
 pub mod http;
 pub mod keys;
 pub mod manifest;
+pub mod newcomputer;
 pub mod proof;
 pub mod recovery;
 pub mod restore;

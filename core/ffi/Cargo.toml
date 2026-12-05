@@ -45,6 +45,7 @@ sync = { path = "../sync" }
 sync-engine = { path = "../sync-engine" }
 # Backups and restore (docs/superpowers/specs/2026-11-29-backups-restore-design.md).
 backup = { path = "../backup" }
+sealed = { path = "../sealed" }
 # Skins Task 16: the Mac sends and receives user skins through core/skins::sync.
 skins = { path = "../skins" }
 serde = "1"

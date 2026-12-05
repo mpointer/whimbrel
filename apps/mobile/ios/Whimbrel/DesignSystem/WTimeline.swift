@@ -3,6 +3,12 @@ import SwiftUI
 /// Where a stop sits on the thread.
 enum WSpineNode { case upcoming, now, past, recording }
 
+/// A time label may break only at a plain space. The system writes a narrow no-break space before AM/PM, which
+/// in the fixed time column splits "10:00 AM" as "10:00 A / M". The twin of Android's `spineTimeLabel`.
+func spineTimeLabel(_ time: String) -> String {
+    time.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
+}
+
 /// One stop on the time line: a time label and node on the left, content beside it. The connector
 /// is dashed ahead of now and solid behind it. At accessibility text sizes the time moves above the
 /// content so the content keeps the full width.
@@ -18,12 +24,12 @@ struct WSpineStop<Content: View>: View {
     var body: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: WTokens.Space.xs) {
-                Text(time).wType(WTokens.TypeScale.time).monospacedDigit().foregroundStyle(Color.theme(.textSecondary))
+                Text(spineTimeLabel(time)).wType(WTokens.TypeScale.time).monospacedDigit().foregroundStyle(Color.theme(.textSecondary))
                 content
             }
         } else {
             HStack(alignment: .top, spacing: WTokens.Space.sm) {
-                Text(time)
+                Text(spineTimeLabel(time))
                     .wType(node == .past ? WTokens.TypeScale.caption : WTokens.TypeScale.time)
                     .monospacedDigit()
                     .foregroundStyle(node == .past ? Color.theme(.textSecondary) : Color.theme(.textPrimary))

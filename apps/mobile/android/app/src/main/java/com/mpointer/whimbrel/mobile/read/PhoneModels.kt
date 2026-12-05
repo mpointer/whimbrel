@@ -68,6 +68,13 @@ data class PhoneMeeting(
     @SerialName("also_recorded") val alsoRecorded: List<PhoneMeetingCopy>? = null,
 )
 
+/** The earlier recording a coming meeting links to as "Last time". */
+@Serializable
+data class PhoneLastRecording(
+    @SerialName("meeting_id") val meetingId: Long,
+    @SerialName("start_unix_ms") val startUnixMs: Long,
+)
+
 @Serializable
 data class PhoneTranscriptSegment(
     val id: Long,

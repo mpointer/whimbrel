@@ -106,8 +106,8 @@ final class SpeakerNamesTests: XCTestCase {
         XCTAssertEqual(lock.withLock { events }, ["name \(id) [0] stored=true", "summarize true"])
     }
 
-    /// Diarization restarts per part, so a continued meeting is never named, and is still summarized.
-    func testTwoPartMeetingIsNotNamedButIsSummarized() throws {
+    /// Diarization restarts per part, so the second part's speakers are shifted and both parts' voices are named together, before the summary.
+    func testTwoPartMeetingIsNamedOnceWithShiftedVoicesThenSummarized() throws {
         // Built as MeetingPartTranscriptionTests builds one.
         let id = meeting(attendees: ["Ana", "Bo"])
         let a = touch("system-audio-A.caf"), b = touch("system-audio-B.caf")
@@ -125,7 +125,7 @@ final class SpeakerNamesTests: XCTestCase {
         q.enqueue(.init(meetingId: id, partIndex: 1, audioPath: a, notes: ""))
         q.enqueue(.init(meetingId: id, partIndex: 2, audioPath: b, notes: ""))
         q.waitUntilIdle()
-        XCTAssertEqual(lock.withLock { events }, ["summarize true"])
+        XCTAssertEqual(lock.withLock { events }, ["name \(id) [0, 100] stored=true", "summarize true"])
     }
 
     /// "Still in a meeting?" stopped it: once the full transcript is stored, the meeting is
@@ -175,5 +175,58 @@ final class SpeakerNamesTests: XCTestCase {
         XCTAssertTrue(SpeakerNamesSettings(defaults: defaults).rememberVoices)
         SpeakerNamesSettings(defaults: defaults).rememberVoices = false
         XCTAssertFalse(SpeakerNamesSettings(defaults: defaults).rememberVoices)
+    }
+
+    /// A later part's speaker numbers move clear of part 1's, so "Speaker 2" in two parts is two labels.
+    func testLaterPartsSpeakersAreShifted() {
+        let lines = [TranscriptionService.Line(speakerLabel: "Speaker 2", startCs: 0, endCs: 10, text: "hi"),
+                     TranscriptionService.Line(speakerLabel: "Me", startCs: 10, endCs: 20, text: "yo")]
+        let voices = [CoreVoice(speakerId: 1, embedding: [1, 0], speechCs: 5)]
+        let first = MeetingTranscriptionQueue.shiftSpeakers(lines: lines, voices: voices, partIndex: 1)
+        XCTAssertEqual(first.lines, lines)
+        XCTAssertEqual(first.voices, voices)
+        let second = MeetingTranscriptionQueue.shiftSpeakers(lines: lines, voices: voices, partIndex: 2)
+        XCTAssertEqual(second.lines.map(\.speakerLabel), ["Speaker 102", "Me"])
+        XCTAssertEqual(second.voices.map(\.speakerId), [101])
+    }
+
+    /// Every part's voices reach naming once, after the last part (it used to skip multi-part meetings).
+    func testMultiPartMeetingNamesAllPartsVoicesAfterTheLastPart() throws {
+        let id = meeting(attendees: ["Ana"])
+        let a = touch("system-audio-A.caf"), b = touch("system-audio-B.caf")
+        XCTAssertEqual(try XCTUnwrap(store.beginMeetingPart(meetingId: id, startUnixMs: 1_000, continueKey: nil)), 1)
+        _ = store.completeMeetingPart(meetingId: id, partIndex: 1, endUnixMs: 2_000, audioPath: a)
+        XCTAssertEqual(try XCTUnwrap(store.beginMeetingPart(meetingId: id, startUnixMs: 3_000, continueKey: "k")), 2)
+        _ = store.completeMeetingPart(meetingId: id, partIndex: 2, endUnixMs: 4_000, audioPath: b)
+        _ = store.completeMeeting(id: id, endUnixMs: 4_000, audioPath: b)
+
+        let lock = NSLock()
+        var named: [[Int]] = []
+        let q = MeetingTranscriptionQueue(
+            store: store,
+            transcribe: { [tempDir] _, _, language in
+                let lines = [TranscriptionService.Line(speakerLabel: "Speaker 1", startCs: 100, endCs: 500, text: "hello")]
+                return (tempDir!.appendingPathComponent("transcript.txt"), lines, language,
+                        [CoreVoice(speakerId: 0, embedding: [1, 0], speechCs: 100)])
+            },
+            summarize: { _, _, _ in },
+            nameSpeakers: { _, voices in lock.withLock { named.append(voices.map(\.speakerId)) } },
+            trim: { _, _ in },
+            onStage: { _, _ in },
+            multilingual: { false },
+            modelReady: { true }
+        )
+        q.enqueue(.init(meetingId: id, partIndex: 1, audioPath: a, notes: ""))
+        q.enqueue(.init(meetingId: id, partIndex: 2, audioPath: b, notes: ""))
+        q.waitUntilIdle()
+        XCTAssertEqual(lock.withLock { named }, [[0, 100]])
+    }
+
+    func testConfirmAllIsOfferedOnlyWhileAGuessRemains() {
+        let guess = CoreDisplayLabel(label: "Sam", guess: true, personKey: "sam@a.com")
+        let sure = CoreDisplayLabel(label: "Ana", guess: false, personKey: "ana@a.com")
+        XCTAssertTrue(MeetingDetailLogic.confirmAllOffered(names: ["Speaker 1": guess, "Speaker 2": sure]))
+        XCTAssertFalse(MeetingDetailLogic.confirmAllOffered(names: ["Speaker 2": sure]))
+        XCTAssertFalse(MeetingDetailLogic.confirmAllOffered(names: [:]))
     }
 }

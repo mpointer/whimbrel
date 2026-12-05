@@ -9,10 +9,13 @@
 //!
 //! The same loop raises the lead-time prompt, because it already has today's meetings.
 //!
-//! The calendar rows the Library and sync see are written once per round, from every account
-//! merged and cut to today, as the Mac does (fe473ad5, c640ca4f). Writing each account's
-//! whole list on its own made an invite shared by two accounts flip its one row between the
-//! two copies on every poll, each flip a new `local_seq` and a new row on the relay.
+//! The calendar rows sync sends are written once per round, from every account merged and cut
+//! to the next 14 days ([`SYNC_HORIZON_MS`]), as the Mac does (fe473ad5, c640ca4f). They are
+//! sent for phones and other computers. This PC's schedule does not come from them
+//! ([`synced_meetings`] skips its own), but core reads them here too, for example to file
+//! meetings under topics and to show a topic's next meeting (48 hours ahead). Writing each
+//! account's whole list on its own made an invite shared by two accounts flip its one row
+//! between the two copies on every poll, each flip a new `local_seq` and a new row on the relay.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -127,8 +130,8 @@ impl Poller {
         Ok((outcome.meetings, outcome.schedule))
     }
 
-    /// Writes one round's meetings (`upcoming_events`) into the store as calendar rows, so they show
-    /// up in the Library and in Ask's context like the Mac's do, and sync to the phones.
+    /// Writes one round's meetings (`upcoming_events`) into the store as calendar rows, so they sync
+    /// to the phones and the other computers, as the Mac's do.
     fn store_events(&self, meetings: Vec<QualifyingMeeting>) {
         let device_id = self.device_id.clone();
         let count = meetings.len();
@@ -173,19 +176,19 @@ pub fn store_events(store: &memory::Store, meetings: &[QualifyingMeeting], devic
     store.upsert_calendar_event_items(&items).map_err(|e| e.to_string())
 }
 
-/// How far ahead the stored meetings reach. Phone reminders (spec 2026-11-10-phone-reminders-and-
-/// managed-ai-design.md, "Meeting horizon") need tomorrow's early meetings before the computer
-/// wakes, so the computers sync the next 48 hours, not the rest of today.
-pub const SYNC_HORIZON_MS: i64 = 48 * 60 * 60 * 1000;
+/// How far ahead the stored meetings reach. The phone's Today looks as far as the end of next
+/// week (spec 2026-12-04-today-lookahead-design.md), up to 13 days from a Monday, so the
+/// computers sync the next 14 days.
+pub const SYNC_HORIZON_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 
 /// The end of the stored window: [`SYNC_HORIZON_MS`] from `now_unix_ms`.
 pub fn sync_window_end(now_unix_ms: i64) -> i64 {
     now_unix_ms + SYNC_HORIZON_MS
 }
 
-/// How far ahead other devices' synced meetings are read: today and Upcoming's week after it.
-/// (The senders store about 48 hours ahead, so this only bounds the query.)
-const SYNCED_LOOKAHEAD_MS: i64 = 9 * 24 * 60 * 60 * 1000;
+/// How far ahead other devices' synced meetings are read. The senders store 14 days for the
+/// phones; what this PC shows from them stays the next 48 hours.
+const SYNCED_LOOKAHEAD_MS: i64 = 48 * 60 * 60 * 1000;
 
 /// Calendar events other devices sent through sync (core's `synced_additions`, #792) that are not
 /// over at `now_unix_ms`, qualify by the same rule as this PC's own, and that `local_all` does not
@@ -513,19 +516,21 @@ mod tests {
     }
 
     #[test]
-    fn the_next_48_hours_of_meetings_are_stored() {
+    fn the_next_14_days_of_meetings_are_stored() {
         let now = 1_800_000_000_000;
         let end = sync_window_end(now);
-        assert_eq!(end - now, 2 * DAY);
+        assert_eq!(end - now, 14 * DAY);
         let account = vec![
             at("a", "Standup", now, &["me", "you"]),
             at("b", "Early call", now + DAY + 60 * 60 * 1000, &["me", "you"]),
-            at("c", "Standup", end - 1, &["me", "you"]),
-            at("d", "Standup", end, &["me", "you"]),
-            at("e", "Standup", now + 700 * DAY, &["me", "you"]),
+            at("c", "Planning", now + 13 * DAY, &["me", "you"]),
+            at("d", "Planning", end - 1, &["me", "you"]),
+            at("e", "Planning", end, &["me", "you"]),
+            at("f", "Planning", now + 15 * DAY, &["me", "you"]),
+            at("g", "Standup", now + 700 * DAY, &["me", "you"]),
         ];
         let round = upcoming_events(&[account], end);
-        assert_eq!(round.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"], "tomorrow's early call is in; past 48 hours is out");
+        assert_eq!(round.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"], "day 13 is in; the window's end, day 15 and later are out");
     }
 
     #[test]
@@ -619,6 +624,19 @@ mod tests {
         ]);
         let titles: Vec<String> = synced_meetings(&store, &[], now).into_iter().map(|m| m.title).collect();
         assert_eq!(titles, ["Still on"], "a synced meeting runs 30 minutes and must qualify like a local one");
+    }
+
+    #[test]
+    fn another_devices_meetings_are_read_only_48_hours_ahead() {
+        // Computers now send 14 days to phones; what this PC shows from them stays the next 48 hours.
+        let now = 1_800_000_000_000;
+        let (near, far) = (now + DAY, now + 3 * DAY);
+        let store = synced_store(&[
+            ("mac", "apple_calendar", &ext("near", near), near, "Tomorrow", &["Ana", "Ben"]),
+            ("mac", "apple_calendar", &ext("far", far), far, "In three days", &["Ana", "Ben"]),
+        ]);
+        let titles: Vec<String> = synced_meetings(&store, &[], now).into_iter().map(|m| m.title).collect();
+        assert_eq!(titles, ["Tomorrow"]);
     }
 
     #[test]

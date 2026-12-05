@@ -21,7 +21,9 @@ mod ask_sourced_ffi;
 mod backup_ffi;
 pub use backup_ffi::*;
 mod backup_hosted_ffi;
+mod backup_restore_ffi;
 pub use backup_hosted_ffi::*;
+pub use backup_restore_ffi::*;
 mod client_controls_ffi;
 mod cloud_routines_ffi;
 mod custom_routines_ffi;
@@ -1949,6 +1951,33 @@ pub extern "C" fn whimbrel_meeting_prep_get(
         Ok(Some(row)) => serde_json::to_string(&row)
             .map(json_to_c_string)
             .unwrap_or(ptr::null_mut()),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// The last recording of a meeting like this one (`Store::last_recording_like`) as JSON
+/// (`{"meeting_id":..,"start_unix_ms":..}`), or `NULL` when there is none, the handle is null,
+/// `attendees_json` is not a JSON array of strings, or the lookup fails.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_meeting_last_like(
+    handle: *mut StoreHandle,
+    title: *const c_char,
+    before_unix_ms: i64,
+    attendees_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return ptr::null_mut();
+    }
+    let (Some(title), Some(attendees_json)) = (cstr_to_string(title), cstr_to_string(attendees_json)) else {
+        return ptr::null_mut();
+    };
+    // Unreadable attendees are not "no attendees": that would loosen the match.
+    let Ok(attendees) = serde_json::from_str::<Vec<String>>(&attendees_json) else {
+        return ptr::null_mut();
+    };
+    let store = unsafe { &(*handle).0 };
+    match store.last_recording_like(&title, before_unix_ms, &attendees) {
+        Ok(Some(found)) => serde_json::to_string(&found).map(json_to_c_string).unwrap_or(ptr::null_mut()),
         _ => ptr::null_mut(),
     }
 }
@@ -10623,6 +10652,37 @@ mod tests {
         let run_id = v["data"]["routine_run_id"].as_i64().unwrap();
         let body = unsafe { &(*handle).0 }.pending_action_for_run(run_id).unwrap().unwrap();
         assert!(body.contains("enero") || body.contains("diciembre"), "{body}");
+        whimbrel_memory_close(handle);
+    }
+
+    #[test]
+    fn meeting_last_like_returns_json_or_null() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path_c = to_cstring(dir.path().join("t.sqlite").to_str().unwrap());
+        let handle = whimbrel_memory_open(db_path_c.as_ptr(), ptr::null());
+        let meeting = to_cstring(
+            r#"{"device_id":"mac-1","start_unix_ms":1000,"end_unix_ms":2000,"title":"Acme sync","attendees":["Ben"],"trigger":"calendar","audio_path":null,"status":"completed"}"#,
+        );
+        let inserted = whimbrel_memory_insert_meeting(handle, meeting.as_ptr());
+        assert!(!inserted.is_null());
+        whimbrel_core_free_string(inserted);
+
+        let title = to_cstring("acme SYNC");
+        let ben = to_cstring(r#"["ben"]"#);
+        let found = whimbrel_meeting_last_like(handle, title.as_ptr(), 5000, ben.as_ptr());
+        assert!(!found.is_null());
+        let json: serde_json::Value =
+            serde_json::from_str(unsafe { std::ffi::CStr::from_ptr(found) }.to_str().unwrap()).unwrap();
+        assert_eq!(json["start_unix_ms"], 1000);
+        assert!(json["meeting_id"].as_i64().is_some());
+        whimbrel_core_free_string(found);
+
+        let bad = to_cstring("ben");
+        assert!(whimbrel_meeting_last_like(handle, title.as_ptr(), 5000, bad.as_ptr()).is_null());
+        assert!(whimbrel_meeting_last_like(handle, title.as_ptr(), 1000, ben.as_ptr()).is_null());
+        assert!(whimbrel_meeting_last_like(handle, ptr::null(), 5000, ben.as_ptr()).is_null());
+        assert!(whimbrel_meeting_last_like(handle, title.as_ptr(), 5000, ptr::null()).is_null());
+        assert!(whimbrel_meeting_last_like(ptr::null_mut(), title.as_ptr(), 5000, ben.as_ptr()).is_null());
         whimbrel_memory_close(handle);
     }
 

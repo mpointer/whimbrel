@@ -69,16 +69,12 @@ import Testing
         #expect(WNoteMarkdown.blocks(plain) == [.paragraph(plain)])
     }
 
-    @Test func theSourcesLineIsOnlyAButtonThatCanRegenerate() {
-        var model = WNoteModel(title: "t", canRegenerate: true, decisions: [WNoteLine(id: "d", text: "x")])
-        #expect(model.showsSourcesHint)
-        #expect(model.showsSourcesAction)
-        model.canRegenerate = false
-        #expect(model.showsSourcesHint)
-        #expect(!model.showsSourcesAction, "no transcript to regenerate from: the line is not drawn")
-        model.canRegenerate = true
+    @Test func theMarginFoldsAwayWhileEditing() {
+        let src = WNoteSource(number: 1, segmentId: "s", speaker: "Jo", time: "1:00", quote: "q", lineText: "x")
+        var model = WNoteModel(title: "t", decisions: [WNoteLine(id: "d", text: "x", source: src)])
+        #expect(model.showsMargin)
         model.isEditing = true
-        #expect(!model.showsSourcesAction)
+        #expect(!model.showsMargin)
     }
 }
 

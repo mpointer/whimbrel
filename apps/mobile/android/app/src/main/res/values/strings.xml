@@ -82,6 +82,12 @@
     <string name="today_prep_ready">Prep ready</string>
     <string name="today_recent_meetings">Recent meetings</string>
     <string name="today_no_meetings">No meetings yet</string>
+    <string name="look_tomorrow">Tomorrow</string>
+    <string name="look_this_week">This week</string>
+    <string name="look_next_week">Next week</string>
+    <string name="look_no_meetings">No meetings</string>
+    <string name="look_none_synced">No meetings synced for this day.</string>
+    <string name="look_last_time">Last time: %s</string>
     <string name="prep_title_fallback">Prep</string>
     <string name="prep_attendees">Attendees</string>
     <string name="prep_open_items">Open items</string>

@@ -241,18 +241,22 @@ pub(crate) struct UpcomingEvent {
     mentions: Vec<i64>,
 }
 
-/// The next 200 calendar events after `now`, prepared for `next_event_in`.
+/// How far ahead a topic's next meeting is looked for. Computers store 14 days of calendar
+/// rows for phones; what they show stays the next 48 hours.
+const NEXT_MEETING_LOOKAHEAD_MS: i64 = 48 * 60 * 60 * 1000;
+
+/// The calendar events of the 48 hours after `now` (at most 200), prepared for `next_event_in`.
 pub(crate) fn upcoming_events(conn: &Connection, now: i64) -> rusqlite::Result<Vec<UpcomingEvent>> {
     let seeds = live_seeds(conn)?;
-    // ponytail: scans the next 200 events; raise if someone books further ahead than that
+    // ponytail: at most 200 events; raise if 48 hours ever holds more
     let mut stmt = conn.prepare(&format!(
         "SELECT i.id, i.ts_unix_ms, COALESCE(i.title, ''), i.actors, s.id, i.source, i.external_id \
          FROM items i LEFT JOIN topic_source s ON s.kind = 'calendar_event' AND s.ref_id = i.id \
-         WHERE i.kind = 'calendar_event' AND i.ts_unix_ms > ?1 AND {} \
+         WHERE i.kind = 'calendar_event' AND i.ts_unix_ms > ?1 AND i.ts_unix_ms < ?2 AND {} \
          ORDER BY i.ts_unix_ms, i.id LIMIT 200",
         calendar_not_removed("i")
     ))?;
-    let mut rows = stmt.query([now])?;
+    let mut rows = stmt.query([now, now + NEXT_MEETING_LOOKAHEAD_MS])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
         let (item, ts, title, actors, sid): (i64, i64, String, Option<String>, Option<i64>) =
@@ -851,9 +855,9 @@ mod tests {
             sql(&s, "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id) VALUES ('d','calendar_event','gcal',?1,json_array(?2),?3,'',?1)", params![ts, who, format!("ev{ts}")])
         };
         ev(NOW - DAY, "Ann <ann@acme.com>"); // past
-        ev(NOW + DAY, "Zed <zed@else.com>");
-        let ann_ev = ev(NOW + 2 * DAY, "Ann <ANN@acme.com>");
-        ev(NOW + 3 * DAY, "ann@acme.com");
+        ev(NOW + DAY / 2, "Zed <zed@else.com>");
+        let ann_ev = ev(NOW + DAY, "Ann <ANN@acme.com>");
+        ev(NOW + DAY * 3 / 2, "ann@acme.com");
 
         let d = s.topic_detail_at(t, NOW).unwrap().unwrap();
         assert_eq!(d.summary.member_count, 5);
@@ -870,8 +874,24 @@ mod tests {
         let ne = c.next_event.unwrap();
         assert_eq!(
             (ne.kind.as_str(), ne.ref_id, ne.ts_unix_ms),
-            ("calendar_event", Some(ann_ev), NOW + 2 * DAY)
+            ("calendar_event", Some(ann_ev), NOW + DAY)
         );
+    }
+
+    #[test]
+    fn next_event_looks_only_48_hours_ahead() {
+        // Computers store 14 days of calendar for phones; a topic's next meeting stays 48 hours.
+        let s = Store::open_in_memory().unwrap();
+        let soon = s.create_seed_topic("Maximus", &[], None).unwrap().topic_id;
+        let later = s.create_seed_topic("Beta", &[], None).unwrap().topic_id;
+        let ev = |ts: i64, title: &str| {
+            sql(&s, "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id) VALUES ('d','calendar_event','google_calendar',?1,'[]',?2,'',?1)", params![ts, title])
+        };
+        let near = ev(NOW + DAY, "Maximus QBR");
+        ev(NOW + 3 * DAY, "Beta sync");
+        let next = |id| s.topic_detail_at(id, NOW).unwrap().unwrap().card.next_event.and_then(|e| e.ref_id);
+        assert_eq!(next(soon), Some(near), "24 hours ahead is shown");
+        assert_eq!(next(later), None, "72 hours ahead is not");
     }
 
     #[test]
@@ -912,8 +932,8 @@ mod tests {
             sql(&s, "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id) VALUES ('d','calendar_event','google_calendar',?1,json_array(?2),?3,'',?1)", params![ts, who, title])
         };
         ev(NOW + DAY, "Beta sync", "ann@acme.com"); // Ann, but named for Beta
-        let qbr = ev(NOW + 2 * DAY, "Maximus QBR", "zed@else.com"); // named, no one known
-        ev(NOW + 3 * DAY, "1:1", "ann@acme.com");
+        let qbr = ev(NOW + DAY * 5 / 4, "Maximus QBR", "zed@else.com"); // named, no one known
+        ev(NOW + DAY * 3 / 2, "1:1", "ann@acme.com");
         let ne = s.topic_detail_at(t, NOW).unwrap().unwrap().card.next_event;
         assert_eq!(ne.unwrap().ref_id, Some(qbr));
     }
@@ -956,7 +976,7 @@ mod tests {
             sql(&s, "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id) VALUES ('d','calendar_event','google_calendar',?1,'[]',?2,'',?1)", params![ts, title])
         };
         let beta_sync = ev(NOW + DAY, "Beta sync");
-        let qbr = ev(NOW + 2 * DAY, "Maximus QBR");
+        let qbr = ev(NOW + DAY * 3 / 2, "Maximus QBR");
         let events = s.upcoming_events_at(NOW).unwrap();
         for (id, want) in [(t, Some(qbr)), (beta, Some(beta_sync)), (none, None)] {
             let shared = s.topic_detail_with_events(id, &events).unwrap().unwrap();

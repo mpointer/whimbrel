@@ -136,9 +136,12 @@ public struct WHomeFact: Equatable, Sendable, Identifiable {
     public var id: String { label }
     public let label: String
     public let value: String
-    public init(label: String, value: String) {
+    /// When not empty the infobox draws these as attendee chips (one line, "+N more") instead of `value`, which is still the spoken text.
+    public let people: [String]
+    public init(label: String, value: String, people: [String] = []) {
         self.label = label
         self.value = value
+        self.people = people
     }
 }
 

@@ -338,7 +338,13 @@ enum EncryptionPrint {
     /// "Save as PDF" and preview are `.savedAsFile`; a cancel is `.cancelled`.
     @MainActor
     static func printWords(_ words: [String]) -> EncryptionSetupModel.PrintResult {
-        let page = EncryptionPrintPage(words: words, qr: EncryptionQR.image(for: words.joined(separator: " ")), copy: EncryptionPrintCopy.forSkin())
+        printWords(words, copy: EncryptionPrintCopy.forSkin())
+    }
+
+    /// The same page with other words on it (the account recovery key's, task c2).
+    @MainActor
+    static func printWords(_ words: [String], copy: EncryptionPrintCopy) -> EncryptionSetupModel.PrintResult {
+        let page = EncryptionPrintPage(words: words, qr: EncryptionQR.image(for: words.joined(separator: " ")), copy: copy)
         let host = NSHostingView(rootView: page.environment(\.colorScheme, .light))
         host.frame = CGRect(x: 0, y: 0, width: 540, height: 720)
         let info = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo()

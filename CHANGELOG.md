@@ -4,6 +4,24 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.93] - 2026-12-05
+
+### Mac and Windows
+- Meeting prep no longer fails when the model's answer is cut short, and no longer shows a technical error in Automations.
+- Older meeting notes no longer show "Regenerate the summary to add sources." in an otherwise empty margin.
+- Ask now searches your meeting summaries, so it finds what a meeting covered even weeks later.
+- Newsletters, alerts and other automated mail no longer become next steps in Topics.
+- Your computers now send your phone two weeks of calendar. Meetings known days ahead are also now filed under their topics.
+
+### Mac
+- A meeting with many invitees now shows one line of names, then "+N more" to see everyone. On Today this keeps long invite lists from filling the screen. On a meeting note, the attendees now sit below the summary.
+- In Sync & Devices, the Backups card can save your account recovery key as words, a QR code or a file. Whimbrel then asks you to type three of the words to confirm you saved it.
+- Large meetings no longer split a few voices into dozens of speakers. Whimbrel names speakers from the whole conversation, including meetings recorded in parts, and "Confirm all names" confirms every suggested name at once so Whimbrel learns those voices.
+
+### Phones
+- "Prep ready" on your phone now opens the brief your computer wrote for that meeting.
+- Today can now show tomorrow, this week and next week, so you can prepare ahead. A meeting you've recorded before links to the last one.
+
 ## [0.9.92] - 2026-12-03
 
 ### Windows

@@ -308,7 +308,8 @@ pub fn recover_enrol(
     })
 }
 
-/// Stores a first recovery key (no proof needed).
+/// Stores a first recovery key (no proof needed). `version` must be [`crate::recovery::WRAP_VERSION`]: the Worker
+/// requires it to equal the blob's first byte (it is the wrap format, not a counter).
 pub fn recovery_set_first(
     client: &BackupClient,
     rk: &RecoveryKey,

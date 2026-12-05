@@ -513,8 +513,8 @@ final class AppState: ObservableObject {
     }
 
     /// Calendar events other devices sent through sync (this Mac's own rows, removed ones and
-    /// ones already shown from EventKit or Google left out), from the start of today to the end
-    /// of the week window. The item has no end, RSVP, link or all-day marker (see
+    /// ones already shown from EventKit or Google left out), from the start of today to
+    /// `syncedReadUntil`. The item has no end, RSVP, link or all-day marker (see
     /// `CoreMemoryStore.syncedMeetings`). Refreshed by `refreshSyncedMeetings`.
     @Published private(set) var syncedMeetings: [QualifyingMeeting] = []
     private var syncedRefreshGeneration = 0
@@ -527,7 +527,7 @@ final class AppState: ObservableObject {
         let now = Date()
         let local = calendar.upcomingMeetings + calendar.upcomingWeek + googleCalendarPolling.oauthMeetings
         let from = Calendar.current.startOfDay(for: now)
-        let until = CalendarService.weekWindow(now: now).upperBound
+        let until = Self.syncedReadUntil(now: now)
         let own = deviceId
         syncedRefreshGeneration += 1
         let generation = syncedRefreshGeneration
@@ -567,14 +567,24 @@ final class AppState: ObservableObject {
         return all.enumerated().sorted { ($0.element.startDate, $0.offset) < ($1.element.startDate, $1.offset) }.map(\.element)
     }
 
-    /// How far ahead the phones get calendar events: today plus tomorrow, so a reminder
-    /// for an early meeting can fire before the Mac is awake.
-    static let calendarSyncHorizon: TimeInterval = 48 * 3600
+    /// How far ahead the phones get calendar events: two weeks, so Today can look ahead to next
+    /// week and a reminder for an early meeting can fire before the Mac is awake.
+    static let calendarSyncHorizon: TimeInterval = 14 * 24 * 3600
+
+    /// How far ahead this Mac reads the events other devices sent. Shorter than what they send:
+    /// what the Mac shows and triggers on does not reach further because phones do.
+    static let syncedReadHorizon: TimeInterval = 48 * 3600
+
+    /// The end of `refreshSyncedMeetings`' read: `syncedReadHorizon` ahead, never past the week window.
+    nonisolated static func syncedReadUntil(now: Date) -> Date {
+        min(CalendarService.weekWindow(now: now).upperBound, now.addingTimeInterval(syncedReadHorizon))
+    }
 
     /// What calendar sync sends to the phones. Separate from `todaysMeetings` on purpose: that
     /// one stays today-only for the Mac's own surfaces. Today's already-started meetings stay
     /// (EventKit's lookbehind); only the upper bound is cut, at `now + calendarSyncHorizon`.
-    /// The week list can reach 7 days out and the connector's years, so every source is cut.
+    /// `week` is the later days (`CalendarService.syncEvents`); the connector's list reaches years out,
+    /// so every source is cut.
     /// Meetings the user declined are left out (phone reminders skip them), the same rule as
     /// `weekMeetings`; no response, accepted and tentative stay.
     nonisolated static func syncMeetings(eventKit: [QualifyingMeeting], week: [QualifyingMeeting], oauth: [QualifyingMeeting], now: Date) -> [QualifyingMeeting] {
@@ -1441,6 +1451,7 @@ final class AppState: ObservableObject {
 
         calendar.$upcomingMeetings
             .merge(with: calendar.$upcomingWeek)
+            .merge(with: calendar.$syncEvents)  // a change past the week window must be persisted too
             .merge(with: googleCalendarPolling.$oauthMeetings)
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
@@ -1677,12 +1688,12 @@ final class AppState: ObservableObject {
     private func persistCalendarEventItems() {
         let now = Date()
         let meetings = Self.syncMeetings(
-            eventKit: calendar.upcomingMeetings, week: calendar.upcomingWeek, oauth: googleCalendarPolling.oauthMeetings, now: now
+            eventKit: calendar.upcomingMeetings, week: calendar.syncEvents, oauth: googleCalendarPolling.oauthMeetings, now: now
         )
         let inputs = meetings.compactMap { CoreMemoryStore.calendarEventItem(for: $0, deviceId: deviceId) }
         let confirmed = Self.confirmedPresence(
             current: Self.eventKitPresence(
-                eventKit: calendar.upcomingMeetings, week: calendar.upcomingWeek, now: now, fetchSucceeded: calendar.lastFetchSucceeded
+                eventKit: calendar.upcomingMeetings, week: calendar.syncEvents, now: now, fetchSucceeded: calendar.lastFetchSucceeded
             ),
             previousCount: lastPresenceCount, emptyStreak: presenceEmptyStreak,
             generation: calendar.fetchGeneration, lastGeneration: lastPresenceGeneration

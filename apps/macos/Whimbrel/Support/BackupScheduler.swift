@@ -158,6 +158,23 @@ final class BackupScheduler: ObservableObject {
         }
     }
 
+    // MARK: Recovery key
+
+    /// The recovery key was stored on the server and typed back (task c2): backups may start. The only place
+    /// `key_confirmed` and `enabled` are set; nothing calls it before the server has the key.
+    func recoveryKeySaved() async {
+        await env.kvSet(Key.keyConfirmed, "1")
+        await env.kvSet(Key.enabled, "1")
+        state.keyConfirmed = true
+        state.enabled = true
+        await refreshStatus()
+        await tick()
+    }
+
+    /// What the Recovery screen needs from this Mac to store the key: a fresh token and the sync group key.
+    var recoveryCredentials: () async -> BackupCredentials? { env.credentials }
+    var recoveryGroupKey: () -> Data? { env.groupKey }
+
     // MARK: Status
 
     /// Asks the server what it says about this account. Keeps the last good answer when it cannot be reached.

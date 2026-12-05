@@ -29,8 +29,9 @@ final class MeetingTranscriptionQueue {
     /// Called on the queue's thread with (meetingId, notes, whole transcript).
     private let summarize: (Int64, String, String) -> Void
     /// Called on the queue's thread, before the summary, with a single-part meeting's voices.
-    /// ponytail: a meeting with more than one part is not named: diarization restarts per part, so
-    /// one name would land on different people. Multi-part naming waits for per-part speaker identity.
+    /// Diarization restarts per part, so each part's speaker numbers are shifted (`speakerIdStride`
+    /// per part) and the voices of every part this session transcribed are named together; the
+    /// core groups the clusters that sound like one person.
     private let nameSpeakers: (Int64, [CoreVoice]) -> Void
     /// Called on the queue's thread, after an auto-trim job's meeting is fully transcribed and
     /// before naming and the summary, with (meetingId, keepMs): trims the rows and files.
@@ -56,6 +57,25 @@ final class MeetingTranscriptionQueue {
     private let lock = NSLock()
     /// Queued-or-running jobs per meeting: only the last one summarizes.
     private var outstanding: [Int64: Int] = [:]
+    /// Voices of each meeting's parts transcribed since launch, by part index.
+    private var partVoices: [Int64: [Int64: [CoreVoice]]] = [:]
+
+    /// Room for a part's speaker numbers (the speaker cap is far lower).
+    static let speakerIdStride = 100
+
+    /// A later part's "Speaker N" lines and voices moved clear of the earlier parts' numbers.
+    /// Part 1 is unchanged.
+    static func shiftSpeakers(lines: [TranscriptionService.Line], voices: [CoreVoice], partIndex: Int64)
+        -> (lines: [TranscriptionService.Line], voices: [CoreVoice]) {
+        let offset = Int(max(partIndex - 1, 0)) * speakerIdStride
+        guard offset > 0 else { return (lines, voices) }
+        let shifted = lines.map { line -> TranscriptionService.Line in
+            guard line.speakerLabel.hasPrefix("Speaker "), let n = Int(line.speakerLabel.dropFirst("Speaker ".count)) else { return line }
+            return TranscriptionService.Line(speakerLabel: "Speaker \(n + offset)", startCs: line.startCs, endCs: line.endCs, text: line.text)
+        }
+        let moved = voices.map { CoreVoice(speakerId: $0.speakerId + offset, embedding: $0.embedding, speechCs: $0.speechCs) }
+        return (shifted, moved)
+    }
 
     init(store: CoreMemoryStore,
          transcribe: @escaping Transcriber = TranscriptionService.transcribe,
@@ -193,6 +213,11 @@ final class MeetingTranscriptionQueue {
         if let audioPath = job.audioPath {
             do {
                 result = try transcribe(audioPath, expectedSpeakerCount, language)
+                if let r = result {
+                    let moved = Self.shiftSpeakers(lines: r.lines, voices: r.voices, partIndex: job.partIndex)
+                    result = (r.url, moved.lines, r.language, moved.voices)
+                    lock.withLock { partVoices[id, default: [:]][job.partIndex] = moved.voices }
+                }
             } catch {
                 Self.log.error("meeting \(id) part \(job.partIndex): transcription failed: \(String(describing: error), privacy: .public)")
                 DispatchQueue.main.async { [onFailure] in onFailure(id) }
@@ -202,7 +227,7 @@ final class MeetingTranscriptionQueue {
         // The Library editor text plus the Today draft as saved by now. The Today editor saves a pending edit when it goes
         // away, so a part with no audio, read at once, can miss the last second of typing; a part with audio cannot.
         let jobNotes = CoreMemoryStore.accessQueue.sync { Self.notesWithLiveDraft(store: store, meetingId: id, notes: job.notes) }
-        let (finish, onePart): (Bool, Bool) = CoreMemoryStore.accessQueue.sync {
+        let (finish, _): (Bool, Bool) = CoreMemoryStore.accessQueue.sync {
             // A failure leaves the part's existing segments and `transcribed` untouched.
             let notes = jobNotes.isEmpty ? nil : jobNotes
             store.setMeetingNotes(meetingId: id, notes: notes)
@@ -245,7 +270,13 @@ final class MeetingTranscriptionQueue {
             trim(id, keep)
         }
         // Named off accessQueue: naming may wait on a model.
-        if finish, onePart, let voices = result?.voices, !voices.isEmpty { nameSpeakers(id, voices) }
+        if finish {
+            let voices = lock.withLock { () -> [CoreVoice] in
+                let all = partVoices.removeValue(forKey: id) ?? [:]
+                return all.keys.sorted().flatMap { all[$0] ?? [] }
+            }
+            if !voices.isEmpty { nameSpeakers(id, voices) }
+        }
 
         let transcript: String? = !finish ? nil : CoreMemoryStore.accessQueue.sync {
             // Summarize whatever landed, even if a part failed. A silent meeting still has its

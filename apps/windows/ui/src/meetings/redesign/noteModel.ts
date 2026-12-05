@@ -184,16 +184,11 @@ export function hasWhimbrelLines(model: NoteModel, summaryText: string, summaryI
   return model.decisions.some((l) => l.ai) || model.questions.some((l) => l.ai) || model.actions.some((a) => a.ai);
 }
 
-/** The margin's second line: only for a note that has lines to source and none of them has one, on a meeting this PC can summarize. */
-export function offerSources(model: NoteModel, canRegenerate: boolean, hasSummaryLines: boolean): boolean {
-  return canRegenerate && hasSummaryLines && model.entries.length === 0;
-}
-
-/** Whether the margin column has anything to hold: a source card, or the margin's lines ("Whimbrel wrote the marked lines..." and,
- *  where it applies, "Regenerate the summary to add sources."), which are drawn whenever Whimbrel wrote a line. A note with neither
- *  (a meeting with no transcript and no summary) folds the column away and the note takes its width. */
+/** Whether the margin column has anything to hold: a source card, and with it the line that says what the numbers mean. An older
+ *  note whose lines have no sources folds the column away and the note takes its width (2026-12-04 scorecard: a lone "Regenerate
+ *  the summary to add sources." read as leaked text). Regenerating stays where it was before, in the note's own actions. */
 export function marginShown(model: NoteModel, aiWrote: boolean): boolean {
-  return model.entries.length > 0 || aiWrote;
+  return aiWrote && model.entries.length > 0;
 }
 
 

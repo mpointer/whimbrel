@@ -1754,6 +1754,38 @@ fn speaker_names_never_send_excluded_text() {
 }
 
 #[test]
+fn speaker_names_classify_the_whole_transcript_not_the_first_chunk() {
+    // An unfiled meeting that names the client only after the first chunk: the hosted chain
+    // must never be chosen from the clean opening and then reused for the later chunk.
+    let fx = fixture(true);
+    let filler = "We went through the roadmap items one by one today.";
+    let n = llm::max_transcript_chars_per_chunk() / filler.len() + 20;
+    let mut lines: Vec<String> = (0..n).map(|_| filler.to_string()).collect();
+    lines.push(format!("Roadrunner Co agreed the {CANARY} pricing."));
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let m = meeting(&fx.s, "Planning", &["Dee <dee@example.com>"], crate::util::now_unix_ms(), &refs, "Planning.");
+    let invitees = [
+        memory::speaker_names::Attendee { name: "Ann Lee".into(), email: None },
+        memory::speaker_names::Attendee { name: "Bo Diaz".into(), email: None },
+    ];
+    fx.s.set_meeting_attendee_details(m, &invitees).unwrap();
+    let (h, l) = (Log::default(), Log::default());
+    let reply = r#"{"speakers": []}"#;
+    crate::speaker_names::assign_meeting_speakers_with(
+        &fx.s,
+        m,
+        &[(0, vec![1.0, 0.0]), (1, vec![0.0, 1.0])],
+        &RoutingConfig::default(),
+        false,
+        || vec![hosted(&fx.s, &h, reply)],
+        || vec![local(&l, reply)],
+    )
+    .unwrap();
+    assert_eq!(h.count(), 0, "a meeting that names the client anywhere is never named by a hosted model");
+    assert!(l.count() >= 1);
+}
+
+#[test]
 fn title_check_never_sends_excluded_text() {
     struct Matcher(std::cell::Cell<usize>);
     impl llm::typesafe::TitleMatcher for Matcher {

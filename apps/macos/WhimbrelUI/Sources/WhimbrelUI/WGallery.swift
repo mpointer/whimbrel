@@ -848,6 +848,20 @@ public struct WHomeGalleryCase {
     public let view: AnyView
 }
 
+/// Invented invitees for the crowded-meeting cases: the same few first and last names in every pairing, so no real person is named.
+nonisolated enum WCrowdSample {
+    static func people(_ count: Int = 80) -> [String] {
+        let first = ["Ada", "Ben", "Cleo", "Dev", "Eli", "Fay", "Gus", "Hana", "Ivo", "Jun"]
+        let last = ["Example", "Sample", "Testwell", "Placeholder", "Mockford", "Invented", "Fakely", "Demoson"]
+        return (0..<count).map { "\(first[$0 % first.count]) \(last[($0 / first.count + $0) % last.count])" }
+    }
+
+    /// The four looks the comparison asks for: light and dark at normal size, light at double size, one high contrast.
+    static let looks: [(suffix: String, mode: WGalleryMode, scale: CGFloat)] = [
+        ("light", .light, 1), ("dark", .dark, 1), ("light-2.0", .light, 2), ("high-contrast", .highContrastLight, 1),
+    ]
+}
+
 @MainActor
 public enum WHomeGallery {
     static func meetingNext() -> WHomeMeeting {
@@ -982,9 +996,15 @@ public enum WHomeGallery {
         WStarterRoutines(model: starterModel, turnOn: { _ in }, manage: {}).frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    static func model(_ elements: WHomeElements = WHomeElements(), paused: Bool = false, sections withSections: Bool = true) -> WHomeModel {
+    static func model(_ elements: WHomeElements = WHomeElements(), paused: Bool = false, sections withSections: Bool = true, crowd: Int = 0) -> WHomeModel {
         var m = WHomeModel()
-        m.hero = .next(meetingNext())
+        var next = meetingNext()
+        if crowd > 0 {
+            let names = WCrowdSample.people(crowd)
+            next.attendees = names
+            next.facts = [WHomeFact(label: "Time", value: "Today, 10:00 AM"), WHomeFact(label: "With", value: names.joined(separator: ", "), people: names), WHomeFact(label: "Last met", value: "Tue, Nov 10")]
+        }
+        m.hero = .next(next)
         // The app's line no longer has Yesterday and Earlier rows: Recent lists those days (P1).
         m.timeline = stops(paused: paused).filter { if case .history = $0 { return false } else { return true } }
         m.sections = withSections ? sections() : []
@@ -1066,6 +1086,15 @@ public enum WHomeGallery {
         add("home-high-contrast", shell(base, height: 1500), mode: .highContrastLight, height: 1500)
         add("home-scoreboard", shell(model(WHomeElements(nextMeeting: .scoreboard)), height: 1100), height: 1100)
         add("home-infobox", shell(model(WHomeElements(nextMeeting: .infobox)), height: 1100), height: 1100)
+        // A meeting with 80 invitees: one line of chips and "+N more" on each hero, then the card opened.
+        for look in WCrowdSample.looks {
+            for (name, elements) in [("card", WHomeElements()), ("scoreboard", WHomeElements(nextMeeting: .scoreboard)), ("infobox", WHomeElements(nextMeeting: .infobox))] {
+                add("home-crowd-\(name)-\(look.suffix)", shell(model(elements, crowd: 80), height: 1100), mode: look.mode, scale: look.scale, width: look.scale > 1 ? 1500 : 1200, height: 1100)
+            }
+        }
+        for look in WCrowdSample.looks.prefix(2) {
+            add("home-crowd-card-expanded-\(look.suffix)", AnyView(shell(model(crowd: 80), height: 1400).environment(\.wAttendeesStartExpanded, true)), mode: look.mode, height: 1400)
+        }
         add("home-ruled", shell(model(WHomeElements(timeline: .ruled)), height: 1300), height: 1300)
         add("home-ask-prompt", shell(model(WHomeElements(ask: .prompt)), height: 700), height: 700)
         add("home-actions-links", shell(model(WHomeElements(actions: .links)), height: 1100), height: 1100)
@@ -1216,10 +1245,10 @@ public enum WLiveGallery {
 
     static func model(
         state: WLiveState = .recording, seconds: Int = 848, level: Float = 0.62, transcript withTranscript: Bool = true,
-        notice: Bool = true, marks: Bool = true
+        notice: Bool = true, marks: Bool = true, attendees: [String] = ["Sam Okafor", "Priya Shah", "you"]
     ) -> WLiveMeetingModel {
         WLiveMeetingModel(
-            title: "Pricing review", detail: "Today, 10:00 AM. Sam Okafor, Priya Shah, you.", state: state, recordedSeconds: seconds,
+            title: "Pricing review", detail: "Today, 10:00 AM.", attendees: attendees, state: state, recordedSeconds: seconds,
             level: level, showsNotice: notice, marks: marks ? [WLiveMark(id: "m1", timeOfDay: "10:12", label: "Priya: check churn on starter first")] : [],
             stops: stops, showsTranscript: withTranscript, transcript: transcript(for: state), transcriptAccessory: state == .paused ? "Paused" : (state == .resuming ? "Resuming" : "Auto-scroll on"))
     }
@@ -1269,6 +1298,9 @@ public enum WLiveGallery {
         add("live-problem", screen(model(state: .problem("Microphone not found"), level: 0), warning: true))
         add("live-no-transcript", screen(model(transcript: false)))
         add("live-read-only", screen(model(state: .readOnly, level: 0, notice: false)))
+        for look in WCrowdSample.looks {
+            add("live-crowd-\(look.suffix)", screen(model(attendees: WCrowdSample.people(80)), height: look.scale > 1 ? 2300 : 900), mode: look.mode, scale: look.scale, width: look.scale > 1 ? 1500 : 1440, height: look.scale > 1 ? 2300 : 900)
+        }
         add("live-light-2.0", screen(model(), height: 2300), scale: 2, width: 1500, height: 2300)
         add("live-high-contrast", screen(model()), mode: .highContrastLight)
         let seed: [Float] = [0.1, 0.3, 0.55, 0.4, 0.7, 0.5, 0.25, 0.6, 0.45, 0.2, 0.5, 0.35, 0.65, 0.3, 0.45, 0.62]
@@ -1364,13 +1396,13 @@ public enum WNoteGallery {
         mode: WNoteMode = .note, sources withSources: Bool = true, selected: Int? = 3, state: WNoteState = .ready, plainSummary plain: Bool = false,
         highlighted: String? = nil, continued: Bool = false, back: String? = "Meetings", editing: Bool = false,
         readingScale: CGFloat = 1, marks marked: [WNoteMark]? = nil, segments overrideSegments: [WNoteSegment]? = nil,
-        feedback: WNoteFeedback? = nil
+        feedback: WNoteFeedback? = nil, attendees: [String] = ["Sam Okafor", "Dana Whitfield", "Jo (Northwind)", "you"]
     ) -> WNoteModel {
         func src(_ number: Int, _ id: String, _ line: String) -> WNoteSource? { withSources ? source(number, id, line: line) : nil }
         let all = [src(1, "s3", decision1), src(2, "s5", decision2), src(3, "s8", question1), src(4, "s12", action1), src(5, "s13", action2), src(6, "s14", action3)]
         var m = WNoteModel(
             mode: mode, backTitle: back, title: "Northwind renewal call", eyebrow: "Mon, Nov 16, 10:00 AM \u{00B7} 32 min",
-            attendees: "Sam Okafor, Dana Whitfield, Jo (Northwind), you",
+            attendees: attendees,
             yourNotes: "jo ok with 2 yr term if price holds\nsecurity questionnaire?? who owns it\nseats 40 to 55 in Q2",
             state: state, canEdit: true, isEditing: editing,
             summary: WNoteLine(id: "summary", text: plain ? plainSummary : headedSummary),
@@ -1487,6 +1519,11 @@ public enum WNoteGallery {
             add("\(name)-dark", view(), mode: .dark, width: width, height: height)
         }
         both("note-sources", screen(model(), height: 1250), height: 1250)
+        for look in WCrowdSample.looks {
+            let tall: CGFloat = look.scale > 1 ? 2600 : 1400
+            add("note-crowd-\(look.suffix)", screen(model(attendees: WCrowdSample.people(80)), height: tall), mode: look.mode, scale: look.scale, width: look.scale > 1 ? 1500 : 1440, height: tall)
+        }
+        add("note-crowd-expanded-light", AnyView(screen(model(attendees: WCrowdSample.people(80)), height: 1700).environment(\.wAttendeesStartExpanded, true)), height: 1700)
         both("note-no-sources", screen(model(sources: false)))
         both("note-summary-plain", screen(model(plainSummary: true), height: 1250), height: 1250)
         both("note-narrow", AnyView(page(model(selected: 3, back: nil)).frame(height: 1500)), width: 600, height: 1500)

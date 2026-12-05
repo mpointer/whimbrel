@@ -2,6 +2,13 @@ import XCTest
 @testable import Whimbrel
 
 final class DesignTokensTests: XCTestCase {
+    /// The system's narrow no-break space before AM/PM split "10:00 AM" as "10:00 A / M" in the thread's column.
+    func testSpineTimeBreaksBeforeAmPmNotInsideIt() {
+        XCTAssertEqual(spineTimeLabel("10:00\u{202F}AM"), "10:00 AM")
+        XCTAssertEqual(spineTimeLabel("12:00\u{00A0}PM"), "12:00 PM")
+        XCTAssertEqual(spineTimeLabel("22:00"), "22:00")
+    }
+
     func testFixedColorPicksTheVariantForEachAppearance() {
         let c = WFixedColor(light: 1, dark: 2, highContrastLight: 3, highContrastDark: 4)
         XCTAssertEqual(c.value(dark: false, highContrast: false), 1)

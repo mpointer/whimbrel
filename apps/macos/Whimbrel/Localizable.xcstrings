@@ -1510,6 +1510,41 @@
         }
       }
     },
+    "%@. %@. %@ GB." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@. %@. %@ GB."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@. %@. %@ GB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@. %@. %@ Go."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@. %@. %@ Go."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@. %@. %@ GB."
+          }
+        }
+      }
+    },
     "%@: %@" : {
       "comment" : "A label and its value joined by a colon. The first placeholder is the label, the second is its value. In the menu bar menu the label is the recording's state, for example Recording paused, and the value is the meeting's title.",
       "localizations" : {
@@ -8623,6 +8658,41 @@
         }
       }
     },
+    "Approve on another computer" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auf einem anderen Computer genehmigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aprobar en otra computadora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Approuver sur un autre ordinateur"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Approuver sur un autre ordinateur"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aprovar em outro computador"
+          }
+        }
+      }
+    },
     "Approve this Mac" : {
       "localizations" : {
         "de" : {
@@ -11861,6 +11931,41 @@
         }
       }
     },
+    "Check" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prüfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comprobar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérifier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérifier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verificar"
+          }
+        }
+      }
+    },
     "Check Again" : {
       "localizations" : {
         "de" : {
@@ -12267,6 +12372,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Verificando se a criptografia pode começar…"
+          }
+        }
+      }
+    },
+    "Checking this backup before changing anything." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Backup wird geprüft, bevor etwas geändert wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comprobando esta copia de seguridad antes de cambiar nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérification de cette sauvegarde avant toute modification."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérification de cette sauvegarde avant toute modification."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verificando este backup antes de alterar qualquer coisa."
           }
         }
       }
@@ -14501,6 +14641,42 @@
         }
       }
     },
+    "Confirm all names" : {
+      "comment" : "Meeting transcript: confirms every guessed speaker name at once so their voices are remembered.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alle Namen bestätigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar todos los nombres"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer tous les noms"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer tous les noms"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar todos os nomes"
+          }
+        }
+      }
+    },
     "Confirm key" : {
       "comment" : "Backups card (phase 3, PR c1).",
       "localizations" : {
@@ -16263,6 +16439,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Copie o que o Whimbrel guarda sobre este cliente para uma pasta de sua escolha."
+          }
+        }
+      }
+    },
+    "Copy words" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wörter kopieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar palabras"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les mots"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les mots"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar palavras"
           }
         }
       }
@@ -29314,6 +29525,41 @@
         }
       }
     },
+    "I don't have my key" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ich habe meinen Schlüssel nicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No tengo mi clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je n’ai pas ma clé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je n’ai pas ma clé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não tenho minha chave"
+          }
+        }
+      }
+    },
     "I have kept my recovery file or my 24 words somewhere other than this Mac" : {
       "localizations" : {
         "de" : {
@@ -29378,6 +29624,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tenho reuniões em outros idiomas"
+          }
+        }
+      }
+    },
+    "I saved it" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ich habe ihn gesichert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya la he guardado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je l'ai enregistrée"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je l'ai enregistrée"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Já a guardei"
           }
         }
       }
@@ -29618,6 +29899,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Se você tiver um backup da sua biblioteca, feche o Whimbrel, coloque o backup de volta e abra o Whimbrel novamente. Se não tiver, use Redefinir. Para obter ajuda, escreva para hello@whimbrelapp.com."
+          }
+        }
+      }
+    },
+    "If you lose your recovery key and every computer that was signed in, your Whimbrel data cannot be opened by anyone, including us. We cannot reset it. You can start with a new library." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn Sie Ihren Wiederherstellungsschlüssel und alle angemeldeten Computer verlieren, kann niemand Ihre Whimbrel-Daten öffnen, auch wir nicht. Wir können ihn nicht zurücksetzen. Sie können mit einer neuen Bibliothek beginnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si pierdes tu clave de recuperación y todos los ordenadores con sesión iniciada, nadie podrá abrir tus datos de Whimbrel, ni siquiera nosotros. No podemos restablecerla. Puedes empezar con una biblioteca nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si vous perdez votre clé de récupération et tous les ordinateurs connectés, personne ne pourra ouvrir vos données Whimbrel, pas même nous. Nous ne pouvons pas la réinitialiser. Vous pouvez commencer avec une nouvelle bibliothèque."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si vous perdez votre clé de récupération et tous les ordinateurs connectés, personne ne pourra ouvrir vos données Whimbrel, pas même nous. Nous ne pouvons pas la réinitialiser. Vous pouvez commencer avec une nouvelle bibliothèque."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se perder a sua chave de recuperação e todos os computadores com sessão iniciada, ninguém poderá abrir os seus dados do Whimbrel, nem mesmo nós. Não a podemos repor. Pode começar com uma biblioteca nova."
           }
         }
       }
@@ -31994,6 +32310,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Palavra-chave"
+          }
+        }
+      }
+    },
+    "Keyword search works now. Search by meaning is still being built: %lld percent." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Stichwortsuche funktioniert schon. Die Suche nach Bedeutung wird noch aufgebaut: %lld Prozent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La búsqueda por palabras ya funciona. La búsqueda por significado aún se está preparando: %lld por ciento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La recherche par mots-clés fonctionne déjà. La recherche par sens est encore en préparation : %lld pour cent."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La recherche par mots-clés fonctionne déjà. La recherche par sens est encore en préparation : %lld pour cent."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A busca por palavras já funciona. A busca por significado ainda está sendo preparada: %lld por cento."
           }
         }
       }
@@ -38823,6 +39174,41 @@
         }
       }
     },
+    "No backups are kept for this account. Your synced data will still come back." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Für dieses Konto werden keine Backups aufbewahrt. Ihre synchronisierten Daten kommen trotzdem zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se guardan copias de seguridad de esta cuenta. Tus datos sincronizados volverán igualmente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde n’est conservée pour ce compte. Vos données synchronisées reviendront quand même."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde n’est conservée pour ce compte. Vos données synchronisées reviendront quand même."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhum backup é mantido para esta conta. Seus dados sincronizados ainda voltarão."
+          }
+        }
+      }
+    },
     "No backups yet." : {
       "comment" : "Backups card (phase 3, PR c1).",
       "localizations" : {
@@ -41235,6 +41621,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não há espaço livre suficiente para compactar. Libere %@ e tente de novo."
+          }
+        }
+      }
+    },
+    "Not enough space to restore: needs %@ GB." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht genug Speicherplatz zum Wiederherstellen: %@ GB erforderlich."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No hay espacio suficiente para restaurar: se necesitan %@ GB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Espace insuffisant pour restaurer : il faut %@ Go."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Espace insuffisant pour restaurer : il faut %@ Go."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não há espaço suficiente para restaurar: são necessários %@ GB."
           }
         }
       }
@@ -44432,6 +44853,41 @@
       "comment" : "Button in Your data: opens the AI settings page.",
       "shouldTranslate" : false
     },
+    "Open Memory & Privacy" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gedächtnis & Datenschutz öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir Memoria y privacidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir Mémoire et confidentialité"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir Mémoire et confidentialité"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir Memória e privacidade"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "de" : {
@@ -45048,6 +45504,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Perguntas em aberto"
+          }
+        }
+      }
+    },
+    "Open recovery file" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsdatei öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir archivo de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir le fichier de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir le fichier de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir arquivo de recuperação"
           }
         }
       }
@@ -45675,6 +46166,76 @@
         }
       }
     },
+    "Opens this computer's library file." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffnet die Bibliotheksdatei dieses Computers."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre el archivo de la biblioteca de este ordenador."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre le fichier de bibliothèque de cet ordinateur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre le fichier de bibliothèque de cet ordinateur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre o ficheiro da biblioteca deste computador."
+          }
+        }
+      }
+    },
+    "Opens your backups on a new computer." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffnet Ihre Backups auf einem neuen Computer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre tus copias de seguridad en un ordenador nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre vos sauvegardes sur un nouvel ordinateur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre vos sauvegardes sur un nouvel ordinateur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre as suas cópias de segurança num computador novo."
+          }
+        }
+      }
+    },
     "Optional" : {
       "comment" : "Heading of the permissions that add extra features.",
       "localizations" : {
@@ -46298,6 +46859,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Frase secreta"
+          }
+        }
+      }
+    },
+    "Passphrase for this file" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Passphrase für diese Datei"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Frase de contraseña de este archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phrase secrète de ce fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phrase secrète de ce fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Frase-passe deste ficheiro"
           }
         }
       }
@@ -47602,6 +48198,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Imprimir diagnósticos no console"
+          }
+        }
+      }
+    },
+    "Print QR code" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "QR-Code drucken"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimir código QR"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimer le code QR"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimer le code QR"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimir código QR"
           }
         }
       }
@@ -50168,6 +50799,41 @@
         }
       }
     },
+    "Recovery key QR code" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "QR-Code des Wiederherstellungsschlüssels"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Código QR de la clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Code QR de la clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Code QR de la clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Código QR da chave de recuperação"
+          }
+        }
+      }
+    },
     "Recovery method" : {
       "comment" : "Accessibility label of the switch between a recovery file and 24 words.",
       "localizations" : {
@@ -50335,41 +51001,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gerar resumo novamente"
-          }
-        }
-      }
-    },
-    "Regenerate the summary to add sources." : {
-      "comment" : "Line in the margin of an older finished meeting note whose lines have no sources yet.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Erstelle die Zusammenfassung neu, um Quellen hinzuzufügen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Vuelve a generar el resumen para añadir fuentes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Régénérez le résumé pour ajouter des sources."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Régénérez le résumé pour ajouter des sources."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Gere o resumo novamente para adicionar fontes."
           }
         }
       }
@@ -51826,6 +52457,41 @@
         }
       }
     },
+    "Restart now" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jetzt neu starten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reiniciar ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redémarrer maintenant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redémarrer maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reiniciar agora"
+          }
+        }
+      }
+    },
     "Restart to Update" : {
       "localizations" : {
         "de" : {
@@ -51901,6 +52567,111 @@
         }
       }
     },
+    "Restore is ready. Restart Whimbrel to switch." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Wiederherstellung ist bereit. Starten Sie Whimbrel neu, um zu wechseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauración está lista. Reinicia Whimbrel para cambiar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration est prête. Redémarrez Whimbrel pour basculer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration est prête. Redémarrez Whimbrel pour basculer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A restauração está pronta. Reinicie o Whimbrel para trocar."
+          }
+        }
+      }
+    },
+    "Restore my library" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meine Bibliothek wiederherstellen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar mi biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer ma bibliothèque"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer ma bibliothèque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar minha biblioteca"
+          }
+        }
+      }
+    },
+    "Restore stopped. Your library is unchanged. Try again." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Wiederherstellung wurde angehalten. Ihre Bibliothek ist unverändert. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauración se detuvo. Tu biblioteca no cambió. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration s’est arrêtée. Votre bibliothèque est inchangée. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration s’est arrêtée. Votre bibliothèque est inchangée. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A restauração parou. Sua biblioteca não mudou. Tente de novo."
+          }
+        }
+      }
+    },
     "Restoring a library backup" : {
       "localizations" : {
         "de" : {
@@ -51931,6 +52702,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Restaurar um backup da biblioteca"
+          }
+        }
+      }
+    },
+    "Restoring: %@ of %@ GB." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellung: %@ von %@ GB."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurando: %@ de %@ GB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restauration : %@ sur %@ Go."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restauration : %@ sur %@ Go."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurando: %@ de %@ GB."
           }
         }
       }
@@ -53350,6 +54156,76 @@
         }
       }
     },
+    "Save as file" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Als Datei sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar como archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer dans un fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer dans un fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar como ficheiro"
+          }
+        }
+      }
+    },
+    "Save file" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Datei sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer le fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer le fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar ficheiro"
+          }
+        }
+      }
+    },
     "Save receipt…" : {
       "comment" : "Client controls (X6, Task 10).",
       "localizations" : {
@@ -53559,6 +54435,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Salvar slides e telas compartilhadas"
+          }
+        }
+      }
+    },
+    "Save your recovery key" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsschlüssel sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guarda tu clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guarde a sua chave de recuperação"
           }
         }
       }
@@ -57397,6 +58308,41 @@
         }
       }
     },
+    "Show my words again" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meine Wörter erneut zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver mis palabras otra vez"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revoir mes mots"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revoir mes mots"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar as minhas palavras de novo"
+          }
+        }
+      }
+    },
     "Show older meetings" : {
       "comment" : "Button at the bottom of the Meetings list that loads the next page of older meetings.",
       "shouldTranslate" : false
@@ -59220,6 +60166,41 @@
         }
       }
     },
+    "Something went wrong before the restore started. Nothing was changed. Try again." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vor Beginn der Wiederherstellung ist etwas schiefgegangen. Nichts wurde geändert. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Algo salió mal antes de empezar la restauración. No se cambió nada. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un problème est survenu avant le début de la restauration. Rien n’a été modifié. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un problème est survenu avant le début de la restauration. Rien n’a été modifié. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Algo deu errado antes de a restauração começar. Nada foi alterado. Tente de novo."
+          }
+        }
+      }
+    },
     "Something went wrong. Try again." : {
       "localizations" : {
         "de" : {
@@ -60288,6 +61269,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Recomeçar…"
+          }
+        }
+      }
+    },
+    "Start with a new library" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mit einer neuen Bibliothek beginnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Empezar con una biblioteca nueva"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Commencer avec une nouvelle bibliothèque"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Commencer avec une nouvelle bibliothèque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Começar com uma biblioteca nova"
           }
         }
       }
@@ -63283,6 +64299,41 @@
         }
       }
     },
+    "That is not the right key." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das ist nicht der richtige Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esa no es la clave correcta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce n’est pas la bonne clé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce n’est pas la bonne clé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Essa não é a chave correta."
+          }
+        }
+      }
+    },
     "That passphrase does not open the recovery file. Check it and try again." : {
       "localizations" : {
         "de" : {
@@ -64938,6 +65989,41 @@
         }
       }
     },
+    "The key was accepted, but your backups won't open with it. Contact support." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Schlüssel wurde akzeptiert, aber Ihre Backups lassen sich damit nicht öffnen. Wenden Sie sich an den Support."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aceptó la clave, pero tus copias de seguridad no se abren con ella. Contacta con soporte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé a été acceptée, mais vos sauvegardes ne s’ouvrent pas avec elle. Contactez l’assistance."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé a été acceptée, mais vos sauvegardes ne s’ouvrent pas avec elle. Contactez l’assistance."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A chave foi aceita, mas seus backups não abrem com ela. Fale com o suporte."
+          }
+        }
+      }
+    },
     "The last 7 days" : {
       "comment" : "Custom routine sheet: reads the last 7 days.",
       "localizations" : {
@@ -65722,6 +66808,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Os e-mails originais continuam na sua caixa de correio. Exclua-os de lá se precisar."
+          }
+        }
+      }
+    },
+    "The passphrase protects the file only, not the words or the QR code." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Passphrase schützt nur die Datei, nicht die Wörter oder den QR-Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La frase de contraseña protege solo el archivo, no las palabras ni el código QR."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La phrase secrète protège uniquement le fichier, pas les mots ni le code QR."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La phrase secrète protège uniquement le fichier, pas les mots ni le code QR."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A frase-passe protege apenas o ficheiro, não as palavras nem o código QR."
           }
         }
       }
@@ -67039,6 +68160,41 @@
         }
       }
     },
+    "These words are not a valid recovery key. Check for a typo or a swapped word." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Wörter sind kein gültiger Wiederherstellungsschlüssel. Prüfen Sie auf Tippfehler oder vertauschte Wörter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estas palabras no forman una clave de recuperación válida. Busca un error de escritura o una palabra cambiada de lugar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne forment pas une clé de récupération valide. Cherchez une faute de frappe ou un mot interverti."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne forment pas une clé de récupération valide. Cherchez une faute de frappe ou un mot interverti."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estas palavras não formam uma chave de recuperação válida. Procure um erro de digitação ou uma palavra trocada."
+          }
+        }
+      }
+    },
     "These words are the key itself. Your passphrase does not protect them. Anyone who has these words or this QR code can read the memory database. Write them down or print them, and keep them somewhere safe and offline." : {
       "localizations" : {
         "de" : {
@@ -67456,6 +68612,41 @@
         }
       }
     },
+    "This account already has a recovery key. You'll be able to confirm it on this computer in a later update." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Konto hat bereits einen Wiederherstellungsschlüssel. In einem späteren Update können Sie ihn auf diesem Computer bestätigen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta cuenta ya tiene una clave de recuperación. Podrás confirmarla en este ordenador en una próxima actualización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce compte a déjà une clé de récupération. Vous pourrez la confirmer sur cet ordinateur dans une prochaine mise à jour."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce compte a déjà une clé de récupération. Vous pourrez la confirmer sur cet ordinateur dans une prochaine mise à jour."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta conta já tem uma chave de recuperação. Poderá confirmá-la neste computador numa próxima atualização."
+          }
+        }
+      }
+    },
     "This app is excluded from capture." : {
       "localizations" : {
         "de" : {
@@ -67486,6 +68677,76 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Este app está excluído da captura."
+          }
+        }
+      }
+    },
+    "This backup cannot be opened. Pick another backup." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Backup kann nicht geöffnet werden. Wählen Sie ein anderes Backup."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta copia de seguridad no se puede abrir. Elige otra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ouvrir cette sauvegarde. Choisissez-en une autre."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ouvrir cette sauvegarde. Choisissez-en une autre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não é possível abrir este backup. Escolha outro."
+          }
+        }
+      }
+    },
+    "This backup was made by a newer Whimbrel. Update Whimbrel first." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Backup wurde mit einem neueren Whimbrel erstellt. Aktualisieren Sie zuerst Whimbrel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta copia de seguridad la creó una versión más reciente de Whimbrel. Actualiza Whimbrel primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette sauvegarde a été créée par une version plus récente de Whimbrel. Mettez d’abord Whimbrel à jour."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette sauvegarde a été créée par une version plus récente de Whimbrel. Mettez d’abord Whimbrel à jour."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este backup foi feito por um Whimbrel mais novo. Atualize o Whimbrel primeiro."
           }
         }
       }
@@ -67761,6 +69022,76 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Este cliente perderá o acesso imediatamente. Isso não pode ser desfeito daqui. Ele precisaria de um token totalmente novo para se reconectar."
+          }
+        }
+      }
+    },
+    "This computer can't be added right now. Try again in a few minutes." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieser Computer kann gerade nicht hinzugefügt werden. Versuchen Sie es in einigen Minuten erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se puede añadir esta computadora ahora. Inténtalo de nuevo en unos minutos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ajouter cet ordinateur pour le moment. Réessayez dans quelques minutes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ajouter cet ordinateur pour le moment. Réessayez dans quelques minutes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não é possível adicionar este computador agora. Tente de novo em alguns minutos."
+          }
+        }
+      }
+    },
+    "This computer's library key" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bibliotheksschlüssel dieses Computers"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clave de la biblioteca de este ordenador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clé de bibliothèque de cet ordinateur"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clé de bibliothèque de cet ordinateur"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chave da biblioteca deste computador"
           }
         }
       }
@@ -68280,6 +69611,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Este arquivo é seu, para guardar ou excluir."
+          }
+        }
+      }
+    },
+    "This file won't open. Check the passphrase and try again." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Datei lässt sich nicht öffnen. Prüfen Sie die Passphrase und versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este archivo no se abre. Revisa la frase de contraseña e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce fichier ne s’ouvre pas. Vérifiez la phrase secrète et réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce fichier ne s’ouvre pas. Vérifiez la phrase secrète et réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este arquivo não abre. Confira a frase secreta e tente de novo."
           }
         }
       }
@@ -69238,6 +70604,41 @@
         }
       }
     },
+    "This signs out your other computers." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dadurch werden Ihre anderen Computer abgemeldet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esto cierra la sesión en tus otras computadoras."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos autres ordinateurs seront déconnectés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos autres ordinateurs seront déconnectés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Isso desconecta seus outros computadores."
+          }
+        }
+      }
+    },
     "This skin is too big to export (more than 64 MB or 200 files), so it couldn't be imported again." : {
       "localizations" : {
         "de" : {
@@ -69268,6 +70669,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este skin é grande demais para exportar (mais de 64 MB ou 200 arquivos), então não poderia ser importado novamente."
+          }
+        }
+      }
+    },
+    "This starts an empty library for your account. Your other computers and your old backups stop working with it. Old backups are deleted after 30 days." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Damit beginnt eine leere Bibliothek für Ihr Konto. Ihre anderen Computer und Ihre alten Backups funktionieren nicht mit ihr. Alte Backups werden nach 30 Tagen gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esto crea una biblioteca vacía para tu cuenta. Tus otras computadoras y tus copias de seguridad antiguas dejan de funcionar con ella. Las copias antiguas se eliminan después de 30 días."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une bibliothèque vide est créée pour votre compte. Vos autres ordinateurs et vos anciennes sauvegardes ne fonctionnent plus avec elle. Les anciennes sauvegardes sont supprimées après 30 jours."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une bibliothèque vide est créée pour votre compte. Vos autres ordinateurs et vos anciennes sauvegardes ne fonctionnent plus avec elle. Les anciennes sauvegardes sont supprimées après 30 jours."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Isso cria uma biblioteca vazia para a sua conta. Seus outros computadores e seus backups antigos deixam de funcionar com ela. Os backups antigos são excluídos após 30 dias."
           }
         }
       }
@@ -69675,6 +71111,41 @@
         }
       }
     },
+    "Those words do not match. Check your copy and try again." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Wörter stimmen nicht. Prüfen Sie Ihre Kopie und versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esas palabras no coinciden. Revisa tu copia e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne correspondent pas. Vérifiez votre copie et réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne correspondent pas. Vérifiez votre copie et réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Essas palavras não coincidem. Verifique a sua cópia e tente de novo."
+          }
+        }
+      }
+    },
     "Thread" : {
       "comment" : "Heading of the sidebar list of parts of the day: Today, Yesterday, Last week.",
       "localizations" : {
@@ -69988,6 +71459,47 @@
         }
       }
     },
+    "To make sure you saved it, type words %lld, %lld and %lld." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geben Sie zur Kontrolle die Wörter %1$lld, %2$lld und %3$lld ein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "To make sure you saved it, type words %1$lld, %2$lld and %3$lld."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para comprobar que la guardaste, escribe las palabras %1$lld, %2$lld y %3$lld."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pour vérifier que vous l'avez enregistrée, saisissez les mots %1$lld, %2$lld et %3$lld."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pour vérifier que vous l'avez enregistrée, saisissez les mots %1$lld, %2$lld et %3$lld."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para confirmar que a guardou, escreva as palavras %1$lld, %2$lld e %3$lld."
+          }
+        }
+      }
+    },
     "To use a different passphrase, start over." : {
       "localizations" : {
         "de" : {
@@ -70236,6 +71748,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Muitas tentativas de login. Tente novamente em alguns minutos."
+          }
+        }
+      }
+    },
+    "Too many tries. This account is locked until %@. Try again then." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zu viele Versuche. Dieses Konto ist bis %@ gesperrt. Versuchen Sie es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Demasiados intentos. Esta cuenta está bloqueada hasta %@. Inténtalo de nuevo entonces."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trop de tentatives. Ce compte est bloqué jusqu’à %@. Réessayez à ce moment-là."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trop de tentatives. Ce compte est bloqué jusqu’à %@. Réessayez à ce moment-là."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Muitas tentativas. Esta conta está bloqueada até %@. Tente de novo depois disso."
           }
         }
       }
@@ -72162,6 +73709,41 @@
         }
       }
     },
+    "Type your 24 words" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geben Sie Ihre 24 Wörter ein"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escribe tus 24 palabras"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Saisissez vos 24 mots"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tapez vos 24 mots"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Digite suas 24 palavras"
+          }
+        }
+      }
+    },
     "Type your passphrase once more. Whimbrel checks it against the recovery file it just made, so you know your passphrase opens the recovery file." : {
       "localizations" : {
         "de" : {
@@ -72465,6 +74047,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reexibir episódio"
+          }
+        }
+      }
+    },
+    "Unknown computer" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Unbekannter Computer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Computadora desconocida"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordinateur inconnu"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordinateur inconnu"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Computador desconhecido"
           }
         }
       }
@@ -73882,6 +75499,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usar meu perfil em resumos e respostas"
+          }
+        }
+      }
+    },
+    "Use my recovery key" : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meinen Wiederherstellungsschlüssel verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar mi clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser ma clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser ma clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar minha chave de recuperação"
           }
         }
       }
@@ -79145,6 +80797,76 @@
         }
       }
     },
+    "Word %lld" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wort %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palabra %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mot %lld"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mot %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palavra %lld"
+          }
+        }
+      }
+    },
+    "Word %lld is not a valid word." : {
+      "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wort %lld ist kein gültiges Wort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La palabra %lld no es válida."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le mot %lld n’est pas valide."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le mot %lld n’est pas valide."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A palavra %lld não é válida."
+          }
+        }
+      }
+    },
     "Word %lld of %lld, %@" : {
       "comment" : "Spoken form of one recovery word in the numbered list. Placeholders: its number, how many words, the word.",
       "localizations" : {
@@ -80079,6 +81801,41 @@
     "Your Whimbrel AI credit or monthly allowance is used up. Add credit in Settings, or choose another model in Settings → AI Providers." : {
       "comment" : "Ask and summary error for a Plus account whose credit or allowance is used up.",
       "shouldTranslate" : false
+    },
+    "Your account recovery key" : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsschlüssel Ihres Kontos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clave de recuperación de tu cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé de récupération de votre compte"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé de récupération de votre compte"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A chave de recuperação da sua conta"
+          }
+        }
+      }
     },
     "Your backups are kept until %@. You can restore or download them." : {
       "comment" : "Backups card (phase 3, PR c1).",
@@ -81452,6 +83209,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sua chave de recuperação abriu sua biblioteca, mas seu chaveiro já guarda tantas chaves antigas do Whimbrel quanto o Whimbrel mantém, então ela não foi salva. O Whimbrel vai pedi-la de novo na próxima vez que iniciar."
+          }
+        }
+      }
+    },
+    "Your recovery key was not saved. Try again." : {
+      "comment" : "Recovery screen (phase 3, PR c2).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr Wiederherstellungsschlüssel wurde nicht gesichert. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu clave de recuperación no se guardó. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre clé de récupération n'a pas été enregistrée. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre clé de récupération n'a pas été enregistrée. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A sua chave de recuperação não foi guardada. Tente de novo."
           }
         }
       }

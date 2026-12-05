@@ -7,9 +7,29 @@ struct SyncWaitingRedesignView: View {
     private let presentationContextProvider = WindowPresentationContextProvider()
     @State private var showingFreshStart = false
     @State private var startingFresh = false
+    @State private var restoring = false
+    @StateObject private var restore: LibraryRestoreModel
+
+    init(syncState: SyncState) {
+        self.syncState = syncState
+        let flag = RestoreSheetFlag()
+        _restoreFlag = StateObject(wrappedValue: flag)
+        _restore = StateObject(wrappedValue: LibraryRestoreModel.live(syncState: syncState, onClose: { flag.onClose() }))
+    }
+
+    @StateObject private var restoreFlag: RestoreSheetFlag
 
     var body: some View {
         WSyncWaitingView(model: content).redesignThemed()
+            // "Restore my library" is offered only when the account has a recovery key (the server's answer).
+            .safeAreaInset(edge: .bottom) {
+                if LibraryRestoreModel.entryEnabled && restore.canOffer && syncState.status == .waitingForApproval {
+                    Button(LibraryRestoreCopy.title) { restoring = true }.padding(.bottom, 12)
+                }
+            }
+            .task { if LibraryRestoreModel.entryEnabled { await restore.probe() } }
+            .onAppear { restoreFlag.onClose = { restoring = false } }
+            .sheet(isPresented: $restoring) { LibraryRestoreSheet(model: restore) }
     }
 
     private var content: WSyncWaitingModel {
@@ -50,4 +70,9 @@ struct SyncWaitingRedesignView: View {
         }
         return m
     }
+}
+
+/// Lets the model close the sheet that owns it.
+final class RestoreSheetFlag: ObservableObject {
+    var onClose: () -> Void = {}
 }

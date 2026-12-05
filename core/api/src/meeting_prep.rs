@@ -208,16 +208,17 @@ fn run_gated_prompts_cloud(
                 let reason = "no model was available to write the brief";
                 store.record_summarize_error("meeting_prep", reason, now_unix_ms);
                 // Only a record: a write that fails here must not stop prep for the other meetings.
-                let _ = record_failure_once(store, routine.id, &meeting, reason, now_unix_ms);
+                let _ = record_failure_once(store, routine.id, &meeting, reason, reason, now_unix_ms);
                 continue;
             };
             match llm::meeting_prep::parse_brief(&answer.text, &meeting.title, &meeting.attendees, &context) {
                 Ok(brief) => (brief, answer.provider, answer.model),
                 Err(e) => {
-                    let reason = e.to_string();
-                    store.record_summarize_error("meeting_prep", &reason, now_unix_ms);
+                    let detail = e.to_string();
+                    store.record_summarize_error("meeting_prep", &detail, now_unix_ms);
                     // Only a record: a write that fails here must not stop prep for the other meetings.
-                    let _ = record_failure_once(store, routine.id, &meeting, &reason, now_unix_ms);
+                    // The run's line shows a plain reason; the model's error stays in its JSON.
+                    let _ = record_failure_once(store, routine.id, &meeting, UNREADABLE_ANSWER, &detail, now_unix_ms);
                     continue;
                 }
             }
@@ -322,6 +323,11 @@ fn prep_prompts(
     PrepPrompts { full, without_google }
 }
 
+/// What a failed run says when the model answered but its brief could not be read (cut off, or not
+/// the JSON asked for). The technical error is kept in the run's `error` field, not shown. Shown in
+/// Automations as "Prep failed for <title>: <this>".
+pub(crate) const UNREADABLE_ANSWER: &str = "the model's answer could not be read. Whimbrel will try again.";
+
 /// How many of the routine's newest runs are searched for an earlier failure of the same meeting.
 const FAILURE_LOOKBACK_RUNS: usize = 200;
 
@@ -333,6 +339,7 @@ fn record_failure_once(
     routine_id: i64,
     meeting: &QualifyingMeeting,
     reason: &str,
+    detail: &str,
     now_unix_ms: i64,
 ) -> rusqlite::Result<()> {
     let already = store.recent_routine_runs(routine_id, FAILURE_LOOKBACK_RUNS)?.into_iter().any(|r| {
@@ -353,7 +360,7 @@ fn record_failure_once(
             "event_id": meeting.id,
             "title": meeting.title,
             "start_unix_ms": meeting.start_unix_ms,
-            "error": reason,
+            "error": detail,
         })
         .to_string(),
     })?;
@@ -720,7 +727,13 @@ mod tests {
         let other = [upcoming("evt-10", 100 * MIN, &["Ben Lawrick"])];
         run(&store, &other, 82 * MIN, 30.0, "", "", &mut garbled).unwrap();
         assert_eq!(failed(&store).len(), 2);
-        assert!(failed(&store)[0].output_summary.starts_with("Prep failed for evt-10 sync: "));
+        assert_eq!(
+            failed(&store)[0].output_summary,
+            format!("Prep failed for evt-10 sync: {UNREADABLE_ANSWER}"),
+            "no model error text in the line people read"
+        );
+        let json: serde_json::Value = serde_json::from_str(&failed(&store)[0].output_json).unwrap();
+        assert!(json["error"].as_str().unwrap().contains("no JSON object"), "the detail is kept for diagnosis");
 
         // It shows in the Routines list, and a later success still lands.
         assert!(store.recent_routine_runs_across_all(50).unwrap().iter().any(|r| r.status == memory::RunStatus::Failed));

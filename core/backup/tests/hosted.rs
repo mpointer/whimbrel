@@ -315,16 +315,18 @@ fn replacing_the_recovery_key_needs_a_proof_from_the_current_key() {
     let gk = sync::GroupKey::from_bytes([42u8; 32]);
     recovery_set_first(&c, &a, &gk, ACCOUNT_ID, 1).unwrap();
     // No proof: refused.
-    match recovery_set_first(&c, &b, &gk, ACCOUNT_ID, 2) {
+    match recovery_set_first(&c, &b, &gk, ACCOUNT_ID, 1) {
         Err(BackupError::Server(ServerError::RecoveryProofRequired)) => {}
         other => panic!("{:?}", other.err()),
     }
     // A proof by the wrong current key: refused. By the right one: accepted, and only the new key enrols.
-    match recovery_replace(&c, &b, &b, &gk, ACCOUNT_ID, "DEVICE-KEY==", 2) {
+    match recovery_replace(&c, &b, &b, &gk, ACCOUNT_ID, "DEVICE-KEY==", 1) {
         Err(BackupError::Server(ServerError::ChallengeInvalid)) => {}
         other => panic!("{:?}", other.err()),
     }
-    recovery_replace(&c, &a, &b, &gk, ACCOUNT_ID, "DEVICE-KEY==", 2).unwrap();
+    // `version` is the wrap format (the blob's first byte), not a counter: the Worker refuses anything else.
+    assert!(recovery_replace(&c, &a, &b, &gk, ACCOUNT_ID, "DEVICE-KEY==", 2).is_err());
+    recovery_replace(&c, &a, &b, &gk, ACCOUNT_ID, "DEVICE-KEY==", 1).unwrap();
     assert!(recover_enrol(&c, &a, "DEVICE-KEY==", None).is_err());
     assert_eq!(
         recover_enrol(&c, &b, "DEVICE-KEY==", None)

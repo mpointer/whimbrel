@@ -93,6 +93,66 @@ pub fn eliminate(
     }
 }
 
+/// Average cosine similarity at or above which two voices in one meeting are one person.
+pub const SAME_PERSON: f32 = 0.8;
+
+/// Groups voices of one person (average-linkage cosine >= `threshold`), e.g. the same person's
+/// voice in two parts of a meeting. Each group is its speaker ids, ascending; groups are ordered
+/// by their lowest id.
+pub fn group_same_voice(voices: &[(i32, Vec<f32>)], threshold: f32) -> Vec<Vec<i32>> {
+    let mut groups: Vec<Vec<usize>> = (0..voices.len()).map(|i| vec![i]).collect();
+    loop {
+        let mut best: Option<(f32, usize, usize)> = None;
+        for i in 0..groups.len() {
+            for j in i + 1..groups.len() {
+                let mut sum = 0.0;
+                for &a in &groups[i] {
+                    for &b in &groups[j] {
+                        sum += cosine(&voices[a].1, &voices[b].1);
+                    }
+                }
+                let avg = sum / (groups[i].len() * groups[j].len()) as f32;
+                if avg >= threshold && best.is_none_or(|(b, _, _)| avg > b) {
+                    best = Some((avg, i, j));
+                }
+            }
+        }
+        let Some((_, i, j)) = best else { break };
+        let moved = groups.remove(j);
+        groups[i].extend(moved);
+    }
+    let mut out: Vec<Vec<i32>> = groups
+        .into_iter()
+        .map(|g| {
+            let mut ids: Vec<i32> = g.into_iter().map(|i| voices[i].0).collect();
+            ids.sort_unstable();
+            ids
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// The mean of some voices, L2-normalized (a group's single voice).
+pub fn mean_voice(voices: &[&[f32]]) -> Vec<f32> {
+    let Some(first) = voices.first() else {
+        return Vec::new();
+    };
+    let dim = first.len();
+    let mut sum = vec![0.0f32; dim];
+    for v in voices.iter().filter(|v| v.len() == dim) {
+        let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if n > 0.0 {
+            sum.iter_mut().zip(v.iter()).for_each(|(s, x)| *s += x / n);
+        }
+    }
+    let n = sum.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if n > 0.0 {
+        sum.iter_mut().for_each(|x| *x /= n);
+    }
+    sum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +163,16 @@ mod tests {
             name: key.into(),
             print,
         }
+    }
+
+    #[test]
+    fn same_voice_groups_by_average_similarity() {
+        let v = [
+            (0, vec![1.0, 0.0]),
+            (7, vec![0.99, 0.1]),
+            (3, vec![0.0, 1.0]),
+        ];
+        assert_eq!(group_same_voice(&v, SAME_PERSON), vec![vec![0, 7], vec![3]]);
     }
 
     #[test]

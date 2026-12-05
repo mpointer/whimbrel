@@ -151,15 +151,12 @@ public struct WNoteModel: Sendable {
     public var title: String
     /// "Mon, Nov 16, 10:00 AM · 32 min".
     public var eyebrow: String
-    /// "Sam Okafor, Dana Whitfield, Jo (Northwind), you". Empty draws nothing.
-    public var attendees: String
+    /// ["Sam Okafor", "Dana Whitfield", "Jo (Northwind)", "you"]. Empty draws nothing. Drawn as one line of chips below the summary,
+    /// with "+N more" for the rest.
+    public var attendees: [String]
     /// The person's own notes, as stored. Empty draws nothing.
     public var yourNotes: String
     public var state: WNoteState
-    /// Whether the margin offers "Regenerate the summary to add sources" as a button: only when there is something to add them to
-    /// and the note can be regenerated. Without a transcript to regenerate from, the line is not drawn at all.
-    public var showsSourcesAction: Bool { showsSourcesHint && canRegenerate && !isEditing }
-
     /// Edit is offered whenever the meeting is finished, as it is on the page today. Another device's meeting is not
     /// treated differently.
     public var canEdit: Bool
@@ -197,7 +194,7 @@ public struct WNoteModel: Sendable {
     public var laneGroups: [WLaneGroup]?
 
     public init(
-        mode: WNoteMode = .note, backTitle: String? = nil, title: String, eyebrow: String = "", attendees: String = "", yourNotes: String = "",
+        mode: WNoteMode = .note, backTitle: String? = nil, title: String, eyebrow: String = "", attendees: [String] = [], yourNotes: String = "",
         state: WNoteState = .ready, canEdit: Bool = true, canRegenerate: Bool = true, isEditing: Bool = false, canSendRecap: Bool = true,
         canCopy: Bool = true, sentLine: String? = nil, summary: WNoteLine? = nil, decisions: [WNoteLine] = [], openQuestions: [WNoteLine] = [],
         actionItems: [WNoteActionItem] = [], marks: [WNoteMark] = [], provenance: [String] = [], feedback: WNoteFeedback? = nil, selectedSource: String? = nil,
@@ -244,14 +241,13 @@ public struct WNoteModel: Sendable {
         (summary?.isAI ?? false) || decisions.contains(where: \.isAI) || openQuestions.contains(where: \.isAI) || actionItems.contains(where: \.line.isAI)
     }
 
-    /// The margin is drawn when there is a Whimbrel line to explain.
-    public var showsMargin: Bool { hasAILines && !isEditing }
+    /// The margin is drawn when it has a source card to hold. An older note whose lines have no sources gets no margin and
+    /// the note takes the width (the 2026-12-04 scorecard: a lone "Regenerate the summary to add sources." read as leaked
+    /// text). Regenerate summary stays in the note's options menu.
+    public var showsMargin: Bool { hasAILines && !sources.isEmpty && !isEditing }
 
     /// The margin's first line says what the numbers mean, so it is drawn only when there is a number to explain.
     public var showsMarginIntro: Bool { !sources.isEmpty }
-
-    /// Old meetings: Whimbrel lines but none with a source, so the margin says how to get them.
-    public var showsSourcesHint: Bool { hasAILines && sources.isEmpty }
 
     /// Edit is offered whenever the meeting is finished: with a summary, with none yet, while one is being made, and
     /// after a failure. It is what the page offers today.

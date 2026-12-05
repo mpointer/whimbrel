@@ -36,6 +36,7 @@ pub mod day_blocks;
 pub mod calendar_presence;
 pub mod synced_calendar;
 pub mod copies;
+pub mod meeting_summary_search;
 pub mod history_prune;
 pub mod keywords;
 pub mod l10n;

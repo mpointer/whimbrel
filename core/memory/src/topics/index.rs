@@ -1,7 +1,8 @@
 //! `topic_index`: turns emails, calendar events, slide snapshots, meetings and episodes into
 //! `topic_source` rows with an embedding and entity mentions. Driven only by explicit entry
 //! points (never `run_jobs_batch`). Every kind advances an id high-water mark in `kv_meta`;
-//! edited meetings and episodes are queued in `topic_dirty` by triggers and re-indexed.
+//! edited meetings and episodes are queued in `topic_dirty` by triggers and re-indexed. Calendar
+//! rows the mark passes while they are 1 to 15 days ahead wait there too, until they start.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -451,7 +452,8 @@ pub fn run_topic_index_job(store: &Store, batch: usize) -> rusqlite::Result<bool
     chrome::rebuild_chrome_if_stale(&tx, now_ms())?;
     // A meeting marked removed after it was indexed (the mark can arrive from another
     // device once the meeting has started) stops counting: dropping the source takes its
-    // membership, mentions and series row with it. Marks never touch `topic_dirty`.
+    // membership, mentions and series row with it. No trigger queues a mark in `topic_dirty`,
+    // so every run looks for marked rows here.
     tx.execute(
         &format!(
             "DELETE FROM topic_source WHERE kind = 'calendar_event' AND ref_id IN \
@@ -507,6 +509,12 @@ pub(crate) fn calendar_series_key(source: &str, external_id: &str) -> String {
     format!("{source}:{}", if stamp { &id[..n - 16] } else { id })
 }
 
+/// How far ahead a calendar row may start and still be filed later: the computers store 14 days
+/// of calendar. Rows further out (a recurring meeting's years of occurrences) are never filed.
+const CALENDAR_WAIT_MS: i64 = 15 * DAY_MS;
+/// `topic_dirty` kind of the calendar rows the mark has passed that are filed once they start.
+const CALENDAR_WAITING: &str = "calendar_held";
+
 fn index_items(cx: &mut Ctx, kind: &str, batch: usize) -> rusqlite::Result<bool> {
     let hw = hw_get(cx.conn, kind);
     struct Row {
@@ -520,6 +528,32 @@ fn index_items(cx: &mut Ctx, kind: &str, batch: usize) -> rusqlite::Result<bool>
         source: Option<String>,
         ext: Option<String>,
     }
+    if kind == "calendar_event" {
+        // A waiting row that was removed or deleted stops waiting. If it comes back, the unmark
+        // trigger moves the mark back to it.
+        cx.conn.execute(
+            &format!(
+                "DELETE FROM topic_dirty WHERE kind = ?1 AND NOT EXISTS \
+                 (SELECT 1 FROM items WHERE items.id = topic_dirty.ref_id AND items.kind = 'calendar_event' \
+                  AND {CALENDAR_NOT_REMOVED})"
+            ),
+            [CALENDAR_WAITING],
+        )?;
+    }
+    // Only calendar rows wait. The read starts at the mark, or just before the first waiting row
+    // that has started, and stays a rowid range either way.
+    let waiting = if kind == "calendar_event" {
+        CALENDAR_WAITING
+    } else {
+        ""
+    };
+    let first_due: Option<i64> = cx.conn.query_row(
+        "SELECT MIN(i.id) FROM topic_dirty d JOIN items i ON i.id = d.ref_id \
+         WHERE d.kind = ?1 AND i.ts_unix_ms <= ?2",
+        params![waiting, cx.now],
+        |r| r.get(0),
+    )?;
+    let from = first_due.map_or(hw, |id| hw.min(id - 1));
     let rows: Vec<Row> = {
         let mut stmt = cx.conn.prepare(&format!(
             "SELECT i.id, i.ts_unix_ms, i.actors, i.title, i.body_text, \
@@ -533,24 +567,28 @@ fn index_items(cx: &mut Ctx, kind: &str, batch: usize) -> rusqlite::Result<bool>
                  WHERE t.source = 'gmail' AND t.external_thread_id = json_extract(i.refs, '$.gmail_thread_id') \
                    AND t.account_email = json_extract(i.refs, '$.account_email'))), \
                i.source, i.external_id \
-             FROM items i WHERE i.kind = ?1 AND i.id > ?2 \
+             FROM items i WHERE i.kind = ?1 AND i.id > ?6 AND (i.id > ?2 OR (i.ts_unix_ms <= ?4 AND i.id IN \
+                 (SELECT ref_id FROM topic_dirty WHERE kind = ?5))) \
                AND (i.kind != 'calendar_event' OR {}) ORDER BY i.id LIMIT ?3",
             calendar_not_removed("i")
         ))?;
         let rows = stmt
-            .query_map(params![kind, hw, batch as i64], |r| {
-                Ok(Row {
-                    id: r.get(0)?,
-                    ts: r.get(1)?,
-                    actors: r.get(2)?,
-                    title: r.get(3)?,
-                    body: r.get(4)?,
-                    bulk: r.get::<_, i64>(5)? != 0,
-                    unscored: r.get::<_, i64>(6)? != 0,
-                    source: r.get(7)?,
-                    ext: r.get(8)?,
-                })
-            })?
+            .query_map(
+                params![kind, hw, batch as i64, cx.now, waiting, from],
+                |r| {
+                    Ok(Row {
+                        id: r.get(0)?,
+                        ts: r.get(1)?,
+                        actors: r.get(2)?,
+                        title: r.get(3)?,
+                        body: r.get(4)?,
+                        bulk: r.get::<_, i64>(5)? != 0,
+                        unscored: r.get::<_, i64>(6)? != 0,
+                        source: r.get(7)?,
+                        ext: r.get(8)?,
+                    })
+                },
+            )?
             .collect::<rusqlite::Result<_>>()?;
         rows
     };
@@ -571,8 +609,19 @@ fn index_items(cx: &mut Ctx, kind: &str, batch: usize) -> rusqlite::Result<bool>
             ("calendar_event", Some(s), Some(e)) => Some(calendar_series_key(s, e)),
             _ => None,
         };
-        // Further than a day ahead: never indexed, and must not stall the mark.
+        // Further than a day ahead: not indexed now, and must not stall the mark.
         let mut skip_older = future;
+        if future && r.ts <= cx.now + CALENDAR_WAIT_MS {
+            cx.conn.execute(
+                "INSERT OR IGNORE INTO topic_dirty (kind, ref_id) VALUES (?1, ?2)",
+                params![CALENDAR_WAITING, r.id],
+            )?;
+        } else if kind == "calendar_event" {
+            cx.conn.execute(
+                "DELETE FROM topic_dirty WHERE kind = ?1 AND ref_id = ?2",
+                params![CALENDAR_WAITING, r.id],
+            )?;
+        }
         if let Some(key) = series.as_ref().filter(|_| !future) {
             let cur: Option<(i64, i64)> = cx
                 .conn
@@ -631,11 +680,14 @@ fn index_items(cx: &mut Ctx, kind: &str, batch: usize) -> rusqlite::Result<bool>
                 )?;
             }
         }
-        kv_set(
-            cx.conn,
-            &format!("topic_index_hw:{kind}"),
-            &r.id.to_string(),
-        )?;
+        // A row that waited sits below the mark, which never moves back for it.
+        if r.id > hw {
+            kv_set(
+                cx.conn,
+                &format!("topic_index_hw:{kind}"),
+                &r.id.to_string(),
+            )?;
+        }
     }
     Ok(full)
 }
@@ -1113,6 +1165,152 @@ mod tests {
             ),
             1
         );
+    }
+
+    /// Time passing, for one row: it now starts at `ts`.
+    fn starts_at(s: &Store, id: i64, ts: i64) {
+        s.conn
+            .execute(
+                "UPDATE items SET ts_unix_ms = ?1 WHERE id = ?2",
+                params![ts, id],
+            )
+            .unwrap();
+    }
+
+    fn calendar_sources(s: &Store) -> i64 {
+        n(
+            s,
+            "SELECT COUNT(*) FROM topic_source WHERE kind = 'calendar_event'",
+        )
+    }
+
+    /// Runs the job until it reports no more work, failing instead of looping for ever.
+    fn drain(s: &Store) {
+        for _ in 0..20 {
+            if !run_topic_index_job(s, 200).unwrap() {
+                return;
+            }
+        }
+        panic!("run_topic_index_job still reports work after 20 runs");
+    }
+
+    #[test]
+    fn a_meeting_first_stored_13_days_ahead_is_filed_once_it_has_started() {
+        let (_d, s) = store();
+        let id = occurrence(&s, "abc_20261105T150000Z#1", now_ms() + 13 * DAY_MS);
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 0);
+        // Within a day: still waiting, as such a row always has.
+        starts_at(&s, id, now_ms() + 3_600_000);
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 0);
+        starts_at(&s, id, 1000);
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 1);
+        assert_eq!(n(&s, "SELECT COUNT(*) FROM topic_series"), 1);
+        assert_eq!(
+            n(&s, "SELECT COUNT(*) FROM topic_dirty"),
+            0,
+            "nothing left waiting"
+        );
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 1);
+    }
+
+    #[test]
+    fn a_waiting_meeting_stalls_neither_later_rows_nor_other_kinds() {
+        let (_d, s) = store();
+        let far = occurrence(&s, "far_20261110T150000Z#1", now_ms() + 3 * DAY_MS);
+        let past = occurrence(&s, "past_20261101T150000Z#2", 1000);
+        email(&s, "e1", "a@x.com", "b@y.com", "Falcon", "{}");
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 1, "the later past meeting");
+        assert_eq!(
+            n(&s, "SELECT COUNT(*) FROM topic_source WHERE kind = 'email'"),
+            1
+        );
+        assert_eq!(
+            hw_get(&s.conn, "calendar_event"),
+            past,
+            "the mark is not held"
+        );
+        // A meeting inside the next day holds the queue; one that waited and has started does not
+        // wait behind it.
+        occurrence(&s, "soon_20261101T150000Z#3", now_ms() + 3_600_000);
+        starts_at(&s, far, 2000);
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 2);
+        assert_eq!(
+            hw_get(&s.conn, "calendar_event"),
+            past,
+            "the mark never moves back"
+        );
+    }
+
+    #[test]
+    fn more_than_a_batch_of_waiting_meetings_neither_loops_nor_hides_the_rows_after_them() {
+        let (_d, s) = store();
+        let ids: Vec<i64> = (0..450)
+            .map(|i| occurrence(&s, &format!("far{i}#{i}"), now_ms() + 3 * DAY_MS))
+            .collect();
+        occurrence(&s, "past#1", 1000);
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 1, "the row after them is reached");
+        assert!(
+            !run_topic_index_job(&s, 200).unwrap(),
+            "only waiting rows are left"
+        );
+        for id in ids {
+            starts_at(&s, id, 2000);
+        }
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 451);
+    }
+
+    #[test]
+    fn only_meetings_within_15_days_wait() {
+        let (_d, s) = store();
+        let near = occurrence(&s, "near#1", now_ms() + 14 * DAY_MS);
+        let beyond = occurrence(&s, "beyond#2", now_ms() + 16 * DAY_MS);
+        let years = occurrence(&s, "years#3", now_ms() + 700 * DAY_MS);
+        drain(&s);
+        assert_eq!(
+            hw_get(&s.conn, "calendar_event"),
+            years,
+            "nothing holds the mark"
+        );
+        for id in [near, beyond, years] {
+            starts_at(&s, id, 1000);
+        }
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 1);
+        assert_eq!(
+            n(
+                &s,
+                &format!("SELECT COUNT(*) FROM topic_source WHERE ref_id = {near}")
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn a_waiting_meeting_that_is_removed_is_dropped_and_returns_if_it_comes_back() {
+        let (_d, s) = store();
+        let id = occurrence(&s, "gone#1", now_ms() + 3 * DAY_MS);
+        drain(&s);
+        assert_eq!(n(&s, "SELECT COUNT(*) FROM topic_dirty"), 1);
+        mark_removed(&s, id);
+        drain(&s);
+        assert_eq!(n(&s, "SELECT COUNT(*) FROM topic_dirty"), 0);
+        starts_at(&s, id, 1000);
+        s.conn
+            .execute(
+                "UPDATE items SET flags = '{\"changed_at\":10}' WHERE id = ?1",
+                [id],
+            )
+            .unwrap();
+        drain(&s);
+        assert_eq!(calendar_sources(&s), 1);
     }
 
     #[test]

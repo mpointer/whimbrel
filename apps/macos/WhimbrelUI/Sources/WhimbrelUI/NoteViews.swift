@@ -414,9 +414,16 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
             }
             Text(model.title).wFont(.readingTitle).foregroundStyle(theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            if !model.attendees.isEmpty {
-                Text(model.attendees).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            }
+        }
+    }
+
+    /// The people in the meeting: one line of chips, then "+N more". It sits under the summary, so the summary is the first thing
+    /// on the page however many people were invited. Pages with no summary section to sit under (a summary still being made, a
+    /// failure, the editor) draw it after what they show instead.
+    @ViewBuilder
+    private var attendeesBlock: some View {
+        if !model.attendees.isEmpty {
+            WAttendeeChips(people: model.attendees.map { WPerson(name: $0) }, size: .small)
         }
     }
 
@@ -455,19 +462,23 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
         case .processing:
             progressRow
             if model.isEditing { editor }
+            attendeesBlock
         case .noSummary(let message):
             Text(message).wFont(.body).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             if model.isEditing { editor }
+            attendeesBlock
         case .failed(let message):
             VStack(alignment: .leading, spacing: theme.space(8)) {
                 Text(message).wFont(.body).foregroundStyle(theme.error).fixedSize(horizontal: false, vertical: true)
                 if model.canRegenerate { WButton(strings.note.regenerate, kind: .secondary, action: actions.regenerate).fixedSize() }
             }
             if model.isEditing { editor }
+            attendeesBlock
         case .ready:
             VStack(alignment: .leading, spacing: theme.space(20)) {
                 if model.isEditing {
                     editor
+                    attendeesBlock
                 } else {
                     sections(wide: wide)
                 }
@@ -480,6 +491,7 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
         if let summary = model.summary {
             section(strings.note.summary, ai: summary.isAI) { lineRow(summary, wide: wide) }
         }
+        attendeesBlock
         if !model.decisions.isEmpty {
             section(strings.note.decisions, ai: model.decisions.contains(where: \.isAI)) {
                 ForEach(model.decisions) { lineRow($0, wide: wide) }
@@ -578,15 +590,6 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
         VStack(alignment: .leading, spacing: theme.space(6)) {
             if model.showsMarginIntro {
                 Text(strings.note.marginIntro).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if model.showsSourcesAction {
-                // Only as a button that does it, and only where the note can be regenerated: never a bare instruction.
-                Button(action: actions.regenerate) {
-                    Text(strings.note.regenerateForSources).wFont(.secondary).fontWeight(.semibold).foregroundStyle(theme.accentPrimary)
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
         }
     }

@@ -187,6 +187,9 @@ public struct WLiveMeetingView<Warnings: View, Editor: View, Extras: View, Alert
                     if !model.detail.isEmpty {
                         Text(model.detail).wFont(.secondary).foregroundStyle(theme.textSecondary)
                     }
+                    if !model.attendees.isEmpty {
+                        WAttendeeChips(people: model.attendees.map { WPerson(name: $0) }, size: .small).padding(.top, theme.space(2))
+                    }
                 }
                 Spacer(minLength: theme.space(8))
                 if model.state != .readOnly {

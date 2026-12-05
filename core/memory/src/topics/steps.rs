@@ -656,9 +656,11 @@ impl Store {
                     body.unwrap_or_default()
                 );
                 let text = redact_secrets(&text);
+                // A newsletter's or alert's question asks nothing of me: no lines to label.
+                let candidates = if email_item_is_bulk(conn, ref_id)? { Vec::new() } else { step_candidates(&text, me) };
                 (
                     text.chars().take(CONTEXT_CHARS).collect(),
-                    step_candidates(&text, me),
+                    candidates,
                     actors.map(|a| redact_secrets(&a).into_owned()),
                 )
             }
@@ -1250,6 +1252,20 @@ impl Store {
     }
 }
 
+/// Whether email item `id` is bulk or automated mail (`crate::email_is_bulk`).
+pub(super) fn email_item_is_bulk(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
+    let row: Option<(Option<String>, Option<String>)> = conn
+        .query_row("SELECT json_extract(actors, '$[0]'), refs FROM items WHERE id = ?1 AND kind = 'email'", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()?;
+    let Some((from, refs)) = row else { return Ok(false) };
+    let refs: serde_json::Value = refs.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default();
+    let labels: Vec<String> = serde_json::from_value(refs["gmail_labels"].clone()).unwrap_or_default();
+    let unsubscribe = refs["list_unsubscribe"].as_bool().unwrap_or(false);
+    Ok(crate::email_is_bulk(&from.unwrap_or_default(), &labels, unsubscribe))
+}
+
 /// SQL true for a `topic_step st` row the judge may see: any step when `include_google`,
 /// else none lifted from Gmail or Google Calendar. An email step counts as Gmail unless
 /// its email is known to come from elsewhere (Limited Use: unknown is held).
@@ -1341,6 +1357,19 @@ mod tests {
             direction: Some("mine"),
             is_date: false,
         }
+    }
+
+    #[test]
+    fn bulk_mail_is_never_read_for_steps() {
+        let s = Store::open_in_memory().unwrap();
+        let (t, _) = seed(&s);
+        let list = mail(&s, "news", now() - DAY_MS, "No longer want to receive these emails?", Some((t, "seed")));
+        s.conn.execute("UPDATE items SET refs = '{\"list_unsubscribe\":true}' WHERE external_id = 'news'", []).unwrap();
+        let alert = mail(&s, "alert", now() - DAY_MS, "What should I do?", Some((t, "seed")));
+        s.conn.execute("UPDATE items SET actors = json_array('Alerts <no-reply@x.com>') WHERE external_id = 'alert'", []).unwrap();
+        let person = mail(&s, "real", now() - DAY_MS, "Can you send the SOW?", Some((t, "seed")));
+        let ids: Vec<i64> = s.next_step_sources(10).unwrap().iter().map(|x| x.source_id).collect();
+        assert_eq!(ids, vec![person], "not {list} or {alert}");
     }
 
     #[test]

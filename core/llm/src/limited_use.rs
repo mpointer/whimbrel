@@ -122,7 +122,7 @@ pub const WITHHELD_TITLE: &str = "(title withheld)";
 /// [`filter_context`] that also looks at the store: unless `allow_google`, a transcript or
 /// slide item from a meeting that may hold Google Calendar text (its title came from the
 /// event, see `memory::Store::meeting_may_hold_google_calendar_data`) keeps its text but
-/// not its title, which is [`WITHHELD_TITLE`]; a Focus Time routine run stays.
+/// not its title, which is [`WITHHELD_TITLE`] (a meeting's summary item is dropped); a Focus Time routine run stays.
 pub fn filter_context_in(store: &memory::Store, items: &[ContextItem], allow_google: bool) -> Vec<ContextItem> {
     if allow_google {
         return items.to_vec();
@@ -137,6 +137,9 @@ pub fn filter_context_in(store: &memory::Store, items: &[ContextItem], allow_goo
                 let routines = routines.get_or_insert_with(|| store.list_routines().unwrap_or_default());
                 routines.iter().any(|x| x.id == r.routine_id && x.template == memory::RoutineTemplate::FocusTime)
             }
+            // A meeting's summary was written with its title and invitees in view, so it goes
+            // with them (a spoken line keeps its text and loses only the title).
+            ContextItem::Transcript(t) if crate::is_meeting_summary(t) => !store.meeting_may_hold_google_calendar_data(t.meeting_id),
             _ => !item.is_google_user_data(),
         })
         .cloned()

@@ -93,6 +93,109 @@ pub(crate) fn voice_spans(
     out
 }
 
+/// Average cosine similarity (between clusters' member voices) at or above which two
+/// clusters count as one speaker. Measured on real WeSpeaker embeddings from Mike's
+/// library: near-duplicate clusters of one voice sit at 0.85+ to their nearest neighbour,
+/// and 0.8 takes a 242-invitee all-hands from 107 clusters to 23. 0.7 would collapse a real
+/// 7-person call to 2 speakers, so the merge only runs when the hint was capped or absent
+/// (see [`merge_when_hint_unreliable`]).
+pub const MERGE_SIMILARITY: f32 = 0.8;
+
+/// The most speakers a calendar invitee count may ask the clusterer for. A 240-person
+/// webinar does not have 240 speakers; forcing that many splits a handful of voices into
+/// over a hundred fragments.
+pub const MAX_HINTED_SPEAKERS: i32 = 12;
+
+/// The cluster count to force for an invitee-count hint, or `None` to auto-cluster.
+pub fn hinted_clusters(expected: Option<i32>) -> Option<i32> {
+    expected
+        .filter(|&n| n > 0)
+        .map(|n| n.min(MAX_HINTED_SPEAKERS))
+}
+
+/// Merges speakers whose voices are the same person (average-linkage cosine >= `threshold`),
+/// relabelling `segments` to the lowest speaker id of each group and replacing the group's
+/// voices with one speech-weighted embedding.
+/// Merges near-duplicate voices only when the invitee hint cannot be believed: absent, or
+/// over [`MAX_HINTED_SPEAKERS`] (so it was capped). A hint in range keeps the clusterer's
+/// answer, which is already near the real count.
+pub fn merge_when_hint_unreliable(
+    segments: &mut [SpeakerSegment],
+    voices: &mut Vec<SpeakerVoice>,
+    expected: Option<i32>,
+) {
+    if expected.is_none_or(|n| n <= 0 || n > MAX_HINTED_SPEAKERS) {
+        merge_similar_voices(segments, voices, MERGE_SIMILARITY);
+    }
+}
+
+pub fn merge_similar_voices(
+    segments: &mut [SpeakerSegment],
+    voices: &mut Vec<SpeakerVoice>,
+    threshold: f32,
+) {
+    let cos = |a: &[f32], b: &[f32]| -> f32 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
+    let mut groups: Vec<Vec<usize>> = (0..voices.len()).map(|i| vec![i]).collect();
+    loop {
+        let mut best: Option<(f32, usize, usize)> = None;
+        for i in 0..groups.len() {
+            for j in i + 1..groups.len() {
+                let mut sum = 0.0;
+                for &a in &groups[i] {
+                    for &b in &groups[j] {
+                        sum += cos(&voices[a].embedding, &voices[b].embedding);
+                    }
+                }
+                let avg = sum / (groups[i].len() * groups[j].len()) as f32;
+                if avg >= threshold && best.is_none_or(|(b, _, _)| avg > b) {
+                    best = Some((avg, i, j));
+                }
+            }
+        }
+        let Some((_, i, j)) = best else { break };
+        let moved = groups.remove(j);
+        groups[i].extend(moved);
+    }
+    if groups.len() == voices.len() {
+        return;
+    }
+    let mut merged: Vec<SpeakerVoice> = Vec::new();
+    for group in &groups {
+        let id = group
+            .iter()
+            .map(|&i| voices[i].speaker_id)
+            .min()
+            .unwrap_or_default();
+        let dim = voices[group[0]].embedding.len();
+        let mut sum = vec![0.0f32; dim];
+        let mut speech_cs = 0;
+        for &i in group {
+            let w = voices[i].speech_cs.max(1) as f32;
+            speech_cs += voices[i].speech_cs;
+            for (s, x) in sum.iter_mut().zip(&voices[i].embedding) {
+                *s += x * w;
+            }
+        }
+        let norm = sum.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if norm > 0.0 {
+            sum.iter_mut().for_each(|x| *x /= norm);
+        }
+        for &i in group {
+            let from = voices[i].speaker_id;
+            for seg in segments.iter_mut().filter(|s| s.speaker_id == from) {
+                seg.speaker_id = id;
+            }
+        }
+        merged.push(SpeakerVoice {
+            speaker_id: id,
+            embedding: sum,
+            speech_cs,
+        });
+    }
+    merged.sort_by_key(|v| v.speaker_id);
+    *voices = merged;
+}
+
 /// Threshold used when no exact speaker count is known (`expected_speaker_count` is
 /// `None`) — matches sherpa-onnx's own official example for exactly this "speaker
 /// count unknown" scenario (`--clustering.cluster-threshold=0.90` in the upstream
@@ -170,7 +273,13 @@ pub fn diarize_with_voices(
             audio.sample_rate
         )));
     }
-    diarize_samples_core(&sd, &audio.samples, expected_rate, &embedding_config)
+    diarize_samples_core(
+        &sd,
+        &audio.samples,
+        expected_rate,
+        &embedding_config,
+        expected_speaker_count,
+    )
 }
 
 fn build_pipeline(
@@ -185,8 +294,8 @@ fn build_pipeline(
         DiarizeError::Model("embedding model path is not valid UTF-8".to_string())
     })?;
 
-    let clustering = match expected_speaker_count {
-        Some(n) if n > 0 => FastClusteringConfig {
+    let clustering = match hinted_clusters(expected_speaker_count) {
+        Some(n) => FastClusteringConfig {
             num_clusters: n,
             threshold: DEFAULT_CLUSTERING_THRESHOLD,
         },
@@ -243,7 +352,13 @@ pub fn diarize_samples_with_voices(
             "expected {expected_rate}Hz audio for this diarization model, got {sample_rate}Hz — resample before calling diarize"
         )));
     }
-    diarize_samples_core(&sd, samples, expected_rate, &embedding_config)
+    diarize_samples_core(
+        &sd,
+        samples,
+        expected_rate,
+        &embedding_config,
+        expected_speaker_count,
+    )
 }
 
 fn diarize_samples_core(
@@ -251,12 +366,13 @@ fn diarize_samples_core(
     float_samples: &[f32],
     expected_rate: i32,
     embedding_config: &SpeakerEmbeddingExtractorConfig,
+    expected_speaker_count: Option<i32>,
 ) -> Result<Diarization, DiarizeError> {
     let result = sd
         .process(float_samples)
         .ok_or_else(|| DiarizeError::Audio("diarization processing failed".to_string()))?;
 
-    let segments: Vec<SpeakerSegment> = result
+    let mut segments: Vec<SpeakerSegment> = result
         .sort_by_start_time()
         .into_iter()
         .map(|s| SpeakerSegment {
@@ -266,7 +382,8 @@ fn diarize_samples_core(
         })
         .collect();
 
-    let voices = speaker_voices(&segments, float_samples, expected_rate, embedding_config);
+    let mut voices = speaker_voices(&segments, float_samples, expected_rate, embedding_config);
+    merge_when_hint_unreliable(&mut segments, &mut voices, expected_speaker_count);
     Ok(Diarization { segments, voices })
 }
 
@@ -384,6 +501,109 @@ pub fn label_speakers(
 
 #[cfg(test)]
 mod tests {
+
+    /// Five clusters at about 0.85 to each other: a believable 7-invitee hint keeps them.
+    fn five_close_voices() -> (Vec<SpeakerSegment>, Vec<SpeakerVoice>) {
+        let v = (0..5)
+            .map(|i| {
+                let mut e = [0.0f32; 6];
+                e[0] = 0.85f32.sqrt();
+                e[1 + i] = 0.15f32.sqrt();
+                voice6(i as i32, e, 100)
+            })
+            .collect();
+        ((0..5).map(|i| seg(i, i as i64 * 100)).collect(), v)
+    }
+
+    fn voice6(id: i32, e: [f32; 6], speech_cs: i64) -> SpeakerVoice {
+        SpeakerVoice {
+            speaker_id: id,
+            embedding: e.to_vec(),
+            speech_cs,
+        }
+    }
+
+    #[test]
+    fn a_believable_small_hint_is_not_merged() {
+        let (mut segs, mut voices) = five_close_voices();
+        merge_when_hint_unreliable(&mut segs, &mut voices, Some(7));
+        assert_eq!(voices.len(), 5);
+    }
+
+    #[test]
+    fn a_capped_or_missing_hint_is_merged() {
+        for hint in [Some(241), Some(MAX_HINTED_SPEAKERS + 1), None, Some(0)] {
+            let (mut segs, mut voices) = five_close_voices();
+            merge_when_hint_unreliable(&mut segs, &mut voices, hint);
+            assert_eq!(voices.len(), 1, "hint {hint:?}");
+        }
+        let (mut segs, mut voices) = five_close_voices();
+        merge_when_hint_unreliable(&mut segs, &mut voices, Some(MAX_HINTED_SPEAKERS));
+        assert_eq!(voices.len(), 5, "a hint exactly at the cap was not capped");
+    }
+
+    fn voice(id: i32, e: [f32; 3], speech_cs: i64) -> SpeakerVoice {
+        let n = e.iter().map(|x| x * x).sum::<f32>().sqrt();
+        SpeakerVoice {
+            speaker_id: id,
+            embedding: e.iter().map(|x| x / n).collect(),
+            speech_cs,
+        }
+    }
+
+    fn seg(id: i32, at: i64) -> SpeakerSegment {
+        SpeakerSegment {
+            start_cs: at,
+            end_cs: at + 100,
+            speaker_id: id,
+        }
+    }
+
+    #[test]
+    fn merge_collapses_fragments_of_one_voice_and_keeps_distinct_voices() {
+        // 0, 3 and 5 are one voice split three ways; 1 and 4 are another; 2 is alone.
+        let mut voices = vec![
+            voice(0, [1.0, 0.05, 0.0], 500),
+            voice(1, [0.0, 1.0, 0.05], 300),
+            voice(2, [0.0, 0.0, 1.0], 200),
+            voice(3, [0.98, 0.0, 0.1], 100),
+            voice(4, [0.05, 0.97, 0.0], 100),
+            voice(5, [0.97, 0.1, 0.0], 50),
+        ];
+        let mut segs: Vec<_> = (0..6).map(|i| seg(i, i as i64 * 100)).collect();
+        merge_similar_voices(&mut segs, &mut voices, MERGE_SIMILARITY);
+        let ids: Vec<i32> = voices.iter().map(|v| v.speaker_id).collect();
+        assert_eq!(ids, vec![0, 1, 2]);
+        assert_eq!(voices[0].speech_cs, 650);
+        assert_eq!(voices[1].speech_cs, 400);
+        let labels: Vec<i32> = segs.iter().map(|s| s.speaker_id).collect();
+        assert_eq!(labels, vec![0, 1, 2, 0, 1, 0]);
+        let norm = voices[0]
+            .embedding
+            .iter()
+            .map(|x| x * x)
+            .sum::<f32>()
+            .sqrt();
+        assert!((norm - 1.0).abs() < 1e-4, "merged embedding is unit length");
+    }
+
+    #[test]
+    fn merge_leaves_distinct_speakers_alone() {
+        let mut voices = vec![voice(0, [1.0, 0.0, 0.0], 10), voice(1, [0.0, 1.0, 0.0], 10)];
+        let mut segs = vec![seg(0, 0), seg(1, 100)];
+        merge_similar_voices(&mut segs, &mut voices, MERGE_SIMILARITY);
+        assert_eq!(voices.len(), 2);
+        assert_eq!(segs[1].speaker_id, 1);
+    }
+
+    #[test]
+    fn hinted_speaker_count_is_capped() {
+        assert_eq!(hinted_clusters(Some(241)), Some(MAX_HINTED_SPEAKERS));
+        assert_eq!(hinted_clusters(Some(5)), Some(5));
+        assert_eq!(hinted_clusters(Some(0)), None);
+        assert_eq!(hinted_clusters(None), None);
+    }
+
     use super::*;
     use transcribe::TranscriptSegment;
 

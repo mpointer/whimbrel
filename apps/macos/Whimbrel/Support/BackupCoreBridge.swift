@@ -19,6 +19,8 @@ struct BackupCredentials: CustomStringConvertible, CustomDebugStringConvertible 
 struct BackupFailure: Error, Equatable {
     let code: String
     let message: String
+    /// Only for `recovery_paused`: how long the server said to wait.
+    var retryAfterSeconds: Int?
 
     static let cancelled = BackupFailure(code: "cancelled", message: "cancelled")
 }
@@ -136,6 +138,8 @@ enum BackupHealth: String, Equatable {
 /// A flag the running backup polls at each piece. Set it from any thread; the run stops with `cancelled`.
 final class BackupCancel: @unchecked Sendable {
     fileprivate let flag: UnsafeMutableRawPointer
+    /// The pointer core polls.
+    var flagPointer: UnsafeMutableRawPointer { flag }
     private let lock = NSLock()
     private var cancelled = false
 

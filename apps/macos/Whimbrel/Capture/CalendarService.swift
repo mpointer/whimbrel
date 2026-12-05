@@ -142,6 +142,9 @@ final class CalendarService: ObservableObject {
     /// Today's "Upcoming" section: the 7 days after today, all-day events left out. Kept apart
     /// from `upcomingMeetings` so the meeting trigger and today's schedule don't see it.
     @Published private(set) var upcomingWeek: [QualifyingMeeting] = []
+    /// What calendar sync sends to the phones: from now to `AppState.calendarSyncHorizon`, qualified like
+    /// `upcomingWeek`. No screen or trigger on this Mac reads it.
+    @Published private(set) var syncEvents: [QualifyingMeeting] = []
     /// Every event on EventKit calendars from a little before now to the end of the week window, for the
     /// schedule questions Ask answers: solo appointments, events with nobody else on them and all-day events
     /// are in (all-day marked); only events the user declined are out. Not the meeting trigger's list.
@@ -260,6 +263,7 @@ final class CalendarService: ObservableObject {
             assignIfChanged(\.lastFetchSucceeded, false)
             assignIfChanged(\.upcomingMeetings, [])
             assignIfChanged(\.upcomingWeek, [])
+            assignIfChanged(\.syncEvents, [])
             assignIfChanged(\.scheduleEvents, [])
             assignIfChanged(\.availableCalendars, [])
             return
@@ -282,6 +286,11 @@ final class CalendarService: ObservableObject {
         let week = Self.weekWindow(now: now)
         let weekEvents = store.events(matching: store.predicateForEvents(withStart: week.lowerBound, end: week.upperBound, calendars: nil))
         assignIfChanged(\.upcomingWeek, weekEvents.filter { !$0.isAllDay && week.contains($0.startDate) }
+            .compactMap { Self.qualify($0, alwaysQualifyCalendarIDs: alwaysQualifyIDs, logDrops: false) }
+            .sorted { $0.startDate < $1.startDate })
+        let syncRange = now..<now.addingTimeInterval(AppState.calendarSyncHorizon)
+        let syncRead = store.events(matching: store.predicateForEvents(withStart: syncRange.lowerBound, end: syncRange.upperBound, calendars: nil))
+        assignIfChanged(\.syncEvents, syncRead.filter { !$0.isAllDay && syncRange.contains($0.startDate) }
             .compactMap { Self.qualify($0, alwaysQualifyCalendarIDs: alwaysQualifyIDs, logDrops: false) }
             .sorted { $0.startDate < $1.startDate })
         assignIfChanged(\.scheduleEvents, Self.scheduleEvents(events + weekEvents))
@@ -314,7 +323,7 @@ final class CalendarService: ObservableObject {
     /// FR-MTG-1: "events containing a conferencing link or ≥1 other attendee" — or,
     /// per #64 above, any non-all-day event on a calendar the user opted into
     /// `alwaysQualifyCalendarIDs`.
-    /// `logDrops: false` for the Upcoming pass, so the #64 diagnostic isn't repeated for a week of events every minute.
+    /// `logDrops: false` for the Upcoming and sync passes, so the #64 diagnostic isn't repeated for days of events on every read.
     private static func qualify(_ event: EKEvent, alwaysQualifyCalendarIDs: Set<String>, logDrops: Bool = true) -> QualifyingMeeting? {
         guard let identifier = event.eventIdentifier, let startDate = event.startDate, let endDate = event.endDate else {
             return nil

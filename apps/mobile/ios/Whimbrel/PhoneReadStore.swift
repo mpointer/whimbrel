@@ -11,6 +11,11 @@ protocol PhoneReadStore: AnyObject {
     func routineRuns(limit: Int) -> [PhoneRoutineRun]
     func prep(eventId: String) -> PhoneMeetingPrep?
     func upcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent]
+    /// `upcomingEvents`, but nil when the read failed, so a look ahead never takes a failure for a free day.
+    func readUpcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent]?
+    /// "Last time": the newest recording on this phone before `beforeMs` with this title and, when
+    /// both name people, a shared attendee. Searches every synced meeting.
+    func lastRecording(title: String, beforeMs: Int64, attendees: [String]) -> PhoneLastRecording?
     /// Topic pages the computer built, in the store's order; deleted ones are left out.
     func topicSnapshots() -> [PhoneTopicSnapshot]
     /// One topic page; nil when it is absent or deleted.
@@ -52,7 +57,17 @@ extension CoreMemoryStore: PhoneReadStore {
     }
 
     func upcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent] {
-        decode(whimbrel_memory_upcoming_calendar_events(handle, fromUnixMs, untilUnixMs, UInt64(limit))) ?? []
+        readUpcomingEvents(fromUnixMs: fromUnixMs, untilUnixMs: untilUnixMs, limit: limit) ?? []
+    }
+
+    func readUpcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent]? {
+        decode(whimbrel_memory_upcoming_calendar_events(handle, fromUnixMs, untilUnixMs, UInt64(limit)))
+    }
+
+    func lastRecording(title: String, beforeMs: Int64, attendees: [String]) -> PhoneLastRecording? {
+        guard let data = try? JSONEncoder().encode(attendees) else { return nil }
+        let json = String(decoding: data, as: UTF8.self)
+        return decode(title.withCString { t in json.withCString { whimbrel_meeting_last_like(handle, t, beforeMs, $0) } })
     }
 
     func topicSnapshots() -> [PhoneTopicSnapshot] {

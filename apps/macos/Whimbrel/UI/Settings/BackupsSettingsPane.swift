@@ -11,6 +11,8 @@ struct BackupsCardActions {
     var openURL: (URL) -> Void
     var copy: (String) -> Void
     var appVersion: String
+    /// Opens the Recovery screen (task c2).
+    var saveRecoveryKey: () -> Void = {}
 
     static let plusURL = URL(string: "https://whimbrelapp.com/pricing")!
 
@@ -39,8 +41,10 @@ struct BackupsCardActions {
             checkForUpdates()
         case .seePlus:
             openURL(Self.plusURL)
+        case .saveRecoveryKey:
+            saveRecoveryKey()
         // The screens behind these arrive in the next pull requests; the card does not offer them yet.
-        case .saveRecoveryKey, .backUpToFile, .confirmKey, .restore, .testRestore, .download:
+        case .backUpToFile, .confirmKey, .restore, .testRestore, .download:
             break
         }
     }

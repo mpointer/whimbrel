@@ -15,10 +15,10 @@ import kotlinx.serialization.json.put
 /**
  * The calendar a phone's Ask carries, so the core answers "what meetings do I have tomorrow?" from it (the
  * `calendar` object of the routing JSON, core/api routing `parse_calendar`). The phone has no calendar of its own:
- * it holds the meetings its computers synced (about 48 hours ahead), so the list covers today and tomorrow, is
- * meetings only (an appointment with nobody else on it may be missing), and says no calendar is connected until a
- * computer has synced one. Mirrors the iPhone's `PhoneAskCalendar`. Read on the store thread when the question is
- * prepared.
+ * it holds the meetings its computers synced (up to 14 days ahead). Ask takes only part of that: the list covers
+ * today and tomorrow, is meetings only (an appointment with nobody else on it may be missing), and says no calendar
+ * is connected until a computer has synced one. Mirrors the iPhone's `PhoneAskCalendar`. Read on the store thread
+ * when the question is prepared.
  */
 object PhoneAskCalendar {
     /** A synced meeting has no end: it runs this long (core's `SYNCED_MEETING_DEFAULT_LEN_MS`). */

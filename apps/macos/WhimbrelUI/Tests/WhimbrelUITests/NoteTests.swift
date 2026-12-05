@@ -208,10 +208,10 @@ private func seg(_ id: String, _ start: Int64, _ key: String, end: Int64? = nil,
         #expect(model.source(id: src.id)?.segmentId == "s")
     }
 
-    @Test func aNoteWithNoSourcesShowsOnlyTheRegenerateLine() {
+    @Test func aNoteWithNoSourcesHasNoMarginAndNoRegenerateLine() {
         let model = WNoteModel(title: "t", decisions: [WNoteLine(id: "d", text: "x")])
-        #expect(model.showsMargin)
-        #expect(model.showsSourcesHint)
+        #expect(model.hasAILines)
+        #expect(!model.showsMargin)
         #expect(!model.showsMarginIntro)
     }
 
@@ -219,14 +219,13 @@ private func seg(_ id: String, _ start: Int64, _ key: String, end: Int64? = nil,
         let src = WNoteSource(number: 1, segmentId: "s", speaker: "Jo", time: "1:00", quote: "q", lineText: "x")
         let model = WNoteModel(title: "t", decisions: [WNoteLine(id: "d", text: "x", source: src)])
         #expect(model.showsMarginIntro)
-        #expect(!model.showsSourcesHint)
+        #expect(model.showsMargin)
     }
 
     @Test func aNoteWithNoAILinesHasNoMarginAtAll() {
         let model = WNoteModel(title: "t", decisions: [WNoteLine(id: "d", text: "mine", isAI: false)])
         #expect(!model.showsMargin)
         #expect(!model.showsMarginIntro)
-        #expect(!model.showsSourcesHint)
     }
 
     @Test func editIsOfferedWheneverTheMeetingIsFinishedWhatEverTheState() {

@@ -1,8 +1,9 @@
 import XCTest
 @testable import Whimbrel
 
-/// The phones get the next 48 hours of calendar events, while the Mac's own surfaces
-/// (Today, the menu bar, the meeting trigger) keep their today-only window.
+/// The phones get the next 14 days of calendar events, while the Mac's own surfaces
+/// (Today, the menu bar, the meeting trigger) keep their today-only window, and other
+/// devices' events are still read only 48 hours ahead.
 final class CalendarSyncHorizonTests: XCTestCase {
     private func meeting(id: String, title: String, start: Date, source: MeetingSource, response: SelfResponse? = nil, allDay: Bool = false) -> QualifyingMeeting {
         QualifyingMeeting(
@@ -15,17 +16,48 @@ final class CalendarSyncHorizonTests: XCTestCase {
         Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: Date(timeIntervalSince1970: 1_761_000_000))!
     }
 
-    func testIncludesTomorrowWithin48h() {
+    private let day: TimeInterval = 24 * 3600
+
+    func testSyncHorizonIsFourteenDays() {
+        XCTAssertEqual(AppState.calendarSyncHorizon, 1_209_600)
+    }
+
+    func testSendsDayThirteenAndNotDayFifteen() {
+        let near = meeting(id: "wk-13", title: "Board", start: now.addingTimeInterval(13 * day), source: .calendar)
+        let far = meeting(id: "wk-15", title: "Offsite", start: now.addingTimeInterval(15 * day), source: .calendar)
+        let nearOAuth = meeting(id: "o-13", title: "Partner Connect", start: now.addingTimeInterval(13 * day + 3600), source: .googleCalendar)
+        let farOAuth = meeting(id: "o-15", title: "Summit", start: now.addingTimeInterval(15 * day + 3600), source: .googleCalendar)
+        let result = AppState.syncMeetings(eventKit: [], week: [near, far], oauth: [nearOAuth, farOAuth], now: now)
+        XCTAssertEqual(Set(result.map(\.id)), ["wk-13", "o-13"])
+    }
+
+    /// A removal or a move is noticed from this list, so it reaches as far as what is sent.
+    func testPresenceCoversTheWholeSyncHorizon() {
+        let near = meeting(id: "ek-d10", title: "Review", start: now.addingTimeInterval(10 * day), source: .calendar)
+        let far = meeting(id: "ek-d15", title: "Offsite", start: now.addingTimeInterval(15 * day), source: .calendar)
+        let present = AppState.eventKitPresence(eventKit: [], week: [near, far], now: now, fetchSucceeded: true)
+        XCTAssertEqual(present?.map(\.startUnixMs), [Int64(near.startDate.timeIntervalSince1970 * 1000)])
+    }
+
+    /// What is sent reaches 14 days; what is read from other devices stays at 48 hours.
+    func testSyncedReadStopsAtFortyEightHours() {
+        XCTAssertEqual(AppState.syncedReadHorizon, 172_800)
+        let until = AppState.syncedReadUntil(now: now)
+        XCTAssertEqual(until, min(CalendarService.weekWindow(now: now).upperBound, now.addingTimeInterval(48 * 3600)))
+        XCTAssertEqual(until, now.addingTimeInterval(48 * 3600))
+    }
+
+    func testIncludesTomorrow() {
         let today = meeting(id: "ek-1", title: "Standup", start: now.addingTimeInterval(2 * 3600), source: .calendar)
         let tomorrow = meeting(id: "wk-1", title: "Planning", start: now.addingTimeInterval(25 * 3600), source: .calendar)
         let result = AppState.syncMeetings(eventKit: [today], week: [tomorrow], oauth: [], now: now)
         XCTAssertEqual(Set(result.map(\.id)), ["ek-1", "wk-1"])
     }
 
-    func testExcludesBeyond48h() {
-        let past = meeting(id: "wk-2", title: "Offsite", start: now.addingTimeInterval(49 * 3600), source: .calendar)
-        let pastOAuth = meeting(id: "o-2", title: "Partner Connect", start: now.addingTimeInterval(49 * 3600), source: .googleCalendar)
-        let inside = meeting(id: "wk-3", title: "Review", start: now.addingTimeInterval(47 * 3600), source: .calendar)
+    func testExcludesBeyondTheSyncHorizon() {
+        let past = meeting(id: "wk-2", title: "Offsite", start: now.addingTimeInterval(14 * day + 3600), source: .calendar)
+        let pastOAuth = meeting(id: "o-2", title: "Partner Connect", start: now.addingTimeInterval(14 * day + 3600), source: .googleCalendar)
+        let inside = meeting(id: "wk-3", title: "Review", start: now.addingTimeInterval(14 * day - 3600), source: .calendar)
         let result = AppState.syncMeetings(eventKit: [], week: [past, inside], oauth: [pastOAuth], now: now)
         XCTAssertEqual(result.map(\.id), ["wk-3"])
     }
@@ -95,7 +127,7 @@ final class CalendarSyncHorizonTests: XCTestCase {
     func testPresenceDropsDeclinedMeetings() {
         let declined = meeting(id: "ek-22", title: "Skipped", start: now.addingTimeInterval(3600), source: .calendar, response: .declined)
         let kept = meeting(id: "ek-23", title: "Going", start: now.addingTimeInterval(7200), source: .calendar, response: .accepted)
-        let beyond = meeting(id: "ek-24", title: "Later", start: now.addingTimeInterval(49 * 3600), source: .calendar)
+        let beyond = meeting(id: "ek-24", title: "Later", start: now.addingTimeInterval(15 * day), source: .calendar)
         let dup = meeting(id: "ek-23", title: "Going", start: now.addingTimeInterval(7200), source: .calendar, response: .accepted)
         let present = AppState.eventKitPresence(eventKit: [declined, kept], week: [dup, beyond], now: now, fetchSucceeded: true)
         XCTAssertEqual(present?.count, 1)

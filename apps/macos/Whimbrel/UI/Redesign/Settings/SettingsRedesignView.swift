@@ -134,7 +134,8 @@ private struct SettingsRedesignHost: View {
         case .meetings: MeetingsSettingsRedesignView(highlighted: highlighted)
         case .ai: AISettingsRedesignView(highlighted: highlighted)
         case .topics: TopicsSettingsRedesignView(highlighted: highlighted)
-        case .devices: SyncDevicesSettingsRedesignView(highlighted: highlighted)
+        case .devices:
+            SyncDevicesSettingsRedesignView(highlighted: highlighted, openLibraryKey: { choose(SettingsAnchorID.captureEncryption.rawValue) })
         case .connectors: ConnectorsSettingsRedesignView(highlighted: highlighted, reveal: reveal)
         case .automations: AutomationsSettingsRedesignView(highlighted: highlighted)
         case .diagnostics: DiagnosticsSettingsRedesignView()

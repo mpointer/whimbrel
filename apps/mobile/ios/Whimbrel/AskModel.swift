@@ -238,9 +238,10 @@ final class AskModel: ObservableObject {
 
 /// The calendar a phone's Ask carries, so core answers "what meetings do I have tomorrow?" from it (the
 /// `calendar` object of the routing JSON, core/api routing `parse_calendar`). The phone has no calendar of
-/// its own: it holds the meetings its computers synced (about 48 hours ahead), so the list covers today and
-/// tomorrow, is meetings only (an appointment with nobody else on it may be missing) and is empty, with no
-/// calendar connected, until a computer syncs one. Read on the store queue when the question is prepared.
+/// its own: it holds the meetings its computers synced (up to 14 days ahead). Ask takes only part of that:
+/// the list covers today and tomorrow, is meetings only (an appointment with nobody else on it may be missing)
+/// and is empty, with no calendar connected, until a computer syncs one. Read on the store queue when the
+/// question is prepared.
 enum PhoneAskCalendar {
     /// A synced meeting has no end: it runs this long (core's `SYNCED_MEETING_DEFAULT_LEN_MS`).
     static let assumedLengthMs: Int64 = 30 * 60 * 1000

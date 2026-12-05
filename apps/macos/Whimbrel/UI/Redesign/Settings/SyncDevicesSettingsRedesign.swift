@@ -220,9 +220,11 @@ final class SyncPendingRuntime: ObservableObject {
 struct SyncDevicesSettingsRedesignView: View {
     @EnvironmentObject var appState: AppState
     let highlighted: String?
+    /// The Recovery screen's way to the library key (Memory & Privacy, Database encryption).
+    var openLibraryKey: () -> Void = {}
 
     var body: some View {
-        SyncDevicesSettingsRedesignBody(appState: appState, highlighted: highlighted)
+        SyncDevicesSettingsRedesignBody(appState: appState, highlighted: highlighted, openLibraryKey: openLibraryKey)
     }
 }
 
@@ -234,15 +236,19 @@ private struct SyncDevicesSettingsRedesignBody: View {
     @ObservedObject var cloud: CloudRoutineSettings
     @ObservedObject var backups: BackupScheduler
     let highlighted: String?
+    let openLibraryKey: () -> Void
     private let presentationContextProvider = WindowPresentationContextProvider()
     @StateObject private var syncNow: SyncNowModel
     @StateObject private var pending: SyncPendingRuntime
     @State private var working = false
     @State private var joinedWaitlist = false
     @State private var phoneWaitedOut = false
+    /// The Recovery screen, while it is open (task c2).
+    @State private var recoveryKey: RecoveryKeyModel?
 
-    init(appState: AppState, highlighted: String?) {
+    init(appState: AppState, highlighted: String?, openLibraryKey: @escaping () -> Void) {
         self.appState = appState
+        self.openLibraryKey = openLibraryKey
         self.syncState = appState.syncState
         self.content = appState.contentSyncCoordinator
         self.settingsSync = appState.settingsSyncCoordinator
@@ -281,6 +287,9 @@ private struct SyncDevicesSettingsRedesignBody: View {
             }
         }
         .onDisappear { syncState.stopDevicesPolling() }
+        .sheet(isPresented: Binding(get: { recoveryKey != nil }, set: { if !$0 { recoveryKey = nil } })) {
+            if let recoveryKey { RecoveryKeySheet(model: recoveryKey) }
+        }
         .task(id: isReady) { await loadPending() }
         // The phone card waits for the first device list; if it never comes, show the beta card after a few seconds.
         .task(id: isReady) {
@@ -432,7 +441,13 @@ private struct SyncDevicesSettingsRedesignBody: View {
                     checkForUpdates: { Task { await appState.updateChecker.checkNow() } },
                     openURL: { NSWorkspace.shared.open($0) },
                     copy: { _ = SettingsPasteboard.copy($0) },
-                    appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+                    appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
+                    saveRecoveryKey: {
+                        let model = RecoveryKeyModel(
+                            actions: .live(scheduler: backups, openLibraryKey: openLibraryKey), onClose: { recoveryKey = nil })
+                        model.start()
+                        recoveryKey = model
+                    }
                 ).handle(id)
             })
     }

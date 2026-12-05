@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import com.mpointer.whimbrel.mobile.design.WButton
 import com.mpointer.whimbrel.mobile.design.WButtonKind
 import com.mpointer.whimbrel.mobile.design.WCard
+import com.mpointer.whimbrel.mobile.design.WFilterChip
 import com.mpointer.whimbrel.mobile.design.WMeetingCard
 import com.mpointer.whimbrel.mobile.design.WMeetingVariant
 import com.mpointer.whimbrel.mobile.design.WNowMarker
@@ -75,6 +78,10 @@ import com.mpointer.whimbrel.mobile.design.WSpineStop
 import com.mpointer.whimbrel.mobile.design.WTokens
 import com.mpointer.whimbrel.mobile.design.style
 import com.mpointer.whimbrel.mobile.theme.LocalThemePalette
+import com.mpointer.whimbrel.mobile.read.Ahead
+import com.mpointer.whimbrel.mobile.read.Look
+import com.mpointer.whimbrel.mobile.read.LookAhead
+import com.mpointer.whimbrel.mobile.read.LookMeeting
 import com.mpointer.whimbrel.mobile.read.PhoneMeeting
 import com.mpointer.whimbrel.mobile.read.PhoneMeetingPrep
 import com.mpointer.whimbrel.mobile.read.ReadLogic
@@ -116,8 +123,9 @@ internal fun stopTime(context: android.content.Context, ms: Long): String {
 /**
  * The phone's first screen, as one line of time: the next meeting with its prep above the now marker; the
  * day's brief and recent meetings behind it; then when the replica last synced. Pull down to sync. Ported from `TodayView.swift`.
+ * The selector under the title swaps that line for the coming days.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(
     sync: SyncModel,
@@ -168,6 +176,16 @@ fun TodayScreen(
     }
     val loading = stringResource(R.string.today_loading)
 
+    val zone = ZoneId.systemDefault()
+    val date = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val selected by model.look.collectAsState()
+    val looks = LookAhead.visible(date)
+    // "This week" runs out as the week does; a selection that is no longer offered shows Today.
+    val look = if (selected in looks) selected else Look.TODAY
+    LaunchedEffect(revision, look, date) { if (look != Look.TODAY) model.reloadAhead(sync, look, date, zone) }
+    val ahead by model.ahead.collectAsState()
+    var aheadPrep by remember { mutableStateOf<PhoneMeetingPrep?>(null) }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -191,6 +209,9 @@ fun TodayScreen(
                         Text(stringResource(R.string.tab_today), style = WTokens.TypeScale.pageTitle.style(), modifier = Modifier.semantics { heading() })
                         Text(DateUtils.formatDateTime(context, now, DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR), style = WTokens.TypeScale.secondary.style(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(WTokens.Space.sm), verticalArrangement = Arrangement.spacedBy(WTokens.Space.sm)) {
+                        looks.forEach { option -> WFilterChip(stringResource(lookLabel(option)), option == look, { model.select(option) }) }
+                    }
                     if (update != null) {
                         WCard(tint = LocalThemePalette.current.highlight) {
                             Text(stringResource(R.string.update_available, update.version), style = WTokens.TypeScale.subtitle.style())
@@ -212,48 +233,58 @@ fun TodayScreen(
                             Text(pluralStringResource(R.plurals.devices_waiting, pendingDevices, pendingDevices), style = WTokens.TypeScale.body.style())
                         }
                     }
-                    // What is coming: the next meeting, above the now marker.
-                    val event = upNext
-                    if (event != null) {
-                        WSpineStop(timeText(context, event.startUnixMs, withDate = false), node = WSpineNode.Upcoming) {
-                            WMeetingCard(
-                                WMeetingVariant.Next, event.title,
-                                status = listOfNotNull(stringResource(R.string.today_up_next), ReadLogic.relativeStart(event.startUnixMs, null, now, strings)).joinToString(" · "),
-                                detail = if (event.attendees.isNotEmpty()) ReadLogic.attendeeSummary(event.attendees) else null,
-                                actions = if (prep?.brief != null) { { WButton(stringResource(R.string.today_prep_ready), { showPrep = true }, kind = WButtonKind.Secondary) } } else null,
-                            )
+                    if (look == Look.TODAY) {
+                        // What is coming: the next meeting, above the now marker.
+                        val event = upNext
+                        if (event != null) {
+                            WSpineStop(timeText(context, event.startUnixMs, withDate = false), node = WSpineNode.Upcoming) {
+                                WMeetingCard(
+                                    WMeetingVariant.Next, event.title,
+                                    status = listOfNotNull(stringResource(R.string.today_up_next), ReadLogic.relativeStart(event.startUnixMs, null, now, strings)).joinToString(" · "),
+                                    detail = if (event.attendees.isNotEmpty()) ReadLogic.attendeeSummary(event.attendees) else null,
+                                    actions = if (prep?.brief != null) { { WButton(stringResource(R.string.today_prep_ready), { showPrep = true }, kind = WButtonKind.Secondary) } } else null,
+                                )
+                            }
+                        } else {
+                            WSpineStop("", showsNode = false) { Muted(if (loaded) stringResource(R.string.today_nothing_else) else loading, Modifier.padding(WTokens.Space.md)) }
                         }
-                    } else {
-                        WSpineStop("", showsNode = false) { Muted(if (loaded) stringResource(R.string.today_nothing_else) else loading, Modifier.padding(WTokens.Space.md)) }
-                    }
-                    WNowMarker(timeText(context, now, withDate = false), Modifier.padding(vertical = WTokens.Space.xs))
-                    // The day's brief, on the thread at the time it ran.
-                    val run = brief
-                    WSpineStop(run?.let { timeText(context, it.ranAtUnixMs, withDate = false) } ?: "", node = WSpineNode.Past, showsNode = run != null) {
-                        WCard {
-                            Text(stringResource(R.string.today_daily_brief), style = WTokens.TypeScale.subtitle.style(), modifier = Modifier.semantics { heading() })
-                            val text = run?.outputSummary
-                            if (text != null) {
-                                Text(text, style = WTokens.TypeScale.body.style(), maxLines = if (briefExpanded) Int.MAX_VALUE else BRIEF_COLLAPSED_LINES, overflow = TextOverflow.Ellipsis)
-                                if (text.length > BRIEF_LONG_CHARS) {
-                                    WButton(stringResource(if (briefExpanded) R.string.today_show_less else R.string.today_show_more), { briefExpanded = !briefExpanded }, kind = WButtonKind.Quiet)
+                        WNowMarker(timeText(context, now, withDate = false), Modifier.padding(vertical = WTokens.Space.xs))
+                        // The day's brief, on the thread at the time it ran.
+                        val run = brief
+                        WSpineStop(run?.let { timeText(context, it.ranAtUnixMs, withDate = false) } ?: "", node = WSpineNode.Past, showsNode = run != null) {
+                            WCard {
+                                Text(stringResource(R.string.today_daily_brief), style = WTokens.TypeScale.subtitle.style(), modifier = Modifier.semantics { heading() })
+                                val text = run?.outputSummary
+                                if (text != null) {
+                                    Text(text, style = WTokens.TypeScale.body.style(), maxLines = if (briefExpanded) Int.MAX_VALUE else BRIEF_COLLAPSED_LINES, overflow = TextOverflow.Ellipsis)
+                                    if (text.length > BRIEF_LONG_CHARS) {
+                                        WButton(stringResource(if (briefExpanded) R.string.today_show_less else R.string.today_show_more), { briefExpanded = !briefExpanded }, kind = WButtonKind.Quiet)
+                                    }
+                                } else {
+                                    Muted(if (loaded) stringResource(R.string.today_no_brief) else loading)
                                 }
-                            } else {
-                                Muted(if (loaded) stringResource(R.string.today_no_brief) else loading)
                             }
                         }
-                    }
-                    // Meetings that have happened, newest first, each a stop behind the now marker.
-                    if (recent.isEmpty()) {
-                        WSpineStop("", node = WSpineNode.Past, showsNode = false) { Muted(if (loaded) stringResource(R.string.today_no_meetings) else loading, Modifier.padding(WTokens.Space.md)) }
-                    }
-                    recent.forEach { meeting ->
-                        val row = meetingRowText(meeting, deviceLabels, strings, ZoneId.systemDefault(), withDate = false)
-                        WSpineStop(stopTime(context, meeting.startUnixMs), node = WSpineNode.Past) {
-                            WMeetingCard(
-                                WMeetingVariant.Past, row.title, Modifier.clickable(role = Role.Button) { onOpenMeeting(meeting.id) },
-                                detail = listOfNotNull(row.device, row.alsoRecorded, row.attendees.ifEmpty { null }).joinToString(" · "),
-                            )
+                        // Meetings that have happened, newest first, each a stop behind the now marker.
+                        if (recent.isEmpty()) {
+                            WSpineStop("", node = WSpineNode.Past, showsNode = false) { Muted(if (loaded) stringResource(R.string.today_no_meetings) else loading, Modifier.padding(WTokens.Space.md)) }
+                        }
+                        recent.forEach { meeting ->
+                            val row = meetingRowText(meeting, deviceLabels, strings, ZoneId.systemDefault(), withDate = false)
+                            WSpineStop(stopTime(context, meeting.startUnixMs), node = WSpineNode.Past) {
+                                WMeetingCard(
+                                    WMeetingVariant.Past, row.title, Modifier.clickable(role = Role.Button) { onOpenMeeting(meeting.id) },
+                                    detail = listOfNotNull(row.device, row.alsoRecorded, row.attendees.ifEmpty { null }).joinToString(" · "),
+                                )
+                            }
+                        }
+                    } else {
+                        // Until this view's own read lands, say it is loading rather than that its days are empty.
+                        val read = ahead?.takeIf { it.look == look && it.today == date }
+                        if (read == null) {
+                            Muted(loading, Modifier.padding(WTokens.Space.md))
+                        } else {
+                            AheadDays(read, onOpenMeeting, onOpenPrep = { aheadPrep = it })
                         }
                     }
                     Text(syncLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -268,6 +299,64 @@ fun TodayScreen(
         }
     }
     if (showPrep && prep?.brief != null) PrepSheet(prep, onDismiss = { showPrep = false })
+    aheadPrep?.let { PrepSheet(it, onDismiss = { aheadPrep = null }) }
+}
+
+private fun lookLabel(look: Look) = when (look) {
+    Look.TODAY -> R.string.tab_today
+    Look.TOMORROW -> R.string.look_tomorrow
+    Look.THIS_WEEK -> R.string.look_this_week
+    Look.NEXT_WEEK -> R.string.look_next_week
+}
+
+/**
+ * A look-ahead view: the same line of time under day headings. No now marker, brief or past meetings. Past
+ * tomorrow a computer may not have sent the day yet, so an empty one is never called free.
+ */
+@Composable
+private fun AheadDays(ahead: Ahead, onOpenMeeting: (Long) -> Unit, onOpenPrep: (PhoneMeetingPrep) -> Unit) {
+    val context = LocalContext.current
+    val none = stringResource(if (ahead.look == Look.TOMORROW) R.string.look_no_meetings else R.string.look_none_synced)
+    // Only weekend days, and none with a meeting: there is no heading to put the line under.
+    if (ahead.days.isEmpty()) Muted(none, Modifier.padding(WTokens.Space.md))
+    ahead.days.forEach { day ->
+        val startMs = LookAhead.bounds(day.date, ZoneId.systemDefault()).first
+        Text(
+            DateUtils.formatDateTime(context, startMs, DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR),
+            Modifier.padding(top = WTokens.Space.sm).semantics { heading() },
+            style = WTokens.TypeScale.subtitle.style(),
+        )
+        if (day.meetings.isEmpty()) Muted(none, Modifier.padding(horizontal = WTokens.Space.md))
+        day.meetings.forEach { AheadMeeting(it, onOpenMeeting, onOpenPrep) }
+    }
+}
+
+@Composable
+private fun AheadMeeting(meeting: LookMeeting, onOpenMeeting: (Long) -> Unit, onOpenPrep: (PhoneMeetingPrep) -> Unit) {
+    val context = LocalContext.current
+    val event = meeting.event
+    val last = meeting.last
+    val prep = meeting.prep?.takeIf { it.brief != null }
+    WSpineStop(timeText(context, event.startUnixMs, withDate = false), node = WSpineNode.Upcoming) {
+        WMeetingCard(
+            WMeetingVariant.Upcoming, event.title,
+            detail = if (event.attendees.isNotEmpty()) ReadLogic.attendeeSummary(event.attendees) else null,
+            actions = if (last == null && prep == null) null else {
+                {
+                    // One under the other: side by side they do not fit. Not a FlowRow, whose wrapped line the
+                    // thread stop's height measurement misses, cutting it off.
+                    Column {
+                        if (last != null) {
+                            // The year shows only when it is not this one.
+                            val day = DateUtils.formatDateTime(context, last.startUnixMs, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+                            WButton(stringResource(R.string.look_last_time, day), { onOpenMeeting(last.meetingId) }, kind = WButtonKind.Quiet)
+                        }
+                        if (prep != null) WButton(stringResource(R.string.today_prep_ready), { onOpenPrep(prep) }, kind = WButtonKind.Secondary)
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable

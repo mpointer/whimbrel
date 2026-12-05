@@ -30,7 +30,7 @@ import { NoteFeedback } from "./NoteFeedback";
 import { noteFeedbackShown, type NoteRating } from "./noteFeedbackModel";
 import { NoteMenu, type NoteMenuItem } from "./NoteMenu";
 import { SummaryMarkdown } from "./SummaryMarkdown";
-import { buildNote, hasWhimbrelLines, holdMargin, marginShown, noteState, offerSources, offsetClock, sourceName, sourceSpeaker, summaryIsStructured, type LineTarget, type NoteMode } from "./noteModel";
+import { buildNote, hasWhimbrelLines, holdMargin, marginShown, noteState, offsetClock, sourceName, sourceSpeaker, summaryIsStructured, type LineTarget, type NoteMode } from "./noteModel";
 import { NoteTranscript, type TranscriptOpen } from "./NoteTranscript";
 import { useNoteData } from "./useNoteData";
 import "./finishedNote.css";
@@ -203,9 +203,9 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
     editedItems: data.editedItems,
   });
   const state = noteState({ ...view, summary: summaryText });
-  const hasLines = view.decisions.length > 0 || view.openQuestions.length > 0 || items.length > 0;
   const labels = Object.fromEntries(model.entries.map((e) => [e.number, sourceName(e.number, sourceSpeaker(e.source), e.source.startCs)]));
   const select = (n: number) => setSelected((cur) => (cur === n ? null : n));
+  const hasLines = view.decisions.length > 0 || view.openQuestions.length > 0 || items.length > 0;
   const processing = view.processingStage != null;
   const canRegenerate = !readOnly && view.hasTranscript;
   // Whoever can write here can edit, in every state: a summary can be typed where none was written, and the action items kept.
@@ -380,15 +380,9 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
             </p>
           ) : null}
         </header>
-        {aiWrote ? (
+        {marginShown(model, aiWrote) ? (
           <aside className="th-fin-intro" aria-label={t("About the numbers")}>
             <p>{t("Whimbrel wrote the marked lines. Each number points to the moment in the transcript it came from.")}</p>
-            {/* Only as a button that does it, and only where the note can be regenerated: never a bare instruction. */}
-            {offerSources(model, canRegenerate, hasLines) ? (
-              <WButton variant="quiet" disabled={data.busy || processing} onClick={() => data.askThenRegenerate()}>
-                {t("Regenerate the summary to add sources.")}
-              </WButton>
-            ) : null}
           </aside>
         ) : null}
       </div>

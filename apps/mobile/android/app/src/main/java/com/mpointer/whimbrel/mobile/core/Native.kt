@@ -61,6 +61,8 @@ internal object Native : CoreNative {
     override fun memoryListMeetingActionItems(handle: Long, meetingId: Long): String? = nMemoryListMeetingActionItems(handle, meetingId).fromCOutput()
     override fun routinesRecentRuns(handle: Long, limit: Long): String? = nRoutinesRecentRuns(handle, limit).fromCOutput()
     override fun meetingPrepGet(handle: Long, eventId: String): String? = nMeetingPrepGet(handle, eventId.toCString()).fromCOutput()
+    override fun meetingLastLike(handle: Long, title: String, beforeUnixMs: Long, attendeesJson: String): String? =
+        nMeetingLastLike(handle, title.toCString(), beforeUnixMs, attendeesJson.toCString()).fromCOutput()
     override fun memoryUpcomingCalendarEvents(handle: Long, fromUnixMs: Long, untilUnixMs: Long, limit: Long): String? =
         nMemoryUpcomingCalendarEvents(handle, fromUnixMs, untilUnixMs, limit).fromCOutput()
     override fun topicSnapshotsJson(handle: Long): String? = nTopicSnapshotsJson(handle).fromCOutput()
@@ -122,6 +124,7 @@ internal object Native : CoreNative {
     private external fun nMemoryListMeetingActionItems(handle: Long, meetingId: Long): ByteArray?
     private external fun nRoutinesRecentRuns(handle: Long, limit: Long): ByteArray?
     private external fun nMeetingPrepGet(handle: Long, eventId: ByteArray): ByteArray?
+    private external fun nMeetingLastLike(handle: Long, title: ByteArray, beforeUnixMs: Long, attendeesJson: ByteArray): ByteArray?
     private external fun nMemoryUpcomingCalendarEvents(handle: Long, from: Long, until: Long, limit: Long): ByteArray?
     private external fun nTopicSnapshotsJson(handle: Long): ByteArray?
     private external fun nSyncWrapGroupKey(senderSecret: ByteArray, recipientPublic: ByteArray, groupKey: ByteArray): ByteArray?

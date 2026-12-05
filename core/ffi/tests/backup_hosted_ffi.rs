@@ -84,6 +84,15 @@ fn the_header_declares_every_hosted_function() {
         "whimbrel_backup_kv_get",
         "whimbrel_backup_kv_set",
         "whimbrel_backup_progress_fn",
+        "whimbrel_backup_recovery_put_first",
+        "whimbrel_recovery_make_file",
+        "whimbrel_recovery_diagnose_words",
+        "whimbrel_backup_recovery_probe",
+        "whimbrel_backup_recover_enrol",
+        "whimbrel_backup_restore_list",
+        "whimbrel_backup_restore_check",
+        "whimbrel_backup_restore_run",
+        "whimbrel_backup_restore_clear_cache",
     ] {
         assert!(header.contains(name), "{name} is not in whimbrel_core.h");
     }
@@ -281,4 +290,233 @@ fn the_kv_only_touches_backup_keys() {
     assert_eq!(take(whimbrel_backup_kv_set(handle, other.as_ptr(), c("1").as_ptr()))["code"], "invalid");
     whimbrel_memory_close(handle);
     assert!(whimbrel_backup_kv_get(std::ptr::null_mut(), key.as_ptr()).is_null());
+}
+
+fn take_secret(p: *mut c_char) -> Value {
+    assert!(!p.is_null());
+    let text = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
+    whimbrel_core_free_secret_string(p);
+    serde_json::from_str(&text).unwrap()
+}
+
+fn new_words() -> Vec<String> {
+    let out = take_secret(whimbrel_recovery_key_generate());
+    out["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_first_recovery_key_is_stored_locked_and_opens_with_the_words_only() {
+    let f = Fake::start();
+    let words = new_words();
+    let words_json = c(&serde_json::to_string(&words).unwrap());
+    let req = request(&f, ID_TOKEN, json!({ "account_id": fake_server::ACCOUNT_ID }));
+    let out = take(whimbrel_backup_recovery_put_first(req.as_ptr(), words_json.as_ptr(), GROUP_KEY.as_ptr(), 32));
+    assert_eq!(out["ok"], true, "{out}");
+    // The server got the locked group key, never the words.
+    let (blob, verifier) = f.state.lock().unwrap().recovery.clone().unwrap();
+    assert_eq!(verifier.len(), 32);
+    // One request, with nothing but the route in its path. Searching the path for each word failed
+    // at random: "put", "over", "cover" and "very" are all recovery words inside this route.
+    assert_eq!(f.state.lock().unwrap().log, ["POST /v1/recovery/put"]);
+    let blob_b64 = {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(&blob)
+    };
+    let opened = take_secret(whimbrel_recovery_unwrap_group_key(
+        words_json.as_ptr(),
+        c(&blob_b64).as_ptr(),
+        c(fake_server::ACCOUNT_ID).as_ptr(),
+    ));
+    assert_eq!(opened["ok"], true, "{opened}");
+    // A second first-time put is refused: replacing needs the current key.
+    let again = take(whimbrel_backup_recovery_put_first(req.as_ptr(), words_json.as_ptr(), GROUP_KEY.as_ptr(), 32));
+    assert_eq!(again["code"], "proof_required", "{again}");
+}
+
+#[test]
+fn a_first_recovery_put_needs_good_words_a_sync_key_and_an_account() {
+    let f = Fake::start();
+    let words_json = c(&serde_json::to_string(&new_words()).unwrap());
+    let req = request(&f, ID_TOKEN, json!({ "account_id": fake_server::ACCOUNT_ID }));
+    let bad_words = c(&serde_json::to_string(&vec!["abandon"; 24]).unwrap());
+    assert_eq!(take(whimbrel_backup_recovery_put_first(req.as_ptr(), bad_words.as_ptr(), GROUP_KEY.as_ptr(), 32))["ok"], false);
+    assert_eq!(take(whimbrel_backup_recovery_put_first(req.as_ptr(), words_json.as_ptr(), GROUP_KEY.as_ptr(), 16))["code"], "invalid");
+    let no_account = request(&f, ID_TOKEN, json!({}));
+    assert_eq!(take(whimbrel_backup_recovery_put_first(no_account.as_ptr(), words_json.as_ptr(), GROUP_KEY.as_ptr(), 32))["code"], "invalid");
+    assert!(f.state.lock().unwrap().recovery.is_none());
+}
+
+#[test]
+fn the_recovery_file_is_sealed_and_never_holds_the_words() {
+    let words = new_words();
+    let words_json = c(&serde_json::to_string(&words).unwrap());
+    let out = take_secret(whimbrel_recovery_make_file(words_json.as_ptr(), c("a long enough passphrase").as_ptr()));
+    assert_eq!(out["ok"], true, "{out}");
+    let file = out["file"].as_str().unwrap();
+    assert!(file.starts_with("whimbrel-account-recovery 1\n"));
+    assert!(!words.iter().any(|w| file.contains(&format!(" {w} "))));
+    let short = take_secret(whimbrel_recovery_make_file(words_json.as_ptr(), c("short").as_ptr()));
+    assert_eq!(short["code"], "invalid");
+}
+
+// ---- restore on a new computer (c3) ----
+
+fn words_of(rk: &backup::recovery::RecoveryKey) -> CString {
+    c(&serde_json::to_string(&rk.to_words()).unwrap())
+}
+
+fn set_first_key(f: &Fake, rk: &backup::recovery::RecoveryKey) {
+    let out = take(whimbrel_backup_recovery_put_first(
+        request(f, ID_TOKEN, json!({ "account_id": "acct-1" })).as_ptr(),
+        words_of(rk).as_ptr(),
+        GROUP_KEY.as_ptr(),
+        32,
+    ));
+    assert_eq!(out["ok"], true, "{out}");
+}
+
+fn enrol(f: &Fake, words: &CString) -> Value {
+    take(whimbrel_backup_recover_enrol(
+        request(f, ID_TOKEN, json!({ "platform": "mac" })).as_ptr(),
+        words.as_ptr(),
+        std::ptr::null(),
+        std::ptr::null(),
+    ))
+}
+
+#[test]
+fn the_local_word_check_names_a_position_or_a_checksum_and_never_echoes_a_word() {
+    let rk = backup::recovery::RecoveryKey::generate();
+    let good = take(whimbrel_recovery_diagnose_words(words_of(&rk).as_ptr()));
+    assert_eq!(good["ok"], true);
+    let mut w = rk.to_words();
+    w[6] = "zzzzzz".into();
+    let bad = take(whimbrel_recovery_diagnose_words(c(&serde_json::to_string(&w).unwrap()).as_ptr()));
+    assert_eq!((bad["code"].as_str(), bad["word"].as_u64()), (Some("bad_word"), Some(7)));
+    assert!(!bad.to_string().contains("zzzzzz"));
+    let short = take(whimbrel_recovery_diagnose_words(c(&serde_json::to_string(&rk.to_words()[..5]).unwrap()).as_ptr()));
+    assert_eq!(short["code"], "bad_checksum");
+}
+
+#[test]
+fn the_probe_finds_a_key_for_a_computer_the_server_has_not_approved() {
+    let f = Fake::start();
+    let none = take(whimbrel_backup_recovery_probe(request(&f, ID_TOKEN, json!({})).as_ptr()));
+    assert_eq!(none["code"], "no_recovery_key", "{none}");
+    set_first_key(&f, &backup::recovery::RecoveryKey::generate());
+    let some = take(whimbrel_backup_recovery_probe(request(&f, ID_TOKEN, json!({})).as_ptr()));
+    assert_eq!((some["ok"].as_bool(), some["account_id"].as_str()), (Some(true), Some("acct-1")));
+}
+
+#[test]
+fn enrol_opens_the_group_key_from_the_words_or_from_the_file() {
+    let f = Fake::start();
+    let rk = backup::recovery::RecoveryKey::generate();
+    set_first_key(&f, &rk);
+    let got = enrol(&f, &words_of(&rk));
+    assert_eq!(got["ok"], true, "{got}");
+    use base64::Engine as _;
+    let gk = base64::engine::general_purpose::STANDARD.decode(got["group_key_base64"].as_str().unwrap()).unwrap();
+    assert_eq!(gk, GROUP_KEY);
+    assert_eq!(got["account_id"], "acct-1");
+    assert!(got["turso_token"].as_str().is_some() && got["turso_database_url"].as_str().is_some());
+
+    let file = rk.sealed_file("a long enough passphrase").unwrap();
+    let by_file = |pass: &str| {
+        take(whimbrel_backup_recover_enrol(
+            request(&f, ID_TOKEN, json!({})).as_ptr(),
+            std::ptr::null(),
+            c(&file).as_ptr(),
+            c(pass).as_ptr(),
+        ))
+    };
+    assert_eq!(by_file("a long enough passphrase")["ok"], true);
+    let wrong = by_file("not the passphrase at all");
+    assert_eq!(wrong["code"], "wrong_passphrase");
+    assert!(!wrong.to_string().contains("not the passphrase"));
+}
+
+#[test]
+fn a_wrong_key_is_the_fixed_code_five_times_then_the_pause_with_its_length() {
+    let f = Fake::start();
+    set_first_key(&f, &backup::recovery::RecoveryKey::generate());
+    let wrong = words_of(&backup::recovery::RecoveryKey::generate());
+    for _ in 0..5 {
+        assert_eq!(enrol(&f, &wrong)["code"], "wrong_key");
+    }
+    let paused = enrol(&f, &wrong);
+    assert_eq!(paused["code"], "recovery_paused", "{paused}");
+    assert_eq!(paused["retry_after_s"], 600);
+}
+
+#[test]
+fn list_check_and_restore_a_snapshot_under_a_new_device_and_key() {
+    let f = Fake::start();
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path());
+    let scratch = dir.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    assert_eq!(run_hosted(&run_request(&f, &lib, &scratch, true), std::ptr::null_mut())["outcome"], "verified");
+
+    let listed = take(whimbrel_backup_restore_list(request(&f, ID_TOKEN, json!({ "app_version": "1.0.0" })).as_ptr(), GROUP_KEY.as_ptr(), 32));
+    assert_eq!(listed["ok"], true, "{listed}");
+    let row = &listed["snapshots"][0];
+    assert_eq!((row["device_name"].as_str(), row["state"].as_str()), (Some("Test Mac"), Some("openable")));
+    let id = row["id"].as_str().unwrap().to_string();
+
+    let cache = dir.path().join("cache");
+    let dest = dir.path().join("restored.sqlite");
+    let body = json!({
+        "snapshot_id": id, "app_version": "1.0.0", "cache_dir": cache.to_str().unwrap(),
+        "dest_library": dest.to_str().unwrap(), "models_dir": dir.path().join("models").to_str().unwrap(),
+        "new_device_id": "dev-new",
+    });
+    let mut checked: u64 = 0;
+    extern "C" fn last_bytes(json: *const c_char, ctx: *mut c_void) {
+        let v: Value = serde_json::from_str(unsafe { CStr::from_ptr(json) }.to_str().unwrap()).unwrap();
+        unsafe { *(ctx as *mut u64) = v["bytes_done"].as_u64().unwrap() };
+    }
+    let check = take(whimbrel_backup_restore_check(
+        request(&f, ID_TOKEN, body.clone()).as_ptr(), GROUP_KEY.as_ptr(), 32, std::ptr::null_mut(),
+        Some(last_bytes), &mut checked as *mut u64 as *mut c_void,
+    ));
+    assert_eq!(check["ok"], true, "{check}");
+    assert!(checked > 0);
+
+    let new_key = [9u8; 32];
+    let done = take(whimbrel_backup_restore_run(
+        request(&f, ID_TOKEN, body.clone()).as_ptr(), GROUP_KEY.as_ptr(), 32, new_key.as_ptr(), 32,
+        std::ptr::null_mut(), None, std::ptr::null_mut(),
+    ));
+    // The library here is plain (no SQLCipher in this test build), so a keyed restore is refused cleanly
+    // and a plain one works: either way the answer has the pinned shape and no file is left half made.
+    if done["ok"] == true {
+        assert!(dest.exists());
+    } else {
+        assert!(done["code"].is_string(), "{done}");
+        assert!(!dest.exists());
+    }
+    if !dest.exists() {
+        let plain = take(whimbrel_backup_restore_run(
+            request(&f, ID_TOKEN, body).as_ptr(), GROUP_KEY.as_ptr(), 32, std::ptr::null(), 0,
+            std::ptr::null_mut(), None, std::ptr::null_mut(),
+        ));
+        assert_eq!(plain["ok"], true, "{plain}");
+        assert!(dest.exists() && !cache.exists());
+    }
+}
+
+#[test]
+fn a_restore_with_the_wrong_group_key_does_not_open_and_a_short_key_is_invalid() {
+    let f = Fake::start();
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path());
+    let scratch = dir.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    run_hosted(&run_request(&f, &lib, &scratch, true), std::ptr::null_mut());
+    let other = [8u8; 32];
+    let listed = take(whimbrel_backup_restore_list(request(&f, ID_TOKEN, json!({ "app_version": "1.0.0" })).as_ptr(), other.as_ptr(), 32));
+    assert_eq!(listed["snapshots"][0]["state"], "unreadable", "{listed}");
+    let short = take(whimbrel_backup_restore_list(request(&f, ID_TOKEN, json!({ "app_version": "1.0.0" })).as_ptr(), other.as_ptr(), 5));
+    assert_eq!(short["code"], "invalid");
 }

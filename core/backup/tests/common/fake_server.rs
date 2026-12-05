@@ -379,6 +379,11 @@ fn handle(
             let ver = STANDARD
                 .decode(jbody["verifierPublicKey"].as_str().unwrap_or(""))
                 .unwrap_or_default();
+            // As the Worker: the version must be the blob's first byte (the wrap format).
+            if jbody["version"].as_i64() != blob.first().map(|b| i64::from(*b)) {
+                drop(s);
+                return json_resp(conn, 400, json!({"error": "invalid_recovery_blob"}));
+            }
             if let Some((_, old_pk)) = s.recovery.clone() {
                 let Some(nonce) = jbody.get("nonce").and_then(Value::as_str) else {
                     drop(s);

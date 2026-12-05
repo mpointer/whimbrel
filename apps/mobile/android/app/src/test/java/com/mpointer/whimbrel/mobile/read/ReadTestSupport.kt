@@ -25,8 +25,19 @@ class ScriptedStore : MeetingSyncStore {
     override fun actionItems(meetingId: Long) = items[meetingId].orEmpty()
     override fun routineRuns(limit: Int) = runs.take(limit)
     override fun prep(eventId: String) = preps[eventId]
-    override fun upcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int) =
-        events.filter { it.startUnixMs in fromUnixMs until untilUnixMs }.sortedBy { it.startUnixMs }.take(limit)
+    /** "Last time" by exact title; the matching rules are core's. */
+    val lasts = mutableMapOf<String, PhoneLastRecording>()
+    val lastAsked = mutableListOf<Triple<String, Long, List<String>>>()
+    override fun lastLike(title: String, beforeMs: Long, attendees: List<String>): PhoneLastRecording? {
+        lastAsked += Triple(title, beforeMs, attendees)
+        return lasts[title]
+    }
+    /** A calendar query starting here fails: null to a reader that asks, an empty list otherwise, as the real store does. */
+    var failingFromMs: Long? = null
+    override fun upcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int) = readUpcomingEvents(fromUnixMs, untilUnixMs, limit).orEmpty()
+    override fun readUpcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int) =
+        if (fromUnixMs == failingFromMs) null
+        else events.filter { it.startUnixMs in fromUnixMs until untilUnixMs }.sortedBy { it.startUnixMs }.take(limit)
 
     var topics: List<PhoneTopicSnapshot> = emptyList()
     override fun topicSnapshots() = topics

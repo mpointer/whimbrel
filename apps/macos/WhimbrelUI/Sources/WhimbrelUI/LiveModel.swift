@@ -79,8 +79,10 @@ public struct WLiveStop: Identifiable, Equatable, Sendable {
 
 public struct WLiveMeetingModel: Sendable {
     public var title: String
-    /// "Today, 10:00 AM. Sam Okafor, Priya Shah, you."
+    /// "Today, 10:00 AM."
     public var detail: String
+    /// The people in the meeting, drawn as one line of chips under `detail`.
+    public var attendees: [String]
     public var state: WLiveState
     /// Clock time minus paused time.
     public var recordedSeconds: Int
@@ -100,13 +102,14 @@ public struct WLiveMeetingModel: Sendable {
     public var highlightedEntryId: String?
 
     public init(
-        title: String, detail: String = "", state: WLiveState = .recording, recordedSeconds: Int = 0, level: Float = 0,
+        title: String, detail: String = "", attendees: [String] = [], state: WLiveState = .recording, recordedSeconds: Int = 0, level: Float = 0,
         showsNotice: Bool = false, noticeCopied: Bool = false, marks: [WLiveMark] = [], stops: [WLiveStop] = [],
         showsTranscript: Bool = false, transcript: [WTranscriptEntry] = [], transcriptAccessory: String? = nil,
         highlightedEntryId: String? = nil
     ) {
         self.title = title
         self.detail = detail
+        self.attendees = attendees
         self.state = state
         self.recordedSeconds = recordedSeconds
         self.level = level

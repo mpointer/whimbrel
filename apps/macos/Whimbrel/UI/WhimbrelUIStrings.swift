@@ -181,7 +181,6 @@ enum WhimbrelUIStrings {
                 openQuestions: String(localized: "Open questions"),
                 actionItems: String(localized: "Action items"),
                 marginIntro: String(localized: "Whimbrel wrote the marked lines. Each number points to the moment in the transcript it came from.", comment: "Line at the top of the margin of a finished meeting note. The lines Whimbrel wrote are marked with a colored rule and a number; each number points to a moment in the transcript."),
-                regenerateForSources: String(localized: "Regenerate the summary to add sources.", comment: "Line in the margin of an older finished meeting note whose lines have no sources yet."),
                 openInTranscriptAt: { time in
                     String(localized: "Open in transcript at \(time)", comment: "Link on a source card, and the spoken name of a marked moment: opens the transcript at a time. The placeholder is a time in the meeting, for example 18:25.")
                 },
@@ -200,7 +199,16 @@ enum WhimbrelUIStrings {
                 feedbackThanks: String(localized: "Thanks. Your answer stays on this Mac.", comment: "Shown in place of \"How are these notes?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere.")
             ),
             find: findStrings(),
-            menu: menuStrings()
+            menu: menuStrings(),
+            attendees: WAttendeeStrings(
+                more: { hidden in
+                    String(localized: "+\(hidden) more")
+                },
+                showAll: { total in
+                    String(localized: "Show all \(total) participants")
+                },
+                showLess: String(localized: "Show less")
+            )
         )
     }
 

@@ -95,13 +95,12 @@ enum LiveMeetingAdapter {
         return out
     }
 
-    /// "Today, 10:00 AM. Sam Okafor, Priya Shah." The date and the people the meeting has.
-    static func detail(start: Date, attendees: [String], now: Date) -> String {
+    /// "Today, 10:00 AM." The date of the meeting. The people are chips under it.
+    static func detail(start: Date, now: Date) -> String {
         let when = Calendar.current.isDate(start, inSameDayAs: now)
             ? String(localized: "Today, \(timeOfDay(start))", comment: "Under the title of the live meeting: today and the start time of the meeting.")
             : start.formatted(date: .abbreviated, time: .shortened)
-        let people = attendees.joined(separator: ", ")
-        return people.isEmpty ? when + "." : "\(when). \(people)."
+        return when + "."
     }
 
     /// The last non-empty line of the notes, for a marked moment's label.
@@ -187,7 +186,8 @@ struct LiveMeetingRedesignScreen: View {
         let transcriptOn = appState.liveTranscriptSettings.enabled
         return WLiveMeetingModel(
             title: meeting.title,
-            detail: LiveMeetingAdapter.detail(start: Date(timeIntervalSince1970: Double(meeting.startUnixMs) / 1000), attendees: meeting.attendees, now: now),
+            detail: LiveMeetingAdapter.detail(start: Date(timeIntervalSince1970: Double(meeting.startUnixMs) / 1000), now: now),
+            attendees: meeting.attendees,
             state: state,
             recordedSeconds: LiveMeetingAdapter.recordedSeconds(now: now, startedAt: appState.activeMeetingStartedAt, pause: pause),
             level: audio.inputLevel,

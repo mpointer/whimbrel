@@ -296,6 +296,14 @@ JNIEXPORT jbyteArray JNICALL JNI(nMeetingPrepGet)(JNIEnv *env, jobject self, jlo
     return take(env, r);
 }
 
+JNIEXPORT jbyteArray JNICALL JNI(nMeetingLastLike)(JNIEnv *env, jobject self, jlong handle, jbyteArray title, jlong before, jbyteArray attendees) {
+    (void)self;
+    char *a = cstr(env, title), *b = cstr(env, attendees);
+    char *r = (a && b) ? whimbrel_meeting_last_like(H(handle), a, (int64_t)before, b) : NULL;
+    free(a); free(b);
+    return take(env, r);
+}
+
 JNIEXPORT jbyteArray JNICALL JNI(nMemoryUpcomingCalendarEvents)(JNIEnv *env, jobject self, jlong handle, jlong from, jlong until, jlong limit) {
     (void)self;
     return take(env, whimbrel_memory_upcoming_calendar_events(H(handle), (int64_t)from, (int64_t)until, (uint64_t)limit));

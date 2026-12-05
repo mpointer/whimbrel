@@ -82,6 +82,9 @@ struct DbKeychain {
 struct DbKeyStore {
     static let keyAccount = "db-key"
     static let pendingAccount = "db-key-pending"
+    /// The key of a library restored on a new computer, kept here until the swap makes that library the open one
+    /// (backups task c4). Never `db-key`: the library in use keeps its key.
+    static let restoredAccount = "db-key-restore"
     /// Where a `db-key` that the database rejected is kept when a recovered key replaces it
     /// (`replaceAfterRecovery`). Then `db-key-previous-2`, `-3`, ... up to
     /// `maxPreviousSlots`. Never overwritten, never deleted by the launch (a key is never
@@ -126,6 +129,15 @@ struct DbKeyStore {
 
     /// A new random key stored as `db-key-pending` (before an encryption migration).
     func createPending() throws -> Data { try createNew(account: Self.pendingAccount) }
+
+    /// The key for the staged restored library: the one already stored (a retry of an interrupted restore reuses it),
+    /// else a new random key.
+    func restoredKey() throws -> Data {
+        if case let .found(k) = lookupRestored() { return k }
+        return try createNew(account: Self.restoredAccount)
+    }
+
+    func lookupRestored() -> DbKeyLookup { read(Self.restoredAccount) }
 
     /// Stores `key` under `account` (the migration's key writes, `db-key-pending` then
     /// `db-key`). The same bytes already there is success; different bytes throw `mismatch`.
@@ -268,7 +280,7 @@ struct DbKeyStore {
     /// Every account Delete everything erases: `db-key`, `db-key-pending`, then
     /// `db-key-previous` and `db-key-previous-2` to `-16`.
     static var allAccounts: [String] {
-        [keyAccount, pendingAccount] + (1...maxPreviousSlots).map { previousAccount(slot: $0) }
+        [keyAccount, pendingAccount, restoredAccount] + (1...maxPreviousSlots).map { previousAccount(slot: $0) }
     }
 
     /// An account Delete everything could not erase, with the Keychain's status.

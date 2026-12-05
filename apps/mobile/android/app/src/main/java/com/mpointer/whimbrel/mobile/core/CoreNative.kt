@@ -52,6 +52,8 @@ interface CoreNative {
     fun memoryListMeetingActionItems(handle: Long, meetingId: Long): String?
     fun routinesRecentRuns(handle: Long, limit: Long): String?
     fun meetingPrepGet(handle: Long, eventId: String): String?
+    /** `{"meeting_id","start_unix_ms"}` of the last recording like this meeting; null when there is none. */
+    fun meetingLastLike(handle: Long, title: String, beforeUnixMs: Long, attendeesJson: String): String? = null
     fun memoryUpcomingCalendarEvents(handle: Long, fromUnixMs: Long, untilUnixMs: Long, limit: Long): String?
     fun topicSnapshotsJson(handle: Long): String?
 

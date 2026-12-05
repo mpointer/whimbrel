@@ -14,6 +14,7 @@
 		085AFFE231239F32D95B1BAB /* EnrollmentModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F6F48A9984FF9FCED2EF129 /* EnrollmentModel.swift */; };
 		08CA5886CD41C5DACC9DDF80 /* TodayModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78A82A1D72948893B72F1C80 /* TodayModelTests.swift */; };
 		0AF5576994DF3B109D58007A /* PhoneSettingsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D462F464540BF376A6EC8A9E /* PhoneSettingsSync.swift */; };
+		116C8B76CFE49EF028FE63D9 /* LookAhead.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F52B3B124D964F0B9885E8 /* LookAhead.swift */; };
 		1757C965FFBD4FD77C4764EE /* WRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ED244AF31A89A1D0EA46D61 /* WRecording.swift */; };
 		1EF65E0E4270649602AAAC33 /* MeetingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2978DE5AF2B7F7DA47FCF04 /* MeetingsModel.swift */; };
 		221ADC1BC6B268EAC6CE3C8C /* ReminderPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44345506301642B844E0BCE5 /* ReminderPlanner.swift */; };
@@ -38,6 +39,7 @@
 		466A2835F22A578B0102CB20 /* Reminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D225FA6BB955F37E9A719537 /* Reminders.swift */; };
 		47DB228351D557F9DAE20CB2 /* AskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF0EC2B14414D86F4F3F32D /* AskView.swift */; };
 		481F79B996F657A2CEB647FF /* ReminderPlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1C51D990E174798614B6EB /* ReminderPlannerTests.swift */; };
+		4BB270D9954DFEF11802A5AB /* LookAheadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB4E5C80CFCE6E7FFC920EC1 /* LookAheadTests.swift */; };
 		4CD5C7E3BEC42578B2587161 /* RoutinesModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2BE845B9E37DC23E85EABE7 /* RoutinesModelTests.swift */; };
 		5129748400FB42735215BD27 /* WNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9092954EE89B4B67D502F03C /* WNotes.swift */; };
 		51F966F394D003D383B10E50 /* DeviceApprovalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A4D437E5D0D7662AF96AA6 /* DeviceApprovalView.swift */; };
@@ -120,6 +122,7 @@
 		2E24E05B392AB5E6FFA63AC7 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 		2ED244AF31A89A1D0EA46D61 /* WRecording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WRecording.swift; sourceTree = "<group>"; };
 		2F6F48A9984FF9FCED2EF129 /* EnrollmentModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnrollmentModel.swift; sourceTree = "<group>"; };
+		31F52B3B124D964F0B9885E8 /* LookAhead.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookAhead.swift; sourceTree = "<group>"; };
 		41E11A1AC40086A92F83FDCE /* AskModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskModel.swift; sourceTree = "<group>"; };
 		44345506301642B844E0BCE5 /* ReminderPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderPlanner.swift; sourceTree = "<group>"; };
 		444DCEE207247AAF6418E035 /* TodayModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayModel.swift; sourceTree = "<group>"; };
@@ -162,6 +165,7 @@
 		A5D821418DD817B91048254F /* DemoFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoFixtures.swift; sourceTree = "<group>"; };
 		A6B1E0F3C7AC28ACBC7BFD21 /* Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Bridging-Header.h"; sourceTree = "<group>"; };
 		A93EA26F83461F64BF9571CD /* MeetingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingsView.swift; sourceTree = "<group>"; };
+		AB4E5C80CFCE6E7FFC920EC1 /* LookAheadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookAheadTests.swift; sourceTree = "<group>"; };
 		ABC0AF676C9DD254B9240A73 /* themes */ = {isa = PBXFileReference; lastKnownFileType = folder; name = themes; path = ../../../themes; sourceTree = SOURCE_ROOT; };
 		AD7E98EF52AA1B907A1887E3 /* SyncModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncModelTests.swift; sourceTree = "<group>"; };
 		AEE21F0C042B41547E62F8C5 /* PhoneSettingsSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSettingsSyncTests.swift; sourceTree = "<group>"; };
@@ -225,6 +229,7 @@
 				96BD871168EA792873882977 /* DeviceLabelsTests.swift */,
 				8B02D831038C96564D1D0616 /* DictationTests.swift */,
 				909D497FDFD9A3E1053339A8 /* EnrollmentModelTests.swift */,
+				AB4E5C80CFCE6E7FFC920EC1 /* LookAheadTests.swift */,
 				6118200C300ACF1232B021C6 /* MeetingsModelTests.swift */,
 				A5B891F60912D9244509C4A3 /* NotificationRoutingTests.swift */,
 				806ED51CA5EE23895779DA9B /* PhoneModelsTests.swift */,
@@ -304,6 +309,7 @@
 				52DF6E84E9F188F4C3AFEC1B /* Info.plist */,
 				51A5A4599F85DA59A70BCD2E /* InfoPlist.xcstrings */,
 				B285468A8F352E730638AA8D /* Localizable.xcstrings */,
+				31F52B3B124D964F0B9885E8 /* LookAhead.swift */,
 				D698C64D3B0838A64F07B9D6 /* MeetingDetailView.swift */,
 				C2978DE5AF2B7F7DA47FCF04 /* MeetingsModel.swift */,
 				A93EA26F83461F64BF9571CD /* MeetingsView.swift */,
@@ -498,6 +504,7 @@
 				34952B848CEA696E3C0AD21B /* GoogleSignIn.swift in Sources */,
 				BD586A9CDD055DDD490BB3A7 /* InferenceStreamClient.swift in Sources */,
 				31288A5BF10B97E121656E5F /* KeychainAccess.swift in Sources */,
+				116C8B76CFE49EF028FE63D9 /* LookAhead.swift in Sources */,
 				FD9B63E20D452BE083BC24EF /* MeetingDetailView.swift in Sources */,
 				1EF65E0E4270649602AAAC33 /* MeetingsModel.swift in Sources */,
 				DACDB0A3A5A6BF252D7FA2A0 /* MeetingsView.swift in Sources */,
@@ -552,6 +559,7 @@
 				3B2FED8DE2154DB42AC08E3D /* DeviceLabelsTests.swift in Sources */,
 				80522EB44C73362B72EBCF09 /* DictationTests.swift in Sources */,
 				22DAE8B1B3699903B348A834 /* EnrollmentModelTests.swift in Sources */,
+				4BB270D9954DFEF11802A5AB /* LookAheadTests.swift in Sources */,
 				D5FFBD567CC0221D2D80639D /* MeetingsModelTests.swift in Sources */,
 				023C5145E7A7082E150E0933 /* NotificationRoutingTests.swift in Sources */,
 				242961EAE8A9448428458099 /* PhoneModelsTests.swift in Sources */,
@@ -594,7 +602,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.92;
+				MARKETING_VERSION = 0.9.93;
 				PRODUCT_NAME = Whimbrel;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Whimbrel/Bridging-Header.h";
@@ -784,7 +792,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.92;
+				MARKETING_VERSION = 0.9.93;
 				PRODUCT_NAME = Whimbrel;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Whimbrel/Bridging-Header.h";

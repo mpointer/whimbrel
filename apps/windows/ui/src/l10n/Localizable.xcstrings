@@ -44479,40 +44479,6 @@
         }
       }
     },
-    "Regenerate the summary to add sources." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Fassen Sie neu zusammen, um Quellen hinzuzufügen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Regenera el resumen para añadir fuentes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Régénérez le résumé pour ajouter des sources."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Régénérez le résumé pour ajouter des sources."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Gere o resumo novamente para adicionar fontes."
-          }
-        }
-      }
-    },
     "Regenerating failed: {error}" : {
       "localizations" : {
         "de" : {

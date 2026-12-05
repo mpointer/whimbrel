@@ -565,7 +565,13 @@ impl BackupClient {
         if let Some(p) = platform {
             body["platform"] = json!(p);
         }
-        self.json_call("v1/recovery/enroll", body)
+        // One attempt, never retried: the server consumes the challenge before it answers, so a second try of the
+        // same proof is a replay, and a replay counts as a wrong proof toward the 5-in-10-minutes pause.
+        let bytes = self.once("POST", "v1/recovery/enroll", &Body::Json(body), None, true)?;
+        serde_json::from_slice(&bytes).map_err(|_| ServerError::Other {
+            status: 200,
+            code: "bad_json".into(),
+        })
     }
 
     // Object routes (bearer).

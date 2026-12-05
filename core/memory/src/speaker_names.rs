@@ -358,6 +358,29 @@ impl Store {
         Ok(true)
     }
 
+    /// Confirms every guessed speaker of a meeting as the person it already is (Mike's "Confirm
+    /// all"), so their voices become prints. Returns how many were confirmed; each synced.
+    pub fn confirm_all_meeting_guesses(&self, meeting_id: i64) -> rusqlite::Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let ids: Vec<i32> = {
+            let mut stmt = tx.prepare(
+                "SELECT speaker_id FROM meeting_speaker WHERE meeting_id = ?1 AND status = 'guess' AND person_key IS NOT NULL",
+            )?;
+            let rows = stmt.query_map(params![meeting_id], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for id in &ids {
+            tx.execute(
+                "UPDATE meeting_speaker SET status = 'confirmed', updated_at_unix_ms = MAX(?3, updated_at_unix_ms + 1) \
+                 WHERE meeting_id = ?1 AND speaker_id = ?2",
+                params![meeting_id, id, crate::now_unix_ms()],
+            )?;
+            self.enqueue_meeting_speaker_row(&tx, meeting_id, *id)?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
+    }
+
     fn enqueue_meeting_speaker_row(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -698,6 +721,48 @@ mod tests {
         let ms: AppliedMeetingSpeaker = serde_json::from_str(&ops[3].3).unwrap();
         assert_eq!((ms.source_meeting_id, ms.speaker_id), (id, 1));
         assert_eq!(ms.status, Some(NameStatus::Guess));
+    }
+
+    #[test]
+    fn confirm_all_guesses_confirms_only_named_guesses() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_own_device_id("dev");
+        let id = meeting(&s, 1_000, vec![attendee("Ana", None), attendee("Bo", None)]);
+        s.save_meeting_voices(
+            id,
+            &[
+                (0, vec![1.0, 0.0]),
+                (1, vec![0.0, 1.0]),
+                (2, vec![0.7, 0.7]),
+            ],
+            true,
+        )
+        .unwrap();
+        s.set_meeting_speaker(id, 0, Some("name:ana"), Some(NameStatus::Guess))
+            .unwrap();
+        s.set_meeting_speaker(id, 1, Some("name:bo"), Some(NameStatus::Confirmed))
+            .unwrap();
+        let before = s.list_outbox_operations().unwrap().len();
+        assert_eq!(s.confirm_all_meeting_guesses(id).unwrap(), 1);
+        let by = |n: i32| {
+            s.meeting_speakers(id)
+                .unwrap()
+                .into_iter()
+                .find(|m| m.speaker_id == n)
+                .unwrap()
+        };
+        assert_eq!(by(0).status, Some(NameStatus::Confirmed));
+        assert_eq!(by(2).status, None, "an unnamed speaker stays unnamed");
+        assert_eq!(
+            s.list_outbox_operations().unwrap().len(),
+            before + 1,
+            "only the changed row syncs"
+        );
+        assert_eq!(
+            s.confirm_all_meeting_guesses(id).unwrap(),
+            0,
+            "nothing left to confirm"
+        );
     }
 
     #[test]

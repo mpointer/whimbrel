@@ -409,7 +409,7 @@ extension MeetingDetailContentView {
         var model = WNoteModel(
             mode: mode, backTitle: onBack == nil ? nil : String(localized: "Meetings"), title: MeetingDetailLogic.displayTitle(meeting.title),
             eyebrow: Self.formattedMeetingTime(startUnixMs: meeting.startUnixMs, endUnixMs: meeting.endUnixMs),
-            attendees: meeting.attendees.joined(separator: ", "), yourNotes: meeting.notes ?? "",
+            attendees: meeting.attendees, yourNotes: meeting.notes ?? "",
             state: MeetingNoteAdapter.state(
                 isCompleted: completed, isProcessing: appState.processingMeetingId == meeting.id,
                 isRegenerating: isRegenerating, regenerating: String(localized: "Regenerating…"), stage: appState.processingStage,

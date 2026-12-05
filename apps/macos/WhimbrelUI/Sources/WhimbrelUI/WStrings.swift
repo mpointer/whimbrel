@@ -293,7 +293,6 @@ public struct WNoteStrings: Sendable {
     /// The one line at the top of the margin.
     public var marginIntro: String
     /// Under the margin line on a note that has no sources.
-    public var regenerateForSources: String
     /// "Open in transcript at 18:25".
     public var openInTranscriptAt: @Sendable (String) -> String
     /// "Due Thu, Nov 19".
@@ -316,7 +315,7 @@ public struct WNoteStrings: Sendable {
     public init(
         note: String, viewSwitch: String, copy: String, copyTranscript: String, moreCopyFormats: String, copyAsMarkdown: String, copyAsSlack: String, sendRecap: String, edit: String,
         regenerate: String, yourNotes: String, summary: String, decisions: String, openQuestions: String, actionItems: String,
-        marginIntro: String, regenerateForSources: String,
+        marginIntro: String,
         openInTranscriptAt: @escaping @Sendable (String) -> String, dueOn: @escaping @Sendable (String) -> String,
         speakerLanes: String, showingLine: @escaping @Sendable (String) -> String, lanesHint: String,
         feedbackQuestion: String, feedbackGood: String, feedbackNotGood: String, feedbackHide: String, feedbackThanks: String
@@ -337,7 +336,6 @@ public struct WNoteStrings: Sendable {
         self.openQuestions = openQuestions
         self.actionItems = actionItems
         self.marginIntro = marginIntro
-        self.regenerateForSources = regenerateForSources
         self.openInTranscriptAt = openInTranscriptAt
         self.dueOn = dueOn
         self.speakerLanes = speakerLanes
@@ -355,13 +353,31 @@ public struct WNoteStrings: Sendable {
         sendRecap: "Send recap", edit: "Edit", regenerate: "Regenerate", yourNotes: "Your notes", summary: "Summary",
         decisions: "Decisions", openQuestions: "Open questions", actionItems: "Action items",
         marginIntro: "Whimbrel wrote the marked lines. Each number points to the moment in the transcript it came from.",
-        regenerateForSources: "Regenerate the summary to add sources.",
         openInTranscriptAt: { "Open in transcript at \($0)" }, dueOn: { "Due \($0)" },
         speakerLanes: "Speaker lanes", showingLine: { "Showing the line at \($0)" },
         lanesHint: "Use the arrow keys to move between spans, and Return to open the line.",
         feedbackQuestion: "How are these notes?", feedbackGood: "Good", feedbackNotGood: "Not good", feedbackHide: "Hide",
         feedbackThanks: "Thanks. Your answer stays on this Mac."
     )
+}
+
+/// The words of the collapsible attendee chips: the chip that opens the rest of the list, its spoken name, and the chip that closes it.
+public struct WAttendeeStrings: Sendable {
+    /// "+76 more": the chip after the first line of names. The argument is how many names are hidden.
+    public var more: @Sendable (Int) -> String
+    /// The spoken name of that chip: "Show all 80 participants". The argument is the number of people in the list.
+    public var showAll: @Sendable (Int) -> String
+    /// The chip that collapses an opened list; also its spoken name.
+    public var showLess: String
+
+    public init(more: @escaping @Sendable (Int) -> String, showAll: @escaping @Sendable (Int) -> String, showLess: String) {
+        self.more = more
+        self.showAll = showAll
+        self.showLess = showLess
+    }
+
+    public static let english = WAttendeeStrings(
+        more: { "+\($0) more" }, showAll: { "Show all \($0) participants" }, showLess: "Show less")
 }
 
 /// Every word the components show or speak, in one value. The package owns no translations: it ships
@@ -477,6 +493,9 @@ public struct WStrings: Sendable {
     // The settings parts: nav, rows, secrets, lists, sheets. Defaults to English; the app can leave it out.
     public var settings: WSettingsStrings
 
+    // The attendee chips on Today and on the note. Defaults to English; the app can leave it out.
+    public var attendees: WAttendeeStrings
+
     public init(
         recording: String, starting: String, resuming: String, recordingPaused: String, paused: String, processing: String, off: String, problem: String,
         pause: String, resume: String, stop: String,
@@ -506,9 +525,11 @@ public struct WStrings: Sendable {
         note: WNoteStrings,
         find: WFindStrings,
         menu: WMenuStrings,
-        settings: WSettingsStrings = .english
+        settings: WSettingsStrings = .english,
+        attendees: WAttendeeStrings = .english
     ) {
         self.settings = settings
+        self.attendees = attendees
         self.menu = menu
         self.find = find
         self.live = live

@@ -64,6 +64,55 @@ struct RawNote {
     sources: Vec<String>,
 }
 
+/// Caps the prompt asks for. A long invite list once led the model to write a note for every attendee
+/// until its answer was cut off mid-list (2026-12-03, 499 lines), and the brief failed.
+const MAX_NOTES: usize = 8;
+const MAX_ITEMS: usize = 5;
+
+/// A model answer cut off mid-way (an output limit, a dropped stream) leaves JSON that never closes.
+/// Keeps every element that was complete and closes what is open: cut after the last `}` or `]` that
+/// ended an element of an open object or array, drop a trailing comma, append the closers. `None`
+/// when nothing complete is left. Strings, including escaped quotes and brackets inside them, are
+/// skipped.
+pub(crate) fn close_truncated_json(text: &str) -> Option<String> {
+    let start = text.find('{')?;
+    let body = &text[start..];
+    let mut stack: Vec<char> = Vec::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut best: Option<(usize, Vec<char>)> = None;
+    for (i, c) in body.char_indices() {
+        if in_string {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '{' => stack.push('}'),
+            '[' => stack.push(']'),
+            '}' | ']' => {
+                if stack.pop() != Some(c) {
+                    return None;
+                }
+                if stack.is_empty() {
+                    return Some(body[..=i].to_string());
+                }
+                best = Some((i + 1, stack.clone()));
+            }
+            _ => {}
+        }
+    }
+    let (cut, open) = best?;
+    let mut out = body[..cut].trim_end().trim_end_matches(',').to_string();
+    out.extend(open.iter().rev());
+    Some(out)
+}
+
 pub fn build_prompt(title: &str, attendees: &[String], context: &PrepContext, profile: &str, lang: &str) -> String {
     let mut prompt = crate::profile::language_prefix(lang);
     prompt += &format!(
@@ -74,7 +123,10 @@ pub fn build_prompt(title: &str, attendees: &[String], context: &PrepContext, pr
          {{\"summary\":{{\"text\":\"...\",\"sources\":[\"M1\"]}},\
          \"attendees\":[{{\"who\":\"...\",\"note\":\"...\",\"sources\":[\"E1\"]}}],\
          \"open_items\":[{{\"text\":\"...\",\"sources\":[\"M1\"]}}],\
-         \"open_questions\":[{{\"text\":\"...\",\"sources\":[\"M1\"]}}]}}\n\n",
+         \"open_questions\":[{{\"text\":\"...\",\"sources\":[\"M1\"]}}]}}\n\
+         Keep it short: a summary of at most three sentences, notes for at most {MAX_NOTES} attendees \
+         (only people the sources say something about), at most {MAX_ITEMS} open items and at most \
+         {MAX_ITEMS} open questions.\n\n",
         attendees.join(", ")
     );
     let about = crate::profile::profile_section(profile);
@@ -115,10 +167,20 @@ fn cites_only(sources: &[String], valid: &HashSet<&str>) -> bool {
 }
 
 pub fn parse_brief(text: &str, _title: &str, _attendees: &[String], context: &PrepContext) -> Result<Brief, LlmError> {
-    let json = extract_json_object(text)
-        .ok_or_else(|| LlmError::Provider(format!("the model's answer contained no JSON object: {text:?}")))?;
-    let raw: RawBrief = serde_json::from_str(json)
-        .map_err(|e| LlmError::Provider(format!("failed to parse the meeting brief JSON: {e}")))?;
+    let whole = extract_json_object(text).and_then(|json| serde_json::from_str::<RawBrief>(json).ok());
+    // A cut-off answer keeps what was complete; only the unfinished item is lost.
+    let raw: RawBrief = match whole.or_else(|| close_truncated_json(text).and_then(|json| serde_json::from_str(&json).ok())) {
+        Some(raw) => raw,
+        None => {
+            return Err(match extract_json_object(text) {
+                None => LlmError::Provider(format!("the model's answer contained no JSON object: {text:?}")),
+                Some(json) => match serde_json::from_str::<RawBrief>(json) {
+                    Err(e) => LlmError::Provider(format!("failed to parse the meeting brief JSON: {e}")),
+                    Ok(_) => LlmError::Provider("failed to parse the meeting brief JSON".to_string()),
+                },
+            })
+        }
+    };
     let valid: HashSet<&str> = context.sources.iter().map(|s| s.id.as_str()).collect();
 
     let keep = |claims: Vec<Claim>| claims.into_iter().filter(|c| cites_only(&c.sources, &valid)).collect::<Vec<_>>();
@@ -214,6 +276,39 @@ mod tests {
         assert!(prompt.contains("[M1]") && prompt.contains("text of M1") && prompt.contains("[E1]"));
         assert!(prompt.to_lowercase().contains("cite"), "{prompt}");
         assert!(prompt.contains("\"open_questions\""), "names the JSON shape");
+    }
+
+    #[test]
+    fn the_prompt_caps_the_lists_so_a_long_invite_list_cannot_run_the_answer_out() {
+        let prompt = build_prompt("All hands", &attendees(), &context(), "", "");
+        assert!(prompt.contains("at most 8 attendees"), "{prompt}");
+        assert!(prompt.contains("at most 5 open items"), "{prompt}");
+    }
+
+    #[test]
+    fn a_cut_off_answer_keeps_every_complete_item() {
+        // Cut mid-way through the third attendee note, as on 2026-12-03 (EOF while parsing a list).
+        let text = r#"{"summary":{"text":"Renewal, price { held }.","sources":["M1"]},"attendees":[{"who":"Ben Lawrick","note":"Asked about \"pricing\" [again].","sources":["E1"]},{"who":"Dana","note":"x","sources":["M1"]},{"who":"Jo","note":"Half a sen"#;
+        let brief = parse_brief(text, "Acme renewal", &attendees(), &context()).expect("the complete part is kept");
+        assert_eq!(brief.summary.text, "Renewal, price { held }.");
+        assert_eq!(brief.attendees.iter().map(|n| n.who.as_str()).collect::<Vec<_>>(), ["Ben Lawrick", "Dana"]);
+        assert_eq!(brief.attendees[0].note, "Asked about \"pricing\" [again].");
+        assert!(brief.open_items.is_empty() && brief.open_questions.is_empty());
+    }
+
+    #[test]
+    fn closing_a_cut_off_answer() {
+        assert_eq!(close_truncated_json(r#"{"a":[{"x":1},{"x":2},{"x""#).as_deref(), Some(r#"{"a":[{"x":1},{"x":2}]}"#));
+        assert_eq!(close_truncated_json(r#"pre {"a":{"b":[1]}} post"#).as_deref(), Some(r#"{"a":{"b":[1]}}"#));
+        assert_eq!(close_truncated_json(r#"{"a":"]}"#), None, "a bracket inside a string is text");
+        assert_eq!(close_truncated_json(r#"{""#), None, "nothing complete");
+        assert_eq!(close_truncated_json("no json"), None);
+    }
+
+    #[test]
+    fn an_answer_with_nothing_complete_still_fails() {
+        let err = parse_brief(r#"{"summary":{"text":"","#, "t", &attendees(), &context()).unwrap_err();
+        assert!(err.to_string().contains("the meeting brief") || err.to_string().contains("no JSON object"), "{err}");
     }
 
     #[test]

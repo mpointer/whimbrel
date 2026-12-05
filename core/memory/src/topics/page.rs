@@ -253,6 +253,14 @@ fn steps(conn: &Connection, keys: &[String]) -> rusqlite::Result<Vec<StepView>> 
         .collect::<rusqlite::Result<_>>()?;
     let mut out = Vec::with_capacity(rows.len());
     for (mut v, (sid, kind, ref_id, stub)) in rows {
+        // Steps read from bulk mail before it was skipped: hidden unless confirmed. Nothing is deleted.
+        if v.status == "open" && !v.confirmed && kind.as_deref() == Some("email") {
+            if let Some(id) = ref_id {
+                if super::steps::email_item_is_bulk(conn, id)? {
+                    continue;
+                }
+            }
+        }
         // A step whose source is not on this device (or is a stub) has no link.
         if let (Some(kind), Some(false)) = (kind, stub) {
             v.open = open_target(conn, &kind, ref_id)?;
@@ -918,6 +926,27 @@ mod tests {
     }
 
     #[test]
+    fn open_steps_read_from_bulk_mail_are_not_listed() {
+        let s = Store::open_in_memory().unwrap();
+        let t = seed(&s, "Maximus");
+        let item = sql(
+            &s,
+            "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, refs, external_id) \
+             VALUES ('d', 'email', 'gmail', 1, json_array('News <news@x.com>'), 'n', '', '{\"list_unsubscribe\":true}', 'x')",
+            [],
+        );
+        let sid = filed(&s, t.topic_id, "email", Some(item), NOW - DAY_MS, "seed");
+        step(&s, "junk", &t.key, "mine", "open", Some(sid));
+        step(&s, "kept", &t.key, "mine", "open", Some(sid));
+        step(&s, "finished", &t.key, "mine", "done", Some(sid));
+        sql(&s, "UPDATE topic_step SET confirmed = 1 WHERE key = 'kept'", []);
+        let p = s.topic_page(t.topic_id, NOW).unwrap().unwrap();
+        assert_eq!(keys(&p.you_owe), vec!["kept"]);
+        assert_eq!(keys(&p.done), vec!["finished"]);
+        assert_eq!(s.topic_page_list(NOW).unwrap()[0].open_mine, 1);
+    }
+
+    #[test]
     fn merged_seed_steps_show_on_the_survivor() {
         let s = Store::open_in_memory().unwrap();
         let keep = seed(&s, "Maximus");
@@ -1018,8 +1047,8 @@ mod tests {
                 r#"[{"date":"2026-11-01","label":"kickoff"},{"date":"2026-11-14","label":"SOW due"}]"#
             ],
         );
-        let nov18 = NOW + 10 * DAY_MS;
-        event(&s, "q1", nov18, "Maximus QBR", &[]);
+        let tomorrow = NOW + DAY_MS;
+        event(&s, "q1", tomorrow, "Maximus QBR", &[]);
         step(&s, "later", &t.key, "mine", "open", None);
         sql(
             &s,
@@ -1037,7 +1066,7 @@ mod tests {
         let nm = p.next_meeting.unwrap();
         assert_eq!(
             (nm.title.as_str(), nm.start_unix_ms),
-            ("Maximus QBR", nov18)
+            ("Maximus QBR", tomorrow)
         );
         // A due date before the key date leads.
         sql(
@@ -1075,8 +1104,8 @@ mod tests {
         let c = seed(&s, "Realti");
         filed(&s, a.topic_id, "email", None, NOW - DAY_MS, "seed");
         filed(&s, b.topic_id, "email", None, NOW - DAY_MS, "seed");
-        event(&s, "m1", NOW + 2 * DAY_MS, "Maximus QBR", &[]);
-        event(&s, "g1", NOW + 5 * DAY_MS, "Greensky sync", &[]);
+        event(&s, "m1", NOW + DAY_MS / 2, "Maximus QBR", &[]);
+        event(&s, "g1", NOW + DAY_MS * 3 / 2, "Greensky sync", &[]);
         event(&s, "x1", NOW + DAY_MS, "Lunch", &[]);
         let list = s.topic_page_list(NOW).unwrap();
         for t in [&a, &b, &c] {
@@ -1099,8 +1128,8 @@ mod tests {
                 .unwrap()
                 .next_meeting_unix_ms
         };
-        assert_eq!(ts(&a), Some(NOW + 2 * DAY_MS));
-        assert_eq!(ts(&b), Some(NOW + 5 * DAY_MS));
+        assert_eq!(ts(&a), Some(NOW + DAY_MS / 2));
+        assert_eq!(ts(&b), Some(NOW + DAY_MS * 3 / 2));
         assert_eq!(ts(&c), None);
     }
 
@@ -1153,15 +1182,15 @@ mod tests {
         let next = event(
             &s,
             "abc_20261112T150000Z#2",
-            NOW + 4 * DAY_MS,
+            NOW + DAY_MS,
             "Weekly sync",
             &[],
         );
         let _ = next;
         let p = s.topic_page(t.topic_id, NOW).unwrap().unwrap();
-        assert_eq!(p.next_meeting.unwrap().start_unix_ms, NOW + 4 * DAY_MS);
+        assert_eq!(p.next_meeting.unwrap().start_unix_ms, NOW + DAY_MS);
         let list = s.topic_page_list(NOW).unwrap();
-        assert_eq!(list[0].next_meeting_unix_ms, Some(NOW + 4 * DAY_MS));
+        assert_eq!(list[0].next_meeting_unix_ms, Some(NOW + DAY_MS));
     }
 
     fn remove_event(s: &Store, item: i64) {
@@ -1177,20 +1206,20 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         let t = seed(&s, "Maximus");
         let first = event(&s, "a1", NOW + DAY_MS, "Maximus QBR", &[]);
-        event(&s, "a2", NOW + 2 * DAY_MS, "Maximus follow-up", &[]);
+        event(&s, "a2", NOW + DAY_MS * 3 / 2, "Maximus follow-up", &[]);
         assert_eq!(
             s.topic_page(t.topic_id, NOW).unwrap().unwrap().next_meeting.unwrap().start_unix_ms,
             NOW + DAY_MS
         );
         remove_event(&s, first);
         let p = s.topic_page(t.topic_id, NOW).unwrap().unwrap();
-        assert_eq!(p.next_meeting.unwrap().start_unix_ms, NOW + 2 * DAY_MS);
+        assert_eq!(p.next_meeting.unwrap().start_unix_ms, NOW + DAY_MS * 3 / 2);
         assert_eq!(
             s.topic_page_list(NOW).unwrap()[0].next_meeting_unix_ms,
-            Some(NOW + 2 * DAY_MS)
+            Some(NOW + DAY_MS * 3 / 2)
         );
         let snap = s.build_topic_page_snapshot(t.topic_id, "Mac", NOW).unwrap().unwrap();
-        assert_eq!(snap.next_meeting.unwrap().start_unix_ms, NOW + 2 * DAY_MS);
+        assert_eq!(snap.next_meeting.unwrap().start_unix_ms, NOW + DAY_MS * 3 / 2);
     }
 
     #[test]

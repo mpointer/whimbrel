@@ -11,6 +11,7 @@ import com.mpointer.whimbrel.mobile.read.*
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.ZoneId
 
 /** The phone's content-sync surface; it is also the read side, so the store a model syncs is the one it reads. */
@@ -82,8 +83,12 @@ class CoreMemoryStore(
     override fun actionItems(meetingId: Long): List<PhoneActionItem> = decode(native.memoryListMeetingActionItems(h, meetingId)) ?: emptyList()
     override fun routineRuns(limit: Int): List<PhoneRoutineRun> = decode(native.routinesRecentRuns(h, limit.toLong())) ?: emptyList()
     override fun prep(eventId: String): PhoneMeetingPrep? = decode(native.meetingPrepGet(h, eventId))
+    override fun lastLike(title: String, beforeMs: Long, attendees: List<String>): PhoneLastRecording? =
+        decode(native.meetingLastLike(h, title, beforeMs, JsonArray(attendees.map(::JsonPrimitive)).toString()))
     override fun upcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent> =
-        decode(native.memoryUpcomingCalendarEvents(h, fromUnixMs, untilUnixMs, limit.toLong())) ?: emptyList()
+        readUpcomingEvents(fromUnixMs, untilUnixMs, limit) ?: emptyList()
+    override fun readUpcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent>? =
+        decode(native.memoryUpcomingCalendarEvents(h, fromUnixMs, untilUnixMs, limit.toLong()))
     override fun topicSnapshots(): List<PhoneTopicSnapshot> = PhoneTopicSnapshot.decodeList(native.topicSnapshotsJson(h)) ?: emptyList()
     override fun meetingId(deviceId: String, sourceMeetingId: Long): Long? =
         native.meetingIdForSource(h, deviceId, sourceMeetingId).takeIf { it >= 0 }

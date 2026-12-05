@@ -2,35 +2,58 @@ import SwiftUI
 
 /// The phone's first screen, as one line of time: the next meeting with its prep above the now
 /// marker; the day's brief and recent meetings behind it; then when the replica last synced.
+/// The selector under the title swaps that line for the coming days.
 struct TodayView: View {
     @ObservedObject var sync: SyncModel
+    @ObservedObject var model: TodayModel
     let labels: DeviceLabels
     /// Devices waiting for approval: a local, in-app banner (no push yet).
     let pendingDevices: Int
     let openSettings: () -> Void
     /// Pushes a topic page onto this tab's path (a meeting's topic chip).
     let openTopic: (TopicRoute) -> Void
-    @StateObject private var model = TodayModel()
     @State private var briefExpanded = false
     @State private var showPrep = TodayView.demoShowsPrep
+    /// The start of today, kept current by the clock so the offered views and a look-ahead read follow midnight.
+    @State private var day = Calendar.current.startOfDay(for: Date())
+    @Environment(\.scenePhase) private var scenePhase
+
+    private static let topID = "today-top"
+
+    private var look: Look { LookAhead.effective(model.look, today: day, calendar: .current) }
+
+    private struct AheadKey: Hashable {
+        let revision: Int
+        let look: Look
+        let day: Date
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: WTokens.Space.md) {
-                header
-                if pendingDevices > 0 { approvalBanner }
-                upNextStop
-                TimelineView(.periodic(from: .now, by: 30)) { context in
-                    WNowMarker(time: ReadLogic.timeText(context.date))
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: WTokens.Space.md) {
+                    header.id(Self.topID)
+                    selector
+                    if pendingDevices > 0 { approvalBanner }
+                    if look == .today {
+                        upNextStop
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            WNowMarker(time: ReadLogic.timeText(context.date))
+                        }
+                        briefStop
+                        recentStops
+                    } else {
+                        aheadStops
+                    }
+                    syncLine
                 }
-                briefStop
-                recentStops
-                syncLine
+                .padding(.horizontal, WTokens.Space.lg)
+                .padding(.bottom, WTokens.Space.xl)
+                .frame(maxWidth: WTokens.Size.contentMax)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, WTokens.Space.lg)
-            .padding(.bottom, WTokens.Space.xl)
-            .frame(maxWidth: WTokens.Size.contentMax)
-            .frame(maxWidth: .infinity)
+            // Back to Today (a tap, or the app was left): not left scrolled to where a longer view was.
+            .onChange(of: model.look) { _, new in if new == .today { scroll.scrollTo(Self.topID, anchor: .top) } }
         }
         .environment(\.wStrings, .app)
         .themed()
@@ -49,12 +72,18 @@ struct TodayView: View {
         .task {
             while !Task.isCancelled {
                 model.advance(now: Date())
+                day = Calendar.current.startOfDay(for: Date())
                 let wait = TodayModel.tickSeconds(upNextStartMs: model.upNext?.startUnixMs, now: Date())
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             }
         }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { day = Calendar.current.startOfDay(for: Date()) } }
+        .task(id: AheadKey(revision: sync.readRevision, look: look, day: day)) {
+            if look != .today { await model.reloadAhead(sync: sync, look: look, today: day, calendar: .current) }
+        }
         .refreshable { await sync.syncNow(manual: true) }
         .sheet(isPresented: $showPrep) { PrepSheet(prep: model.prep) }
+        .sheet(item: $model.aheadPrep) { PrepSheet(prep: $0) }
     }
 
     private func time(_ unixMs: Int64) -> String {
@@ -70,6 +99,71 @@ struct TodayView: View {
             Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
                 .wType(WTokens.TypeScale.secondary)
                 .foregroundStyle(Color.theme(.textSecondary))
+        }
+    }
+
+    private var selector: some View {
+        WrapLayout(spacing: WTokens.Space.sm) {
+            ForEach(LookAhead.visible(today: day, calendar: .current), id: \.self) { option in
+                WFilterChip(label: Self.label(option), selected: option == look) { model.look = option }
+            }
+        }
+    }
+
+    private static func label(_ look: Look) -> String {
+        switch look {
+        case .today: String(localized: "Today")
+        case .tomorrow: String(localized: "Tomorrow")
+        case .thisWeek: String(localized: "This week")
+        case .nextWeek: String(localized: "Next week")
+        }
+    }
+
+    /// A look-ahead view: the same line of time under day headings. No now marker, brief or past meetings.
+    @ViewBuilder private var aheadStops: some View {
+        // Until this view's own read lands, say it is loading rather than that its days are empty.
+        if let ahead = model.ahead, ahead.look == look, ahead.today == day {
+            let none = LookAhead.emptyLine(ahead.look)
+            // Only weekend days, and none with a meeting: there is no heading to put the line under.
+            if ahead.days.isEmpty { muted(none) }
+            ForEach(ahead.days) { lookDay in
+                Text(lookDay.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .wType(WTokens.TypeScale.subtitle)
+                    .foregroundStyle(Color.theme(.textPrimary))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, WTokens.Space.sm)
+                if lookDay.meetings.isEmpty { muted(none) }
+                ForEach(lookDay.meetings) { aheadStop($0) }
+            }
+        } else {
+            muted(String(localized: "Loading…"))
+        }
+    }
+
+    private func muted(_ text: String) -> some View {
+        Text(text)
+            .wType(WTokens.TypeScale.body)
+            .foregroundStyle(Color.theme(.textSecondary))
+            .padding(.horizontal, WTokens.Space.md)
+            .frame(maxWidth: .infinity, minHeight: WTokens.Size.target, alignment: .leading)
+    }
+
+    private func aheadStop(_ meeting: LookMeeting) -> some View {
+        WSpineStop(time: time(meeting.event.startUnixMs), node: .upcoming) {
+            WMeetingCard(variant: .upcoming, title: meeting.event.title,
+                         detail: meeting.event.attendees.isEmpty ? nil : ReadLogic.attendeeSummary(meeting.event.attendees)) {
+                // One under the other: side by side they do not fit.
+                if let last = meeting.last {
+                    NavigationLink(value: last.meetingId) {
+                        Text("Last time: \(LookAhead.lastTimeDay(last.startUnixMs, now: day, calendar: .current))")
+                    }
+                    .buttonStyle(.w(.quiet))
+                }
+                if let prep = meeting.prep {
+                    Button { model.aheadPrep = prep } label: { Label("Prep ready", systemImage: "doc.text") }
+                        .buttonStyle(.w(.secondary))
+                }
+            }
         }
     }
 
@@ -182,6 +276,37 @@ struct TodayView: View {
             .foregroundStyle(Color.theme(.textSecondary))
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Left to right, wrapping to another row when the width runs out (the selector on a narrow phone or
+/// with large text).
+private struct WrapLayout: Layout {
+    let spacing: CGFloat
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        return subviews.map { view in
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            defer { x += size.width + spacing; rowHeight = max(rowHeight, size.height) }
+            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let all = frames(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: all.map(\.maxX).max() ?? 0, height: all.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
     }
 }

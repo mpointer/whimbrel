@@ -10,6 +10,9 @@ struct RootView: View {
     @State private var showSettings: Bool
     @State private var selection: Int
     @StateObject private var ask: AskModel
+    /// Held here, not in `TodayView`: this view sees the app leave even with a meeting or another tab showing.
+    @StateObject private var today = TodayModel()
+    @Environment(\.scenePhase) private var scenePhase
     /// Every push in the Today, Meetings and Topics stacks goes through its path, so a topic
     /// opened from a meeting's chip and a meeting opened from that topic stack in order.
     @State private var todayPath = NavigationPath()
@@ -75,7 +78,7 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $selection) {
             NavigationStack(path: $todayPath) {
-                TodayView(sync: sync, labels: enrollment.deviceLabels, pendingDevices: enrollment.pendingDeviceCount,
+                TodayView(sync: sync, model: today, labels: enrollment.deviceLabels, pendingDevices: enrollment.pendingDeviceCount,
                           openSettings: { showSettings = true }, openTopic: { todayPath.append($0) })
             }
                 .tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
@@ -90,6 +93,7 @@ struct RootView: View {
                 .tabItem { Label("Routines", systemImage: "bolt") }.tag(3)
         }
         .tint(Color.theme(.accentPrimary))
+        .onChange(of: scenePhase) { _, phase in today.onScenePhase(phase) }
         .onChange(of: selection) { old, new in if Self.shouldStopAsk(old: old, new: new) { ask.stop() } }
         // `initial` covers a tap that cold-launched the app, before this view existed.
         .onChange(of: router.pending, initial: true) { _, route in if let route { open(route) } }

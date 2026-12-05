@@ -741,12 +741,12 @@ mod tests {
         s.set_own_device_id("mac-1");
         let (t, _) = seeded(&s);
         let other = s.create_seed_topic("Penguin", &[], None).unwrap();
-        for (title, ext, days) in [("Maximus QBR", "q1", 2), ("Penguin sync", "p1", 1)] {
+        for (title, ext, ahead) in [("Maximus QBR", "q1", DAY_MS * 3 / 2), ("Penguin sync", "p1", DAY_MS)] {
             sql(
                 &s,
                 "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id) \
                  VALUES ('d', 'calendar_event', 'google_calendar', ?1, '[]', ?2, '', ?3)",
-                params![NOW + days * DAY_MS, title, ext],
+                params![NOW + ahead, title, ext],
             );
         }
         assert_eq!(s.publish_topic_page_snapshots("Mac", NOW).unwrap(), 2);

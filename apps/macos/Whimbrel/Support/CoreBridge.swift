@@ -2652,6 +2652,13 @@ final class CoreMemoryStore {
         key.withCString { LiveBackupEngine.kvValue(whimbrel_backup_kv_get(handle, $0)) }
     }
 
+    /// The rebuild progress of a restored library. Call on `accessQueue`.
+    func restoreIndexingProgress() -> RestoreIndexingProgress? {
+        guard let out = whimbrel_backup_restore_state(handle) else { return nil }
+        defer { whimbrel_core_free_string(out) }
+        return RestoreIndexingProgress.decode(String(cString: out))
+    }
+
     /// Sets a `backup:` key, or deletes it for nil. False when core refused or the write failed.
     @discardableResult
     func backupKVSet(_ key: String, _ value: String?) -> Bool {
@@ -4539,6 +4546,11 @@ final class CoreMemoryStore {
     /// Confirms a guessed speaker as the person it was shown as (never re-resolved by name).
     func confirmMeetingSpeaker(meetingId: Int64, speakerId: Int, personKey: String) -> [CoreMeetingSpeaker]? {
         personKey.withCString { speakerNamesResult(whimbrel_confirm_meeting_speaker(handle, meetingId, Int32(speakerId), $0)) }
+    }
+
+    /// Confirms every guessed speaker of the meeting as the person it was shown as.
+    func confirmAllMeetingGuesses(meetingId: Int64) -> [CoreMeetingSpeaker]? {
+        speakerNamesResult(whimbrel_confirm_all_meeting_guesses(handle, meetingId))
     }
 
     /// The meeting's invitees with their emails (names only when none were stored).

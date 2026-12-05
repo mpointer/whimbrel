@@ -468,7 +468,7 @@ struct WHomeScoreboard: View {
                 }
             }
             if !meeting.attendees.isEmpty {
-                Text(meeting.attendees.joined(separator: ", ")).wFont(.body).fixedSize(horizontal: false, vertical: true)
+                WAttendeeChips(people: meeting.attendees.map { WPerson(name: $0) }, size: .small)
             }
             HStack(spacing: theme.space(14)) {
                 Spacer(minLength: 0)
@@ -508,6 +508,20 @@ struct WHomeScoreboard: View {
 }
 
 /// The info box: a title over label and value rows, on the card and page colors only.
+/// A fact reads as one line ("With, Ann, Bo"); a fact with people keeps its chips as separate buttons for the keyboard.
+private struct WHomeFactSpeech: ViewModifier {
+    @Environment(\.wStrings) private var strings
+    let fact: WHomeFact
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if fact.people.isEmpty {
+            content.accessibilityElement(children: .ignore).accessibilityLabel(strings.joinDetails([fact.label, fact.value]))
+        } else {
+            content.accessibilityElement(children: .contain)
+        }
+    }
+}
+
 struct WHomeInfobox: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k
@@ -532,13 +546,18 @@ struct WHomeInfobox: View {
                         .frame(width: 96 * k, alignment: .leading)
                         .padding(theme.space(10))
                         .background(theme.backgroundPage)
-                    Text(fact.value).wFont(.body).foregroundStyle(theme.textPrimary).fixedSize(horizontal: false, vertical: true)
-                        .padding(theme.space(10))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(theme.backgroundCard)
+                    Group {
+                        if fact.people.isEmpty {
+                            Text(fact.value).wFont(.body).foregroundStyle(theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            WAttendeeChips(people: fact.people.map { WPerson(name: $0) }, size: .small)
+                        }
+                    }
+                    .padding(theme.space(10))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.backgroundCard)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(strings.joinDetails([fact.label, fact.value]))
+                .modifier(WHomeFactSpeech(fact: fact))
             }
             if meeting.startTitle != nil || meeting.briefTitle != nil {
                 Rectangle().fill(theme.border).frame(height: rule)

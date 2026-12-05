@@ -2640,6 +2640,10 @@
         }
       }
     },
+    "Last time: %@" : {
+      "comment" : "English until translation is asked for",
+      "shouldTranslate" : false
+    },
     "Load more" : {
       "localizations" : {
         "de" : {
@@ -2884,6 +2888,10 @@
         }
       }
     },
+    "Next week" : {
+      "comment" : "English until translation is asked for",
+      "shouldTranslate" : false
+    },
     "No brief yet today" : {
       "localizations" : {
         "de" : {
@@ -2918,6 +2926,10 @@
         }
       }
     },
+    "No meetings" : {
+      "comment" : "English until translation is asked for",
+      "shouldTranslate" : false
+    },
     "No meetings match" : {
       "localizations" : {
         "de" : {
@@ -2951,6 +2963,10 @@
           }
         }
       }
+    },
+    "No meetings synced for this day." : {
+      "comment" : "English until translation is asked for",
+      "shouldTranslate" : false
     },
     "No meetings yet" : {
       "localizations" : {
@@ -5953,7 +5969,15 @@
         }
       }
     },
+    "This week" : {
+      "comment" : "English until translation is asked for",
+      "shouldTranslate" : false
+    },
     "Today" : {
+      "shouldTranslate" : false
+    },
+    "Tomorrow" : {
+      "comment" : "English until translation is asked for",
       "shouldTranslate" : false
     },
     "Too many sign-in attempts. Try again in a few minutes." : {

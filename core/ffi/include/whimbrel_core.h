@@ -1142,6 +1142,11 @@ char *whimbrel_meeting_prep_run(StoreHandle *handle, int64_t now_unix_ms, double
  * occurrence) as JSON, or NULL when there is none. */
 char *whimbrel_meeting_prep_get(StoreHandle *handle, const char *event_id);
 
+/* The newest completed recording before before_unix_ms with the same title and, when both name
+ * people, a shared attendee: {"meeting_id":..,"start_unix_ms":..}, or NULL when there is none.
+ * attendees_json is a JSON array of strings ("[]" for none). */
+char *whimbrel_meeting_last_like(StoreHandle *handle, const char *title, int64_t before_unix_ms, const char *attendees_json);
+
 /* The brief prepared for a recorded meeting (by its calendar event, else by title and start)
  * as JSON, or NULL when there is none. */
 char *whimbrel_meeting_prep_for_meeting(StoreHandle *handle, int64_t meeting_id);
@@ -2835,6 +2840,10 @@ char *whimbrel_set_meeting_speaker(StoreHandle *handle, int64_t meeting_id, int3
  * data: the meeting's [MeetingSpeaker]. */
 char *whimbrel_confirm_meeting_speaker(StoreHandle *handle, int64_t meeting_id, int32_t speaker_id, const char *person_key);
 
+/* "Confirm all": every guessed speaker of the meeting becomes confirmed as the person it was
+ * shown as. data: the meeting's [MeetingSpeaker]. */
+char *whimbrel_confirm_all_meeting_guesses(StoreHandle *handle, int64_t meeting_id);
+
 /* labels_json: raw transcript labels (["Speaker 1","Me",...]). data: [{"label","guess",
  * "person_key"}] in the same order; "Speaker N" becomes its assigned name (person_key that
  * person's, else null), anything else stays. */
@@ -3053,5 +3062,59 @@ char *whimbrel_recovery_wrap_group_key(
     const char *words_json, const uint8_t *group_key, size_t group_key_len, const char *account_id);
 char *whimbrel_recovery_unwrap_group_key(
     const char *words_json, const char *blob_base64, const char *account_id);
+
+/* The account recovery key sealed under a passphrase: {"ok":true,"file":"..."} (first line
+ * "whimbrel-account-recovery 1"; the library key's file is a different format). A short passphrase fails with code
+ * "invalid". Free with whimbrel_core_free_secret_string. */
+char *whimbrel_recovery_make_file(const char *words_json, const char *passphrase);
+
+/* Stores the account's FIRST recovery key: the group key (32 bytes) locked under the words, and the verifier.
+ * request_json: base_url, id_token, device_public_key, account_id (exactly as status gave it). {"ok":true}, or
+ * the server's code; a key that already exists answers "proof_required". The words never leave this computer. */
+char *whimbrel_backup_recovery_put_first(
+    const char *request_json, const char *words_json, const uint8_t *group_key, size_t group_key_len);
+
+/* ---- Restore on a new computer (spec section 9.2; core/ffi/src/backup_restore_ffi.rs) ----
+ * Every request is JSON: base_url, id_token, device_public_key (a fresh token per call, never stored here). Every answer
+ * is {"ok":true,...} or {"ok":false,"code":...,"message":...}. Calls that block (enrol, list, check, run) go off the
+ * main thread. Nothing here logs a word, a key or a token. */
+
+/* Typed words, before anything is sent: {"ok":true}, or code "bad_word" with "word": the position 1 to 24 (never the
+ * word), or code "bad_checksum". */
+char *whimbrel_recovery_diagnose_words(const char *words_json);
+
+/* Whether the account has a recovery key, for a computer the server has not approved: {"ok":true,"account_id"} or code
+ * "no_recovery_key", or "recovery_paused" (with retry_after_s when the server said how long). */
+char *whimbrel_backup_recovery_probe(const char *request_json);
+
+/* Proves the recovery key, enrols this computer (every earlier one is signed out) and opens the group key. request_json
+ * adds an optional "platform" ("mac"). Give words_json (24 words) OR file_text and passphrase (NULL for what is not used).
+ * Tried once, never retried. A SECRET answer, free with whimbrel_core_free_secret_string: {"ok":true,"account_id",
+ * "turso_token","turso_database_url","group_key_base64","recovery_version"}. Codes: "wrong_key", "recovery_paused"
+ * (retry_after_s), "wrong_passphrase", "device_unavailable", "no_recovery_key". */
+char *whimbrel_backup_recover_enrol(const char *request_json, const char *words_json, const char *file_text, const char *passphrase);
+
+/* The picker. request_json adds "app_version". {"ok":true,"snapshots":[{"id","series","kind","created_at","bytes",
+ * "device_name"|null,"state":"openable"|"newer"|"unreadable"}]}, newest first; empty is not an error. A plan with no
+ * hosted backups is the server's code "not_available" or "not_rolled_out". */
+char *whimbrel_backup_restore_list(const char *request_json, const uint8_t *group_key, size_t group_key_len);
+
+/* The dry run. request_json adds snapshot_id, app_version, cache_dir. cancel is from whimbrel_backup_cancel_new (or NULL).
+ * progress gets {"phase":"check","bytes_done":n}. {"ok":true,"chunks","rows"} or a code ("damaged", "incomplete",
+ * "newer_than_this_app", "offline", "cancelled", ...). */
+char *whimbrel_backup_restore_check(
+    const char *request_json, const uint8_t *group_key, size_t group_key_len, void *cancel,
+    whimbrel_backup_progress_fn progress, void *progress_ctx);
+
+/* Builds the restored library at dest_library (must not exist) under new_library_key (32 bytes, or NULL for plain) and
+ * new_device_id, runs the owed client cleanup, removes the piece cache on success. request_json adds snapshot_id,
+ * app_version, dest_library, models_dir, new_device_id, cache_dir. progress gets {"phase":"restore","bytes_done":n}.
+ * {"ok":true,"rows","tables_loaded"}. The current library is not touched; a failure keeps the cache for a retry. */
+char *whimbrel_backup_restore_run(
+    const char *request_json, const uint8_t *group_key, size_t group_key_len, const uint8_t *new_library_key,
+    size_t new_library_key_len, void *cancel, whimbrel_backup_progress_fn progress, void *progress_ctx);
+
+/* Removes the piece cache of a restore the person gave up on: {"ok":true}. */
+char *whimbrel_backup_restore_clear_cache(const char *cache_dir);
 
 #endif /* WHIMBREL_CORE_H */

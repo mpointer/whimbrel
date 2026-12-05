@@ -37,3 +37,4 @@ apps/windows/src-tauri/src/routines.rs :: platform  # the cloud runner's device 
 apps/windows/ui/src/automations/cloudRoutineModel.ts :: platform  # the cloud runner's device record
 core/llm/src/exclusion.rs :: == "cloud"  # the word "cloud" in a model name (Ollama cloud models), not a plan
 core/memory/src/topics/exclusion.rs :: == "cloud"  # the word "cloud" in a model name (Ollama cloud models), not a plan
+apps/macos/Whimbrel/UI/Settings/LibraryRestoreLive.swift :: \$0\.platform != "cloud"  # a device platform, not a plan: the restore screen skips the hosted cloud device when asking whether another computer can approve this one

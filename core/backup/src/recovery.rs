@@ -14,7 +14,8 @@ use zeroize::Zeroizing;
 use crate::error::{BackupError, Result};
 
 pub const INFO_WRAP: &[u8] = b"whimbrel recovery wrap v1";
-const WRAP_VERSION: u8 = 1;
+/// The first byte of a wrapped group key. The server requires `recovery/put`'s `version` to equal it.
+pub const WRAP_VERSION: u8 = 1;
 
 pub struct RecoveryKey(Zeroizing<[u8; 32]>);
 
@@ -40,6 +41,20 @@ impl RecoveryKey {
         sealed::recovery::words_to_key(words)
             .map(RecoveryKey::from_bytes)
             .map_err(|_| BackupError::Invalid("those words are not a recovery key".into()))
+    }
+
+    /// The key sealed under a passphrase as file text (`whimbrel-account-recovery 1`), for "Save as file". The
+    /// passphrase protects the file only, not the words or the QR code. Too short a passphrase is `Invalid`.
+    pub fn sealed_file(&self, passphrase: &str) -> Result<String> {
+        sealed::recovery::make_account_recovery_file(&self.0, passphrase)
+            .map_err(|e| BackupError::Invalid(e.to_string()))
+    }
+
+    /// Opens a file made by [`RecoveryKey::sealed_file`]. A wrong passphrase and a damaged file look the same.
+    pub fn from_sealed_file(file: &str, passphrase: &str) -> Result<Self> {
+        sealed::recovery::open_account_recovery_file(file, passphrase)
+            .map(RecoveryKey::from_bytes)
+            .map_err(|_| BackupError::Invalid("that file or passphrase does not open a recovery key".into()))
     }
 
     /// The 32 byte seed of the recovery verifier: `HKDF-SHA256(key, info = "whimbrel recovery verifier v1")`,
@@ -141,6 +156,17 @@ pub fn check_typed_words(words: &[String], positions: &[usize; 3], typed: &[Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sealed_file_opens_to_the_same_words() {
+        let k = RecoveryKey::generate();
+        let file = k.sealed_file("a long enough passphrase").unwrap();
+        assert!(!file.contains(&k.to_words().join(" ")));
+        let back = RecoveryKey::from_sealed_file(&file, "a long enough passphrase").unwrap();
+        assert_eq!(back.to_words(), k.to_words());
+        assert!(RecoveryKey::from_sealed_file(&file, "another long passphrase").is_err());
+        assert!(k.sealed_file("short").is_err());
+    }
 
     #[test]
     fn words_round_trip_and_reject_typos() {

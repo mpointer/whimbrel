@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionItemView, NoteSourcesView } from "../../generated/types";
-import { buildNote, clockToCs, hasWhimbrelLines, holdMargin, lineSpeaker, marginShown, nearestLineId, noteState, offerSources, offsetClock, resolveTarget, sourceName, summaryIsStructured } from "./noteModel";
+import { buildNote, clockToCs, hasWhimbrelLines, holdMargin, lineSpeaker, marginShown, nearestLineId, noteState, offsetClock, resolveTarget, sourceName, summaryIsStructured } from "./noteModel";
 
 const src = (segmentId: number, startCs: number, speaker = "Jo", text = "words") => ({ segmentId, startCs, speaker, text });
 const item = (id: number, text: string, source = "generated"): ActionItemView => ({ id, text, source, completed: false });
@@ -135,12 +135,6 @@ describe("the page's state", () => {
     expect(noteState({ ...view, summary: "  " })).toBe("noSummary");
     expect(noteState({ ...view, decisions: ["a"] })).toBe("ready");
   });
-  it("offers to add sources only where this PC can regenerate and no line has one", () => {
-    const none = buildNote({ decisions: ["a"], decisionsAreEdited: false, openQuestions: [], openQuestionsAreEdited: false, items: [], sources: null });
-    expect(offerSources(none, true, true)).toBe(true);
-    expect(offerSources(none, false, true)).toBe(false);
-    expect(offerSources(none, true, false)).toBe(false);
-  });
 });
 
 describe("the right margin", () => {
@@ -159,10 +153,9 @@ describe("the right margin", () => {
   it("stays for a note with sources", () => {
     expect(marginShown(sourced, true)).toBe(true);
   });
-  it("stays where it holds its line and the Regenerate offer: Whimbrel wrote lines and none has a source", () => {
+  it("folds away for an older note whose Whimbrel lines have no sources", () => {
     const plain = buildNote({ decisions: ["a"], decisionsAreEdited: false, openQuestions: [], openQuestionsAreEdited: false, items: [], sources: null });
-    expect(offerSources(plain, true, true)).toBe(true);
-    expect(marginShown(plain, true)).toBe(true);
+    expect(marginShown(plain, true)).toBe(false);
   });
 });
 

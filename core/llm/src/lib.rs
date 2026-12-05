@@ -1103,6 +1103,8 @@ pub struct ChatTurn {
 fn tau_ms_for(item: &ContextItem) -> i64 {
     match item {
         ContextItem::Capture(_) => RECENCY_TAU_CAPTURE_MS,
+        // A summary says what a whole meeting covered, so it stays an answer for weeks, not days.
+        ContextItem::Transcript(t) if is_meeting_summary(t) => RECENCY_TAU_MEETING_SUMMARY_MS,
         ContextItem::Transcript(_) | ContextItem::Snapshot(_) => RECENCY_TAU_TRANSCRIPT_MS,
         ContextItem::RoutineRun(_) => RECENCY_TAU_ROUTINE_RUN_MS,
         // A thread is fused when its email matched the question; episodes and waiting
@@ -1112,6 +1114,12 @@ fn tau_ms_for(item: &ContextItem) -> i64 {
         // Mail and documents from another account: decays like a thread.
         ContextItem::McpItem(_) => RECENCY_TAU_THREAD_MS,
     }
+}
+
+/// A [`memory::MeetingTranscriptSegment`] that stands for a meeting's summary
+/// ([`memory::meeting_summary_search`]), not for one spoken line.
+pub(crate) fn is_meeting_summary(t: &memory::MeetingTranscriptSegment) -> bool {
+    t.speaker_label == memory::meeting_summary_search::SUMMARY_SPEAKER_LABEL && t.id < 0
 }
 
 fn decayed_score(relevance: f64, ts_unix_ms: i64, now_unix_ms: i64, tau_ms: i64) -> f64 {
@@ -1365,6 +1373,10 @@ fn gather_scoped(
                 .into_iter()
                 .map(|(h, ts)| (ContextItem::Snapshot(h), ts)),
         );
+        // What a meeting's summary says: a fact it covered across many lines is in no one line.
+        // A leg over every summary, not a recent window, so it says nothing about `short`.
+        let summaries = store.search_meeting_summaries(query, context_limit.min(MEETING_SUMMARY_HITS_MAX)).unwrap_or_default();
+        keyword_hits.extend(summaries.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)));
     }
 
     // Email reaches Ask as its thread, carrying the message that matched. Message text is
@@ -2206,6 +2218,9 @@ const RRF_K: f64 = 60.0;
 const RECENCY_TAU_CAPTURE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const RECENCY_TAU_TRANSCRIPT_MS: i64 = 3 * 24 * 60 * 60 * 1000;
 const RECENCY_TAU_EPISODE_MS: i64 = 3 * 24 * 60 * 60 * 1000;
+const RECENCY_TAU_MEETING_SUMMARY_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// The most meeting summaries one question's retrieval adds: a summary is long, and the budget is small.
+const MEETING_SUMMARY_HITS_MAX: usize = 3;
 const RECENCY_TAU_THREAD_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 const RECENCY_TAU_ROUTINE_RUN_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 

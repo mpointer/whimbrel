@@ -247,6 +247,16 @@ describe("getThread", () => {
   });
 });
 
+describe("html entities", () => {
+  it("decodes the punctuation entities mail footers use", async () => {
+    const data = Buffer.from("<p>Home &bull; Help &mdash; it&rsquo;s&hellip; &#8226; &#x2022; &amp;lt; &bogus; &constructor; &#99999999;</p>").toString("base64url");
+    const fetchFn = async () =>
+      new Response(JSON.stringify({ id: "t", messages: [{ id: "m", payload: { mimeType: "text/html", headers: [], body: { size: 1, data } } }] }));
+    const result = await getThread("t", "fake-token", fetchFn);
+    expect(result.messages[0].bodyText).toBe("Home • Help — it’s… • • &lt; &bogus; &constructor; &#99999999;");
+  });
+});
+
 describe("syncMessages", () => {
   function base64url(s: string): string {
     return Buffer.from(s, "utf-8").toString("base64url");

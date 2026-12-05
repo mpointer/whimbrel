@@ -77,6 +77,11 @@ class CoreMemoryStoreTest {
         assertEquals(emptyList<Any>(), s.routineRuns(10))
         assertNull(s.prep("e"))
         assertEquals(emptyList<Any>(), s.upcomingEvents(0, 1, 10))
+        assertNull("a reply that does not decode is a failed read", s.readUpcomingEvents(0, 1, 10))
+        native.upcomingReply = null
+        assertNull("so is the native layer's null", s.readUpcomingEvents(0, 1, 10))
+        native.upcomingReply = "[]"
+        assertEquals("no rows is not a failure", emptyList<Any>(), s.readUpcomingEvents(0, 1, 10))
         // The native layer's own null (no handle, DB error) is the same quiet answer.
         native.groupedReply = null
         native.memoryGetMeetingReply = null

@@ -85,6 +85,13 @@ pub struct PrepContext {
     pub last_interaction: Vec<LastInteraction>,
 }
 
+/// The earlier recording a coming meeting links to as "Last time".
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LastRecording {
+    pub meeting_id: i64,
+    pub start_unix_ms: i64,
+}
+
 /// The `meeting_prep` key for one occurrence of a calendar event: a recurring meeting's
 /// occurrences share their calendar id, so the start is part of the key. Rows written before
 /// this were keyed by the bare event id; [`Store::get_meeting_prep`] still finds them.
@@ -248,6 +255,18 @@ impl Store {
         if let Some(row) = self.meeting_prep_where("event_id = ?1", params![key])? {
             return Ok(Some(row));
         }
+        // A synced event's `external_id`, `"{id}#{start secs}"`, alone or before `"@{start ms}"`
+        // (what phones ask by): that occurrence of `{id}`.
+        let external = key.rsplit_once('@').filter(|(_, ms)| ms.parse::<i64>().is_ok()).map_or(key, |(k, _)| k);
+        if let Some((id, secs)) = external.rsplit_once('#').and_then(|(id, secs)| Some((id, secs.parse::<i64>().ok()?))) {
+            let found = self.meeting_prep_where(
+                "(event_id = ?1 OR substr(event_id, 1, length(?1) + 1) = ?1 || '@') AND start_unix_ms / 1000 = ?2",
+                params![id, secs],
+            )?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
         match key.rsplit_once('@').and_then(|(id, start)| Some((id, start.parse::<i64>().ok()?))) {
             Some((id, start)) => self.meeting_prep_where("event_id = ?1 AND start_unix_ms = ?2", params![id, start]),
             None => self.meeting_prep_where(
@@ -336,6 +355,52 @@ impl Store {
              ORDER BY start_unix_ms > ?1, CASE WHEN start_unix_ms > ?1 THEN start_unix_ms ELSE -start_unix_ms END LIMIT 1",
             params![start, title],
         )
+    }
+
+    /// The newest completed recording that started before `before_ms` with the same title (trimmed,
+    /// ignoring case). When it and `attendees` both name people, they must share one
+    /// ([`person_keys`]: a name or an address). Searches every meeting; a blank title finds none.
+    pub fn last_recording_like(
+        &self,
+        title: &str,
+        before_ms: i64,
+        attendees: &[String],
+    ) -> rusqlite::Result<Option<LastRecording>> {
+        // Compared here, not in SQL: SQLite's lower() and trim() know only ASCII and spaces.
+        let title = title.trim().to_lowercase();
+        if title.is_empty() {
+            return Ok(None);
+        }
+        let wanted: HashSet<String> = attendees.iter().flat_map(|a| person_keys(a)).collect();
+        // Cancelled rows sync too (a declined prompt): only a completed one is a recording.
+        let mut stmt = self.conn.prepare(
+            "SELECT id, start_unix_ms, title, attendees, attendee_details FROM meeting \
+             WHERE status = 'completed' AND start_unix_ms < ?1 ORDER BY start_unix_ms DESC, id DESC",
+        )?;
+        let mut rows = stmt.query(params![before_ms])?;
+        while let Some(row) = rows.next()? {
+            if row.get::<_, String>(2)?.trim().to_lowercase() != title {
+                continue;
+            }
+            let names: Vec<String> =
+                serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default();
+            // The names are in `attendees`; their addresses only in `attendee_details`.
+            let details = crate::speaker_names::attendee_details_from(row.get(4)?);
+            let had: HashSet<String> = names
+                .iter()
+                .map(String::as_str)
+                .chain(details.iter().map(|d| d.name.as_str()))
+                .chain(details.iter().filter_map(|d| d.email.as_deref()))
+                .flat_map(person_keys)
+                .collect();
+            if wanted.is_empty() || had.is_empty() || !wanted.is_disjoint(&had) {
+                return Ok(Some(LastRecording {
+                    meeting_id: row.get(0)?,
+                    start_unix_ms: row.get(1)?,
+                }));
+            }
+        }
+        Ok(None)
     }
 
     /// Drops briefs for meetings that started before `older_than_start_unix_ms`.
@@ -581,6 +646,110 @@ mod tests {
     }
 
     #[test]
+    fn last_recording_like_matches_title_and_a_shared_attendee() {
+        let store = crate::Store::open_in_memory().unwrap();
+        let add = |day: i64, title: &str, attendees: &[&str], status: MeetingStatus| {
+            let id = recorded(&store, day * DAY, title);
+            store
+                .conn
+                .execute(
+                    "UPDATE meeting SET attendees = ?1 WHERE id = ?2",
+                    params![serde_json::to_string(attendees).unwrap(), id],
+                )
+                .unwrap();
+            store.update_meeting_status(id, status).unwrap();
+            id
+        };
+        let find = |title: &str, before_day: i64, attendees: &[&str]| {
+            let attendees: Vec<String> = attendees.iter().map(|a| a.to_string()).collect();
+            store
+                .last_recording_like(title, before_day * DAY, &attendees)
+                .unwrap()
+                .map(|r| (r.meeting_id, r.start_unix_ms / DAY))
+        };
+        let done = MeetingStatus::Completed;
+        let older = add(1, "Acme sync", &["Ben Lawrick"], done);
+        let newer = add(2, "Acme sync", &["Ben Lawrick"], done);
+        let strangers = add(3, "Acme sync", &["Hannah Larbi"], done);
+        // A declined prompt and a calendar row that was never recorded are not recordings.
+        add(4, "Acme sync", &["Ben Lawrick"], MeetingStatus::Cancelled);
+        add(5, "Acme sync", &["Ben Lawrick"], MeetingStatus::Scheduled);
+
+        assert_eq!(find("  acme SYNC ", 10, &[" ben lawrick "]), Some((newer, 2)));
+        assert_eq!(find("Acme sync", 10, &["Someone Else"]), None, "disjoint attendees");
+        assert_eq!(find("Acme sync", 10, &[]), Some((strangers, 3)), "no attendees asked");
+        assert_eq!(find("Acme sync", 10, &["  "]), Some((strangers, 3)), "blank is none");
+        assert_eq!(find("Acme sync", 2, &["Ben Lawrick"]), Some((older, 1)), "not at the start");
+        assert_eq!(find("Acme sync", 1, &[]), None, "nothing before");
+        assert_eq!(find("Acme", 10, &[]), None, "the whole title");
+        add(6, "  ", &[], done);
+        assert_eq!(find("   ", 10, &[]), None, "blank title");
+
+        let alone = add(7, "\u{c9}quipe", &[], done);
+        assert_eq!(
+            find("\u{e9}quipe", 10, &["Ben Lawrick"]),
+            Some((alone, 7)),
+            "the recording has no attendees; non-ASCII case folds"
+        );
+
+        // A calendar may name a person by address where the recording holds the name.
+        store
+            .set_meeting_attendee_details(
+                newer,
+                &[crate::speaker_names::Attendee {
+                    name: "Ben Lawrick".into(),
+                    email: Some("ben@alphasights.com".into()),
+                }],
+            )
+            .unwrap();
+        assert_eq!(
+            find("Acme sync", 10, &["mailto:Ben@AlphaSights.com"]),
+            Some((newer, 2))
+        );
+
+        // No recency cap: far more meetings than any list shows sit in front of the match.
+        for i in 0..250 {
+            recorded(&store, 8 * DAY + i, "Standup");
+        }
+        assert_eq!(find("Acme sync", 10, &["Ben Lawrick"]), Some((newer, 2)));
+
+        assert!(store.delete_meeting(newer).unwrap());
+        assert_eq!(find("Acme sync", 10, &["Ben Lawrick"]), Some((older, 1)), "deleted");
+
+        // A meeting pulled from a computer, as a phone's replica holds it.
+        let mut pulled = store.get_meeting(older).unwrap().unwrap();
+        pulled.start_unix_ms = 9 * DAY;
+        let synced = store
+            .apply_synced_meeting(
+                "mac-1",
+                1,
+                None,
+                &crate::AppliedMeeting {
+                    start_unix_ms: pulled.start_unix_ms,
+                    end_unix_ms: None,
+                    title: pulled.title,
+                    attendees: pulled.attendees,
+                    attendee_details: Vec::new(),
+                    trigger: MeetingTrigger::Calendar,
+                    status: done,
+                    transcript_path: None,
+                    notes: None,
+                    summary_tldr: None,
+                    summary_decisions: Vec::new(),
+                    summary_action_items: Vec::new(),
+                    summary_open_questions: Vec::new(),
+                    summary_provider: None,
+                    summary_model: None,
+                    keep_media: None,
+                    trimmed_keep_ms: None,
+                    calendar_source: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(find("Acme sync", 10, &["Ben Lawrick"]), Some((synced, 9)), "synced");
+    }
+
+    #[test]
     fn a_recorded_meeting_finds_its_occurrences_brief_through_its_calendar_event() {
         let store = crate::Store::open_in_memory().unwrap();
         let week = 7 * DAY;
@@ -604,6 +773,25 @@ mod tests {
             10 * DAY + week
         );
         assert!(store.meeting_prep_for_meeting(9_999).unwrap().is_none());
+    }
+
+    /// Phones ask by a synced event's `external_id`, `"{event id}#{start secs}"`, alone or with
+    /// `"@{start ms}"` after it; computers save under `prep_key`, `"{event id}@{start ms}"`.
+    #[test]
+    fn a_synced_event_id_finds_that_occurrences_brief() {
+        let store = crate::Store::open_in_memory().unwrap();
+        let (first, second) = (1_000_123, 9_000_456);
+        store.save_meeting_prep(&row(&prep_key("cal:ev#1", first), first)).unwrap();
+        store.save_meeting_prep(&row(&prep_key("cal:ev#1", second), second)).unwrap();
+        let start = |key: &str| store.get_meeting_prep(key).unwrap().map(|r| r.start_unix_ms);
+        assert_eq!(start("cal:ev#1#1000"), Some(first));
+        assert_eq!(start("cal:ev#1#9000"), Some(second));
+        assert_eq!(start("cal:ev#1#9000@9000456"), Some(second));
+        assert_eq!(start("cal:ev#1#5000"), None, "no brief for that occurrence");
+        assert_eq!(start("other#1000"), None);
+        // A brief written before keys carried the start.
+        store.save_meeting_prep(&row("legacy", 2_000_000)).unwrap();
+        assert_eq!(start("legacy#2000"), Some(2_000_000));
     }
 
     #[test]

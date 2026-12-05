@@ -86,6 +86,7 @@ private class FakeStore : MeetingSyncStore {
     override fun routineRuns(limit: Int): List<PhoneRoutineRun> = emptyList()
     override fun prep(eventId: String): PhoneMeetingPrep? = null
     override fun upcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent> = emptyList()
+    override fun readUpcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent> = emptyList()
     override fun topicSnapshots() = emptyList<PhoneTopicSnapshot>()
 }
 

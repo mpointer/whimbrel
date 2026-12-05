@@ -45,6 +45,14 @@ enum PhoneSummaryText {
     }
 }
 
+/// The earlier recording a coming meeting links to as "Last time".
+struct PhoneLastRecording: Decodable, Equatable {
+    let meetingId: Int64
+    let startUnixMs: Int64
+
+    enum CodingKeys: String, CodingKey { case meetingId = "meeting_id", startUnixMs = "start_unix_ms" }
+}
+
 struct PhoneMeeting: Decodable, Identifiable, Equatable {
     let id: Int64
     let deviceId: String

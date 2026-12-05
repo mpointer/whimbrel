@@ -11,6 +11,15 @@ interface PhoneReadStore {
     fun prep(eventId: String): PhoneMeetingPrep?
     fun upcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent>
 
+    /** [upcomingEvents], but null when the read failed, so a look ahead never takes a failure for a free day. */
+    fun readUpcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent>?
+
+    /**
+     * "Last time": the newest recording on this phone before [beforeMs] with this title and, when both name
+     * people, a shared attendee. Searches every synced meeting; null when there is none.
+     */
+    fun lastLike(title: String, beforeMs: Long, attendees: List<String>): PhoneLastRecording? = null
+
     /** Topic pages as the computer built them; empty when none have synced. */
     fun topicSnapshots(): List<PhoneTopicSnapshot>
 

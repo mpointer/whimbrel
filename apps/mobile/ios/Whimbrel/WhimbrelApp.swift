@@ -68,7 +68,8 @@ struct WhimbrelApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             coordinator.isForeground = phase == .active
-            if phase == .background { ReminderBackgroundRefresh.schedule() }
+            // The demos never register the task, and submitting an unregistered one traps.
+            if phase == .background, !Self.isDemo { ReminderBackgroundRefresh.schedule() }
         }
     }
 

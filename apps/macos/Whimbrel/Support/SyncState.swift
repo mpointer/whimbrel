@@ -164,6 +164,25 @@ final class SyncState: ObservableObject {
     /// the follow-up failed it stays set, and the resume is how a fresh start gets settled.
     var interactiveFlowActive: Bool {
         signInInFlight || swapInFlight || freshStartInFlight || deleteInFlight || swapHolderName != nil
+            || recoveryEnrolInFlight || recoveryRestoreHold
+    }
+    /// A recovery enrolment (restore on a new computer) is being sent. The waiting poll stays out for the same
+    /// reason as in a fresh start: its auth answer would reach the first-device path and make a second group key.
+    private var recoveryEnrolInFlight = false
+    /// Set just before a recovery enrolment is sent and kept until the sync key it returned is saved. After the
+    /// enrolment the server answers "approved" with no wrapped key and no other approved computer, which
+    /// `resolveGroupKey` reads as "first computer, make a key". A crash between the enrolment and the save would
+    /// leave exactly that, so while this is set no key is ever made: the computer waits and the person restores again.
+    private var recoveryEnrolPending: Bool {
+        get { defaults.bool(forKey: Self.recoveryEnrolPendingKey) }
+        set { defaults.set(newValue, forKey: Self.recoveryEnrolPendingKey) }
+    }
+    /// True from a good enrolment until the person has chosen (no backups and Continue, a backup restored and
+    /// kept, or a new library). Sync does not start on the placeholder library meanwhile: the old computer's
+    /// unpushed rows must go up from the restored library first (core/backup dedup.rs).
+    private(set) var recoveryRestoreHold: Bool {
+        get { defaults.bool(forKey: Self.recoveryRestoreHoldKey) }
+        set { defaults.set(newValue, forKey: Self.recoveryRestoreHoldKey) }
     }
     /// Whether the waiting poll is running (for tests).
     var isWaitingPollRunning: Bool { waitingPollTask != nil }
@@ -179,6 +198,8 @@ final class SyncState: ObservableObject {
     private static let swapHolderNameKey = "com.mpointer.kestrel.syncSwapHolderName"
     private static let freshStartPendingKey = "com.mpointer.kestrel.syncFreshStartPending"
     private static let deletePendingKey = "com.mpointer.kestrel.syncDeletePending"
+    private static let recoveryEnrolPendingKey = "com.mpointer.kestrel.syncRecoveryEnrolPending"
+    private static let recoveryRestoreHoldKey = "com.mpointer.kestrel.syncRecoveryRestoreHold"
     private let log = Logger(subsystem: "com.mpointer.kestrel", category: "sync-state")
 
     private var waitingPollTask: Task<Void, Never>?
@@ -362,6 +383,8 @@ final class SyncState: ObservableObject {
                 // With a wrapped key, the old computer or the phone approved the swap instead.
                 freshStartPending = false
             }
+            // A restore on a new computer is waiting for the person's choice: nothing starts yet.
+            if recoveryRestoreHold { return }
             try await resolveGroupKey(wrappedGroupKey: wrappedGroupKey, devicePublicKeyBase64: devicePublicKeyBase64)
             if try keys.loadGroupKey() != nil {
                 setStatus(.ready(tursoToken: tursoToken, tursoDatabaseUrl: tursoDatabaseUrl))
@@ -408,6 +431,8 @@ final class SyncState: ObservableObject {
         case .keep, .waitForHandoff:
             return
         case .generate:
+            // A recovery enrolment may have gone through without its key being saved: never make a second key.
+            guard !recoveryEnrolPending else { return }
             guard let syncClient, let signIn else { return }
             let idToken = try await signIn.validIdToken()
             let otherDevices = try await syncClient.listDevices(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
@@ -441,6 +466,47 @@ final class SyncState: ObservableObject {
         // None of the current approved devices' public keys successfully
         // unwrapped it — leave no group key stored; the caller sees
         // `.waitingForGroupKey` and the polling loop will retry.
+    }
+
+    // MARK: - Restore on a new computer (recovery enrolment, backups task c3)
+
+    /// A fresh ID token and this computer's device key for the restore calls. Works while this computer is not
+    /// approved (the recovery routes take the Google token only). Nil when signed out or there is no device key.
+    func recoveryCredentials() async -> (idToken: String, deviceKey: String)? {
+        guard let signIn, let key = (try? loadExistingDevicePublicKey()) ?? nil else { return nil }
+        guard let token = try? await signIn.validIdToken() else { return nil }
+        return (token, key)
+    }
+
+    /// Call just before the enrolment is sent: the waiting poll stops and the unsaved-key marker is set.
+    func beginRecoveryEnrol() {
+        stopWaitingPoll()
+        recoveryEnrolInFlight = true
+        recoveryEnrolPending = true
+    }
+
+    /// The enrolment did not go through (`mayHaveEnrolled` false: the server refused it, so nothing changed) or its
+    /// answer is unknown (true: the marker stays, so no key is made until the person restores again).
+    func endRecoveryEnrolWithoutKey(mayHaveEnrolled: Bool) {
+        recoveryEnrolInFlight = false
+        if !mayHaveEnrolled { recoveryEnrolPending = false }
+    }
+
+    /// Saves the sync key the enrolment returned, before anything else can run, and holds sync until the person has
+    /// chosen. Throws (and keeps the marker) if the Keychain refuses the key.
+    func saveRecoveredKey(_ enrollment: RecoveredEnrollment) throws {
+        try keys.saveGroupKey(enrollment.groupKey.base64EncodedString())
+        recoveryRestoreHold = true
+        recoveryEnrolPending = false
+        recoveryEnrolInFlight = false
+    }
+
+    /// The person has chosen (no backups, Cancel at the picker, or a restored library kept): sync starts as for any
+    /// signed-in computer, with the token the enrolment returned.
+    func releaseRecoveryHold(_ enrollment: RecoveredEnrollment) async {
+        recoveryRestoreHold = false
+        guard let key = (try? loadExistingDevicePublicKey()) ?? nil else { return }
+        try? await handle(result: .approved(tursoToken: enrollment.tursoToken, tursoDatabaseUrl: enrollment.tursoDatabaseUrl, wrappedGroupKey: nil), devicePublicKeyBase64: key)
     }
 
     /// The Devices panel's "Approve" action: wraps this device's group
@@ -625,6 +691,9 @@ final class SyncState: ObservableObject {
         freshStartInFlight = true
         defer { freshStartInFlight = false }
         stopWaitingPoll()
+        // A new library has a new key: a half-finished recovery restore no longer applies.
+        recoveryEnrolPending = false
+        recoveryRestoreHold = false
         var devicePublicKeyBase64: String?
         do {
             let publicKey = try loadOrThrowDevicePublicKey()

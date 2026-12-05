@@ -71,9 +71,7 @@ public struct WMeetingCard: View {
     }
 
     private var chips: some View {
-        WFlowLayout(spacing: theme.space(6), lineSpacing: theme.space(6)) {
-            ForEach(attendees) { WSpeakerChip($0, size: variant == .next ? .regular : .small) }
-        }
+        WAttendeeChips(people: attendees, size: variant == .next ? .regular : .small)
     }
 
     private var next: some View {

@@ -32,7 +32,12 @@ pub(crate) fn error_json(e: &BackupError) -> String {
         BackupError::Invalid(_) => "invalid",
         BackupError::Server(e) => e.user_code(),
     };
-    json!({ "ok": false, "code": code, "message": e.to_string() }).to_string()
+    let mut out = json!({ "ok": false, "code": code, "message": e.to_string() });
+    // The lock lasts as long as the server says: the shell shows when it opens.
+    if let BackupError::Server(backup::http::ServerError::RecoveryPaused { retry_after_s: Some(s) }) = e {
+        out["retry_after_s"] = json!(s);
+    }
+    out.to_string()
 }
 
 pub(crate) fn invalid(msg: &str) -> String {
@@ -287,7 +292,7 @@ pub extern "C" fn whimbrel_backup_restore_state(store: *mut StoreHandle) -> *mut
     })
 }
 
-fn words_arg(p: *const c_char) -> Result<Vec<String>, String> {
+pub(crate) fn words_arg(p: *const c_char) -> Result<Vec<String>, String> {
     let s = Zeroizing::new(cstr_to_string(p).ok_or_else(|| invalid("no words"))?);
     serde_json::from_str::<Vec<String>>(&s).map_err(|_| invalid("words must be a JSON list"))
 }
@@ -342,6 +347,19 @@ pub extern "C" fn whimbrel_recovery_unwrap_group_key(words_json: *const c_char, 
         let out = json!({ "ok": true, "group_key_base64": base64_encode(&bytes) });
         bytes.zeroize();
         Ok(out)
+    })
+}
+
+/// The account recovery key sealed under a passphrase, as file text: `{"ok":true,"file":"..."}`. The file opens only
+/// with that passphrase and is not the library key's file (its first line is `whimbrel-account-recovery 1`). A
+/// passphrase under the minimum fails with code `invalid`. Free with `whimbrel_core_free_secret_string`.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_recovery_make_file(words_json: *const c_char, passphrase: *const c_char) -> *mut c_char {
+    run(|| {
+        let rk = backup::recovery::RecoveryKey::from_words(&words_arg(words_json)?).map_err(|e| error_json(&e))?;
+        let pass = Zeroizing::new(cstr_to_string(passphrase).ok_or_else(|| invalid("no passphrase"))?);
+        let file = rk.sealed_file(&pass).map_err(|e| error_json(&e))?;
+        Ok(json!({ "ok": true, "file": file }))
     })
 }
 

@@ -66,18 +66,48 @@ extension DemoSyncStore: PhoneReadStore {
         ].prefix(limit).map { $0 }
     }
 
+    /// Meetings on later days for the look-ahead views: days from today, hour, title. Some days stay empty.
+    private static func laterEvents() -> [PhoneCalendarEvent] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let later = [(1, 9, "1:1 with Sam"), (1, 14, "Customer call: Acme pricing"), (2, 11, "Design review"),
+                     (3, 10, "Vendor intro"), (5, 15, "Roadmap"), (8, 9, "Planning")]
+        return later.enumerated().compactMap { i, entry in
+            let (days, hour, title) = entry
+            guard let day = calendar.date(byAdding: .day, value: days, to: today),
+                  let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) else { return nil }
+            return PhoneCalendarEvent(externalId: "demo-ahead-\(i)", source: "google_calendar", title: title,
+                                      startUnixMs: Int64(start.timeIntervalSince1970 * 1000),
+                                      attendees: title == "1:1 with Sam" ? ["Sam Rivera"] : ["Priya Nair", "Sam Rivera", "Ann Lee"])
+        }
+    }
+
     func prep(eventId: String) -> PhoneMeetingPrep? {
-        guard eventId == "demo-next" else { return nil }
+        // Today's next meeting, and tomorrow's call.
+        let ahead = Self.laterEvents().first { $0.externalId == "demo-ahead-1" && $0.externalId == eventId }
+        guard eventId == "demo-next" || ahead != nil else { return nil }
         let brief = #"{"summary":{"text":"Acme wants a quote for 200 seats; last call ended on discount tiers.","sources":[]},"attendees":[{"who":"Priya Nair","note":"Procurement lead, cares about annual terms","sources":[]}],"open_items":[{"text":"Send revised tier table","sources":[]}],"open_questions":[{"text":"Grandfather existing customers?","sources":[]}],"sources":[]}"#
-        let json = try? JSONSerialization.data(withJSONObject: ["event_id": eventId, "title": "Customer call: Acme pricing", "start_unix_ms": Self.now, "brief_json": brief])
+        let json = try? JSONSerialization.data(withJSONObject: ["event_id": eventId, "title": "Customer call: Acme pricing", "start_unix_ms": ahead?.startUnixMs ?? Self.now, "brief_json": brief])
         return json.flatMap { try? JSONDecoder().decode(PhoneMeetingPrep.self, from: $0) }
     }
 
     func upcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent] {
         // 40 minutes out, or halfway to midnight when that is sooner.
         let start = Self.now + min(40 * Self.minute, (Self.endOfToday - Self.now) / 2)
-        guard start >= fromUnixMs, start < untilUnixMs else { return [] }
-        return [PhoneCalendarEvent(externalId: "demo-next", source: "google_calendar", title: "Customer call: Acme pricing", startUnixMs: start, attendees: ["Priya Nair", "Sam Rivera", "Ann Lee"])]
+        let next = PhoneCalendarEvent(externalId: "demo-next", source: "google_calendar", title: "Customer call: Acme pricing", startUnixMs: start, attendees: ["Priya Nair", "Sam Rivera", "Ann Lee"])
+        return Array(([next] + Self.laterEvents()).filter { $0.startUnixMs >= fromUnixMs && $0.startUnixMs < untilUnixMs }.prefix(limit))
+    }
+
+    func readUpcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent]? {
+        upcomingEvents(fromUnixMs: fromUnixMs, untilUnixMs: untilUnixMs, limit: limit)
+    }
+
+    func lastRecording(title: String, beforeMs: Int64, attendees: [String]) -> PhoneLastRecording? {
+        let wanted = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.meetings()
+            .first { $0.startUnixMs < beforeMs && $0.title.caseInsensitiveCompare(wanted) == .orderedSame
+                && (attendees.isEmpty || $0.attendees.isEmpty || !Set($0.attendees).isDisjoint(with: attendees)) }
+            .map { PhoneLastRecording(meetingId: $0.id, startUnixMs: $0.startUnixMs) }
     }
 
     private static func isoDay(_ offsetDays: Int) -> String {

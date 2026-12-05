@@ -209,6 +209,14 @@ pub extern "C" fn whimbrel_confirm_meeting_speaker(
     envelope(store.confirm_meeting_speaker(meeting_id, speaker_id, &key).and_then(|_| store.meeting_speakers(meeting_id)))
 }
 
+/// Mike's "Confirm all": every guessed speaker of the meeting becomes confirmed as the person
+/// it was shown as. Returns the meeting's `[MeetingSpeaker]`.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_confirm_all_meeting_guesses(handle: *mut StoreHandle, meeting_id: i64) -> *mut c_char {
+    let Some(store) = store(handle) else { return ptr::null_mut() };
+    envelope(store.confirm_all_meeting_guesses(meeting_id).and_then(|_| store.meeting_speakers(meeting_id)))
+}
+
 /// `[{"label","guess","person_key"}]` for each raw label in `labels_json` (`["Speaker 1","Me",…]`);
 /// `person_key` is the named speaker's, else null.
 #[unsafe(no_mangle)]
@@ -311,6 +319,9 @@ mod tests {
         assert_eq!(v["data"][0]["person_key"], "sam@b.com");
         assert_eq!(v["data"][0]["status"], "confirmed");
         assert!(whimbrel_confirm_meeting_speaker(handle, m, 0, ptr::null()).is_null());
+        let v = take(whimbrel_confirm_all_meeting_guesses(handle, m));
+        assert_eq!(v["data"][0]["status"], "confirmed");
+        assert!(whimbrel_confirm_all_meeting_guesses(ptr::null_mut(), m).is_null());
         crate::whimbrel_memory_close(handle);
     }
 

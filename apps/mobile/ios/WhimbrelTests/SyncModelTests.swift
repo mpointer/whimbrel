@@ -60,8 +60,23 @@ final class FakeStore: MeetingSyncStore, PhoneReadStore {
     var preps: [String: PhoneMeetingPrep] = [:]
     func routineRuns(limit: Int) -> [PhoneRoutineRun] { Array(runs.prefix(limit)) }
     func prep(eventId: String) -> PhoneMeetingPrep? { preps[eventId] }
+    struct LastAsked: Equatable { let title: String; let beforeMs: Int64; let attendees: [String] }
+    /// Scripted "Last time" answers, by title.
+    var lasts: [String: PhoneLastRecording] = [:]
+    private var _lastAsked: [LastAsked] = []
+    var lastAsked: [LastAsked] { lock.lock(); defer { lock.unlock() }; return _lastAsked }
+    func lastRecording(title: String, beforeMs: Int64, attendees: [String]) -> PhoneLastRecording? {
+        lock.lock(); _lastAsked.append(LastAsked(title: title, beforeMs: beforeMs, attendees: attendees)); lock.unlock()
+        return lasts[title]
+    }
+    /// A calendar query starting here fails: nil to a reader that asks, an empty list otherwise, as the real store does.
+    var failingFromMs: Int64?
     func upcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent] {
-        Array(events.filter { $0.startUnixMs >= fromUnixMs && $0.startUnixMs < untilUnixMs }.sorted { $0.startUnixMs < $1.startUnixMs }.prefix(limit))
+        readUpcomingEvents(fromUnixMs: fromUnixMs, untilUnixMs: untilUnixMs, limit: limit) ?? []
+    }
+    func readUpcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent]? {
+        if fromUnixMs == failingFromMs { return nil }
+        return Array(events.filter { $0.startUnixMs >= fromUnixMs && $0.startUnixMs < untilUnixMs }.sorted { $0.startUnixMs < $1.startUnixMs }.prefix(limit))
     }
     var topics: [PhoneTopicSnapshot] = []
     /// (device id, source meeting id) to this replica's meeting id.
