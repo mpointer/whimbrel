@@ -66,6 +66,7 @@ export interface ClientControlsBridge {
     deleteExports: boolean,
     reviewedLinked: ClientItemRef[],
     token: number,
+    removeFromBackups?: boolean,
   ): Promise<ClientResult<ClientDeleteReceipt>>;
   /** Background ticks still running, for "Waiting for background work to finish…". 0 when unreadable. */
   jobsRunning(): Promise<number>;
@@ -139,8 +140,8 @@ function settled<T>(p: Promise<ClientResult<T>>): Promise<ClientResult<T>> {
 /** The real bridge over the Tauri commands. */
 export const tauriClientControls: ClientControlsBridge = {
   inventory: (key) => settled(clientInventory(key)),
-  delete: (key, includePossible, deleteExports, reviewedLinked, token) =>
-    settled(clientDelete({ key, includePossible, deleteExports, reviewedLinked, token })),
+  delete: (key, includePossible, deleteExports, reviewedLinked, token, removeFromBackups) =>
+    settled(clientDelete({ key, includePossible, deleteExports, reviewedLinked, token, removeFromBackups })),
   jobsRunning: () => clientJobsRunning().catch(() => 0),
   cancelWait: (token) => clientCancelWait(token).catch(() => false),
   control: (key) => settled(clientControlGet(key)),
@@ -354,6 +355,12 @@ export class ClientReviewModel extends Observable {
   deleteExports = false;
   /** Export only: audio and slide images too (off by default, because of size). */
   includeMedia = false;
+  /** Hosted backups are on, so "Remove from backups too" is offered (set by the screen from the Backups card). */
+  backupsOffered = false;
+  /** Off unless the user ticks it, and only ever honoured while it is offered. */
+  removeFromBackups = false;
+  /** The Delete press with the box ticked asked its second question; nothing is deleted until that is answered. */
+  confirmingRemoval = false;
   notice: ReviewNotice | null = null;
   /** A partial delete whose client record is already gone: nothing is left to run again. */
   retryGone = false;
@@ -423,11 +430,39 @@ export class ClientReviewModel extends Observable {
 
   setConfirmText(text: string): void {
     this.confirmText = text;
+    this.confirmingRemoval = false;
     this.changed();
   }
 
   setDeleteExports(on: boolean): void {
     this.deleteExports = on;
+    this.changed();
+  }
+
+  setBackupsOffered(on: boolean): void {
+    this.backupsOffered = on;
+    if (!on) {
+      this.removeFromBackups = false;
+      this.confirmingRemoval = false;
+    }
+    this.changed();
+  }
+
+  setRemoveFromBackups(on: boolean): void {
+    if (!this.backupsOffered || this.phase.kind !== "review") return;
+    this.removeFromBackups = on;
+    this.confirmingRemoval = false;
+    this.changed();
+  }
+
+  /** Whether the delete will also remove the backups. */
+  get removesBackups(): boolean {
+    return this.backupsOffered && this.removeFromBackups;
+  }
+
+  /** Back from the second question: nothing is deleted, the review shows as it was. */
+  cancelRemovalConfirm(): void {
+    this.confirmingRemoval = false;
     this.changed();
   }
 
@@ -472,6 +507,13 @@ export class ClientReviewModel extends Observable {
 
   async delete(): Promise<void> {
     if (!this.canDelete) return;
+    // Destructive past this client: the box asks a second question first, and a second press answers it.
+    if (this.removesBackups && !this.confirmingRemoval) {
+      this.confirmingRemoval = true;
+      this.changed();
+      return;
+    }
+    this.confirmingRemoval = false;
     this.confirmed = true;
     await this.runDelete();
   }
@@ -556,7 +598,7 @@ export class ClientReviewModel extends Observable {
     const poll = setAlwaysInterval(() => void waitingOrRunning(), this.waitPollMs);
     let r: ClientResult<ClientDeleteReceipt>;
     try {
-      r = await this.bridge.delete(this.key, picks, this.deleteExports, seen, this.waitToken);
+      r = await this.bridge.delete(this.key, picks, this.deleteExports, seen, this.waitToken, this.removesBackups);
     } finally {
       clearInterval(poll);
     }

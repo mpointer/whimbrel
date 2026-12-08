@@ -97,6 +97,10 @@ final class SyncAccountActionsTests: XCTestCase {
             recorder.events.append("deleteGroupKey")
             groupKey = nil
         }
+        var previousDeviceSecretKey: String?
+        func loadPreviousDeviceSecretKey() throws -> String? { previousDeviceSecretKey }
+        func savePreviousDeviceSecretKey(_ base64: String) throws { previousDeviceSecretKey = base64 }
+        func deletePreviousDeviceSecretKey() throws { previousDeviceSecretKey = nil }
     }
 
     private let holder = LimitHolder(id: "old-mac", name: "Studio Mac", platform: "mac")

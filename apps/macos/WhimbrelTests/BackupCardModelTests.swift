@@ -95,7 +95,7 @@ final class BackupCardModelTests: XCTestCase {
         XCTAssertEqual(c.statusText, "Plan ended")
         XCTAssertEqual(c.tone, .warning)
         XCTAssertEqual(c.line, "Your backups are kept until 29 Dec. You can restore or download them.")
-        XCTAssertEqual(labels(c), ["See Plus"], "Restore and Download come with the restore screens")
+        XCTAssertEqual(labels(c), ["See Plus", "Restore"], "Download comes with its screen")
     }
 
     func testNeedsRecoveryKeyBeforeTheFirstUpload() {
@@ -169,7 +169,7 @@ final class BackupCardModelTests: XCTestCase {
         XCTAssertEqual(c.statusText, "Up to date")
         XCTAssertEqual(c.tone, .good)
         XCTAssertEqual(c.line, "Last backup today at 03:12. 0.4 GB stored.")
-        XCTAssertEqual(labels(c), ["Back up now"], "Restore and Test restore now come with their screens")
+        XCTAssertEqual(labels(c), ["Back up now", "Restore"], "Test restore now comes with its screen")
     }
 
     func testHealthyYesterday() {

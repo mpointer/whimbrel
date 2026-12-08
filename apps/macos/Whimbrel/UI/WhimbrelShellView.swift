@@ -103,6 +103,7 @@ struct WhimbrelShellView: View {
             // which meant a fully-staged, ready-to-install update was invisible to anyone
             // landing on the now-default Today tab instead of Library.
             updateReadyBanner
+            RestoredLibraryBannerView(model: appState.restoredLibraryBanner)
 
             shell
         }

@@ -347,6 +347,26 @@ fn status_decodes_what_the_server_said() {
     assert!(!st.recovery_key.exists);
 }
 
+#[test]
+fn remove_all_deletes_every_snapshot_and_says_when_it_is_done() {
+    let f = Fake::start();
+    let c = client(&f);
+    let r = c.remove_all().unwrap();
+    assert!(r.done);
+    assert_eq!(c.snapshots().unwrap().snapshots.len(), 0);
+    assert_eq!(f.count("POST /v1/backup/remove_all"), 1);
+}
+
+#[test]
+fn remove_all_answers_busy_while_an_upload_holds_the_slot_and_more_when_it_is_not_done() {
+    let f = Fake::start();
+    f.state.lock().unwrap().slot_held_by_other = true;
+    assert_eq!(client(&f).remove_all().unwrap_err(), ServerError::UploadInProgress);
+    f.state.lock().unwrap().slot_held_by_other = false;
+    f.fault("POST /v1/backup/remove_all", 429, serde_json::json!({"error": "rate_limited"}));
+    assert!(matches!(client(&f).remove_all(), Err(ServerError::RecoveryPaused { .. })));
+}
+
 // ---- every server answer ----
 
 fn status_error(status: u16, body: serde_json::Value) -> ServerError {

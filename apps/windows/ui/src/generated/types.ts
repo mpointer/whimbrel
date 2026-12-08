@@ -43,6 +43,136 @@ export type PromptSurface =
   "ask" | "meetingSummary" | "dailyDigest" | "weeklyDigest" | "episodeSummary" | "threadSummary";
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BackupHealthView".
+ */
+export type BackupHealthView = "noBackupYet" | "healthy" | "behind" | "overdue" | "failing";
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BackupRunView".
+ */
+export type BackupRunView =
+  | {
+      kind: "idle";
+    }
+  | {
+      doneBytes: number;
+      elapsedSeconds: number;
+      fraction: number;
+      kind: "running";
+      manual: boolean;
+      totalBytes: number;
+    }
+  | {
+      doneBytes: number;
+      kind: "paused";
+      totalBytes: number;
+    };
+/**
+ * Where the test restore stands. Times are unix milliseconds.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BackupTestView".
+ */
+export type BackupTestView =
+  | {
+      kind: "notRun";
+    }
+  | {
+      kind: "needsBackup";
+    }
+  | {
+      kind: "running";
+    }
+  | {
+      atMs: number;
+      kind: "passed";
+    }
+  | {
+      atMs: number;
+      kind: "failed";
+    };
+/**
+ * Why the last look did not run a backup.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BackupWaitView".
+ */
+export type BackupWaitView =
+  | {
+      kind: "off";
+    }
+  | {
+      kind: "needsKey";
+    }
+  | {
+      kind: "signedOut";
+    }
+  | {
+      kind: "notDue";
+    }
+  | {
+      kind: "asleep";
+    }
+  | {
+      kind: "power";
+    }
+  | {
+      kind: "disk";
+      neededBytes: number;
+    }
+  | {
+      kind: "dailyLimit";
+    }
+  | {
+      kind: "backoff";
+      untilMs: number;
+    }
+  | {
+      kind: "wifi";
+    };
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BannerAction".
+ */
+export type BannerAction =
+  | {
+      kind: "keep";
+    }
+  | {
+      kind: "goBack";
+    }
+  | {
+      kind: "restart";
+    }
+  | {
+      kind: "dismiss";
+    };
+/**
+ * What the banner shows. Times are unix milliseconds; the screen formats them.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "Shown".
+ */
+export type Shown =
+  | {
+      kind: "none";
+    }
+  | {
+      kind: "choose";
+      untilMs: number;
+    }
+  | {
+      kind: "restartToGoBack";
+    }
+  | {
+      kind: "removed";
+      onMs: number;
+    }
+  | {
+      kind: "failed";
+    };
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "CardBadge".
  */
 export type CardBadge = ("encrypted" | "notEncrypted") | "needsAttention";
@@ -511,6 +641,36 @@ export type KeyFailureView =
 export type ExcludeReasonView =
   ("password_manager" | "private_window") | "own_app" | "system" | "user" | "site";
 /**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "FailureKind".
+ */
+export type FailureKind =
+  | {
+      kind: "interrupted";
+    }
+  | {
+      kind: "lowDisk";
+      neededBytes: number;
+    }
+  | {
+      kind: "newer";
+    }
+  | {
+      kind: "server";
+    }
+  | {
+      kind: "keyDidNotOpen";
+    }
+  | {
+      kind: "switchFailed";
+    }
+  | {
+      kind: "snapshotFailed";
+    }
+  | {
+      kind: "generic";
+    };
+/**
  * A file action's end when it did not finish.
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -726,6 +886,11 @@ export type RecordingState = "idle" | "starting" | "recording";
  */
 export type NoteActionResult = ("done" | "failed") | "partlyDone" | "refused";
 /**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "PickerNotice".
+ */
+export type PickerNotice = "newer" | "cannotOpen";
+/**
  * The three ways out of the question.
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -740,6 +905,38 @@ export type PlusAiPromptAnswer = "use_whimbrel" | "keep" | "not_now";
  */
 export type PlusAiPromptState = "show" | "wait" | "not_plus" | "done";
 /**
+ * What the screen shows under the key fields.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "Problem".
+ */
+export type Problem =
+  | {
+      kind: "badWord";
+      position: number;
+    }
+  | {
+      kind: "badChecksum";
+    }
+  | {
+      kind: "wrongKey";
+    }
+  | {
+      kind: "wrongFilePassphrase";
+    }
+  | {
+      kind: "unreachable";
+    }
+  | {
+      kind: "deviceUnavailable";
+    }
+  | {
+      kind: "generic";
+    }
+  | {
+      kind: "recording";
+    };
+/**
  * Which question the window asks.
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -753,6 +950,211 @@ export type PromptKind = "quiet" | "hourly" | "paused";
  * via the `definition` "QualityChoice".
  */
 export type QualityChoice = "automatic" | "better" | "fast";
+/**
+ * What opening the screen found. `Words` carries the key's words: they are shown, printed and drawn as a QR, and are
+ * not logged (this type has no `Debug`).
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RecoveryBegun".
+ */
+export type RecoveryBegun =
+  | {
+      kind: "words";
+      minPassphraseChars: number;
+      words: string[];
+    }
+  | {
+      kind: "alreadySaved";
+    }
+  | {
+      kind: "noSyncKey";
+    }
+  | {
+      kind: "unavailable";
+    };
+/**
+ * How "Check" ended.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RecoveryConfirmed".
+ */
+export type RecoveryConfirmed =
+  | {
+      kind: "saved";
+    }
+  | {
+      kind: "wrong";
+    }
+  | {
+      kind: "alreadySaved";
+    }
+  | {
+      kind: "unreachable";
+    }
+  | {
+      kind: "noSyncKey";
+    }
+  | {
+      kind: "notSaved";
+    }
+  | {
+      kind: "notOpen";
+    };
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RecoveryFileResult".
+ */
+export type RecoveryFileResult =
+  | {
+      kind: "saved";
+    }
+  | {
+      kind: "cancelled";
+    }
+  | {
+      kind: "refused";
+    }
+  | {
+      kind: "failed";
+    };
+/**
+ * What the person does. Carries the words and the passphrase in, never out: no `Debug`, no `Serialize`.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RestoreAction".
+ */
+export type RestoreAction =
+  | {
+      kind: "open";
+    }
+  | {
+      kind: "chooseWords";
+    }
+  | {
+      kind: "chooseNoKey";
+    }
+  | {
+      kind: "back";
+    }
+  | {
+      kind: "submitWords";
+      words: string[];
+    }
+  | {
+      kind: "submitFile";
+      passphrase: string;
+    }
+  | {
+      kind: "cancelNotice";
+    }
+  | {
+      kind: "continue";
+    }
+  | {
+      id: string;
+      kind: "select";
+    }
+  | {
+      kind: "restore";
+    }
+  | {
+      kind: "confirmGoBack";
+    }
+  | {
+      kind: "cancelGoBack";
+    }
+  | {
+      kind: "stop";
+    }
+  | {
+      kind: "tryAgain";
+    }
+  | {
+      kind: "continueWithoutRestore";
+    }
+  | {
+      kind: "restart";
+    }
+  | {
+      kind: "close";
+    };
+/**
+ * What the file picker found. The text stays in the session.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RestoreFileResult".
+ */
+export type RestoreFileResult =
+  | {
+      kind: "chosen";
+      name: string;
+      view: View;
+    }
+  | {
+      kind: "cancelled";
+    }
+  | {
+      kind: "unreadable";
+    }
+  | {
+      kind: "off";
+    };
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RowKind".
+ */
+export type RowKind = ("openable" | "unreadable") | "newer";
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "Step".
+ */
+export type Step =
+  | {
+      kind: "choose";
+    }
+  | {
+      kind: "words";
+    }
+  | {
+      kind: "filePassphrase";
+    }
+  | {
+      kind: "signOutNotice";
+    }
+  | {
+      kind: "working";
+    }
+  | {
+      kind: "noKey";
+    }
+  | {
+      kind: "locked";
+      untilMs: number;
+    }
+  | {
+      kind: "noBackups";
+    }
+  | {
+      kind: "picker";
+    }
+  | {
+      kind: "checking";
+    }
+  | {
+      doneBytes: number;
+      kind: "downloading";
+      totalBytes: number;
+    }
+  | {
+      kind: "confirmGoBack";
+    }
+  | {
+      kind: "ready";
+    }
+  | {
+      failure: FailureKind;
+      kind: "failed";
+    };
 /**
  * The built-in routines, as the UI names them.
  *
@@ -1387,6 +1789,76 @@ export interface AudioLevel {
    * What the meeting app and the PC play.
    */
   system: number;
+}
+/**
+ * Every fact the Backups card turns into words.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BackupCardView".
+ */
+export interface BackupCardView {
+  busyElsewhere: boolean;
+  enabled: boolean;
+  failuresInRow: number;
+  groupKeyPresent: boolean;
+  health: BackupHealthView;
+  keyConfirmed: boolean;
+  lastFailureCode?: string | null;
+  /**
+   * For "Copy details". The library's own words: never a token or a key.
+   */
+  lastFailureMessage?: string | null;
+  lastVerifiedMs?: number | null;
+  nowMs: number;
+  run: BackupRunView;
+  status?: BackupStatusView | null;
+  /**
+   * The last status call failed (its code). With a `status` it is a stale answer.
+   */
+  statusFailureCode?: string | null;
+  testRestore: BackupTestView & {
+    [k: string]: unknown;
+  };
+  wait?: BackupWaitView | null;
+}
+/**
+ * What the card reads from `/v1/backup/status`: only the fields it has words for.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BackupStatusView".
+ */
+export interface BackupStatusView {
+  /**
+   * `full`, `restore_only` or `none`, as the server said it.
+   */
+  access: string;
+  available: boolean;
+  bytesStored: number;
+  eligible: boolean;
+  hardCapBytes: number;
+  hardCapReached: boolean;
+  message?: string | null;
+  reason?: string | null;
+  reconfirmNeeded: boolean;
+  recoveryKeyExists: boolean;
+  restorableUntil?: number | null;
+  softCapBytes: number;
+  softCapReached: boolean;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "BannerView".
+ */
+export interface BannerView {
+  /**
+   * The last action did not work (the screen has its own words for it).
+   */
+  failed: boolean;
+  /**
+   * A meeting is recording: the restart waits ("Finish the recording to restart.").
+   */
+  recording: boolean;
+  shown: Shown;
 }
 /**
  * Today's Daily Brief as the recap: the routine's own summary, from this PC or a synced device
@@ -3346,6 +3818,62 @@ export interface RecordingNoticeSettings {
    * The custom wording; "" is the default, which the UI writes in the app's language.
    */
   text: string;
+}
+/**
+ * Everything the screen reads. Holds no word, key, token or passphrase.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "View".
+ */
+export interface View {
+  /**
+   * The account has a recovery key (or is locked, which the screen explains): the entry may be offered.
+   */
+  canOffer: boolean;
+  /**
+   * This is a restore over a library the PC already has (the screen's words differ).
+   */
+  existingLibrary: boolean;
+  /**
+   * Sync is held (an enrolment was saved and nothing has been chosen): the screen offers a way out even after a restart.
+   */
+  held: boolean;
+  /**
+   * Other computers are signed in: "Approve on another computer" comes first.
+   */
+  otherComputers: boolean;
+  pickerNotice?: PickerNotice | null;
+  problem?: Problem | null;
+  rows: Row[];
+  selected?: string | null;
+  step: Step;
+}
+/**
+ * One listed backup.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "Row".
+ */
+export interface Row {
+  bytes: number;
+  createdAtMs: number;
+  /**
+   * The computer the backup was made on, from its manifest.
+   */
+  deviceName?: string | null;
+  id: string;
+  state: RowKind;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RestoreReply".
+ */
+export interface RestoreReply {
+  /**
+   * False in a build where this feature is not offered: nothing else is set.
+   */
+  enabled: boolean;
+  view?: View | null;
 }
 /**
  * What a sweep would remove right now, for the first-run notice. The shell's own shape

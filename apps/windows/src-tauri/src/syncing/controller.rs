@@ -278,6 +278,19 @@ pub struct ReadyCredentials {
     pub turso_token: String,
 }
 
+/// One hosted backup request's sign-in: an ID token and this device's public key. Debug prints no token.
+#[derive(Clone)]
+pub struct BackupCredentials {
+    pub id_token: String,
+    pub device_public_key: String,
+}
+
+impl std::fmt::Debug for BackupCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BackupCredentials").field("device_public_key", &self.device_public_key).finish_non_exhaustive()
+    }
+}
+
 enum StepError {
     Token(String),
     /// Google couldn't be reached to renew the sign-in (no network, Google down): retried with
@@ -306,7 +319,9 @@ type Opener = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 pub struct SyncController {
     config: Result<SyncConfig, String>,
     secrets: Arc<dyn SecretStore>,
-    identity: DeviceIdentity,
+    /// Swapped only by `rotate_identity_for_restore` and its rollback, so a restore over a library can speak as the new
+    /// identity before the restart.
+    identity: RwLock<Arc<DeviceIdentity>>,
     worker: Option<Box<dyn WorkerApi>>,
     status: Mutex<SyncStatus>,
     session: Mutex<Option<String>>,
@@ -408,7 +423,7 @@ impl SyncController {
         SyncController {
             config,
             secrets,
-            identity,
+            identity: RwLock::new(Arc::new(identity)),
             worker,
             status: Mutex::new(SyncStatus::NotSignedIn),
             session: Mutex::new(None),
@@ -444,6 +459,85 @@ impl SyncController {
 
     fn delete_pending(&self) -> bool {
         matches!(self.secrets.get_string(crate::secrets::SYNC_SERVICE, accounts::SYNC_DELETE_PENDING), Ok(Some(_)))
+    }
+
+    /// Whether another computer on this account is approved, from the last device list this PC read. A PC that was
+    /// never approved may not have read one, so false can mean "not known"; the screen then still offers the recovery key.
+    pub fn other_approved_devices(&self) -> bool {
+        let me = self.identity().device_id.clone();
+        let me = &me;
+        self.devices.lock().unwrap().iter().any(|d| crate::syncing::enrollment::is_other_approved(d, me))
+    }
+
+    fn flag(&self, account: &str) -> bool {
+        matches!(self.secrets.get_string(crate::secrets::SYNC_SERVICE, account), Ok(Some(_)))
+    }
+
+    fn set_flag(&self, account: &str, on: bool) -> Result<(), String> {
+        let r = if on {
+            self.secrets.set_string(crate::secrets::SYNC_SERVICE, account, "1")
+        } else {
+            self.secrets.delete(crate::secrets::SYNC_SERVICE, account)
+        };
+        r.map_err(|e| e.to_string())
+    }
+
+    /// A recovery enrolment may have gone through without its key being saved: no key is ever made meanwhile.
+    pub fn recovery_enrol_pending(&self) -> bool {
+        self.flag(accounts::SYNC_RECOVERY_ENROL_PENDING)
+    }
+
+    /// A restore on a new computer is waiting for the person's choice: nothing starts yet.
+    pub fn recovery_hold(&self) -> bool {
+        self.flag(accounts::SYNC_RECOVERY_HOLD)
+    }
+
+    /// Call just before the enrolment is sent. Sets the unsaved-key marker, then stops any sign-in loop (a later
+    /// one is refused while the marker is set). Fails, and the enrolment must not be sent, if the marker cannot be kept.
+    pub fn begin_recovery_enrol(&self) -> Result<(), String> {
+        self.set_flag(accounts::SYNC_RECOVERY_ENROL_PENDING, true)?;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// The enrolment did not go through (`may_have_enrolled` false: the Worker refused it, so nothing changed) or its
+    /// answer is unknown (true: the marker stays, so no key is made until the person restores again).
+    pub fn end_recovery_enrol_without_key(&self, may_have_enrolled: bool) {
+        if !may_have_enrolled {
+            if let Err(e) = self.set_flag(accounts::SYNC_RECOVERY_ENROL_PENDING, false) {
+                tracing::warn!(error = %e, "could not clear the recovery enrolment marker");
+            }
+        }
+    }
+
+    /// Saves the sync key the enrolment returned, before anything else can run, and holds sync until the person has
+    /// chosen. The hold is set before the marker is cleared, so there is no moment with neither. On error the marker
+    /// stays and the key may or may not be kept.
+    pub fn save_recovered_key(&self, key: &sync::GroupKey) -> Result<(), String> {
+        keys::save_group_key(&*self.secrets, key).map_err(|e| e.to_string())?;
+        self.set_flag(accounts::SYNC_RECOVERY_HOLD, true)?;
+        self.set_flag(accounts::SYNC_RECOVERY_ENROL_PENDING, false)
+    }
+
+    /// The person has chosen: sync starts as for any signed-in computer. The Worker already knows this PC (the
+    /// enrolment approved it) and the key is held, so the ordinary sign-in gets the credentials; nothing from the
+    /// enrolment needs to be carried here.
+    pub fn release_recovery_hold(self: &Arc<Self>) {
+        if let Err(e) = self.set_flag(accounts::SYNC_RECOVERY_HOLD, false) {
+            tracing::warn!(error = %e, "could not clear the restore hold");
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || me.auth_loop(me.generation.load(Ordering::SeqCst)));
+    }
+
+    /// Drops both markers (a new library has a new key: a half-finished recovery restore no longer applies).
+    pub fn clear_recovery_markers(&self) {
+        for a in [accounts::SYNC_RECOVERY_ENROL_PENDING, accounts::SYNC_RECOVERY_HOLD] {
+            if let Err(e) = self.set_flag(a, false) {
+                tracing::warn!(error = %e, "could not clear a restore marker");
+            }
+        }
     }
 
     fn set_delete_pending(&self, pending: bool) -> Result<(), String> {
@@ -487,7 +581,7 @@ impl SyncController {
         // Set before the call: if the app dies with it in flight, the next authentication probes
         // first instead of making a new account on the old key.
         self.set_delete_pending(true)?;
-        match worker.delete_account(&id_token, &self.identity.device_id) {
+        match worker.delete_account(&id_token, &self.identity().device_id) {
             Ok(()) => {
                 self.clear_after_deletion(false);
                 Ok(())
@@ -530,7 +624,7 @@ impl SyncController {
             Err(StepError::Token(_)) => return unknown(tr("Sign in to sync again so Whimbrel can check whether your sync account was deleted.", &[])),
             Err(_) => return unknown(unsure()),
         };
-        match worker.list_devices(&id_token, &self.identity.device_id) {
+        match worker.list_devices(&id_token, &self.identity().device_id) {
             Ok(_) => {
                 let _ = self.set_delete_pending(false);
                 PendingDelete::Exists
@@ -550,6 +644,11 @@ impl SyncController {
     /// stays, the push cursor goes to 0 and the status to signed out. `keep_sign_in` (Enable
     /// Sync's fresh sign-in) keeps that sign-in and the status, so enrolment carries on.
     fn clear_after_deletion(&self, keep_sign_in: bool) {
+        self.clear_recovery_markers();
+        // The account is gone, so is any earlier identity a restore over a library kept.
+        if let Err(e) = crate::identity::forget_previous(&*self.secrets) {
+            tracing::warn!(error = %e, "could not forget the earlier device identity after the account delete");
+        }
         if let Err(e) = self.secrets.delete(crate::secrets::SYNC_SERVICE, accounts::GROUP_KEY) {
             tracing::warn!(error = %e, "could not delete the sync group key after the account delete");
         }
@@ -589,7 +688,7 @@ impl SyncController {
             plan_unknown,
             state,
             message,
-            device_id: self.identity.device_id.clone(),
+            device_id: self.identity().device_id.clone(),
             content_last_synced_ms: content.last_synced_ms,
             content_error: content.last_error,
             kind_backfill_percent: *self.kind_backfill_percent.lock().unwrap(),
@@ -615,7 +714,7 @@ impl SyncController {
 
     /// Whether a row from `device_id` gets a real label: this PC, or a named peer.
     pub fn can_label(&self, device_id: &str) -> bool {
-        device_id == self.identity.device_id || self.device_names.read().unwrap().contains_key(device_id)
+        device_id == self.identity().device_id || self.device_names.read().unwrap().contains_key(device_id)
     }
 
     pub fn ready_credentials(&self) -> Option<ReadyCredentials> {
@@ -627,8 +726,38 @@ impl SyncController {
         }
     }
 
-    pub fn identity(&self) -> &DeviceIdentity {
-        &self.identity
+    pub fn identity(&self) -> Arc<DeviceIdentity> {
+        self.identity.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// A restore over a library this PC already has: the restored library gets a new device identity, made and stored
+    /// here, before the recovery enrolment is sent (the enrolment signs out every earlier identity, this PC's old one
+    /// included). The old secret is kept in its own slot first and is never overwritten while it is the only copy.
+    pub fn rotate_identity_for_restore(&self) -> Result<(), String> {
+        let new = crate::identity::rotate(&*self.secrets).map_err(|e| e.to_string())?;
+        *self.identity.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(new);
+        Ok(())
+    }
+
+    /// The enrolment certainly did not go through: the old identity is this PC's identity again.
+    pub fn rollback_identity_for_restore(&self) -> Result<(), String> {
+        if let Some(old) = crate::identity::rollback(&*self.secrets).map_err(|e| e.to_string())? {
+            *self.identity.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(old);
+        }
+        Ok(())
+    }
+
+    /// The Worker's base URL, for the hosted backup client (backups phase 3).
+    pub fn backup_base_url(&self) -> Result<String, String> {
+        self.config.as_ref().map(|c| c.worker_base_url.clone()).map_err(Clone::clone)
+    }
+
+    /// What one hosted backup request needs: an ID token good for at least `min_validity`, refreshed from the
+    /// stored sign-in when it is not, and this device's public key. Asked for on every request, because a long
+    /// first upload can outlive the token it began with.
+    pub fn backup_credentials(&self, min_validity: Duration) -> Result<BackupCredentials, String> {
+        let id_token = self.id_token_good_for(min_validity)?;
+        Ok(BackupCredentials { id_token, device_public_key: self.identity().device_id.clone() })
     }
 
     fn apply(&self, event: &EnrollmentEvent) -> SyncStatus {
@@ -691,7 +820,7 @@ impl SyncController {
     fn auth_once(&self) -> Result<EnrollmentEvent, StepError> {
         let id_token = self.fresh_id_token_step()?;
         let worker = self.worker().map_err(StepError::Token)?;
-        enrollment::authenticate(worker, &id_token, &self.identity, &*self.secrets).map_err(StepError::Worker)
+        enrollment::authenticate(worker, &id_token, &self.identity(), &*self.secrets).map_err(StepError::Worker)
     }
 
     /// Sleeps up to `d`, returning early (false) if a cancel bumped the generation or the sync
@@ -718,6 +847,11 @@ impl SyncController {
     /// `keepSignIn: true`). Returns at once while a delete is in flight, and never clears that.
     fn auth_loop_with(&self, generation: u64, fresh_sign_in: bool) {
         if self.delete_in_flight.load(Ordering::SeqCst) {
+            return;
+        }
+        // A restore on a new computer is under way or waiting for the person's choice, or an enrolment's key was
+        // never saved: authenticating now could make a second sync key. Nothing here talks to the Worker.
+        if self.recovery_enrol_pending() || self.recovery_hold() {
             return;
         }
         if self.polling.swap(true, Ordering::SeqCst) {
@@ -941,7 +1075,7 @@ impl SyncController {
     /// `PLAN_RETRIES`.
     pub fn refresh_plan(&self) -> Result<crate::syncing::billing::PlanView, String> {
         let read = self.fresh_id_token().and_then(|id_token| {
-            self.worker()?.account_plan(&id_token, &self.identity.device_id).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))
+            self.worker()?.account_plan(&id_token, &self.identity().device_id).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))
         });
         match read {
             Ok(plan) => {
@@ -975,14 +1109,14 @@ impl SyncController {
         let interval = crate::syncing::billing::interval(interval).ok_or_else(|| format!("unknown billing interval {interval:?}"))?;
         let plan = crate::syncing::billing::checkout_plan(self.plan.lock().unwrap().as_ref());
         let id_token = self.fresh_id_token()?;
-        let opened = self.worker()?.billing_checkout(&id_token, &self.identity.device_id, interval, plan);
+        let opened = self.worker()?.billing_checkout(&id_token, &self.identity().device_id, interval, plan);
         self.open_billing(opened, plan.is_some())
     }
 
     /// Manage subscription: opens Stripe's customer portal, then watches the plan.
     pub fn manage_subscription(self: &Arc<Self>) -> Result<(), String> {
         let id_token = self.fresh_id_token()?;
-        let opened = self.worker()?.billing_portal(&id_token, &self.identity.device_id);
+        let opened = self.worker()?.billing_portal(&id_token, &self.identity().device_id);
         self.open_billing(opened, false)
     }
 
@@ -1085,7 +1219,7 @@ impl SyncController {
             return Ok(());
         }
         let id_token = self.fresh_id_token()?;
-        let models = match self.worker()?.ai_models(&id_token, &self.identity.device_id) {
+        let models = match self.worker()?.ai_models(&id_token, &self.identity().device_id) {
             Ok(models) => models,
             Err(en::WorkerError::Http { status: 404, .. }) => Vec::new(),
             Err(e) => return Err(en::user_message_in(&e, &crate::l10n::ui_language())),
@@ -1123,7 +1257,7 @@ impl SyncController {
         if self.ready_credentials().is_none() {
             return Ok(());
         }
-        let credentials = crate::whimbrel_ai::Credentials { id_token, device_key: self.identity.device_id.clone() };
+        let credentials = crate::whimbrel_ai::Credentials { id_token, device_key: self.identity().device_id.clone() };
         self.whimbrel.store(credentials, Instant::now());
         Ok(())
     }
@@ -1161,7 +1295,7 @@ impl SyncController {
         let id_token = self.fresh_id_token()?;
         let balance = self
             .worker()?
-            .ai_balance(&id_token, &self.identity.device_id)
+            .ai_balance(&id_token, &self.identity().device_id)
             .map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
         if self.ready_credentials().is_some() {
             if let Some(tier) = balance.plan_tier.as_deref() {
@@ -1179,7 +1313,7 @@ impl SyncController {
         let id_token = self.fresh_id_token()?;
         let url = self
             .worker()?
-            .ai_checkout(&id_token, &self.identity.device_id, pack)
+            .ai_checkout(&id_token, &self.identity().device_id, pack)
             .map_err(|e| crate::syncing::billing::ai_checkout_failure(&e))?;
         (self.open_url)(&url)?;
         self.start_ai_balance_poll();
@@ -1217,10 +1351,10 @@ impl SyncController {
     /// Fetches the account's devices, refreshing the Library's peer names.
     pub fn refresh_devices(&self) -> Result<Vec<DeviceView>, String> {
         let id_token = self.fresh_id_token()?;
-        let records = self.worker()?.list_devices(&id_token, &self.identity.device_id).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
+        let records = self.worker()?.list_devices(&id_token, &self.identity().device_id).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
         *self.device_names.write().unwrap() = DeviceLabeler::names_from_records(&records);
         *self.last_devices.lock().unwrap() = Some(Instant::now());
-        let views = device_views(&records, &self.identity.device_id);
+        let views = device_views(&records, &self.identity().device_id);
         *self.devices.lock().unwrap() = records;
         Ok(views)
     }
@@ -1228,7 +1362,7 @@ impl SyncController {
     /// The devices as of the last fetch (launch, every 10 minutes, and any approve, revoke or rename).
     /// Empty until the first fetch, which callers must read as "not known yet", never as "none approved".
     pub fn cached_devices(&self) -> Vec<DeviceView> {
-        device_views(&self.devices.lock().unwrap(), &self.identity.device_id)
+        device_views(&self.devices.lock().unwrap(), &self.identity().device_id)
     }
 
     pub fn set_device_name(&self, name: &str) -> Result<Vec<DeviceView>, String> {
@@ -1237,7 +1371,7 @@ impl SyncController {
             return Err("A device name is 1 to 64 characters.".into());
         }
         let id_token = self.fresh_id_token()?;
-        self.worker()?.set_device_name(&id_token, &self.identity.device_id, name).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
+        self.worker()?.set_device_name(&id_token, &self.identity().device_id, name).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
         self.refresh_devices()
     }
 
@@ -1247,10 +1381,10 @@ impl SyncController {
         let key = keys::load_group_key(&*self.secrets)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| tr("This PC doesn't hold the account key yet, so it can't approve other devices.", &[]))?;
-        let wrapped = keys::wrap_for(&self.identity.keypair(), &target.public_key, &key)
+        let wrapped = keys::wrap_for(&self.identity().keypair(), &target.public_key, &key)
             .ok_or_else(|| tr("That device's public key is malformed.", &[]))?;
         let id_token = self.fresh_id_token()?;
-        self.worker()?.approve_device(&id_token, &self.identity.device_id, &target.id, &wrapped).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
+        self.worker()?.approve_device(&id_token, &self.identity().device_id, &target.id, &wrapped).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
         self.refresh_devices()
     }
 
@@ -1285,7 +1419,7 @@ impl SyncController {
             Ok(w) => w,
             Err(message) => return RunnerRegistration::Failed { message },
         };
-        let me = self.identity.keypair();
+        let me = self.identity().keypair();
         match worker.register_runner(&id_token, &runner_key, RUNNER_NAME, &me, &group_key) {
             Ok(bundle) => {
                 if let Err(e) = self.refresh_devices() {
@@ -1306,7 +1440,7 @@ impl SyncController {
     pub fn revoke(&self, target_id: &str) -> Result<Vec<DeviceView>, String> {
         let target = self.find_device(target_id)?;
         let id_token = self.fresh_id_token()?;
-        self.worker()?.revoke_device(&id_token, &self.identity.device_id, &target.id).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
+        self.worker()?.revoke_device(&id_token, &self.identity().device_id, &target.id).map_err(|e| en::user_message_in(&e, &crate::l10n::ui_language()))?;
         self.refresh_devices()
     }
 
@@ -1397,6 +1531,20 @@ mod tests {
             true
         }));
         (c, secrets, resets)
+    }
+
+    #[test]
+    fn a_restore_over_a_library_rotates_the_identity_the_controller_speaks_as_and_a_refused_enrolment_rolls_it_back() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let c = controller(FakeWorker::new(approved(), vec![]), secrets.clone());
+        let old = c.identity().device_id.clone();
+        c.rotate_identity_for_restore().unwrap();
+        let new = c.identity().device_id.clone();
+        assert_ne!(old, new);
+        assert_eq!(c.identity().keypair().public_key_bytes().len(), 32);
+        c.rollback_identity_for_restore().unwrap();
+        assert_eq!(c.identity().device_id, old);
+        assert_eq!(crate::identity::previous_device_id(&*secrets).unwrap(), None);
     }
 
     fn held(secrets: &MemorySecrets, service: &str, account: &str) -> bool {
@@ -1875,6 +2023,61 @@ mod tests {
         assert_eq!(c.view().state, SyncState::NotSignedIn);
     }
 
+    // Restore on a new computer (backups phase 3, d3): the markers that keep sync from making a second key.
+
+    fn auth_calls(fake: &FakeWorker) -> u32 {
+        *fake.auth_calls.lock().unwrap()
+    }
+
+    #[test]
+    fn an_unsaved_recovery_enrolment_stops_every_sign_in_until_the_person_restores_again() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let fake = FakeWorker::new(approved(), vec![]);
+        let c = Arc::new(controller(fake.clone(), secrets.clone()));
+        c.begin_recovery_enrol().unwrap();
+        assert!(c.recovery_enrol_pending());
+        c.check_again();
+        c.reauth_now();
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(auth_calls(&fake), 0, "no call reaches the Worker, so no key can be made");
+        assert!(secrets.get_string(crate::secrets::SYNC_SERVICE, accounts::GROUP_KEY).unwrap().is_none());
+        // An answer the Worker may not have given keeps the marker; a refusal clears it.
+        c.end_recovery_enrol_without_key(true);
+        assert!(c.recovery_enrol_pending());
+        c.end_recovery_enrol_without_key(false);
+        assert!(!c.recovery_enrol_pending());
+    }
+
+    #[test]
+    fn a_saved_recovery_key_holds_sync_until_released_and_release_signs_in_normally() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let fake = FakeWorker::new(approved(), vec![]);
+        let c = Arc::new(controller(fake.clone(), secrets.clone()));
+        c.begin_recovery_enrol().unwrap();
+        let key = sync::GroupKey::generate();
+        c.save_recovered_key(&key).unwrap();
+        assert!(!c.recovery_enrol_pending() && c.recovery_hold(), "hold is set as the marker goes");
+        assert_eq!(keys::load_group_key(&*secrets).unwrap().unwrap().to_bytes(), key.to_bytes());
+        c.check_again();
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(auth_calls(&fake), 0, "sync does not start on the placeholder library");
+        c.release_recovery_hold();
+        assert!(wait_for(&c, SyncState::Ready), "released: the ordinary sign-in takes over");
+        assert!(!c.recovery_hold());
+        assert_eq!(keys::load_group_key(&*secrets).unwrap().unwrap().to_bytes(), key.to_bytes(), "the restored key was kept, never replaced");
+    }
+
+    #[test]
+    fn deleting_the_account_drops_both_restore_markers() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let c = controller(FakeWorker::new(approved(), vec![]), secrets);
+        c.begin_recovery_enrol().unwrap();
+        c.save_recovered_key(&sync::GroupKey::generate()).unwrap();
+        c.set_flag(accounts::SYNC_RECOVERY_ENROL_PENDING, true).unwrap();
+        c.clear_after_deletion(false);
+        assert!(!c.recovery_enrol_pending() && !c.recovery_hold());
+    }
+
     #[test]
     fn approving_a_peer_wraps_the_account_key_for_it() {
         let secrets = Arc::new(MemorySecrets::default());
@@ -1889,7 +2092,7 @@ mod tests {
         let (target, wrapped) = fake.approvals.lock().unwrap().last().cloned().expect("approve reached the Worker");
         assert_eq!(target, format!("id-{new_mac_pk}"));
         // The new device unwraps it with this PC as the sender.
-        let got = keys::unwrap_from_candidates(&new_mac, &wrapped, &[c.identity.device_id.clone()]).expect("unwraps");
+        let got = keys::unwrap_from_candidates(&new_mac, &wrapped, &[c.identity().device_id.clone()]).expect("unwraps");
         assert_eq!(got.to_bytes(), account_key.to_bytes());
     }
 
@@ -1923,7 +2126,7 @@ mod tests {
         assert!(c.whimbrel.get().is_none());
         c.refresh_whimbrel_credentials(crate::whimbrel_ai::BACKGROUND_MIN_VALIDITY).unwrap();
         let cached = c.whimbrel.get().expect("cached while ready");
-        assert_eq!(cached.device_key, c.identity.device_id, "the device key the billing routes send");
+        assert_eq!(cached.device_key, c.identity().device_id, "the device key the billing routes send");
         assert!(crate::whimbrel_ai::expiry_ms(&cached.id_token).is_some());
         assert!(!c.whimbrel.needs_background_refresh(Instant::now(), now_ms()), "an hour left is fresh enough");
 
@@ -2021,8 +2224,8 @@ mod tests {
         match c.register_runner(&pasted) {
             RunnerRegistration::Added { provision_bundle, approver_public_key, worker_url } => {
                 assert_eq!(provision_bundle, STANDARD.encode([1u8, 2, 3]));
-                assert_eq!(approver_public_key, STANDARD.encode(c.identity.keypair().public_key_bytes()));
-                assert_eq!(approver_public_key, c.identity.device_id, "the approver is this PC");
+                assert_eq!(approver_public_key, STANDARD.encode(c.identity().keypair().public_key_bytes()));
+                assert_eq!(approver_public_key, c.identity().device_id, "the approver is this PC");
                 assert_eq!(worker_url, "https://w.test");
             }
             other => panic!("expected Added, got {other:?}"),

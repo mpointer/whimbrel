@@ -202,6 +202,51 @@ final class BackupSchedulerTests: XCTestCase {
         XCTAssertEqual(engine.runs.count, 0)
     }
 
+    // MARK: The backup before a restore over this computer's library (backups c4)
+
+    func testABeforeRestoreBackupPassesWhenItVerified() async {
+        let s = makeScheduler()
+        let passed = await s.backUpBeforeRestore()
+        XCTAssertTrue(passed)
+        XCTAssertEqual(engine.runs.count, 1)
+        XCTAssertEqual(engine.runs.first?.manual, true)
+        XCTAssertEqual(kv["backup:last_verified_at"], String(nowMs))
+    }
+
+    func testAGenuineUploadFailureStopsTheRestore() async {
+        engine.runResults = [.failure(BackupFailure(code: "offline", message: "backup server: offline"))]
+        let s = makeScheduler()
+        let passed = await s.backUpBeforeRestore()
+        XCTAssertFalse(passed)
+        XCTAssertEqual(engine.runs.count, 1)
+        // A server that cannot be asked at all is a failure too, not "no upload possible".
+        engine.statusResult = .failure(BackupFailure(code: "offline", message: "x"))
+        let again = makeScheduler()
+        let stoppedOffline = await again.backUpBeforeRestore()
+        XCTAssertFalse(stoppedOffline)
+    }
+
+    func testAnAccountThatCannotUploadProceedsOnTheSetAsideCopy() async {
+        for answer in [
+            BackupServerStatus.fixture(access: "restore_only", reason: "plan_ended"),
+            BackupServerStatus.fixture(eligible: false, access: "none", reason: "free_plan"),
+            BackupServerStatus.fixture(available: false, access: "none", reason: "not_rolled_out"),
+        ] {
+            engine.statusResult = .success(answer)
+            let passed = await makeScheduler().backUpBeforeRestore()
+            XCTAssertTrue(passed, "\(answer.access)")
+        }
+        XCTAssertEqual(engine.runs.count, 0, "nothing is uploaded for them")
+    }
+
+    func testAServerAnswerThatSaysNoUploadIsPossibleAlsoProceeds() async {
+        for code in ["not_available", "storage_full", "too_many_computers"] {
+            engine.runResults = [.failure(BackupFailure(code: code, message: "x"))]
+            let passed = await makeScheduler().backUpBeforeRestore()
+            XCTAssertTrue(passed, code)
+        }
+    }
+
     func testAMissingSyncKeyIsNotARunAndNotAFailureCount() async {
         hasGroupKey = false
         let s = makeScheduler()

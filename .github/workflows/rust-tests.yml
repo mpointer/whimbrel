@@ -14,13 +14,13 @@ on:
   # the Rust caches on main that PR runs restore from.
   schedule:
     - cron: "17 7 * * *"
-  # A manual run skips the billed GitHub-hosted Linux jobs (test-linux, android) unless asked
+  # A manual run skips test-linux and android unless asked
   # (CI cost review 2026-11-17: 27 manual runs in 5 days billed about 628 Linux minutes, and the
   # sessions dispatch for the Mac and Windows jobs). `gh workflow run rust-tests.yml -f linux=true`.
   workflow_dispatch:
     inputs:
       linux:
-        description: "Also run the GitHub-hosted Linux jobs (test-linux, android), which bill minutes"
+        description: "Also run the test-linux and android jobs (both on the Linux box)"
         type: boolean
         default: false
 
@@ -35,9 +35,9 @@ jobs:
   # Android jobs below are redundant with the CI run the fix itself already had.
   changes:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    # GitHub-hosted: this job only checks out and runs git diff (seconds), and every other job
-    # waits on it. On the self-hosted Mac it queued behind long Mac jobs (about 20 minutes on #1141).
-    runs-on: ubuntu-latest
+    # The Linux box, never a hosted runner here: this job is seconds of git diff and every other job
+    # waits on it, so it does not queue behind long Mac jobs (about 20 minutes on #1141).
+    runs-on: ${{ github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","X64","whimbrel-linux"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     timeout-minutes: 5
@@ -142,7 +142,7 @@ jobs:
             echo "run_ios=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Pure-Rust unit tests on Linux (1x billing) on every push that touches core/.
+  # Pure-Rust unit tests on Linux, on Mike's own box (LinuxCI): nightly and on demand.
   #
   # sync-engine is excluded from test execution for the same reason the
   # windows job already excludes it (see the comment there): rustc's default
@@ -155,35 +155,34 @@ jobs:
     # Nightly and on demand only (#ci-minutes, 2026-11-12): pull requests already test core/
     # on the self-hosted Windows runner (and on the Mac after merge), so Linux only adds
     # lld's stricter linking and the retrieval eval, which a nightly run catches.
-    # Nightly paused 2026-12-02 (Mike): on the hosted runner every nightly since 11-28 hit the 45 min limit
-    # mid-build and answered nothing. Manual runs only (workflow_dispatch, linux=true) until it moves to
-    # Mike's own Linux box as a self-hosted runner; then restore `github.event_name == 'schedule' ||`.
-    if: needs.changes.outputs.run_core == 'true' && github.event_name == 'workflow_dispatch' && inputs.linux
-    runs-on: ubuntu-latest
-    # 45: since the encrypted suites were added (X4 Task 13), runs that finished took 11-29 min,
-    # and 12 of 27 manual runs (2026-11-12..17) hit the old 30-min limit with no result. A timed-out
-    # run bills its 30 minutes and answers nothing (CI cost review, 2026-11-17).
-    timeout-minutes: 45
+    # On the self-hosted Linux box since 2026-12-07: on the hosted runner the nightly hit its time limit.
+    if: >-
+      needs.changes.outputs.run_core == 'true' && github.repository == 'mpointer/kestrel' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux))
+    runs-on: [self-hosted, Linux, X64, whimbrel-linux]
+    # 90: a cold build on the box, with nothing kept from an earlier run.
+    timeout-minutes: 90
+    # The box has an 83 GB disk and the first build's core/target was 40 GB. A CI run needs
+    # neither debug symbols nor incremental files.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      # The workspace's debug test binaries (memory, api, skins and ingest each link candle and SQLite)
-      # outgrew the hosted runner's free disk on 2026-10-29 ("No space left on device" while linking).
-      # The image ships toolchains this job never uses; removing them frees about 20-30 GB.
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
+      # clean: false keeps core/target between runs, which is the build cache on this machine.
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: core
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          clean: false
+      - name: Clear the build folder when the disk is nearly full
+        run: |
+          free_gb=$(df --output=avail -BG . | tail -1 | tr -dc '0-9')
+          echo "Free: ${free_gb} GB"
+          if [ "$free_gb" -lt 15 ]; then rm -rf core/target; df -h .; fi
+      - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: core/mcp-host/tests/fixtures/package-lock.json
       # mcp-host's and ffi's tests spawn tests/fixtures/echo-server.mjs under node;
       # its dependencies are installed here rather than vendored in the repo.
       - name: Install the MCP echo-server test fixture
@@ -247,21 +246,24 @@ jobs:
   test-sync-engine:
     needs: changes
     if: needs.changes.outputs.run_core == 'true' && (github.event_name == 'pull_request' || github.event_name == 'schedule') && github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","X64","whimbrel-linux"]') || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       # Keep the first definition of the duplicated sqlite3 symbols (the same outcome ld64 gives
       # on the Mac). Test binaries only matter here; the shipped libraries never link both.
       RUSTFLAGS: -C link-arg=-Wl,--allow-multiple-definition
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: core
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          clean: false
+      - name: Clear the build folder when the disk is nearly full
+        run: |
+          free_gb=$(df --output=avail -BG . | tail -1 | tr -dc '0-9')
+          if [ "$free_gb" -lt 15 ]; then rm -rf core/target; fi
+      - uses: dtolnay/rust-toolchain@stable
       - name: Run sync-engine and cloud-runner tests
         working-directory: core
         run: cargo test -p sync-engine -p cloud-runner
@@ -627,12 +629,12 @@ jobs:
         run: ..\scripts\check-no-libsql-core.ps1
 
   # The Windows app's UI tests (vitest) and the generated-types check. Plain Node, so they run
-  # on a hosted Linux runner beside the queue for FEYNMAN, the one Windows runner, and a
+  # on the Linux box beside the queue for FEYNMAN, the one Windows runner, and a
   # failure shows up minutes after a push rather than after the Windows jobs ahead of it.
   windows-ui:
     needs: changes
     if: needs.changes.outputs.run_windows_app == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","X64","whimbrel-linux"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -659,15 +661,26 @@ jobs:
     # Stays on Linux: whisper-rs-sys 0.15's build script tests cfg!(target_os = "macos") for the
     # HOST, so on a Mac it links ggml-blas into the Android build and fails ("could not find
     # native static library ggml-blas"). The app itself (android-app) builds ffi without it.
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","X64","whimbrel-linux"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: core
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          clean: false
+      - name: Clear the build folder when the disk is nearly full
+        run: |
+          free_gb=$(df --output=avail -BG . | tail -1 | tr -dc '0-9')
+          if [ "$free_gb" -lt 15 ]; then rm -rf core/target; fi
+      - uses: dtolnay/rust-toolchain@stable
+      # A hosted image sets ANDROID_NDK_HOME itself; the Linux box keeps the app's NDK in the home folder.
+      - name: Point at the NDK
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
 
       - name: Add Android target
         run: rustup target add aarch64-linux-android

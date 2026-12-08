@@ -195,7 +195,7 @@ pub fn coordinator(
     LaunchCoordinator::new(Collaborators {
         observe_files: Box::new(move || api::launch_decision::observe_files(&observe_db)),
         decide: Box::new(super::core_decide),
-        keys: Arc::new(LiveKeys(DbKeyStore::new(secrets))),
+        keys: Arc::new(crate::backup::swap_launch::RestoreAwareKeys { base: LiveKeys(DbKeyStore::new(secrets)), root: db.parent().map(Path::to_path_buf).unwrap_or_default() }),
         settings: Arc::new(SettingsFileLaunchSettings(settings)),
         physical_memory: Box::new(move || physical_ram_bytes),
         recording: Box::new(|| false),

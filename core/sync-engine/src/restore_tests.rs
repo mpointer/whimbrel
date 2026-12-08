@@ -433,6 +433,88 @@ mod tests {
         assert_eq!(meeting_set(&r_path), meeting_set(&w.a_path));
     }
 
+    /// Backups c4, the banner's promise: "Edits you make now stay on this computer and sync after you keep this
+    /// library." The restored library is edited while syncing is paused (a capture and a whole meeting), then the
+    /// first round after "Keep this library" runs (flush, then push, then the outbox, as the engine does).
+    /// `carried_on`: the working computer kept sending after the snapshot (the usual "go back to Tuesday"), which
+    /// makes the flush drop the outbox rows it holds as pending.
+    async fn paused_edits_after_keep(carried_on: bool) -> (i64, usize) {
+        let w = world().await;
+        add_unpushed_tail(&w);
+        let (r, _r_path, _meta) = restore_into_new_library(&w, "dev-n");
+        if carried_on {
+            push(&w, &w.a, A).await;
+            capture(&w.a, A, 200);
+            push(&w, &w.a, A).await;
+        }
+        // Paused: the person works in the restored library. Nothing is sent.
+        capture(&r, "dev-n", 900);
+        meeting(&r, "dev-n", "Written while paused", 40_000);
+        assert_eq!(relay_count(&w, "dev-n").await, 0);
+        // Keep this library: the first round.
+        flush_former_self(&w.relay, &w.key, &r).await.unwrap();
+        push(&w, &r, "dev-n").await;
+        pull(&w, &w.a, A).await;
+        let on_a = meeting_set(&w.a_path).iter().filter(|m| m.contains("Written while paused")).count();
+        (relay_count(&w, "dev-n").await, on_a)
+    }
+
+    /// Backups c4, Go back after a restore over a library the computer already had: the recovery enrolment gave this
+    /// computer a new device id, the old library is put back and keeps the NEW id. Rows it had not pushed when the
+    /// restore began are tagged with the OLD id; they must still reach the relay, and the other computer, under the
+    /// new identity. Without the former id on record the push scan (which selects by the open id) strands them for
+    /// good, because the push cursor moves past them: the test below shows both.
+    #[tokio::test]
+    async fn without_the_former_id_on_record_the_old_ids_rows_are_stranded() {
+        let w = world().await;
+        add_unpushed_tail(&w);
+        w.a.set_own_device_id("dev-new");
+        capture(&w.a, "dev-new", 300);
+        push(&w, &w.a, "dev-new").await;
+        pull(&w, &w.b, B).await;
+        let on_b = item_set(&w.dir.path().join("b.sqlite"));
+        assert!(!on_b.iter().any(|r| r.contains(&format!("capture {A} number 100"))), "control: the scan alone does not send them");
+    }
+
+    #[tokio::test]
+    async fn rows_unpushed_under_the_old_id_sync_after_go_back_from_the_new_id() {
+        let w = world().await;
+        add_unpushed_tail(&w); // two captures and a notes edit, all tagged A, never pushed
+        let before = relay_count(&w, A).await;
+        // The restore began, then the person went back: the same library, now running as the new identity.
+        w.a.set_own_device_id("dev-new");
+        // The app tells the library which ids it used to have (read from the Keychain slot that kept the old identity).
+        w.a.set_meta("backup:former_device_ids", &format!("[\"{A}\"]")).unwrap();
+        capture(&w.a, "dev-new", 300); // an edit after going back
+        push(&w, &w.a, "dev-new").await;
+        pull(&w, &w.b, B).await;
+        assert!(relay_count(&w, A).await > before, "the old id's unpushed rows reached the relay");
+        assert!(relay_count(&w, "dev-new").await >= 1, "and the new id's own row");
+        let on_b = item_set(&w.dir.path().join("b.sqlite"));
+        assert!(on_b.iter().any(|r| r.contains(&format!("capture {A} number 100"))), "old-id capture reached the other computer");
+        assert!(on_b.iter().any(|r| r.contains(&format!("capture {A} number 101"))));
+        assert!(on_b.iter().any(|r| r.contains("capture dev-new number 300")));
+        assert!(meeting_set(&w.dir.path().join("b.sqlite")).iter().any(|m| m.contains("edited notes")), "the notes edit too");
+        // Pushing again changes nothing (no duplicates).
+        push(&w, &w.a, "dev-new").await;
+        pull(&w, &w.b, B).await;
+        assert_eq!(dup_items(&w.dir.path().join("b.sqlite")), 0);
+    }
+
+    #[tokio::test]
+    async fn edits_made_while_paused_reach_the_relay_after_keep_when_the_former_self_stopped() {
+        let (sent, on_a) = paused_edits_after_keep(false).await;
+        assert!(sent >= 1, "the capture written while paused reached the relay");
+        assert_eq!(on_a, 1, "the meeting written while paused reached the other computer");
+    }
+
+    #[tokio::test]
+    async fn edits_made_while_paused_reach_the_relay_after_keep_when_the_former_self_carried_on() {
+        let (sent, on_a) = paused_edits_after_keep(true).await;
+        assert!(sent >= 1, "the capture written while paused reached the relay");
+        assert_eq!(on_a, 1, "the meeting written while paused reached the other computer");
+    }
+
     /// Negative control: the same restore without the rule duplicates, so the checks above can fail.
     #[tokio::test]
     async fn without_the_rule_a_restore_duplicates_everything_it_pulls() {

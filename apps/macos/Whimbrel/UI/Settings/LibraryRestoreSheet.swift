@@ -43,6 +43,12 @@ struct LibraryRestoreSheet: View {
             Text(LibraryRestoreCopy.noBackups).fixedSize(horizontal: false, vertical: true)
             buttons { Button(LibraryRestoreCopy.continue) { Task { await model.continueWithoutRestore() } }.keyboardShortcut(.defaultAction) }
         case .picker: picker
+        case .confirmGoBack:
+            Text(LibraryRestoreCopy.confirmGoBack).fixedSize(horizontal: false, vertical: true)
+            buttons {
+                Button(LibraryRestoreCopy.cancel) { model.cancelGoBack() }.keyboardShortcut(.cancelAction)
+                Button(LibraryRestoreCopy.restore) { Task { await model.confirmGoBack() } }.keyboardShortcut(.defaultAction)
+            }
         case .checking:
             HStack { ProgressView().controlSize(.small); Text(LibraryRestoreCopy.checking) }
             buttons { Button(LibraryRestoreCopy.cancel) { model.stopRestore() } }
@@ -55,8 +61,9 @@ struct LibraryRestoreSheet: View {
             Text(LibraryRestoreCopy.ready)
             buttons {
                 Button(LibraryRestoreCopy.later) { model.close() }.keyboardShortcut(.cancelAction)
-                Button(LibraryRestoreCopy.restartNow) { model.restartNow() }.keyboardShortcut(.defaultAction)
+                Button(LibraryRestoreCopy.restartNow) { model.restartNow() }.keyboardShortcut(.defaultAction).disabled(!model.canRestart)
             }
+            if !model.canRestart { Text(LibraryRestoreCopy.recordingBlocksRestart).foregroundStyle(.secondary) }
         case let .failed(f): failure(f)
         }
     }
@@ -135,6 +142,9 @@ struct LibraryRestoreSheet: View {
             case let .lowDisk(n): Text(LibraryRestoreCopy.lowDisk(needed: n)).foregroundStyle(.red)
             case .newer: Text(LibraryRestoreCopy.newer).foregroundStyle(.red)
             case .server: Text(LibraryRestoreCopy.serverUnreachable).foregroundStyle(.red)
+            case .swapFailed: Text(LibraryRestoreCopy.swapFailed).foregroundStyle(.red)
+            case .restartFailed: Text(LibraryRestoreCopy.restartFailed).foregroundStyle(.red)
+            case .snapshotFailed: Text(LibraryRestoreCopy.snapshotFailed).foregroundStyle(.red)
             case let .other(text): Text(text).foregroundStyle(.red)
             }
             buttons {

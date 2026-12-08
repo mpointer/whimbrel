@@ -42,6 +42,15 @@ import type {
   ChatLine,
   ImageCandidateView,
   AppStatus,
+  BackupCardView,
+  RecoveryBegun,
+  RecoveryConfirmed,
+  RecoveryFileResult,
+  BannerAction,
+  BannerView,
+  RestoreAction,
+  RestoreFileResult,
+  RestoreReply,
   CaptureDetail,
   CaptureSettings,
   CaptureStatus,
@@ -297,6 +306,8 @@ export const clientDelete = (selection: {
   deleteExports: boolean;
   reviewedLinked: ClientItemRef[];
   token: number;
+  /** "Remove from backups too", ticked and confirmed. The shell acts on it only after the delete went through. */
+  removeFromBackups?: boolean;
 }) => invoke<ClientResult<ClientDeleteReceipt>>("client_delete", { selection });
 /** Ends a delete's wait for background work. False: too late, the delete has started. */
 export const clientCancelWait = (token: number) => invoke<boolean>("client_cancel_wait", { token });
@@ -762,6 +773,39 @@ export const setupHasFreshMaterial = (scope: SetupScope) => invoke<boolean>("set
 
 // Settings > Capture & Privacy > Database encryption (commands/encryption.rs).
 export const encryptionCard = () => invoke<EncryptionCardView>("encryption_card");
+
+// Settings > Sync & Devices > Backups. Each returns the card again; null when this PC has no backups scheduler.
+/** Opening the card: the library's state, and the server's status when it is old. */
+export const backupCard = () => invoke<BackupCardView | null>("backup_card");
+/** The card as it is now, with no call to the server (what the screen polls). */
+export const backupCardNow = () => invoke<BackupCardView | null>("backup_card_now");
+export const backupBackUpNow = () => invoke<BackupCardView | null>("backup_back_up_now");
+export const backupTestRestoreNow = () => invoke<BackupCardView | null>("backup_test_restore_now");
+export const backupPause = () => invoke<BackupCardView | null>("backup_pause");
+export const backupResume = () => invoke<BackupCardView | null>("backup_resume");
+export const backupTryAgain = () => invoke<BackupCardView | null>("backup_try_again");
+
+// The account recovery key (Save recovery key). The words cross only in `backupRecoveryBegin`'s answer, to be drawn and
+// printed; the shell keeps the key, and only a right `backupRecoveryConfirm` stores it.
+export const backupRecoveryBegin = () => invoke<RecoveryBegun>("backup_recovery_begin");
+/** Three positions (1 to 24) for the check, new each call. */
+export const backupRecoveryAsk = () => invoke<number[] | null>("backup_recovery_ask");
+export const backupRecoverySaveFile = (passphrase: string) => invoke<RecoveryFileResult>("backup_recovery_save_file", { passphrase });
+/** The words on the clipboard, kept out of clipboard history, cleared after 60 seconds unless something else was copied. */
+export const backupRecoveryCopy = () => invoke<boolean>("backup_recovery_copy");
+export const backupRecoveryConfirm = (typed: string[]) => invoke<RecoveryConfirmed>("backup_recovery_confirm", { typed });
+export const backupRecoveryCancel = () => invoke<void>("backup_recovery_cancel");
+/** Restore my library on a new computer (ships dark: `enabled` is false in release builds). The words and the passphrase go
+ *  in and never come back; the view holds none. */
+export const backupRestoreEntry = (existing = false) => invoke<boolean>("backup_restore_entry", { existing });
+export const backupRestoreDo = (action: RestoreAction, existing = false) => invoke<RestoreReply>("backup_restore_do", { action, existing });
+export const backupRestoreView = (existing = false) => invoke<RestoreReply>("backup_restore_view", { existing });
+/** The banner after a restore over an existing library (Keep this library, Go back to what I had). */
+export const restoredLibraryView = () => invoke<BannerView>("restored_library_view");
+/** How far a restored library's search index has got (a percent), or null when none is being built. */
+export const restoreIndexingPercent = () => invoke<number | null>("restore_indexing_percent");
+export const restoredLibraryDo = (action: BannerAction) => invoke<BannerView>("restored_library_do", { action });
+export const backupRestoreChooseFile = (existing = false) => invoke<RestoreFileResult>("backup_restore_choose_file", { existing });
 /** Runs before any key or words exist; null means the setup may start. */
 export const encryptionPrecheckForSetup = () => invoke<SetupRefusal | null>("encryption_precheck_for_setup");
 /** Stores the pending key (never replacing one) and sets "migrate at next launch". Never migrates. */

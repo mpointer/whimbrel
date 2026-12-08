@@ -75,4 +75,59 @@ final class RecoveryRestoreSyncTests: XCTestCase {
         XCTAssertFalse(text.contains("tt") && text.contains("libsql"))
         XCTAssertFalse(text.contains("alpha") || text.contains("hunter22"))
     }
+
+    func testTheHoldIsReleasedAfterTheSwitchByTheLaunchAndSyncStartsWithTheSameKey() async throws {
+        state.beginRecoveryEnrol()
+        try state.saveRecoveredKey(enrollment)
+        approvedWithNoKey()
+        await state.releaseRecoveryHoldAfterSwap()
+        guard case .ready = state.status else { return XCTFail("\(state.status)") }
+        XCTAssertFalse(state.recoveryRestoreHold)
+        XCTAssertEqual(keys.groupKey, enrollment.groupKey.base64EncodedString(), "no second key was made")
+        // With no hold there is nothing to release.
+        let calls = recorder.events.filter { $0 == "auth" }.count
+        await state.releaseRecoveryHoldAfterSwap()
+        XCTAssertEqual(recorder.events.filter { $0 == "auth" }.count, calls)
+    }
+
+    func testARestoredLibraryOnAComputerThatHadOneStaysPausedWhileTheMarkerSaysSo() {
+        var paused = true
+        state.restorePause = { paused }
+        XCTAssertTrue(state.syncPausedForRestore)
+        paused = false
+        XCTAssertFalse(state.syncPausedForRestore)
+        XCTAssertFalse(SyncState(signIn: T.FakeSignIn(recorder), worker: worker, keys: keys).syncPausedForRestore, "nothing is paused by default")
+    }
+
+    func testARestoreOverALibraryGetsANewIdentityAndKeepsTheOldOneAside() throws {
+        let old = keys.deviceSecretKey
+        let oldPublic = state.ensureLocalDeviceIdentity()
+        try state.rotateDeviceIdentityForRestore()
+        XCTAssertNotEqual(keys.deviceSecretKey, old)
+        XCTAssertNotEqual(state.ensureLocalDeviceIdentity(), oldPublic)
+        XCTAssertEqual(keys.previousDeviceSecretKey, old, "the old identity is kept for the way back")
+        // Trying again (the first enrolment's answer was lost) never loses the first old identity.
+        let second = keys.deviceSecretKey
+        try state.rotateDeviceIdentityForRestore()
+        XCTAssertNotEqual(keys.deviceSecretKey, second)
+        XCTAssertEqual(keys.previousDeviceSecretKey, old)
+    }
+
+    func testARefusedEnrolmentPutsTheOldIdentityBackAndNothingElseDoes() throws {
+        let old = keys.deviceSecretKey
+        try state.rotateDeviceIdentityForRestore()
+        try state.rollbackDeviceIdentityForRestore()
+        XCTAssertEqual(keys.deviceSecretKey, old)
+        XCTAssertNil(keys.previousDeviceSecretKey)
+        // With nothing set aside, rolling back changes nothing.
+        try state.rollbackDeviceIdentityForRestore()
+        XCTAssertEqual(keys.deviceSecretKey, old)
+    }
+
+    func testTheOldIdentityIsForgottenOnlyWhenTheWayBackCloses() throws {
+        try state.rotateDeviceIdentityForRestore()
+        XCTAssertNotNil(keys.previousDeviceSecretKey)
+        state.forgetPreviousDeviceIdentity()
+        XCTAssertNil(keys.previousDeviceSecretKey)
+    }
 }

@@ -123,6 +123,12 @@ export interface ClientDeleteReceipt {
    * held this client's material. Missing from an older core. A copy that could not be removed is the `files` stage.
    */
   rollback_copy_removed?: boolean;
+  /**
+   * "Remove from backups too" was asked for: `removed` (done, tonight's backup is starting), `queued` (waits for the
+   * server, or for a backup that is running) or `none` (hosted backups are not on, nothing was asked of the server).
+   * Missing when it was not asked for.
+   */
+  backup_removal?: "removed" | "queued" | "none";
 }
 
 export interface ClientControl {

@@ -23,11 +23,11 @@ struct SyncWaitingRedesignView: View {
         WSyncWaitingView(model: content).redesignThemed()
             // "Restore my library" is offered only when the account has a recovery key (the server's answer).
             .safeAreaInset(edge: .bottom) {
-                if LibraryRestoreModel.entryEnabled && restore.canOffer && syncState.status == .waitingForApproval {
+                if restore.canOffer && syncState.status == .waitingForApproval {
                     Button(LibraryRestoreCopy.title) { restoring = true }.padding(.bottom, 12)
                 }
             }
-            .task { if LibraryRestoreModel.entryEnabled { await restore.probe() } }
+            .task { await restore.probe() }
             .onAppear { restoreFlag.onClose = { restoring = false } }
             .sheet(isPresented: $restoring) { LibraryRestoreSheet(model: restore) }
     }

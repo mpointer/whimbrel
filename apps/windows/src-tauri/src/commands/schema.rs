@@ -32,6 +32,15 @@ pub fn schema_bundle() -> Value {
     generator.subschema_for::<crate::plus_prompt::PlusAiPromptView>();
     generator.subschema_for::<crate::plus_prompt::PlusAiPromptAnswer>();
     generator.subschema_for::<crate::syncing::controller::DeviceView>();
+    generator.subschema_for::<super::backup::BackupCardView>();
+    generator.subschema_for::<super::backup_recovery::RecoveryBegun>();
+    generator.subschema_for::<super::backup_recovery::RecoveryConfirmed>();
+    generator.subschema_for::<super::backup_recovery::RecoveryFileResult>();
+    generator.subschema_for::<super::backup_restore::RestoreAction>();
+    generator.subschema_for::<super::backup_restore::RestoreReply>();
+    generator.subschema_for::<super::backup_restore::RestoreFileResult>();
+    generator.subschema_for::<super::restored_library::BannerAction>();
+    generator.subschema_for::<super::restored_library::BannerView>();
     generator.subschema_for::<super::ai::AiSettings>();
     generator.subschema_for::<super::ai::ProviderKey>();
     generator.subschema_for::<super::ai::KeyCheckView>();

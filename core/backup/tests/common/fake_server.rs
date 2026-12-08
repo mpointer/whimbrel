@@ -257,6 +257,24 @@ fn handle(
                 }),
             )
         }
+        ("POST", "/v1/backup/remove_all") => {
+            if jbody.get("confirm").and_then(Value::as_str) != Some("remove_all") {
+                drop(s);
+                return json_resp(conn, 400, json!({"error": "confirm_required"}));
+            }
+            if s.slot_held_by_other {
+                drop(s);
+                return json_resp(conn, 409, json!({"error": "upload_in_progress"}));
+            }
+            let removed = s.committed.len() as u64;
+            s.committed.clear();
+            s.verified.clear();
+            s.manifests.clear();
+            let objects = s.chunks.len() as u64;
+            s.chunks.clear();
+            drop(s);
+            json_resp(conn, 200, json!({"removed_snapshots": removed, "removed_objects": objects, "done": true}))
+        }
         ("POST", "/v1/backup/snapshots") => {
             let list: Vec<Value> = s.committed.iter().filter(|(id, _)| s.verified.contains(id)).map(|(id, ids)| {
                 json!({"id": id, "series": "dev-old", "kind": "daily", "created_at": 1_700_000_000_000i64, "bytes": 1, "chunks": ids.len(), "keep_until": null})

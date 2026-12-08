@@ -224,6 +224,31 @@ final class BackupScheduler: ObservableObject {
         await look(manual: true, ignoringPause: true)
     }
 
+    /// What the server says when an account cannot upload (not on a plan with backups, not rolled out, storage full,
+    /// too many computers). Such an account has no copy to make on the server; the library set aside beside it is the net.
+    private static let noUploadCodes: Set<String> = ["not_available", "not_rolled_out", "storage_full", "retired_bytes", "too_many_computers"]
+
+    /// The backup before a restore over this computer's library. True when a backup finished and verified after this call
+    /// began, or when no upload is possible for this account (restore only, a lapsed plan, a plan without backups, or an
+    /// answer from the server that says so): the library set aside whole beside the restored one is then the safety net.
+    /// False for a genuine failure on an account that can upload (offline, a failed run, a run that never started).
+    func backUpBeforeRestore() async -> Bool {
+        await loadState()
+        await refreshStatus()
+        if let status {
+            if !mayUpload { return true }
+        } else if let code = statusFailure?.code, Self.noUploadCodes.contains(code) {
+            return true
+        }
+        let before = state.lastVerifiedMs ?? 0
+        await backUpNow()
+        await finished()
+        guard phase == .idle else { return false }
+        await loadState()
+        if let code = lastFailure?.code, Self.noUploadCodes.contains(code) { return true }
+        return lastFailure == nil && (state.lastVerifiedMs ?? 0) > before
+    }
+
     /// "Resume" after a pause: a normal run.
     func resume() async {
         await look(manual: false, ignoringPause: true)

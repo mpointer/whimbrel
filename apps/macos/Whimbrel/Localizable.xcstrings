@@ -52567,6 +52567,391 @@
         }
       }
     },
+    "Whimbrel could not switch to the restored library. Your library is unchanged." : {
+      "comment" : "Restore switch failed and everything was put back (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel konnte nicht zur wiederhergestellten Bibliothek wechseln. Ihre Bibliothek ist unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel no pudo cambiar a la biblioteca restaurada. Tu biblioteca no cambió."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu passer à la bibliothèque restaurée. Votre bibliothèque est inchangée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu passer à la bibliothèque restaurée. Votre bibliothèque est inchangée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel não conseguiu mudar para a biblioteca restaurada. Sua biblioteca não mudou."
+          }
+        }
+      }
+    },
+    "Restore this backup? Whimbrel saves what you have now, builds the restored library beside it, and switches after a restart. Syncing stays paused until you keep it." : {
+      "comment" : "Restore on a computer that already has a library (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Sicherung wiederherstellen? Whimbrel sichert, was Sie jetzt haben, legt die wiederhergestellte Bibliothek daneben an und wechselt nach einem Neustart. Die Synchronisierung bleibt angehalten, bis Sie sie behalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Restaurar esta copia de seguridad? Whimbrel guarda lo que tienes ahora, crea la biblioteca restaurada al lado y cambia a ella después de reiniciar. La sincronización queda en pausa hasta que decidas conservarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer cette sauvegarde ? Whimbrel enregistre ce que vous avez maintenant, crée la bibliothèque restaurée à côté et bascule après un redémarrage. La synchronisation reste en pause jusqu’à ce que vous la gardiez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer cette sauvegarde ? Whimbrel enregistre ce que vous avez maintenant, crée la bibliothèque restaurée à côté et bascule après un redémarrage. La synchronisation reste en pause jusqu’à ce que vous la gardiez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar este backup? O Whimbrel salva o que você tem agora, cria a biblioteca restaurada ao lado e muda para ela depois de reiniciar. A sincronização fica pausada até você mantê-la."
+          }
+        }
+      }
+    },
+    "Syncing is paused. Edits you make now stay on this computer and sync after you keep this library. Items you deleted before the restore stay deleted. Choose by %@ or Whimbrel keeps this library." : {
+      "comment" : "Restore on a computer that already has a library (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Synchronisierung ist angehalten. Änderungen, die Sie jetzt vornehmen, bleiben auf diesem Computer und werden synchronisiert, sobald Sie diese Bibliothek behalten. Was Sie vor der Wiederherstellung gelöscht haben, bleibt gelöscht. Entscheiden Sie bis %@, sonst behält Whimbrel diese Bibliothek."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La sincronización está en pausa. Los cambios que hagas ahora se quedan en este ordenador y se sincronizan cuando conserves esta biblioteca. Lo que borraste antes de restaurar sigue borrado. Elige antes de %@ o Whimbrel conservará esta biblioteca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La synchronisation est en pause. Les modifications que vous faites maintenant restent sur cet ordinateur et se synchronisent une fois cette bibliothèque gardée. Les éléments supprimés avant la restauration restent supprimés. Choisissez d’ici %@, sinon Whimbrel garde cette bibliothèque."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La synchronisation est en pause. Les modifications que vous faites maintenant restent sur cet ordinateur et se synchronisent une fois cette bibliothèque gardée. Les éléments supprimés avant la restauration restent supprimés. Choisissez d’ici %@, sinon Whimbrel garde cette bibliothèque."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A sincronização está pausada. As edições que você fizer agora ficam neste computador e são sincronizadas quando você mantiver esta biblioteca. Itens que você apagou antes da restauração continuam apagados. Escolha até %@ ou o Whimbrel mantém esta biblioteca."
+          }
+        }
+      }
+    },
+    "Keep this library" : {
+      "comment" : "Restore on a computer that already has a library (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Bibliothek behalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conservar esta biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Manter esta biblioteca"
+          }
+        }
+      }
+    },
+    "Go back to what I had" : {
+      "comment" : "Restore on a computer that already has a library (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zurück zum vorherigen Stand"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volver a lo que tenía"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revenir à ce que j’avais"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revenir à ce que j’avais"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voltar ao que eu tinha"
+          }
+        }
+      }
+    },
+    "Keep this library? You will not be able to go back to what you had." : {
+      "comment" : "Restore on a computer that already has a library (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Bibliothek behalten? Sie können danach nicht mehr zum vorherigen Stand zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Conservar esta biblioteca? No podrás volver a lo que tenías."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque ? Vous ne pourrez plus revenir à ce que vous aviez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque ? Vous ne pourrez plus revenir à ce que vous aviez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Manter esta biblioteca? Você não poderá voltar ao que tinha."
+          }
+        }
+      }
+    },
+    "Your old library was removed on %@." : {
+      "comment" : "Restore on a computer that already has a library (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre alte Bibliothek wurde am %@ entfernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca anterior se eliminó el %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre ancienne bibliothèque a été supprimée le %@."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre ancienne bibliothèque a été supprimée le %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca antiga foi removida em %@."
+          }
+        }
+      }
+    },
+    "Whimbrel couldn't switch to the restored library. Your library is unchanged. Restart to try again." : {
+      "comment" : "Restore switch failed at the last launch and everything was put back (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel konnte nicht zur wiederhergestellten Bibliothek wechseln. Ihre Bibliothek ist unverändert. Starten Sie neu, um es erneut zu versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel no pudo cambiar a la biblioteca restaurada. Tu biblioteca no cambió. Reinicia para intentarlo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu passer à la bibliothèque restaurée. Votre bibliothèque est inchangée. Redémarrez pour réessayer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu passer à la bibliothèque restaurée. Votre bibliothèque est inchangée. Redémarrez pour réessayer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel não conseguiu mudar para a biblioteca restaurada. Sua biblioteca não mudou. Reinicie para tentar de novo."
+          }
+        }
+      }
+    },
+    "Finish the recording to restart." : {
+      "comment" : "Restart is off while a meeting records (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beenden Sie die Aufnahme, um neu zu starten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Termina la grabación para reiniciar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terminez l’enregistrement pour redémarrer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terminez l’enregistrement pour redémarrer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Termine a gravação para reiniciar."
+          }
+        }
+      }
+    },
+    "Couldn't back up this library first. Restore stopped. Your library is unchanged." : {
+      "comment" : "Before-restore backup failed (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Bibliothek konnte vorher nicht gesichert werden. Die Wiederherstellung wurde angehalten. Ihre Bibliothek ist unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo hacer primero una copia de esta biblioteca. La restauración se detuvo. Tu biblioteca no cambió."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de sauvegarder d’abord cette bibliothèque. La restauration s’est arrêtée. Votre bibliothèque est inchangée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de sauvegarder d’abord cette bibliothèque. La restauration s’est arrêtée. Votre bibliothèque est inchangée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível fazer backup desta biblioteca antes. A restauração parou. Sua biblioteca não mudou."
+          }
+        }
+      }
+    },
+    "Your earlier library is ready. Restart Whimbrel to switch back." : {
+      "comment" : "Go back chosen (phase 3, PR c4). English only until reviewed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre vorherige Bibliothek ist bereit. Starten Sie Whimbrel neu, um zurückzuwechseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca anterior está lista. Reinicia Whimbrel para volver a ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque précédente est prête. Redémarrez Whimbrel pour y revenir."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque précédente est prête. Redémarrez Whimbrel pour y revenir."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca anterior está pronta. Reinicie o Whimbrel para voltar a ela."
+          }
+        }
+      }
+    },
     "Restore is ready. Restart Whimbrel to switch." : {
       "comment" : "Restore on a new computer (phase 3, PR c3). English only until reviewed.",
       "localizations" : {

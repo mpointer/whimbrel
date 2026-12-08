@@ -3117,4 +3117,16 @@ char *whimbrel_backup_restore_run(
 /* Removes the piece cache of a restore the person gave up on: {"ok":true}. */
 char *whimbrel_backup_restore_clear_cache(const char *cache_dir);
 
+/* The switch onto a restored library (backups c4). Stage: the built library is closed, checked (integrity_check, off
+ * the main thread) and marked ready; request_json: root, library, staged (relative to root), kind
+ * ("new_computer" or "go_back"), now_unix_ms; library_key is the restored library's key or NULL when plain.
+ * Resume: at launch, before anything opens the library; finishes or undoes a half-done switch (request_json: root,
+ * now_unix_ms). Status: what is on record. Act: request_json root, now_unix_ms, action: "keep", "go_back"
+ * (the next launch puts the old library back), "promoted" or "clear_ready". All answer {"ok":true,"state":null or
+ * {"kind","phase","keyed","started_ms","window_ends_ms","promoted","failure","restored_is_live"}}. */
+char *whimbrel_backup_swap_stage(const char *request_json, const uint8_t *library_key, size_t library_key_len);
+char *whimbrel_backup_swap_resume(const char *request_json, const uint8_t *library_key, size_t library_key_len);
+char *whimbrel_backup_swap_status(const char *root);
+char *whimbrel_backup_swap_act(const char *request_json);
+
 #endif /* WHIMBREL_CORE_H */

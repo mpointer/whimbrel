@@ -374,6 +374,560 @@
       ],
       "type": "object"
     },
+    "BackupCardView": {
+      "description": "Every fact the Backups card turns into words.",
+      "properties": {
+        "busyElsewhere": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "failuresInRow": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "groupKeyPresent": {
+          "type": "boolean"
+        },
+        "health": {
+          "$ref": "#/definitions/BackupHealthView"
+        },
+        "keyConfirmed": {
+          "type": "boolean"
+        },
+        "lastFailureCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastFailureMessage": {
+          "description": "For \"Copy details\". The library's own words: never a token or a key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastVerifiedMs": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "nowMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "run": {
+          "$ref": "#/definitions/BackupRunView"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BackupStatusView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "statusFailureCode": {
+          "description": "The last status call failed (its code). With a `status` it is a stale answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "testRestore": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BackupTestView"
+            },
+            {
+              "description": "The test restore line (backups phase 3, c5)."
+            }
+          ]
+        },
+        "wait": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BackupWaitView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "nowMs",
+        "enabled",
+        "keyConfirmed",
+        "groupKeyPresent",
+        "failuresInRow",
+        "health",
+        "run",
+        "busyElsewhere",
+        "testRestore"
+      ],
+      "type": "object"
+    },
+    "BackupHealthView": {
+      "enum": [
+        "noBackupYet",
+        "healthy",
+        "behind",
+        "overdue",
+        "failing"
+      ],
+      "type": "string"
+    },
+    "BackupRunView": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "idle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "doneBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "elapsedSeconds": {
+              "format": "double",
+              "type": "number"
+            },
+            "fraction": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "running",
+              "type": "string"
+            },
+            "manual": {
+              "type": "boolean"
+            },
+            "totalBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "manual",
+            "doneBytes",
+            "totalBytes",
+            "fraction",
+            "elapsedSeconds"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Pause was pressed: how far the first backup got, in the same bytes as the total.",
+          "properties": {
+            "doneBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "paused",
+              "type": "string"
+            },
+            "totalBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "doneBytes",
+            "totalBytes"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BackupStatusView": {
+      "description": "What the card reads from `/v1/backup/status`: only the fields it has words for.",
+      "properties": {
+        "access": {
+          "description": "`full`, `restore_only` or `none`, as the server said it.",
+          "type": "string"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "bytesStored": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eligible": {
+          "type": "boolean"
+        },
+        "hardCapBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hardCapReached": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reconfirmNeeded": {
+          "type": "boolean"
+        },
+        "recoveryKeyExists": {
+          "type": "boolean"
+        },
+        "restorableUntil": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "softCapBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "softCapReached": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "available",
+        "eligible",
+        "access",
+        "bytesStored",
+        "softCapBytes",
+        "hardCapBytes",
+        "softCapReached",
+        "hardCapReached",
+        "recoveryKeyExists",
+        "reconfirmNeeded"
+      ],
+      "type": "object"
+    },
+    "BackupTestView": {
+      "description": "Where the test restore stands. Times are unix milliseconds.",
+      "oneOf": [
+        {
+          "description": "A verified backup exists and no test has run.",
+          "properties": {
+            "kind": {
+              "const": "notRun",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No verified backup yet: the button is off.",
+          "properties": {
+            "kind": {
+              "const": "needsBackup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "running",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "atMs": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "passed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "atMs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "atMs": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "atMs"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BackupWaitView": {
+      "description": "Why the last look did not run a backup.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "off",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "needsKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "signedOut",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "notDue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "asleep",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "power",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "disk",
+              "type": "string"
+            },
+            "neededBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "neededBytes"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "dailyLimit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "backoff",
+              "type": "string"
+            },
+            "untilMs": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "untilMs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "wifi",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BannerAction": {
+      "oneOf": [
+        {
+          "description": "\"Keep this library\", after the person confirmed.",
+          "properties": {
+            "kind": {
+              "const": "keep",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Go back to what I had\": the next launch puts the old library back.",
+          "properties": {
+            "kind": {
+              "const": "goBack",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Restart now\" after Go back.",
+          "properties": {
+            "kind": {
+              "const": "restart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Continue\" on the day-30 or failure line.",
+          "properties": {
+            "kind": {
+              "const": "dismiss",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BannerView": {
+      "properties": {
+        "failed": {
+          "description": "The last action did not work (the screen has its own words for it).",
+          "type": "boolean"
+        },
+        "recording": {
+          "description": "A meeting is recording: the restart waits (\"Finish the recording to restart.\").",
+          "type": "boolean"
+        },
+        "shown": {
+          "$ref": "#/definitions/Shown"
+        }
+      },
+      "required": [
+        "shown",
+        "recording",
+        "failed"
+      ],
+      "type": "object"
+    },
     "BriefRecap": {
       "description": "Today's Daily Brief as the recap: the routine's own summary, from this PC or a synced device\n(docs/superpowers/plans/2026-10-17-today-recap-daily-brief-windows.md).",
       "properties": {
@@ -2727,6 +3281,115 @@
         "text"
       ],
       "type": "object"
+    },
+    "FailureKind": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "interrupted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "lowDisk",
+              "type": "string"
+            },
+            "neededBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "neededBytes"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "newer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "server",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The key was accepted but the backups do not open with it.",
+          "properties": {
+            "kind": {
+              "const": "keyDidNotOpen",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The switch to the restored library did not work and the library the person had was put back.",
+          "properties": {
+            "kind": {
+              "const": "switchFailed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The before-restore backup did not finish: nothing was built.",
+          "properties": {
+            "kind": {
+              "const": "snapshotFailed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "generic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "FastSearchView": {
       "properties": {
@@ -5370,6 +6033,13 @@
       ],
       "type": "object"
     },
+    "PickerNotice": {
+      "enum": [
+        "newer",
+        "cannotOpen"
+      ],
+      "type": "string"
+    },
     "PipelineFailure": {
       "description": "A meeting whose pipeline failed, kept until another one runs.",
       "properties": {
@@ -5619,6 +6289,114 @@
         "title"
       ],
       "type": "object"
+    },
+    "Problem": {
+      "description": "What the screen shows under the key fields.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "badWord",
+              "type": "string"
+            },
+            "position": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "position"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "badChecksum",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "wrongKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "wrongFilePassphrase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "deviceUnavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "generic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Restart now\" while a meeting records.",
+          "properties": {
+            "kind": {
+              "const": "recording",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Processing": {
       "description": "What the pipeline is doing, for the Meetings tab.",
@@ -6386,12 +7164,542 @@
       ],
       "type": "string"
     },
+    "RecoveryBegun": {
+      "description": "What opening the screen found. `Words` carries the key's words: they are shown, printed and drawn as a QR, and are\nnot logged (this type has no `Debug`).",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "words",
+              "type": "string"
+            },
+            "minPassphraseChars": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "words": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "words",
+            "minPassphraseChars"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The account already has a key: replacing or confirming it is a later update.",
+          "properties": {
+            "kind": {
+              "const": "alreadySaved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The sync key is not on this PC, so the key could not be locked under the words.",
+          "properties": {
+            "kind": {
+              "const": "noSyncKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Not signed in, or the server has not said anything about this account yet.",
+          "properties": {
+            "kind": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RecoveryConfirmed": {
+      "description": "How \"Check\" ended.",
+      "oneOf": [
+        {
+          "description": "The server has the key and backups may start. The words are gone from this PC's memory.",
+          "properties": {
+            "kind": {
+              "const": "saved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The words typed are not the ones asked for. Nothing was sent.",
+          "properties": {
+            "kind": {
+              "const": "wrong",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The account already has a key (it changed since the screen opened).",
+          "properties": {
+            "kind": {
+              "const": "alreadySaved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The server could not be reached; the words are still here to try again.",
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "noSyncKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The key was not saved for another reason; the words are still here.",
+          "properties": {
+            "kind": {
+              "const": "notSaved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The screen was closed (or \"Show my words again\" was used) before this: nothing happened.",
+          "properties": {
+            "kind": {
+              "const": "notOpen",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RecoveryFileResult": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "saved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The passphrase is shorter than the minimum, or there are no words open.",
+          "properties": {
+            "kind": {
+              "const": "refused",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RecoveryReasonView": {
       "enum": [
         "needsKey",
         "keyRejected"
       ],
       "type": "string"
+    },
+    "RestoreAction": {
+      "description": "What the person does. Carries the words and the passphrase in, never out: no `Debug`, no `Serialize`.",
+      "oneOf": [
+        {
+          "description": "Opens the screen at its first step (a locked account goes straight to the lock line).",
+          "properties": {
+            "kind": {
+              "const": "open",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "chooseWords",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "chooseNoKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Back to the first step.",
+          "properties": {
+            "kind": {
+              "const": "back",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "submitWords",
+              "type": "string"
+            },
+            "words": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "words"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "submitFile",
+              "type": "string"
+            },
+            "passphrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "passphrase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "cancelNotice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Continue\" on the sign-out notice: the one enrolment.",
+          "properties": {
+            "kind": {
+              "const": "continue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "select",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "restore",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Restore\" on \"Restore this backup?\" (a computer that has a library): the one yes.",
+          "properties": {
+            "kind": {
+              "const": "confirmGoBack",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "cancelGoBack",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "tryAgain",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Continue without restoring\" and \"Cancel\" at the picker: sync starts as for any signed-in computer.",
+          "properties": {
+            "kind": {
+              "const": "continueWithoutRestore",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Restart now\" on the Ready screen.",
+          "properties": {
+            "kind": {
+              "const": "restart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "close",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RestoreFileResult": {
+      "description": "What the file picker found. The text stays in the session.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "chosen",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "view": {
+              "$ref": "#/definitions/View"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "view"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "unreadable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "off",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RestoreReply": {
+      "properties": {
+        "enabled": {
+          "description": "False in a build where this feature is not offered: nothing else is set.",
+          "type": "boolean"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/View"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
     },
     "RetentionPreview": {
       "description": "What a sweep would remove right now, for the first-run notice. The shell's own shape\nso it can cross to TypeScript; the numbers are core's.",
@@ -6745,6 +8053,56 @@
         "remoteOllamaGoogleData"
       ],
       "type": "object"
+    },
+    "Row": {
+      "description": "One listed backup.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "createdAtMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "deviceName": {
+          "description": "The computer the backup was made on, from its manifest.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/RowKind"
+        }
+      },
+      "required": [
+        "id",
+        "createdAtMs",
+        "bytes",
+        "state"
+      ],
+      "type": "object"
+    },
+    "RowKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "openable",
+            "unreadable"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "newer",
+          "description": "Made by a newer Whimbrel.",
+          "type": "string"
+        }
+      ]
     },
     "RunNowView": {
       "description": "What Run now did, for the screen.",
@@ -7286,6 +8644,81 @@
         "settings"
       ],
       "type": "string"
+    },
+    "Shown": {
+      "description": "What the banner shows. Times are unix milliseconds; the screen formats them.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "choose",
+              "type": "string"
+            },
+            "untilMs": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "untilMs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "restartToGoBack",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "removed",
+              "type": "string"
+            },
+            "onMs": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "onMs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SkinLine": {
       "description": "A chat line from an image action, and whether it was stored in the skin's chat.",
@@ -7940,6 +9373,202 @@
         "imageBytes"
       ],
       "type": "object"
+    },
+    "Step": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "choose",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "words",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "filePassphrase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "signOutNotice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "working",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "noKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The account is locked until this time (Unix ms).",
+          "properties": {
+            "kind": {
+              "const": "locked",
+              "type": "string"
+            },
+            "untilMs": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "untilMs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "noBackups",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "picker",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "checking",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "doneBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "downloading",
+              "type": "string"
+            },
+            "totalBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "doneBytes",
+            "totalBytes"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A computer that has a library: the person confirms before anything is saved or built.",
+          "properties": {
+            "kind": {
+              "const": "confirmGoBack",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The staged library is built and marked for the switch at the next launch.",
+          "properties": {
+            "kind": {
+              "const": "ready",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "failure": {
+              "$ref": "#/definitions/FailureKind"
+            },
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "failure"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "StepActionInput": {
       "description": "What the user does to a step: core's `StepAction`, with a schema.",
@@ -9629,6 +11258,71 @@
         "enabled",
         "path",
         "failed"
+      ],
+      "type": "object"
+    },
+    "View": {
+      "description": "Everything the screen reads. Holds no word, key, token or passphrase.",
+      "properties": {
+        "canOffer": {
+          "description": "The account has a recovery key (or is locked, which the screen explains): the entry may be offered.",
+          "type": "boolean"
+        },
+        "existingLibrary": {
+          "description": "This is a restore over a library the PC already has (the screen's words differ).",
+          "type": "boolean"
+        },
+        "held": {
+          "description": "Sync is held (an enrolment was saved and nothing has been chosen): the screen offers a way out even after a restart.",
+          "type": "boolean"
+        },
+        "otherComputers": {
+          "description": "Other computers are signed in: \"Approve on another computer\" comes first.",
+          "type": "boolean"
+        },
+        "pickerNotice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PickerNotice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Problem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/definitions/Row"
+          },
+          "type": "array"
+        },
+        "selected": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "step": {
+          "$ref": "#/definitions/Step"
+        }
+      },
+      "required": [
+        "step",
+        "otherComputers",
+        "rows",
+        "held",
+        "canOffer",
+        "existingLibrary"
       ],
       "type": "object"
     },

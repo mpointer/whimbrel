@@ -17,6 +17,12 @@ enum SyncKeychain {
     private static let service = (Bundle.main.bundleIdentifier ?? "com.mpointer.kestrel") + ".sync"
     private static let deviceSecretKeyAccount = "device-secret-key"
     private static let groupKeyAccount = "group-key"
+    /// The identity this computer had before a restore over its library (backups c4). Kept for the 30 days.
+    private static let previousDeviceSecretKeyAccount = "device-secret-key-previous"
+
+    static func savePreviousDeviceSecretKey(_ base64: String) throws { try save(base64, account: previousDeviceSecretKeyAccount) }
+    static func loadPreviousDeviceSecretKey() throws -> String? { try load(account: previousDeviceSecretKeyAccount) }
+    static func deletePreviousDeviceSecretKey() throws { try delete(account: previousDeviceSecretKeyAccount) }
 
     static func saveDeviceSecretKey(_ base64: String) throws {
         try save(base64, account: deviceSecretKeyAccount)

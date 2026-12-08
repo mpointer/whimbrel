@@ -235,6 +235,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
     @ObservedObject var settingsSync: SettingsSyncCoordinator
     @ObservedObject var cloud: CloudRoutineSettings
     @ObservedObject var backups: BackupScheduler
+    @ObservedObject var indexing: RestoreIndexingMonitor
     let highlighted: String?
     let openLibraryKey: () -> Void
     private let presentationContextProvider = WindowPresentationContextProvider()
@@ -245,6 +246,8 @@ private struct SyncDevicesSettingsRedesignBody: View {
     @State private var phoneWaitedOut = false
     /// The Recovery screen, while it is open (task c2).
     @State private var recoveryKey: RecoveryKeyModel?
+    /// Restore from a backup on this computer (task c4), while its sheet is open.
+    @State private var restoreFromBackup: LibraryRestoreModel?
 
     init(appState: AppState, highlighted: String?, openLibraryKey: @escaping () -> Void) {
         self.appState = appState
@@ -254,6 +257,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
         self.settingsSync = appState.settingsSyncCoordinator
         self.cloud = appState.settingsSyncCoordinator.cloudRoutines
         self.backups = appState.backupScheduler
+        self.indexing = appState.restoreIndexing
         self.highlighted = highlighted
         let sync = appState.contentSyncCoordinator
         _syncNow = StateObject(wrappedValue: SyncNowModel(
@@ -289,6 +293,9 @@ private struct SyncDevicesSettingsRedesignBody: View {
         .onDisappear { syncState.stopDevicesPolling() }
         .sheet(isPresented: Binding(get: { recoveryKey != nil }, set: { if !$0 { recoveryKey = nil } })) {
             if let recoveryKey { RecoveryKeySheet(model: recoveryKey) }
+        }
+        .sheet(isPresented: Binding(get: { restoreFromBackup != nil }, set: { if !$0 { restoreFromBackup = nil } })) {
+            if let restoreFromBackup { LibraryRestoreSheet(model: restoreFromBackup) }
         }
         .task(id: isReady) { await loadPending() }
         // The phone card waits for the first device list; if it never comes, show the beta card after a few seconds.
@@ -349,7 +356,11 @@ private struct SyncDevicesSettingsRedesignBody: View {
             syncNow: WSyncNowModel(
                 isEnabled: state == .enabled, isSyncing: state == .syncing, message: syncNow.message, messageIsError: syncNow.phase != .synced),
             notes: isReady ? notes() : [], pending: pendingModel, anchors: SettingsAnchorID.sync, tellAFriend: TellAFriend.labels(),
-            backups: isReady ? BackupCardModel.make(backups.cardInputs()) : nil)
+            backups: isReady ? BackupCardModel.make(backups.cardInputs()).map { card in
+                var card = card
+                card.indexingLine = indexing.line
+                return card
+            } : nil)
     }
 
     private func staleLine(now: Date) -> String? {
@@ -447,6 +458,11 @@ private struct SyncDevicesSettingsRedesignBody: View {
                             actions: .live(scheduler: backups, openLibraryKey: openLibraryKey), onClose: { recoveryKey = nil })
                         model.start()
                         recoveryKey = model
+                    },
+                    restore: {
+                        restoreFromBackup = LibraryRestoreModel.live(
+                            syncState: syncState, onClose: { restoreFromBackup = nil }, scheduler: backups,
+                            canRestart: { appState.activeMeetingId == nil })
                     }
                 ).handle(id)
             })

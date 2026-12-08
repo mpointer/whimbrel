@@ -87,6 +87,16 @@ pub fn exit_with(app: &AppHandle, code: i32) {
     app.exit(code);
 }
 
+/// Relaunches Whimbrel. Under the supervisor that means exiting with `RESTART_REQUESTED`: Tauri's own restart would
+/// start a new process the supervisor doesn't know about.
+pub fn relaunch(app: &AppHandle) {
+    if is_supervised() {
+        exit_with(app, RESTART_REQUESTED);
+    } else {
+        app.restart();
+    }
+}
+
 pub fn requested_exit_code() -> i32 {
     REQUESTED_EXIT.load(Ordering::SeqCst)
 }

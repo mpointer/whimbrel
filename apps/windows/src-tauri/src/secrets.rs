@@ -26,18 +26,33 @@ pub mod accounts {
     /// The TypeSafe key topic sorting uses (Mac: `KeychainService.typesafe`). Stays on this PC.
     pub const TYPESAFE_API_KEY: &str = "typesafe-api-key";
     pub const DEVICE_SECRET_KEY: &str = "device-secret-key";
+    /// The identity this PC had before a restore over its library (backups phase 3, c4c; Mac: `device-secret-key-previous`).
+    /// Kept until the restored library is kept or its 30 days are over, so rows written under the old id still go out.
+    pub const DEVICE_SECRET_KEY_PREVIOUS: &str = "device-secret-key-previous";
     pub const GROUP_KEY: &str = "group-key";
     pub const GOOGLE_SYNC: &str = "google-sync";
     /// The SQLCipher database key, 32 raw bytes (X4; `crate::db_key`). Mac: the same account.
     pub const DB_KEY: &str = "db-key";
     /// The key an encryption migration will use, until it has swapped the file.
     pub const DB_KEY_PENDING: &str = "db-key-pending";
+    /// The key of a restored library built beside the live one (backups phase 3, d3/c4). It opens that library while the
+    /// restore is on trial and becomes `db-key` only after the restore is kept; `db-key` is never overwritten before.
+    pub const DB_KEY_RESTORE: &str = "db-key-restore";
     /// Where a key replaced after a recovery is kept: `db-key-previous`, then `-2` up to `-16`.
     pub const DB_KEY_PREVIOUS: &str = "db-key-previous";
     /// Set (under `SYNC_SERVICE`) just before a sync account delete is sent and cleared once its
     /// outcome is known. While set nothing authenticates: a lost reply may mean the account is
     /// gone, and authenticating would make a new account on the old key (Mac: `deletePending`).
     pub const SYNC_DELETE_PENDING: &str = "account-delete-pending";
+    /// Set just before a recovery enrolment (restore on a new computer) is sent and kept until the sync key it returned
+    /// is saved. After the enrolment the Worker answers "approved" with no wrapped key and no other approved computer,
+    /// which sign-in reads as "first computer, make a key": a crash between the two would make a SECOND key. While this
+    /// is set nothing authenticates, so no key is ever made; the person restores again (Mac: `recoveryEnrolPending`).
+    pub const SYNC_RECOVERY_ENROL_PENDING: &str = "recovery-enrol-pending";
+    /// Set when the enrolment's sync key is saved and kept until the person has chosen (no backups and Continue, a
+    /// restored library kept, or Cancel at the picker). Sync does not start on the placeholder library meanwhile: the old
+    /// computer's unpushed rows must go up from the restored library first (Mac: `recoveryRestoreHold`).
+    pub const SYNC_RECOVERY_HOLD: &str = "recovery-restore-hold";
 }
 
 /// `CRED_MAX_CREDENTIAL_BLOB_SIZE` for a generic credential.

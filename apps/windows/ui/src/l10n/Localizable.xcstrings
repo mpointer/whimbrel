@@ -836,6 +836,40 @@
         }
       }
     },
+    "A backup is already running." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein Backup läuft bereits."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya hay una copia en curso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une sauvegarde est déjà en cours."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une sauvegarde est déjà en cours."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um backup já está em andamento."
+          }
+        }
+      }
+    },
     "A client" : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -2212,6 +2246,74 @@
         }
       }
     },
+    "About 1 hour left." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch etwa 1 Stunde."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Queda aproximadamente 1 hora."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 heure restante."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 heure restante."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Falta cerca de 1 hora."
+          }
+        }
+      }
+    },
+    "About 1 minute left." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch etwa 1 Minute."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Queda aproximadamente 1 minuto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 minute restante."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Environ 1 minute restante."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Falta cerca de 1 minuto."
+          }
+        }
+      }
+    },
     "About me and my work" : {
       "localizations" : {
         "de" : {
@@ -2310,6 +2412,100 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sobre este PC"
+          }
+        }
+      }
+    },
+    "About {count} hours left." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Noch etwa {count} Stunde."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Noch etwa {count} Stunden."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Quedan unas {count} hora."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Quedan unas {count} horas."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} heure restante."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} heures restantes."
+                }
+              }
+            }
+          }
+        },
+        "fr-CA" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} heure restante."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} heures restantes."
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Falta cerca de {count} hora."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Faltam cerca de {count} horas."
+                }
+              }
+            }
           }
         }
       }
@@ -2419,6 +2615,100 @@
                 "stringUnit" : {
                   "state" : "needs_review",
                   "value" : "Cerca de {count} itens, cerca de {usd}. Começar?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "About {count} minutes left." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Noch etwa {count} Minute."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Noch etwa {count} Minuten."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Queda cerca de {count} minuto."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Quedan unos {count} minutos."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} minute restante."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} minutes restantes."
+                }
+              }
+            }
+          }
+        },
+        "fr-CA" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} minute restante."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Environ {count} minutes restantes."
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Falta cerca de {count} minuto."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Faltam cerca de {count} minutos."
                 }
               }
             }
@@ -4231,6 +4521,40 @@
         }
       }
     },
+    "Another computer is backing up. This one will try again soon." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein anderer Computer sichert gerade. Dieser versucht es bald erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otro equipo está haciendo una copia. Este lo intentará pronto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un autre ordinateur est en train de sauvegarder. Celui-ci réessaiera bientôt."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un autre ordinateur est en train de sauvegarder. Celui-ci réessaiera bientôt."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Outro computador está fazendo backup. Este tentará novamente em breve."
+          }
+        }
+      }
+    },
     "Another pending device shows the same code — don't approve it" : {
       "localizations" : {
         "de" : {
@@ -5117,6 +5441,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Aprovar automaticamente"
+          }
+        }
+      }
+    },
+    "Approve on another computer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auf einem anderen Computer genehmigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aprobar en otra computadora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Approuver sur un autre ordinateur"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Approuver sur un autre ordinateur"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aprovar em outro computador"
           }
         }
       }
@@ -6558,6 +6916,74 @@
         }
       }
     },
+    "Back up now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jetzt sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hacer copia ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder maintenant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazer backup agora"
+          }
+        }
+      }
+    },
+    "Back up to a file" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "In einer Datei sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hacer copia en un archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder dans un fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarder dans un fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazer backup em um arquivo"
+          }
+        }
+      }
+    },
     "Background about you, added to summaries, answers and digests so they fit you. It is stored on this PC and reaches a model only through the AI routing you chose (a hosted model sees it unless Local-only is on). It is context, not instructions." : {
       "localizations" : {
         "de" : {
@@ -6623,6 +7049,278 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O trabalho em segundo plano não terminou a tempo. Nada foi excluído. Tente novamente em instantes."
+          }
+        }
+      }
+    },
+    "Backing up..." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backup läuft ..."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Haciendo copia..."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde..."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde..."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazendo backup..."
+          }
+        }
+      }
+    },
+    "Backing up: {size}. {left}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backup läuft: {size}. {left}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Haciendo copia: {size}. {left}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde en cours : {size}. {left}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegarde en cours : {size}. {left}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fazendo backup: {size}. {left}"
+          }
+        }
+      }
+    },
+    "Backup progress" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fortschritt der Sicherung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Progreso de la copia de seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Progression de la sauvegarde"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Progression de la sauvegarde"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Progresso do backup"
+          }
+        }
+      }
+    },
+    "Backups" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copias de seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegardes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sauvegardes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups"
+          }
+        }
+      }
+    },
+    "Backups are failing: {reason}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups schlagen fehl: {reason}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad están fallando: {reason}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes échouent : {reason}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes échouent : {reason}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups estão falhando: {reason}."
+          }
+        }
+      }
+    },
+    "Backups are full ({size}). Nothing was deleted." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Backup-Speicher ist voll ({size}). Es wurde nichts gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad están llenas ({size}). No se borró nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes occupent tout l’espace ({size}). Rien n’a été supprimé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes occupent tout l’espace ({size}). Rien n’a été supprimé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups estão cheios ({size}). Nada foi excluído."
+          }
+        }
+      }
+    },
+    "Backups are not open to your account yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups sind für Ihr Konto noch nicht freigeschaltet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad aún no están abiertas para tu cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas encore ouvertes à votre compte."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas encore ouvertes à votre compte."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups ainda não estão abertos para a sua conta."
+          }
+        }
+      }
+    },
+    "Backups are not set up on this server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auf diesem Server sind Backups nicht eingerichtet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad no están configuradas en este servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas configurées sur ce serveur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes ne sont pas configurées sur ce serveur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os backups não estão configurados neste servidor."
           }
         }
       }
@@ -6759,6 +7457,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Antes da reunião"
+          }
+        }
+      }
+    },
+    "Behind" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Im Rückstand"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atrasado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En retard"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En retard"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atrasado"
           }
         }
       }
@@ -7339,6 +8071,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Pode ler: {scopes} · criado em {date}"
+          }
+        }
+      }
+    },
+    "Can't encrypt backups on this computer. Sign in to sync again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups können auf diesem Computer nicht verschlüsselt werden. Melden Sie sich an, um wieder zu synchronisieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pueden cifrar las copias en este equipo. Inicia sesión para volver a sincronizar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de chiffrer les sauvegardes sur cet ordinateur. Connectez-vous pour synchroniser à nouveau."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de chiffrer les sauvegardes sur cet ordinateur. Connectez-vous pour synchroniser à nouveau."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não é possível criptografar backups neste computador. Entre para sincronizar novamente."
           }
         }
       }
@@ -8922,6 +9688,40 @@
         }
       }
     },
+    "Check" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prüfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comprobar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérifier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérifier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verificar"
+          }
+        }
+      }
+    },
     "Check Again" : {
       "localizations" : {
         "de" : {
@@ -9258,6 +10058,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Verificando se a criptografia pode começar…"
+          }
+        }
+      }
+    },
+    "Checking this backup before changing anything." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Backup wird geprüft, bevor etwas geändert wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comprobando esta copia de seguridad antes de cambiar nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérification de cette sauvegarde avant toute modification."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérification de cette sauvegarde avant toute modification."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verificando este backup antes de alterar qualquer coisa."
           }
         }
       }
@@ -11005,6 +11839,74 @@
         }
       }
     },
+    "Confirm key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schlüssel bestätigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer la clé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer la clé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar chave"
+          }
+        }
+      }
+    },
+    "Confirm passphrase" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Passphrase bestätigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar frase de contraseña"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer la phrase secrète"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer la phrase secrète"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar frase secreta"
+          }
+        }
+      }
+    },
     "Confirm revoking" : {
       "localizations" : {
         "de" : {
@@ -12682,6 +13584,40 @@
         }
       }
     },
+    "Copy details" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Details kopieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar detalles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les détails"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les détails"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar detalhes"
+          }
+        }
+      }
+    },
     "Copy image" : {
       "localizations" : {
         "de" : {
@@ -12917,6 +13853,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Copie o que o Whimbrel guarda sobre este cliente para uma pasta de sua escolha."
+          }
+        }
+      }
+    },
+    "Copy words" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wörter kopieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar palabras"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les mots"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copier les mots"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiar palavras"
           }
         }
       }
@@ -13291,6 +14261,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Não foi possível abrir o armazenamento: {error}"
+          }
+        }
+      }
+    },
+    "Could not reach the server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Server ist nicht erreichbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo conectar con el servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de joindre le serveur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de joindre le serveur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível acessar o servidor."
           }
         }
       }
@@ -13699,6 +14703,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Você poderia falar um pouco mais sobre o skin que você quer?"
+          }
+        }
+      }
+    },
+    "Couldn't back up this library first. Restore stopped. Your library is unchanged." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Bibliothek konnte vorher nicht gesichert werden. Die Wiederherstellung wurde angehalten. Ihre Bibliothek ist unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo hacer primero una copia de esta biblioteca. La restauración se detuvo. Tu biblioteca no cambió."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de sauvegarder d’abord cette bibliothèque. La restauration s’est arrêtée. Votre bibliothèque est inchangée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de sauvegarder d’abord cette bibliothèque. La restauration s’est arrêtée. Votre bibliothèque est inchangée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível fazer backup desta biblioteca antes. A restauração parou. Sua biblioteca não mudou."
           }
         }
       }
@@ -15787,6 +16825,40 @@
         }
       }
     },
+    "Delete and remove backups" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Löschen und Sicherungen entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eliminar y quitar copias de seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer et retirer les sauvegardes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer et retirer les sauvegardes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Excluir e remover backups"
+          }
+        }
+      }
+    },
     "Delete and restart" : {
       "localizations" : {
         "de" : {
@@ -17314,6 +18386,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Deletes all your current backups and makes a new one tonight." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Löscht alle deine aktuellen Sicherungen und erstellt heute Nacht eine neue."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elimina todas tus copias de seguridad actuales y hace una nueva esta noche."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprime toutes vos sauvegardes actuelles et en crée une nouvelle ce soir."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprime toutes vos sauvegardes actuelles et en crée une nouvelle ce soir."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Exclui todos os seus backups atuais e cria um novo esta noite."
           }
         }
       }
@@ -21285,6 +22391,40 @@
         }
       }
     },
+    "File saved." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Datei gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Archivo guardado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fichier enregistré."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fichier enregistré."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arquivo salvo."
+          }
+        }
+      }
+    },
     "Files Whimbrel could not remove:" : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -21662,6 +22802,40 @@
     },
     "Finish signing in to manage your plan." : {
       "shouldTranslate" : false
+    },
+    "Finish the recording to restart." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beenden Sie die Aufnahme, um neu zu starten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Termina la grabación para reiniciar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terminez l’enregistrement pour redémarrer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terminez l’enregistrement pour redémarrer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Termine a gravação para reiniciar."
+          }
+        }
+      }
     },
     "First pass the test above, and save the recovery file or tick that you wrote the words down." : {
       "localizations" : {
@@ -22587,6 +23761,74 @@
         }
       }
     },
+    "Getting full" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wird voll"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Casi lleno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ficando cheio"
+          }
+        }
+      }
+    },
+    "Getting full: backups use {used} of {limit}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wird voll: Backups belegen {used} von {limit}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Casi lleno: las copias usan {used} de {limit}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein : les sauvegardes occupent {used} sur {limit}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Presque plein : les sauvegardes occupent {used} sur {limit}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ficando cheio: os backups usam {used} de {limit}."
+          }
+        }
+      }
+    },
     "Give the assistant a name." : {
       "localizations" : {
         "de" : {
@@ -23060,6 +24302,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Conversas do Gmail"
+          }
+        }
+      }
+    },
+    "Go back to what I had" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zurück zum vorherigen Stand"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volver a lo que tenía"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revenir à ce que j’avais"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revenir à ce que j’avais"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voltar ao que eu tinha"
           }
         }
       }
@@ -24186,6 +25462,40 @@
         }
       }
     },
+    "I don't have my key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ich habe meinen Schlüssel nicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No tengo mi clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je n’ai pas ma clé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je n’ai pas ma clé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não tenho minha chave"
+          }
+        }
+      }
+    },
     "I have kept my recovery file or my 24 words somewhere other than this PC" : {
       "localizations" : {
         "de" : {
@@ -24250,6 +25560,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Tenho reuniões em outros idiomas"
+          }
+        }
+      }
+    },
+    "I saved it" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ich habe ihn gesichert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya la he guardado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je l'ai enregistrée"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je l'ai enregistrée"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Já a guardei"
           }
         }
       }
@@ -24488,6 +25832,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Se você tiver um backup do banco de dados de memória, saia do Whimbrel, restaure o backup e abra o Whimbrel novamente. Caso contrário, use Redefinir. Para obter ajuda, escreva para hello@whimbrelapp.com."
+          }
+        }
+      }
+    },
+    "If you lose your recovery key and every computer that was signed in, your Whimbrel data cannot be opened by anyone, including us. We cannot reset it. You can start with a new library." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn Sie Ihren Wiederherstellungsschlüssel und alle angemeldeten Computer verlieren, kann niemand Ihre Whimbrel-Daten öffnen, auch wir nicht. Wir können ihn nicht zurücksetzen. Sie können mit einer neuen Bibliothek beginnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si pierdes tu clave de recuperación y todos los ordenadores con sesión iniciada, nadie podrá abrir tus datos de Whimbrel, ni siquiera nosotros. No podemos restablecerla. Puedes empezar con una biblioteca nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si vous perdez votre clé de récupération et tous les ordinateurs connectés, personne ne pourra ouvrir vos données Whimbrel, pas même nous. Nous ne pouvons pas la réinitialiser. Vous pouvez commencer avec une nouvelle bibliothèque."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si vous perdez votre clé de récupération et tous les ordinateurs connectés, personne ne pourra ouvrir vos données Whimbrel, pas même nous. Nous ne pouvons pas la réinitialiser. Vous pouvez commencer avec une nouvelle bibliothèque."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se perder a sua chave de recuperação e todos os computadores com sessão iniciada, ninguém poderá abrir os seus dados do Whimbrel, nem mesmo nós. Não a podemos repor. Pode começar com uma biblioteca nova."
           }
         }
       }
@@ -25189,6 +26567,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Incluir áudio e imagens de slides (pode ser grande)"
+          }
+        }
+      }
+    },
+    "Included in Plus." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Im Plus-Tarif enthalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Incluido en Plus."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inclus dans Plus."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inclus dans Plus."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Incluído no Plus."
           }
         }
       }
@@ -26459,6 +27871,74 @@
         }
       }
     },
+    "Keep this library" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Bibliothek behalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conservar esta biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Manter esta biblioteca"
+          }
+        }
+      }
+    },
+    "Keep this library? You will not be able to go back to what you had." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Bibliothek behalten? Sie können danach nicht mehr zum vorherigen Stand zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Conservar esta biblioteca? No podrás volver a lo que tenías."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque ? Vous ne pourrez plus revenir à ce que vous aviez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Garder cette bibliothèque ? Vous ne pourrez plus revenir à ce que vous aviez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Manter esta biblioteca? Você não poderá voltar ao que tinha."
+          }
+        }
+      }
+    },
     "Keep this one" : {
       "localizations" : {
         "de" : {
@@ -26765,6 +28245,40 @@
         }
       }
     },
+    "Keyword search works now. Search by meaning is still being built: {percent} percent." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Stichwortsuche funktioniert schon. Die Suche nach Bedeutung wird noch aufgebaut: {percent} Prozent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La búsqueda por palabras ya funciona. La búsqueda por significado aún se está preparando: {percent} por ciento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La recherche par mots-clés fonctionne déjà. La recherche par sens est encore en préparation : {percent} pour cent."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La recherche par mots-clés fonctionne déjà. La recherche par sens est encore en préparation : {percent} pour cent."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A busca por palavras já funciona. A busca por significado ainda está sendo preparada: {percent} por cento."
+          }
+        }
+      }
+    },
     "Kind" : {
       "localizations" : {
         "de" : {
@@ -26863,6 +28377,108 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Últimos 7 dias"
+          }
+        }
+      }
+    },
+    "Last backup {when}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letztes Backup {when}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última copia {when}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde {when}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde {when}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último backup {when}."
+          }
+        }
+      }
+    },
+    "Last backup {when}. This computer was asleep or offline." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letztes Backup {when}. Dieser Computer war im Ruhezustand oder offline."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última copia {when}. Este equipo estaba en reposo o sin conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde {when}. Cet ordinateur était en veille ou hors ligne."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde {when}. Cet ordinateur était en veille ou hors ligne."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último backup {when}. Este computador estava em repouso ou offline."
+          }
+        }
+      }
+    },
+    "Last backup {when}. {size} stored." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letztes Backup {when}. {size} gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última copia {when}. {size} almacenados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde {when}. {size} stockés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière sauvegarde {when}. {size} stockés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último backup {when}. {size} armazenados."
           }
         }
       }
@@ -27237,6 +28853,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Última sincronização falhou: {error}"
+          }
+        }
+      }
+    },
+    "Last tested restore: {date}, failed. Back up again, then test." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letzter Wiederherstellungstest: {date}, fehlgeschlagen. Sichere erneut und teste dann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última restauración probada: {date}, fallida. Haz otra copia de seguridad y vuelve a probar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernier test de restauration : {date}, échec. Sauvegardez à nouveau, puis testez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernier test de restauration : {date}, échec. Sauvegardez à nouveau, puis testez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último teste de restauração: {date}, falhou. Faça backup novamente e teste de novo."
+          }
+        }
+      }
+    },
+    "Last tested restore: {date}, passed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Letzter Wiederherstellungstest: {date}, bestanden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última restauración probada: {date}, superada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernier test de restauration : {date}, réussi."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernier test de restauration : {date}, réussi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Último teste de restauração: {date}, aprovado."
           }
         }
       }
@@ -33454,6 +35138,74 @@
         }
       }
     },
+    "No backups are kept for this account. Your synced data will still come back." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Für dieses Konto werden keine Backups aufbewahrt. Ihre synchronisierten Daten kommen trotzdem zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se guardan copias de seguridad de esta cuenta. Tus datos sincronizados volverán igualmente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde n’est conservée pour ce compte. Vos données synchronisées reviendront quand même."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde n’est conservée pour ce compte. Vos données synchronisées reviendront quand même."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhum backup é mantido para esta conta. Seus dados sincronizados ainda voltarão."
+          }
+        }
+      }
+    },
+    "No backups yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch keine Backups."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aún no hay copias de seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde pour l’instant."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune sauvegarde pour l’instant."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ainda não há backups."
+          }
+        }
+      }
+    },
     "No brief yet. Meeting Prep makes one shortly before the meeting once it is turned on in Automations." : {
       "localizations" : {
         "de" : {
@@ -35092,6 +36844,40 @@
         }
       }
     },
+    "Not available" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non disponible"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non disponible"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Indisponível"
+          }
+        }
+      }
+    },
     "Not compacted while a meeting is recording. Try again when it ends." : {
       "shouldTranslate" : false
     },
@@ -35334,6 +37120,40 @@
         }
       }
     },
+    "Not enough space to restore: needs {n} GB." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht genug Speicherplatz zum Wiederherstellen: {n} GB erforderlich."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No hay espacio suficiente para restaurar: se necesitan {n} GB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Espace insuffisant pour restaurer : il faut {n} Go."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Espace insuffisant pour restaurer : il faut {n} Go."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não há espaço suficiente para restaurar: são necessários {n} GB."
+          }
+        }
+      }
+    },
     "Not finished." : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -35469,6 +37289,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Não estão boas"
+          }
+        }
+      }
+    },
+    "Not included" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht enthalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No incluido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non inclus"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non inclus"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não incluído"
           }
         }
       }
@@ -36256,6 +38110,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ainda não sincronizado"
+          }
+        }
+      }
+    },
+    "Not tested" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht getestet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin probar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non testé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non testé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não testado"
+          }
+        }
+      }
+    },
+    "Not tested yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noch nicht getestet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aún sin probar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pas encore testé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pas encore testé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ainda não testado."
           }
         }
       }
@@ -37897,6 +39819,40 @@
         }
       }
     },
+    "Offline" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Offline"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin conexión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hors ligne"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hors ligne"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Offline"
+          }
+        }
+      }
+    },
     "Old data" : {
       "localizations" : {
         "de" : {
@@ -37961,6 +39917,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mais antigos"
+          }
+        }
+      }
+    },
+    "Older backups may still hold this until they expire, up to a year." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ältere Sicherungen können das noch enthalten, bis sie ablaufen, bis zu einem Jahr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las copias de seguridad anteriores pueden conservarlo hasta que caduquen, hasta un año."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les anciennes sauvegardes peuvent encore le contenir jusqu'à leur expiration, jusqu'à un an."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les anciennes sauvegardes peuvent encore le contenir jusqu'à leur expiration, jusqu'à un an."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups mais antigos ainda podem conter isso até expirarem, por até um ano."
           }
         }
       }
@@ -38681,6 +40671,40 @@
         }
       }
     },
+    "Open Capture & Privacy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aufnahme & Datenschutz öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir Captura y privacidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir Capture et confidentialité"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir Capture et confidentialité"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir Captura e privacidade"
+          }
+        }
+      }
+    },
     "Open Connectors" : {
       "localizations" : {
         "de" : {
@@ -39187,6 +41211,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Perguntas em aberto"
+          }
+        }
+      }
+    },
+    "Open recovery file" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsdatei öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir archivo de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir le fichier de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrir le fichier de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abrir arquivo de recuperação"
           }
         }
       }
@@ -39803,6 +41861,74 @@
         }
       }
     },
+    "Opens this computer's library file." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffnet die Bibliotheksdatei dieses Computers."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre el archivo de la biblioteca de este ordenador."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre le fichier de bibliothèque de cet ordinateur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre le fichier de bibliothèque de cet ordinateur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre o ficheiro da biblioteca deste computador."
+          }
+        }
+      }
+    },
+    "Opens your backups on a new computer." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffnet Ihre Backups auf einem neuen Computer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre tus copias de seguridad en un ordenador nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre vos sauvegardes sur un nouvel ordinateur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvre vos sauvegardes sur un nouvel ordinateur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre as suas cópias de segurança num computador novo."
+          }
+        }
+      }
+    },
     "Or paste any Anthropic, OpenAI, Google or OpenRouter key below." : {
       "localizations" : {
         "de" : {
@@ -40289,6 +42415,40 @@
         }
       }
     },
+    "Passed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bestanden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Superada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Réussi"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Réussi"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aprovado"
+          }
+        }
+      }
+    },
     "Passphrase" : {
       "localizations" : {
         "de" : {
@@ -40319,6 +42479,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Frase secreta"
+          }
+        }
+      }
+    },
+    "Passphrase for this file" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Passphrase für diese Datei"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Frase de contraseña de este archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phrase secrète de ce fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phrase secrète de ce fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Frase-passe deste ficheiro"
           }
         }
       }
@@ -40693,6 +42887,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Pausado"
+          }
+        }
+      }
+    },
+    "Paused at {size}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pausiert bei {size}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En pausa en {size}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En pause à {size}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En pause à {size}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pausado em {size}."
           }
         }
       }
@@ -41145,6 +43373,40 @@
     },
     "Plan & billing" : {
       "shouldTranslate" : false
+    },
+    "Plan ended" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tarif beendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plan finalizado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forfait terminé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forfait terminé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plano encerrado"
+          }
+        }
+      }
     },
     "Please attach {file}, the diagnostics file Whimbrel just saved (File Explorer has it selected). It has recent logs and settings status, with email addresses and meeting titles removed." : {
       "localizations" : {
@@ -41711,6 +43973,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Pressione este atalho em qualquer lugar para perguntar sobre a janela em que você está."
+          }
+        }
+      }
+    },
+    "Print QR code" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "QR-Code drucken"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimir código QR"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimer le code QR"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimer le code QR"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imprimir código QR"
           }
         }
       }
@@ -44309,6 +46605,40 @@
         }
       }
     },
+    "Recovery words" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungswörter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palabras de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mots de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mots de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palavras de recuperação"
+          }
+        }
+      }
+    },
     "Refresh" : {
       "localizations" : {
         "de" : {
@@ -44849,6 +47179,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Remover filtro {name}"
+          }
+        }
+      }
+    },
+    "Remove from backups too" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auch aus den Sicherungen entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quitar también de las copias de seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer aussi des sauvegardes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer aussi des sauvegardes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Remover também dos backups"
           }
         }
       }
@@ -46112,6 +48476,176 @@
         }
       }
     },
+    "Restore" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar"
+          }
+        }
+      }
+    },
+    "Restore is ready. Restart Whimbrel to switch." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Wiederherstellung ist bereit. Starten Sie Whimbrel neu, um zu wechseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauración está lista. Reinicia Whimbrel para cambiar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration est prête. Redémarrez Whimbrel pour basculer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration est prête. Redémarrez Whimbrel pour basculer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A restauração está pronta. Reinicie o Whimbrel para trocar."
+          }
+        }
+      }
+    },
+    "Restore my library" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meine Bibliothek wiederherstellen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar mi biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer ma bibliothèque"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer ma bibliothèque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar minha biblioteca"
+          }
+        }
+      }
+    },
+    "Restore stopped. Your library is unchanged. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Wiederherstellung wurde angehalten. Ihre Bibliothek ist unverändert. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauración se detuvo. Tu biblioteca no cambió. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration s’est arrêtée. Votre bibliothèque est inchangée. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La restauration s’est arrêtée. Votre bibliothèque est inchangée. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A restauração parou. Sua biblioteca não mudou. Tente de novo."
+          }
+        }
+      }
+    },
+    "Restore this backup? Whimbrel saves what you have now, builds the restored library beside it, and switches after a restart. Syncing stays paused until you keep it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Sicherung wiederherstellen? Whimbrel sichert, was Sie jetzt haben, legt die wiederhergestellte Bibliothek daneben an und wechselt nach einem Neustart. Die Synchronisierung bleibt angehalten, bis Sie sie behalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Restaurar esta copia de seguridad? Whimbrel guarda lo que tienes ahora, crea la biblioteca restaurada al lado y cambia a ella después de reiniciar. La sincronización queda en pausa hasta que decidas conservarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer cette sauvegarde ? Whimbrel enregistre ce que vous avez maintenant, crée la bibliothèque restaurée à côté et bascule après un redémarrage. La synchronisation reste en pause jusqu’à ce que vous la gardiez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurer cette sauvegarde ? Whimbrel enregistre ce que vous avez maintenant, crée la bibliothèque restaurée à côté et bascule après un redémarrage. La synchronisation reste en pause jusqu’à ce que vous la gardiez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurar este backup? O Whimbrel salva o que você tem agora, cria a biblioteca restaurada ao lado e muda para ela depois de reiniciar. A sincronização fica pausada até você mantê-la."
+          }
+        }
+      }
+    },
     "Restoring a library backup" : {
       "localizations" : {
         "de" : {
@@ -46142,6 +48676,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Restaurar um backup da biblioteca"
+          }
+        }
+      }
+    },
+    "Restoring: {done} of {total} GB." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellung: {done} von {total} GB."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurando: {done} de {total} GB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restauration : {done} sur {total} Go."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restauration : {done} sur {total} Go."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Restaurando: {done} de {total} GB."
           }
         }
       }
@@ -47001,6 +49569,40 @@
         }
       }
     },
+    "Run a backup first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Führe zuerst eine Sicherung aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primero haz una copia de seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancez d'abord une sauvegarde."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancez d'abord une sauvegarde."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Faça um backup primeiro."
+          }
+        }
+      }
+    },
     "Run again without deleting exports" : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -47308,6 +49910,74 @@
         }
       }
     },
+    "Save as file" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Als Datei sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar como archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer dans un fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer dans un fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar como ficheiro"
+          }
+        }
+      }
+    },
+    "Save file" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Datei sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer le fichier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer le fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar ficheiro"
+          }
+        }
+      }
+    },
     "Save name" : {
       "localizations" : {
         "de" : {
@@ -47372,6 +50042,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Salvar arquivo de recuperação…"
+          }
+        }
+      }
+    },
+    "Save recovery key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsschlüssel sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guardar clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer la clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrer la clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salvar chave de recuperação"
           }
         }
       }
@@ -47576,6 +50280,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Salve seu arquivo de recuperação"
+          }
+        }
+      }
+    },
+    "Save your recovery key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsschlüssel sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guarda tu clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guarde a sua chave de recuperação"
+          }
+        }
+      }
+    },
+    "Save your recovery key to turn on backups." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sichern Sie Ihren Wiederherstellungsschlüssel, um Backups zu aktivieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guarda tu clave de recuperación para activar las copias de seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération pour activer les sauvegardes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez votre clé de récupération pour activer les sauvegardes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salve sua chave de recuperação para ativar os backups."
           }
         }
       }
@@ -48803,6 +51575,40 @@
         }
       }
     },
+    "See Plus" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plus ansehen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver Plus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voir Plus"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voir Plus"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver o Plus"
+          }
+        }
+      }
+    },
     "Seen on screen" : {
       "localizations" : {
         "de" : {
@@ -49849,6 +52655,40 @@
         }
       }
     },
+    "Setup needed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einrichtung nötig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Falta configurar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuration requise"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuration requise"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuração necessária"
+          }
+        }
+      }
+    },
     "Shortcut" : {
       "localizations" : {
         "de" : {
@@ -50256,6 +53096,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Mostrar mais"
+          }
+        }
+      }
+    },
+    "Show my words again" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meine Wörter erneut zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver mis palabras otra vez"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revoir mes mots"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Revoir mes mots"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar as minhas palavras de novo"
           }
         }
       }
@@ -50693,6 +53567,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Mostra o que está sendo dito enquanto você grava. A transcrição completa ainda é feita após a reunião e substitui a ao vivo. O texto ao vivo fica neste PC, e desativar esta opção o exclui."
+          }
+        }
+      }
+    },
+    "Sign in" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar sesión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se connecter"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se connecter"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entrar"
           }
         }
       }
@@ -52015,6 +54923,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Outra pessoa…"
+          }
+        }
+      }
+    },
+    "Something went wrong before the restore started. Nothing was changed. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vor Beginn der Wiederherstellung ist etwas schiefgegangen. Nichts wurde geändert. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Algo salió mal antes de empezar la restauración. No se cambió nada. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un problème est survenu avant le début de la restauration. Rien n’a été modifié. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un problème est survenu avant le début de la restauration. Rien n’a été modifié. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Algo deu errado antes de a restauração começar. Nada foi alterado. Tente de novo."
           }
         }
       }
@@ -55204,6 +58146,40 @@
         }
       }
     },
+    "Syncing is paused. Edits you make now stay on this computer and sync after you keep this library. Items you deleted before the restore stay deleted. Choose by {date} or Whimbrel keeps this library." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Synchronisierung ist angehalten. Änderungen, die Sie jetzt vornehmen, bleiben auf diesem Computer und werden synchronisiert, sobald Sie diese Bibliothek behalten. Was Sie vor der Wiederherstellung gelöscht haben, bleibt gelöscht. Entscheiden Sie bis {date}, sonst behält Whimbrel diese Bibliothek."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La sincronización está en pausa. Los cambios que hagas ahora se quedan en este ordenador y se sincronizan cuando conserves esta biblioteca. Lo que borraste antes de restaurar sigue borrado. Elige antes de {date} o Whimbrel conservará esta biblioteca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La synchronisation est en pause. Les modifications que vous faites maintenant restent sur cet ordinateur et se synchronisent une fois cette bibliothèque gardée. Les éléments supprimés avant la restauration restent supprimés. Choisissez d’ici {date}, sinon Whimbrel garde cette bibliothèque."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La synchronisation est en pause. Les modifications que vous faites maintenant restent sur cet ordinateur et se synchronisent une fois cette bibliothèque gardée. Les éléments supprimés avant la restauration restent supprimés. Choisissez d’ici {date}, sinon Whimbrel garde cette bibliothèque."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A sincronização está pausada. As edições que você fizer agora ficam neste computador e são sincronizadas quando você mantiver esta biblioteca. Itens que você apagou antes da restauração continuam apagados. Escolha até {date} ou o Whimbrel mantém esta biblioteca."
+          }
+        }
+      }
+    },
     "System" : {
       "localizations" : {
         "de" : {
@@ -55340,6 +58316,40 @@
         }
       }
     },
+    "Test restore now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellung jetzt testen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Probar restauración ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tester la restauration maintenant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tester la restauration maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testar restauração agora"
+          }
+        }
+      }
+    },
     "Test your passphrase" : {
       "localizations" : {
         "de" : {
@@ -55370,6 +58380,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Teste sua frase secreta"
+          }
+        }
+      }
+    },
+    "Testing your newest backup." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deine neueste Sicherung wird getestet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Probando tu copia de seguridad más reciente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Test de votre sauvegarde la plus récente."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Test de votre sauvegarde la plus récente."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Testando seu backup mais recente."
           }
         }
       }
@@ -55575,6 +58619,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "A chave pública desse dispositivo está malformada."
+          }
+        }
+      }
+    },
+    "That did not work. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das hat nicht geklappt. Versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No funcionó. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cela n'a pas fonctionné. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cela n'a pas fonctionné. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não funcionou. Tente novamente."
           }
         }
       }
@@ -55847,6 +58925,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Essa não é uma chave do Whimbrel Cloud. Cole a linha única exibida por whimbrel-cloud-runner init."
+          }
+        }
+      }
+    },
+    "That is not the right key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das ist nicht der richtige Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esa no es la clave correcta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce n’est pas la bonne clé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce n’est pas la bonne clé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Essa não é a chave correta."
           }
         }
       }
@@ -56874,6 +59986,40 @@
         }
       }
     },
+    "The client is deleted. Removing your backups is waiting and will happen when this computer can reach the server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Kunde ist gelöscht. Das Entfernen deiner Sicherungen wartet und geschieht, sobald dieser Computer den Server erreicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El cliente está eliminado. La eliminación de tus copias de seguridad está en espera y ocurrirá cuando este equipo pueda conectarse al servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le client est supprimé. La suppression de vos sauvegardes est en attente et aura lieu quand cet ordinateur pourra joindre le serveur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le client est supprimé. La suppression de vos sauvegardes est en attente et aura lieu quand cet ordinateur pourra joindre le serveur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O cliente foi excluído. A remoção dos seus backups está em espera e acontecerá quando este computador alcançar o servidor."
+          }
+        }
+      }
+    },
     "The client record is already gone, so there is nothing more to run again. What is left is listed below." : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -56939,6 +60085,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A gravação comprimida não abriu: {error}"
+          }
+        }
+      }
+    },
+    "The computer that saved your recovery key was signed out. Confirm or replace your key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Computer, der Ihren Wiederherstellungsschlüssel gesichert hat, wurde abgemeldet. Bestätigen oder ersetzen Sie Ihren Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se cerró la sesión del equipo que guardó tu clave de recuperación. Confirma o sustituye tu clave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’ordinateur qui a enregistré votre clé de récupération a été déconnecté. Confirmez ou remplacez votre clé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’ordinateur qui a enregistré votre clé de récupération a été déconnecté. Confirmez ou remplacez votre clé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O computador que salvou sua chave de recuperação foi desconectado. Confirme ou substitua sua chave."
           }
         }
       }
@@ -57624,6 +60804,40 @@
         }
       }
     },
+    "The file could not be saved. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Datei konnte nicht gespeichert werden. Versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo guardar el archivo. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le fichier n'a pas pu être enregistré. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le fichier n'a pas pu être enregistré. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível salvar o arquivo. Tente novamente."
+          }
+        }
+      }
+    },
     "The files kept aside changed. Check the new count, then delete again." : {
       "localizations" : {
         "de" : {
@@ -57757,6 +60971,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ainda não é possível ler a chave. Se isso continuar acontecendo, saia da sua conta do Windows e entre novamente, depois tente de novo."
+          }
+        }
+      }
+    },
+    "The key was accepted, but your backups won't open with it. Contact support." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Schlüssel wurde akzeptiert, aber Ihre Backups lassen sich damit nicht öffnen. Wenden Sie sich an den Support."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aceptó la clave, pero tus copias de seguridad no se abren con ella. Contacta con soporte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé a été acceptée, mais vos sauvegardes ne s’ouvrent pas avec elle. Contactez l’assistance."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé a été acceptée, mais vos sauvegardes ne s’ouvrent pas avec elle. Contactez l’assistance."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A chave foi aceita, mas seus backups não abrem com ela. Fale com o suporte."
           }
         }
       }
@@ -58644,6 +61892,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Os e-mails originais continuam na sua caixa de entrada. Exclua-os lá se precisar."
+          }
+        }
+      }
+    },
+    "The passphrase protects the file only, not the words or the QR code." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Passphrase schützt nur die Datei, nicht die Wörter oder den QR-Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La frase de contraseña protege solo el archivo, no las palabras ni el código QR."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La phrase secrète protège uniquement le fichier, pas les mots ni le code QR."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La phrase secrète protège uniquement le fichier, pas les mots ni le code QR."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A frase-passe protege apenas o ficheiro, não as palavras nem o código QR."
           }
         }
       }
@@ -60657,6 +63939,40 @@
         }
       }
     },
+    "These words are not a valid recovery key. Check for a typo or a swapped word." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Wörter sind kein gültiger Wiederherstellungsschlüssel. Prüfen Sie auf Tippfehler oder vertauschte Wörter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estas palabras no forman una clave de recuperación válida. Busca un error de escritura o una palabra cambiada de lugar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne forment pas une clé de récupération valide. Cherchez une faute de frappe ou un mot interverti."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne forment pas une clé de récupération valide. Cherchez une faute de frappe ou un mot interverti."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estas palavras não formam uma chave de recuperação válida. Procure um erro de digitação ou uma palavra trocada."
+          }
+        }
+      }
+    },
     "These words are the key itself. Your passphrase does not protect them. Anyone who has these words or this QR code can read the memory database. Write them down or print them, and keep them somewhere safe and offline." : {
       "localizations" : {
         "de" : {
@@ -61133,6 +64449,40 @@
         }
       }
     },
+    "This account already has a recovery key. You'll be able to confirm it on this computer in a later update." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Konto hat bereits einen Wiederherstellungsschlüssel. In einem späteren Update können Sie ihn auf diesem Computer bestätigen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta cuenta ya tiene una clave de recuperación. Podrás confirmarla en este ordenador en una próxima actualización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce compte a déjà une clé de récupération. Vous pourrez la confirmer sur cet ordinateur dans une prochaine mise à jour."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce compte a déjà une clé de récupération. Vous pourrez la confirmer sur cet ordinateur dans une prochaine mise à jour."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta conta já tem uma chave de recuperação. Poderá confirmá-la neste computador numa próxima atualização."
+          }
+        }
+      }
+    },
     "This app is excluded from capture." : {
       "localizations" : {
         "de" : {
@@ -61163,6 +64513,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Este app está excluído da captura."
+          }
+        }
+      }
+    },
+    "This backup cannot be opened. Pick another backup." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Backup kann nicht geöffnet werden. Wählen Sie ein anderes Backup."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta copia de seguridad no se puede abrir. Elige otra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ouvrir cette sauvegarde. Choisissez-en une autre."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ouvrir cette sauvegarde. Choisissez-en une autre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não é possível abrir este backup. Escolha outro."
+          }
+        }
+      }
+    },
+    "This backup was made by a newer Whimbrel. Update Whimbrel first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieses Backup wurde mit einem neueren Whimbrel erstellt. Aktualisieren Sie zuerst Whimbrel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta copia de seguridad la creó una versión más reciente de Whimbrel. Actualiza Whimbrel primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette sauvegarde a été créée par une version plus récente de Whimbrel. Mettez d’abord Whimbrel à jour."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette sauvegarde a été créée par une version plus récente de Whimbrel. Mettez d’abord Whimbrel à jour."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este backup foi feito por um Whimbrel mais novo. Atualize o Whimbrel primeiro."
           }
         }
       }
@@ -61338,6 +64756,74 @@
         }
       }
     },
+    "This computer can't be added right now. Try again in a few minutes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieser Computer kann gerade nicht hinzugefügt werden. Versuchen Sie es in einigen Minuten erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se puede añadir esta computadora ahora. Inténtalo de nuevo en unos minutos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ajouter cet ordinateur pour le moment. Réessayez dans quelques minutes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible d’ajouter cet ordinateur pour le moment. Réessayez dans quelques minutes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não é possível adicionar este computador agora. Tente de novo em alguns minutos."
+          }
+        }
+      }
+    },
+    "This computer's library key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bibliotheksschlüssel dieses Computers"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clave de la biblioteca de este ordenador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clé de bibliothèque de cet ordinateur"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clé de bibliothèque de cet ordinateur"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chave da biblioteca deste computador"
+          }
+        }
+      }
+    },
     "This copy of Whimbrel cannot open an encrypted database. Install the latest version." : {
       "localizations" : {
         "de" : {
@@ -61402,6 +64888,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Isso exclui 1 arquivo guardado à parte ({size}). Ele não poderá ser recuperado."
+          }
+        }
+      }
+    },
+    "This deletes every backup you have, not only this client's. Older history is gone for good." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das löscht jede deiner Sicherungen, nicht nur die dieses Kunden. Der ältere Verlauf ist endgültig weg."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esto elimina todas tus copias de seguridad, no solo las de este cliente. El historial anterior se pierde para siempre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cela supprime toutes vos sauvegardes, pas seulement celles de ce client. L'historique plus ancien est perdu définitivement."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cela supprime toutes vos sauvegardes, pas seulement celles de ce client. L'historique plus ancien est perdu définitivement."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Isso exclui todos os seus backups, não apenas os deste cliente. O histórico mais antigo some para sempre."
           }
         }
       }
@@ -61666,6 +65186,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Este arquivo está no mesmo disco que o seu banco de dados de memória, então pode ser perdido junto com ele. Guarde também uma cópia em outro lugar que não este PC."
+          }
+        }
+      }
+    },
+    "This file won't open. Check the passphrase and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Datei lässt sich nicht öffnen. Prüfen Sie die Passphrase und versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este archivo no se abre. Revisa la frase de contraseña e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce fichier ne s’ouvre pas. Vérifiez la phrase secrète et réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce fichier ne s’ouvre pas. Vérifiez la phrase secrète et réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este arquivo não abre. Confira a frase secreta e tente de novo."
           }
         }
       }
@@ -62805,6 +66359,40 @@
         }
       }
     },
+    "This signs out your other computers." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dadurch werden Ihre anderen Computer abgemeldet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esto cierra la sesión en tus otras computadoras."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos autres ordinateurs seront déconnectés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos autres ordinateurs seront déconnectés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Isso desconecta seus outros computadores."
+          }
+        }
+      }
+    },
     "This site is excluded from capture." : {
       "localizations" : {
         "de" : {
@@ -62971,6 +66559,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Essas palavras não são uma chave de recuperação válida. Verifique se as 24 palavras estão presentes, na ordem e escritas corretamente."
+          }
+        }
+      }
+    },
+    "Those words do not match. Check your copy and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Wörter stimmen nicht. Prüfen Sie Ihre Kopie und versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esas palabras no coinciden. Revisa tu copia e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne correspondent pas. Vérifiez votre copie et réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces mots ne correspondent pas. Vérifiez votre copie et réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Essas palavras não coincidem. Verifique a sua cópia e tente de novo."
           }
         }
       }
@@ -63210,6 +66832,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Para excluir um cliente e o que o Whimbrel guarda sobre ele, abra a página do cliente e escolha Excluir este cliente."
+          }
+        }
+      }
+    },
+    "To make sure you saved it, type words {a}, {b} and {c}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geben Sie zur Kontrolle die Wörter {a}, {b} und {c} ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para comprobar que la guardaste, escribe las palabras {a}, {b} y {c}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pour vérifier que vous l'avez enregistrée, saisissez les mots {a}, {b} et {c}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pour vérifier que vous l'avez enregistrée, saisissez les mots {a}, {b} et {c}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para confirmar que a guardou, escreva as palavras {a}, {b} e {c}."
           }
         }
       }
@@ -63624,6 +67280,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Muitas tentativas. Tente novamente mais tarde."
+          }
+        }
+      }
+    },
+    "Too many tries. This account is locked until {time}. Try again then." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zu viele Versuche. Dieses Konto ist bis {time} gesperrt. Versuchen Sie es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Demasiados intentos. Esta cuenta está bloqueada hasta {time}. Inténtalo de nuevo entonces."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trop de tentatives. Ce compte est bloqué jusqu’à {time}. Réessayez à ce moment-là."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trop de tentatives. Ce compte est bloqué jusqu’à {time}. Réessayez à ce moment-là."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Muitas tentativas. Esta conta está bloqueada até {time}. Tente de novo depois disso."
           }
         }
       }
@@ -65126,6 +68816,40 @@
         }
       }
     },
+    "Type your 24 words" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geben Sie Ihre 24 Wörter ein"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escribe tus 24 palabras"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Saisissez vos 24 mots"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tapez vos 24 mots"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Digite suas 24 palavras"
+          }
+        }
+      }
+    },
     "Type your passphrase once more. Whimbrel checks it against the recovery file it just made, so you know your passphrase opens the recovery file." : {
       "localizations" : {
         "de" : {
@@ -65326,6 +69050,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Desfeito: este skin voltou à versão anterior."
+          }
+        }
+      }
+    },
+    "Unknown computer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Unbekannter Computer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Computadora desconocida"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordinateur inconnu"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordinateur inconnu"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Computador desconhecido"
           }
         }
       }
@@ -65636,6 +69394,40 @@
         }
       }
     },
+    "Up to date" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktuell"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Al día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Em dia"
+          }
+        }
+      }
+    },
     "Up to date." : {
       "localizations" : {
         "de" : {
@@ -65700,6 +69492,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Próximos"
+          }
+        }
+      }
+    },
+    "Update Whimbrel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel aktualisieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Actualizar Whimbrel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mettre Whimbrel à jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mettre Whimbrel à jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atualizar o Whimbrel"
           }
         }
       }
@@ -66189,6 +70015,40 @@
         }
       }
     },
+    "Use my recovery key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meinen Wiederherstellungsschlüssel verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar mi clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser ma clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser ma clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar minha chave de recuperação"
+          }
+        }
+      }
+    },
     "Use shorter instructions." : {
       "localizations" : {
         "de" : {
@@ -66633,6 +70493,40 @@
         }
       }
     },
+    "Waiting" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wartet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En espera"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguardando"
+          }
+        }
+      }
+    },
     "Waiting for Google…" : {
       "localizations" : {
         "de" : {
@@ -66663,6 +70557,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Aguardando o Google…"
+          }
+        }
+      }
+    },
+    "Waiting for Wi-Fi." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wartet auf WLAN."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esperando Wi-Fi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du Wi-Fi."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du Wi-Fi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguardando Wi-Fi."
           }
         }
       }
@@ -66740,6 +70668,40 @@
     },
     "Waiting for background work…" : {
       "shouldTranslate" : false
+    },
+    "Waiting for power." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wartet auf Netzstrom."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esperando conexión a la corriente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du secteur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente du secteur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguardando energia."
+          }
+        }
+      }
     },
     "Waiting for the account key" : {
       "localizations" : {
@@ -68818,6 +72780,40 @@
         }
       }
     },
+    "Whimbrel couldn't switch to the restored library. Your library is unchanged. Restart to try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel konnte nicht zur wiederhergestellten Bibliothek wechseln. Ihre Bibliothek ist unverändert. Starten Sie neu, um es erneut zu versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel no pudo cambiar a la biblioteca restaurada. Tu biblioteca no cambió. Reinicia para intentarlo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu passer à la bibliothèque restaurée. Votre bibliothèque est inchangée. Redémarrez pour réessayer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu passer à la bibliothèque restaurée. Votre bibliothèque est inchangée. Redémarrez pour réessayer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel não conseguiu mudar para a biblioteca restaurada. Sua biblioteca não mudou. Reinicie para tentar de novo."
+          }
+        }
+      }
+    },
     "Whimbrel couldn't undo that." : {
       "localizations" : {
         "de" : {
@@ -70826,6 +74822,74 @@
         }
       }
     },
+    "Word {n}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wort {n}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palabra {n}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mot {n}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mot {n}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palavra {n}"
+          }
+        }
+      }
+    },
+    "Word {n} is not a valid word." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wort {n} ist kein gültiges Wort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La palabra {n} no es válida."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le mot {n} n’est pas valide."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le mot {n} n’est pas valide."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A palavra {n} não é válida."
+          }
+        }
+      }
+    },
     "Words that appear in a capture or transcript" : {
       "localizations" : {
         "de" : {
@@ -70856,6 +74920,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Palavras que aparecem em uma captura ou transcrição"
+          }
+        }
+      }
+    },
+    "Working..." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wird bearbeitet ..."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trabajando..."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Traitement en cours..."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Traitement en cours..."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trabalhando..."
           }
         }
       }
@@ -71897,6 +75995,108 @@
     "Your Whimbrel AI credit or monthly allowance is used up. Add credit in Settings, or choose another model in Settings → AI." : {
       "shouldTranslate" : false
     },
+    "Your account recovery key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiederherstellungsschlüssel Ihres Kontos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clave de recuperación de tu cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé de récupération de votre compte"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clé de récupération de votre compte"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A chave de recuperação da sua conta"
+          }
+        }
+      }
+    },
+    "Your backups are kept until {date}. You can restore or download them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Backups bleiben bis zum {date} erhalten. Sie können sie wiederherstellen oder herunterladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus copias se conservan hasta el {date}. Puedes restaurarlas o descargarlas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos sauvegardes sont conservées jusqu’au {date}. Vous pouvez les restaurer ou les télécharger."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos sauvegardes sont conservées jusqu’au {date}. Vous pouvez les restaurer ou les télécharger."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seus backups ficam guardados até {date}. Você pode restaurá-los ou baixá-los."
+          }
+        }
+      }
+    },
+    "Your backups were removed. A new backup is starting." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deine Sicherungen wurden entfernt. Eine neue Sicherung beginnt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus copias de seguridad se eliminaron. Empieza una nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos sauvegardes ont été supprimées. Une nouvelle sauvegarde commence."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos sauvegardes ont été supprimées. Une nouvelle sauvegarde commence."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seus backups foram removidos. Um novo backup está começando."
+          }
+        }
+      }
+    },
     "Your calendar couldn't sync, so meetings may be missing: {error}" : {
       "localizations" : {
         "de" : {
@@ -72135,6 +76335,40 @@
         }
       }
     },
+    "Your earlier library is ready. Restart Whimbrel to switch back." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre vorherige Bibliothek ist bereit. Starten Sie Whimbrel neu, um zurückzuwechseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca anterior está lista. Reinicia Whimbrel para volver a ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque précédente est prête. Redémarrez Whimbrel pour y revenir."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque précédente est prête. Redémarrez Whimbrel pour y revenir."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca anterior está pronta. Reinicie o Whimbrel para voltar a ela."
+          }
+        }
+      }
+    },
     "Your headset switched to call quality, so the meeting's audio may sound muffled." : {
       "localizations" : {
         "de" : {
@@ -72267,6 +76501,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sua biblioteca não foi encontrada, então o Whimbrel criou uma nova, vazia. Se você tiver um backup da sua biblioteca, a página de ajuda \"Restaurar um backup da biblioteca\" explica como restaurá-lo."
+          }
+        }
+      }
+    },
+    "Your library has an error." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Bibliothek hat einen Fehler."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca tiene un error."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca tem um erro."
+          }
+        }
+      }
+    },
+    "Your library has an error. Your last good backup is from {date}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Bibliothek hat einen Fehler. Ihr letztes gutes Backup ist vom {date}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca tiene un error. Tu última copia buena es del {date}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur. Votre dernière bonne sauvegarde date du {date}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre bibliothèque contient une erreur. Votre dernière bonne sauvegarde date du {date}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca tem um erro. Seu último backup bom é de {date}."
           }
         }
       }
@@ -72607,6 +76909,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Suas notas"
+          }
+        }
+      }
+    },
+    "Your old backups from before the fresh start are over the storage limit, so new backups wait while they clear. They clear after 30 days at the latest." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre alten Backups aus der Zeit vor dem Neustart überschreiten das Speicherlimit, deshalb warten neue Backups, bis sie gelöscht sind. Das geschieht spätestens nach 30 Tagen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus copias antiguas anteriores al nuevo comienzo superan el límite de almacenamiento, así que las nuevas esperan a que se borren. Se borran como máximo a los 30 días."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos anciennes sauvegardes d’avant le nouveau départ dépassent la limite de stockage, donc les nouvelles attendent leur suppression. Elles sont supprimées au plus tard après 30 jours."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos anciennes sauvegardes d’avant le nouveau départ dépassent la limite de stockage, donc les nouvelles attendent leur suppression. Elles sont supprimées au plus tard après 30 jours."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seus backups antigos de antes do recomeço excedem o limite de armazenamento, então os novos aguardam a limpeza. Eles são apagados em no máximo 30 dias."
+          }
+        }
+      }
+    },
+    "Your old library was removed on {date}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre alte Bibliothek wurde am {date} entfernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu biblioteca anterior se eliminó el {date}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre ancienne bibliothèque a été supprimée le {date}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre ancienne bibliothèque a été supprimée le {date}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua biblioteca antiga foi removida em {date}."
           }
         }
       }
@@ -73016,6 +77386,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sua chave de recuperação abriu a sua biblioteca, mas o Whimbrel não conseguiu salvá-la no Gerenciador de Credenciais. Mantenha sua chave de recuperação à mão: o Whimbrel vai pedi-la novamente na próxima vez que for iniciado."
+          }
+        }
+      }
+    },
+    "Your recovery key was not saved. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr Wiederherstellungsschlüssel wurde nicht gesichert. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu clave de recuperación no se guardó. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre clé de récupération n'a pas été enregistrée. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre clé de récupération n'a pas été enregistrée. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A sua chave de recuperação não foi guardada. Tente de novo."
           }
         }
       }
@@ -73461,6 +77865,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "pedido em {day}"
+          }
+        }
+      }
+    },
+    "backup storage is full" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "der Backup-Speicher ist voll"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "el almacenamiento de copias está lleno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le stockage des sauvegardes est plein"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le stockage des sauvegardes est plein"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "o armazenamento de backups está cheio"
           }
         }
       }
@@ -74249,6 +78687,40 @@
         }
       }
     },
+    "no internet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kein Internet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sin internet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pas d’internet"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pas d’internet"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sem internet"
+          }
+        }
+      }
+    },
     "not available" : {
       "localizations" : {
         "de" : {
@@ -74555,6 +79027,40 @@
         }
       }
     },
+    "something went wrong" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "etwas ist schiefgegangen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "algo salió mal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "quelque chose s’est mal passé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "quelque chose s’est mal passé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "algo deu errado"
+          }
+        }
+      }
+    },
     "telling your other devices" : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -74656,6 +79162,142 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "o registro do cliente"
+          }
+        }
+      }
+    },
+    "the disk is full (needs {size})" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "der Datenträger ist voll (benötigt {size})"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "el disco está lleno (necesita {size})"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le disque est plein (il faut {size})"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le disque est plein (il faut {size})"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "o disco está cheio (precisa de {size})"
+          }
+        }
+      }
+    },
+    "the server had a problem" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "der Server hatte ein Problem"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "el servidor tuvo un problema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le serveur a rencontré un problème"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "le serveur a rencontré un problème"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "o servidor teve um problema"
+          }
+        }
+      }
+    },
+    "this version is too old, update Whimbrel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "diese Version ist zu alt, aktualisieren Sie Whimbrel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "esta versión es demasiado antigua, actualiza Whimbrel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cette version est trop ancienne, mettez Whimbrel à jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cette version est trop ancienne, mettez Whimbrel à jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "esta versão é muito antiga, atualize o Whimbrel"
+          }
+        }
+      }
+    },
+    "today at {time}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "heute um {time}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hoy a las {time}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aujourd’hui à {time}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aujourd’hui à {time}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hoje às {time}"
           }
         }
       }
@@ -74826,6 +79468,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "com {names}"
+          }
+        }
+      }
+    },
+    "yesterday at {time}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gestern um {time}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ayer a las {time}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hier à {time}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hier à {time}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ontem às {time}"
+          }
+        }
+      }
+    },
+    "you are signed out of Google" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sie sind von Google abgemeldet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "has cerrado la sesión de Google"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vous êtes déconnecté de Google"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vous êtes déconnecté de Google"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "você saiu do Google"
           }
         }
       }
@@ -76072,6 +80782,100 @@
                 "stringUnit" : {
                   "state" : "needs_review",
                   "value" : "{count} conversas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "{count} days ago" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "vor {count} Tag"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "vor {count} Tagen"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "hace {count} día"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "hace {count} días"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "il y a {count} jour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "il y a {count} jours"
+                }
+              }
+            }
+          }
+        },
+        "fr-CA" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "il y a {count} jour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "il y a {count} jours"
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "há {count} dia"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "há {count} dias"
                 }
               }
             }
@@ -77878,6 +82682,40 @@
         }
       }
     },
+    "{date}. {computer}. {size} GB." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{date}. {computer}. {size} GB."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{date}. {computer}. {size} GB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{date}. {computer}. {size} Go."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{date}. {computer}. {size} Go."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{date}. {computer}. {size} GB."
+          }
+        }
+      }
+    },
     "{days} at {time}" : {
       "localizations" : {
         "de" : {
@@ -77976,6 +82814,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "{day}, de {start} às {end}"
+          }
+        }
+      }
+    },
+    "{done} of {total} GB" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} von {total} GB"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} de {total} GB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} sur {total} GB"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} sur {total} GB"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} de {total} GB"
+          }
+        }
+      }
+    },
+    "{done} of {total} MB" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} von {total} MB"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} de {total} MB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} sur {total} MB"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} sur {total} MB"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{done} de {total} MB"
           }
         }
       }
@@ -78885,6 +83791,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "{name}, {when} · de {device}"
+          }
+        }
+      }
+    },
+    "{n} GB" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} GB"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} GB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} GB"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} GB"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} GB"
+          }
+        }
+      }
+    },
+    "{n} MB" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} MB"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} MB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} MB"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} MB"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{n} MB"
           }
         }
       }

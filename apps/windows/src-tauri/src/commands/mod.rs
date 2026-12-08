@@ -4,6 +4,10 @@
 
 pub mod ai;
 pub mod approvals;
+pub mod backup;
+pub mod backup_recovery;
+pub mod backup_restore;
+pub mod restored_library;
 pub mod capture;
 pub mod chat;
 pub mod client_controls;

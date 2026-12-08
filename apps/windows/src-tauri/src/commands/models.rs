@@ -334,11 +334,7 @@ pub fn model_download_cancel(job_id: String) -> bool {
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {
     tracing::info!("restarting to load the search model");
-    if crate::restart::is_supervised() {
-        crate::restart::exit_with(&app, crate::restart::RESTART_REQUESTED);
-    } else {
-        app.restart();
-    }
+    crate::restart::relaunch(&app);
 }
 
 #[cfg(test)]

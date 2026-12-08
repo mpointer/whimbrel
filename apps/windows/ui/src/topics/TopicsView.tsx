@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
-import { topicPage, topicRoleSet, topicsPageList, topicStepAction, topicSuggestions } from "../api";
+import { backupCardNow, topicPage, topicRoleSet, topicsPageList, topicStepAction, topicSuggestions } from "../api";
 import { describeError, isCommandError } from "../errors";
 import type { LibraryTarget, StepActionInput, TopicListItemView, TopicPageView, TopicStepView } from "../generated/types";
 import { useL10n } from "../l10n";
@@ -8,6 +8,7 @@ import { Detail, type Selection } from "../library/Detail";
 import { WEmptyState, WNoticeBox } from "../system";
 import { TopicConversations } from "../conversations/TopicConversations";
 import type { ClientReviewFlag } from "../clientControls";
+import { removalOffered } from "./backupRemoval";
 import { ClientRetentionDialog, ClientReviewBanner, ClientReviewDialog, ClientSection } from "./ClientControls";
 import { ClientRetentionReviewModel, ClientReviewModel, tauriClientControls, type ReviewMode } from "./clientControlsModel";
 import {
@@ -114,8 +115,12 @@ export function TopicsView({ request }: { request?: { seq: number; topicId: numb
 
   if (open) return <Detail selection={open} onBack={() => setOpen(null)} />;
 
-  const openReview = (key: string, name: string, mode: ReviewMode) =>
-    setReview(new ClientReviewModel(key, name, mode, tauriClientControls));
+  const openReview = (key: string, name: string, mode: ReviewMode) => {
+    const model = new ClientReviewModel(key, name, mode, tauriClientControls);
+    setReview(model);
+    // "Remove from backups too" is offered only while hosted backups are on; the card as it is now, no call to the server.
+    if (mode === "delete") void backupCardNow().then((card) => model.setBackupsOffered(removalOffered(card))).catch(() => undefined);
+  };
   const openRetention = () =>
     setRetention(
       new ClientRetentionReviewModel(Object.fromEntries((list ?? []).map((e) => [e.topic.key, e.topic.name])), tauriClientControls),

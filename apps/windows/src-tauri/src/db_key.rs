@@ -235,6 +235,11 @@ impl DbKeyStore {
         self.read(accounts::DB_KEY_PENDING)
     }
 
+    /// The key under `db-key-restore`: the restored library's own key (backups c4).
+    pub fn lookup_restored(&self) -> Lookup {
+        self.read(accounts::DB_KEY_RESTORE)
+    }
+
     /// Takes [`ENCRYPTION`] for one entry point; every write goes through the guard.
     pub fn lock(&self) -> KeyStoreGuard<'_> {
         KeyStoreGuard { store: self, _lock: ENCRYPTION.lock().unwrap_or_else(|p| p.into_inner()) }
@@ -460,7 +465,8 @@ impl KeyStoreGuard<'_> {
     pub fn delete_all(&self) -> Vec<(String, String)> {
         let all = [accounts::DB_KEY.to_string(), accounts::DB_KEY_PENDING.to_string()]
             .into_iter()
-            .chain((1..=MAX_PREVIOUS_SLOTS).map(previous_account));
+            .chain((1..=MAX_PREVIOUS_SLOTS).map(previous_account))
+            .chain(std::iter::once(accounts::DB_KEY_RESTORE.to_string()));
         all.filter_map(|account| match self.store.secrets.delete(&self.store.service, &account) {
             Ok(()) => None,
             Err(e) => Some((account, e.to_string())),
@@ -805,17 +811,17 @@ mod tests {
     #[test]
     fn delete_removes_the_key_the_pending_key_and_every_previous_key() {
         let (f, keys) = fake();
-        for account in ["db-key", "db-key-pending", "db-key-previous", "db-key-previous-2", "db-key-previous-16"] {
+        for account in ["db-key", "db-key-pending", "db-key-previous", "db-key-previous-2", "db-key-previous-16", "db-key-restore"] {
             f.map.lock().unwrap().insert(account.into(), vec![1; 32]);
         }
         keys.delete().unwrap();
         assert!(f.map.lock().unwrap().is_empty());
-        assert_eq!(f.deletes.lock().unwrap().len(), 2 + MAX_PREVIOUS_SLOTS as usize, "tries every slot");
+        assert_eq!(f.deletes.lock().unwrap().len(), 3 + MAX_PREVIOUS_SLOTS as usize, "tries every slot");
         // A failure on one still tries the rest and reports the first.
         let (f, keys) = fake();
         f.fail_delete.lock().unwrap().push("db-key".into());
         assert!(keys.delete().is_err());
-        assert_eq!(f.deletes.lock().unwrap().len(), 2 + MAX_PREVIOUS_SLOTS as usize);
+        assert_eq!(f.deletes.lock().unwrap().len(), 3 + MAX_PREVIOUS_SLOTS as usize);
     }
 
     #[test]
@@ -827,11 +833,12 @@ mod tests {
         let failed: Vec<String> = keys.delete_all().into_iter().map(|(a, _)| a).collect();
         assert_eq!(failed, ["db-key", "db-key-previous-3", "db-key-previous-16"]);
         let tried = f.deletes.lock().unwrap().clone();
-        assert_eq!(tried.len(), 2 + MAX_PREVIOUS_SLOTS as usize, "every slot is tried");
+        assert_eq!(tried.len(), 3 + MAX_PREVIOUS_SLOTS as usize, "every slot is tried");
         assert_eq!(tried[0], "db-key");
         assert_eq!(tried[1], "db-key-pending");
         assert_eq!(tried[2], "db-key-previous");
-        assert_eq!(tried.last().unwrap(), "db-key-previous-16");
+        assert_eq!(tried[tried.len() - 2], "db-key-previous-16");
+        assert_eq!(tried.last().unwrap(), "db-key-restore");
     }
 
     #[test]

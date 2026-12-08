@@ -1,0 +1,150 @@
+import SwiftUI
+
+/// The words of the banner after a restore on a computer that had a library (spec 9.3). Rows marked "Contract" are the approved
+/// Communication Contract (docs/superpowers/plans/2026-12-01-backups-phase3-apps.md, section 2).
+enum RestoredLibraryCopy {
+    // Contract.
+    static func banner(until date: String) -> String {
+        String(localized: "Syncing is paused. Edits you make now stay on this computer and sync after you keep this library. Items you deleted before the restore stay deleted. Choose by \(date) or Whimbrel keeps this library.")
+    }
+    static let paused = String(localized: "Paused")
+    static let keep = String(localized: "Keep this library")
+    static let goBack = String(localized: "Go back to what I had")
+    static let keepConfirm = String(localized: "Keep this library? You will not be able to go back to what you had.")
+    static let keepButton = String(localized: "Keep")
+    static func removed(on date: String) -> String { String(localized: "Your old library was removed on \(date).") }
+}
+
+/// What the banner shows and does. It reads core's swap marker, so what it says is what the next launch will do.
+@MainActor
+final class RestoredLibraryBannerModel: ObservableObject {
+    enum Shown: Equatable {
+        case none
+        /// The restored library is in use and the person has not chosen. `until` is the day Whimbrel keeps it.
+        case choose(until: Date)
+        /// "Go back" was chosen: the next launch puts the old library back.
+        case restartToGoBack
+        /// Day 30 passed and the restored library was kept.
+        case removed(on: Date)
+        /// A switch failed and everything was put back.
+        case failed
+    }
+
+    @Published private(set) var shown: Shown = .none
+    @Published var confirmingKeep = false
+
+    private let engine: RestoreSwapEngine
+    private let root: URL
+    private let keys: DbKeyStore
+    private let now: () -> Date
+    private let restart: () -> Void
+    /// False while a meeting is recording: the restart waits (the button is off; no words are approved for it yet).
+    var canRestart: () -> Bool
+    /// The old computer identity is dropped from the Keychain once the way back is closed (Keep, or day 30 read).
+    private let forgetOldIdentity: () -> Void
+
+    init(engine: RestoreSwapEngine, root: URL, keys: DbKeyStore = DbKeyStore(), now: @escaping () -> Date = Date.init, canRestart: @escaping () -> Bool = { true },
+         forgetOldIdentity: @escaping () -> Void = {}, restart: @escaping () -> Void) {
+        self.canRestart = canRestart
+        self.forgetOldIdentity = forgetOldIdentity
+        self.engine = engine
+        self.root = root
+        self.keys = keys
+        self.now = now
+        self.restart = restart
+        refresh()
+    }
+
+    func refresh() {
+        guard let state = engine.status(root: root), state.kind == .goBack else { shown = .none; return }
+        let ends = Date(timeIntervalSince1970: Double(state.windowEndsMs) / 1000)
+        switch state.phase {
+        case .active: shown = .choose(until: ends)
+        case .goingBack: shown = .restartToGoBack
+        case .kept where now() >= ends: shown = .removed(on: ends)
+        case .failed: shown = .failed
+        default: shown = .none
+        }
+    }
+
+    /// "Keep this library" was confirmed: sync may start, and the restored library's key becomes `db-key` (the old key is
+    /// copied aside first). Nothing is deleted.
+    func keep() {
+        confirmingKeep = false
+        _ = engine.act(root: root, now: now(), .keep)
+        forgetOldIdentity()
+        let engine = engine, root = root, keys = keys
+        Task.detached { RestoreSwapLaunch.promoteIfKept(root: root, engine: engine, keys: keys) }
+        refresh()
+    }
+
+    /// "Go back to what I had": the next launch puts the old library back.
+    func goBack() {
+        _ = engine.act(root: root, now: now(), .goBack)
+        refresh()
+    }
+
+    func restartNow() { restart() }
+
+    /// Reads the failure or day-30 line once.
+    func dismiss() {
+        if case .removed = shown { forgetOldIdentity() }
+        _ = engine.act(root: root, now: now(), .clearReady)
+        refresh()
+    }
+
+    func date(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated)) }
+}
+
+struct RestoredLibraryBannerView: View {
+    @ObservedObject var model: RestoredLibraryBannerModel
+
+    var body: some View {
+        switch model.shown {
+        case .none:
+            EmptyView()
+        case let .choose(until):
+            card {
+                Label(RestoredLibraryCopy.paused, systemImage: "pause.circle.fill").font(.callout.bold()).foregroundStyle(.orange)
+                Text(RestoredLibraryCopy.banner(until: model.date(until))).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button(RestoredLibraryCopy.goBack) { model.goBack() }
+                    Button(RestoredLibraryCopy.keep) { model.confirmingKeep = true }.keyboardShortcut(.defaultAction)
+                }
+            }
+            .alert(RestoredLibraryCopy.keepConfirm, isPresented: $model.confirmingKeep) {
+                Button(LibraryRestoreCopy.cancel, role: .cancel) {}
+                Button(RestoredLibraryCopy.keepButton) { model.keep() }
+            }
+        case .restartToGoBack:
+            card {
+                Text(LibraryRestoreCopy.goBackReady).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button(LibraryRestoreCopy.restartNow) { model.restartNow() }.keyboardShortcut(.defaultAction).disabled(!model.canRestart())
+                }
+                if !model.canRestart() { Text(LibraryRestoreCopy.recordingBlocksRestart).foregroundStyle(.secondary) }
+            }
+        case let .removed(on):
+            card {
+                Text(RestoredLibraryCopy.removed(on: model.date(on))).foregroundStyle(.secondary)
+                HStack { Spacer(); Button(LibraryRestoreCopy.continue) { model.dismiss() } }
+            }
+        case .failed:
+            card {
+                Text(LibraryRestoreCopy.restartFailed).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                HStack { Spacer(); Button(LibraryRestoreCopy.continue) { model.dismiss() } }
+            }
+        }
+    }
+
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .padding(10)
+            .background(Color.whimbrelAccentPrimary.opacity(0.12))
+            .cornerRadius(8)
+            .padding(.horizontal, Spacing.md)
+            .padding(.top, Spacing.sm)
+    }
+}

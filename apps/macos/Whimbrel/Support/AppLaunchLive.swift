@@ -6,19 +6,24 @@ import Foundation
 /// files to that). Never called by the test host (`WhimbrelMain` runs `TestHostApp` there).
 extension AppLaunch {
     static func live() -> AppLaunch {
+        let root = SpikePaths.root
+        let swap = LiveRestoreSwapEngine()
+        // While a restored library is the live one it opens with its own key; `db-key` stays the old library's.
         let environment = LaunchEnvironment(
-            dataRoot: SpikePaths.root,
+            dataRoot: root,
             modelsDir: EmbeddingModelLocator.modelsDirectoryPath().map(URL.init(fileURLWithPath:)),
-            keys: DbKeyStore(),
+            keys: RestoreAwareKeys(base: DbKeyStore(), state: { swap.status(root: root) }),
             defaults: .standard)
         let presenter = LaunchUIPresenter(
             setupActions: { EncryptionSetupModel.Actions.live(existingKey: $0, databaseFolder: SpikePaths.root) },
             recoveryActions: { EncryptionRecoveryModel.Actions.live(useKey: $0) })
-        return AppLaunch(environment: environment, presenter: presenter) { key in
+        let launch = AppLaunch(environment: environment, presenter: presenter) { key in
             // Set before anything reads it: the per-call opens (skin calls) and the MCP
             // server's stdin use the key the main store opened with (nil for plain).
             CoreMemoryStore.databaseKey = key
         }
+        launch.restoreSwap = RestoreSwapHooks(engine: swap, keys: DbKeyStore())
+        return launch
     }
 }
 

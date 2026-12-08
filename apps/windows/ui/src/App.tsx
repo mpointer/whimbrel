@@ -18,6 +18,7 @@ import { TopicsView } from "./topics/TopicsView";
 import { OPEN_TOPIC_EVENT } from "./topics/TopicChip";
 import { useNoStore } from "./launch/noStore";
 import { NoStoreBanner } from "./launch/NoStoreBanner";
+import { RestoredLibraryBanner } from "./launch/RestoredLibraryBanner";
 import { LibraryMissingBanner } from "./settings/LibraryMissingBanner";
 import { RedesignedShell } from "./shell/redesign/RedesignedShell";
 import { FindLibrary } from "./library/redesign/FindLibrary";
@@ -118,6 +119,7 @@ export function App() {
     <>
       {noStore && <NoStoreBanner onOpenSettings={() => openSettings("capture")} />}
       <LibraryMissingBanner />
+      <RestoredLibraryBanner />
       <UpdateBanner />
       <ArmNotice />
       <SignInBanner />

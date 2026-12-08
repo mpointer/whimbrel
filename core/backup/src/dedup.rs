@@ -24,6 +24,11 @@ pub const KV_FORMER_PUSH_CURSOR: &str = "restore_former_push_cursor";
 pub const KV_FORMER_PULL_CURSOR: &str = "restore_former_pull_cursor";
 pub const KV_FLUSH_OWED: &str = "restore_flush_owed";
 pub const KV_REINDEX_CURSOR: &str = "embedding_reindex_cursor";
+/// Set by a restore; the sweep rebuilds `topic_source_vec` above this source id, then removes the key.
+pub const KV_TOPIC_VEC_REBUILD: &str = "topic_vec_rebuild_after";
+/// When the restore ran (unix ms). Outbox operations last touched at or before it were queued by the computer the
+/// snapshot came from; ones after it are this library's own edits (made while syncing is paused) and must be sent.
+pub const KV_OUTBOX_CUTOFF: &str = "restore_outbox_cutoff_ms";
 
 /// Columns that name files which are not part of a backup (audio, snapshots): cleared on restore so
 /// nothing points at a file that is not there. `(table, column, value to write)`.
@@ -172,9 +177,15 @@ pub fn prepare_restored_library(
             [],
         )?;
     }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    kv_set(conn, KV_OUTBOX_CUTOFF, &now_ms.to_string())?;
     // The vector index is not in a snapshot. The sweep embeds every `items` row without a vector and only
     // scans above its cursor, so the cursor goes back to the start.
     kv_set(conn, KV_REINDEX_CURSOR, "items:0")?;
+    kv_set(conn, KV_TOPIC_VEC_REBUILD, "0")?;
     tx.commit()?;
     Ok(())
 }

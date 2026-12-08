@@ -19,6 +19,9 @@ pub const WRAP_VERSION: u8 = 1;
 
 pub struct RecoveryKey(Zeroizing<[u8; 32]>);
 
+/// The local check of typed words (position of a bad word, never the word), for a screen that checks before it sends.
+pub use sealed::recovery::{diagnose_words, WordsProblem};
+
 impl RecoveryKey {
     pub fn generate() -> Self {
         let mut b = Zeroizing::new([0u8; 32]);

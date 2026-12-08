@@ -35,10 +35,12 @@ public struct WBackupsCardModel: Equatable, Sendable {
     /// 0 to 1 while a backup runs with a known size, else nil.
     public var progress: Double?
     public var buttons: [WBackupButton]
+    /// After a restore: how far the "search by meaning" index is rebuilt. Nil when nothing is being built.
+    public var indexingLine: String?
 
     public init(
         heading: String, statusText: String?, tone: WStatusTone, line: String, lineIsError: Bool = false, progress: Double? = nil,
-        buttons: [WBackupButton] = []
+        buttons: [WBackupButton] = [], indexingLine: String? = nil
     ) {
         self.heading = heading
         self.statusText = statusText
@@ -47,6 +49,7 @@ public struct WBackupsCardModel: Equatable, Sendable {
         self.lineIsError = lineIsError
         self.progress = progress
         self.buttons = buttons
+        self.indexingLine = indexingLine
     }
 }
 
@@ -67,6 +70,12 @@ public struct WBackupsCard: View {
             } else {
                 wBoxRow(theme) {
                     Text(model.line).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            if let indexing = model.indexingLine {
+                wBoxRow(theme) {
+                    Text(indexing).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }

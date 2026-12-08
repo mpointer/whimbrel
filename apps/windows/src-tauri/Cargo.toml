@@ -1,6 +1,6 @@
 [package]
 name = "whimbrel-windows"
-version = "0.9.93"
+version = "0.9.94"
 edition = "2021"
 publish = false
 # One binary, the app; the Tauri CLI builds and bundles it. Tauri puts every [[bin]] in the
@@ -42,6 +42,8 @@ path = "examples/gen_schema.rs"
 # set); see scripts/dev-env.ps1.
 api = { path = "../../../core/api", features = ["sqlcipher"] }
 memory = { path = "../../../core/memory", features = ["sqlcipher"] }
+# Hosted backups (phase 3 d1a): the client, scheduler rules and recovery proof. Same SQLCipher switch as memory.
+backup = { path = "../../../core/backup", features = ["sqlcipher"] }
 agent = { path = "../../../core/agent" }
 routines = { path = "../../../core/routines" }
 transcribe = { path = "../../../core/transcribe" }
@@ -143,6 +145,7 @@ features = [
     "Win32_Media_Multimedia",
     "Foundation",
     "Foundation_Collections",
+    "Networking_Connectivity",
     "Globalization",
     "Globalization_DateTimeFormatting",
     "Graphics",

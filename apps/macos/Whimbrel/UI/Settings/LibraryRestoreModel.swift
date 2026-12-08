@@ -29,6 +29,12 @@ enum LibraryRestoreCopy {
     static let tryAgain = String(localized: "Try again")
     static let newer = String(localized: "This backup was made by a newer Whimbrel. Update Whimbrel first.")
     static let ready = String(localized: "Restore is ready. Restart Whimbrel to switch.")
+    static let confirmGoBack = String(localized: "Restore this backup? Whimbrel saves what you have now, builds the restored library beside it, and switches after a restart. Syncing stays paused until you keep it.")
+    static let restartFailed = String(localized: "Whimbrel couldn't switch to the restored library. Your library is unchanged. Restart to try again.")
+    static let recordingBlocksRestart = String(localized: "Finish the recording to restart.")
+    static let snapshotFailed = String(localized: "Couldn't back up this library first. Restore stopped. Your library is unchanged.")
+    static let goBackReady = String(localized: "Your earlier library is ready. Restart Whimbrel to switch back.")
+    static let swapFailed = String(localized: "Whimbrel could not switch to the restored library. Your library is unchanged.")
     static let restartNow = String(localized: "Restart now")
     static let later = String(localized: "Later")
     static let restore = String(localized: "Restore")
@@ -57,8 +63,9 @@ enum LibraryRestoreCopy {
 }
 
 /// The restore flow for a computer that has no library (spec section 9.2, task c3): the key, the sign-out notice,
-/// the enrolment, the picker, the dry run and the download into a staged library. It stops at "Restore is ready":
-/// switching to the staged library on a restart is task c4's swap.
+/// the enrolment, the picker, the dry run and the download into a staged library. At "Restore is ready" the staged
+/// library is marked for the switch (core's swap marker); the next launch moves it into place before it opens anything
+/// (task c4, `RestoreSwapLaunch`), so "Later" switches at whatever launch comes next.
 ///
 /// The words, the key and the tokens live only in this model's memory while the screen is open (`clearSecrets()`
 /// drops them). Nothing here logs them or writes them to defaults. The sync state is held from the enrolment until
@@ -71,6 +78,8 @@ final class LibraryRestoreModel: ObservableObject {
         case locked(until: Date)
         case noBackups, picker, checking
         case downloading(done: Int64, total: Int64)
+        /// A computer that has a library (spec 9.3): the person confirms before anything is saved or built.
+        case confirmGoBack
         case ready
         case failed(Failure)
     }
@@ -80,8 +89,18 @@ final class LibraryRestoreModel: ObservableObject {
         case lowDisk(needed: Int64)
         case newer
         case server
+        /// The staged library did not pass its check, or could not be marked. The library in use is unchanged.
+        case swapFailed
+        /// The switch was tried at the last launch and everything was put back.
+        case restartFailed
+        /// The before-restore backup did not finish: nothing was built.
+        case snapshotFailed
         case other(String)
     }
+
+    /// A computer with no library (9.2: key, enrolment, picker) or one that has a library and goes back to an earlier
+    /// backup (9.3: the picker, a confirm, a before-restore snapshot).
+    enum Mode: Equatable { case newComputer, existingLibrary }
 
     struct Actions {
         var engine: RestoreEngine
@@ -102,7 +121,18 @@ final class LibraryRestoreModel: ObservableObject {
         var freeDiskBytes: () -> Int64
         var appVersion: String
         var now: () -> Date
+        /// Marks the finished staged library for the switch at the next launch (runs its integrity check, which can take
+        /// minutes). False when it did not pass or could not be marked.
+        var stageSwap: () async -> Bool
+        /// A staged library is already marked for the switch (the person chose "Later" earlier).
+        var swapIsReady: () -> Bool
+        /// A switch failed and everything was put back; the record is cleared once it is read.
+        var takeSwapFailure: () -> Bool
         var restart: () -> Void
+        /// False while a meeting records: Restart stays off and says why.
+        var canRestart: () -> Bool = { true }
+        /// Existing library only: backs up what the person has now before anything is built. False stops the restore.
+        var snapshotCurrent: () async -> Bool = { true }
     }
 
     @Published private(set) var step: Step = .choose
@@ -119,30 +149,23 @@ final class LibraryRestoreModel: ObservableObject {
     @Published private(set) var canOffer = false
 
     let actions: Actions
+    let mode: Mode
     let onClose: () -> Void
     private var key: RecoveryKeyInput?
     private var enrollment: RecoveredEnrollment?
+    /// The sync key the picker and the restore read with: from the enrolment, or this computer's own.
+    private var groupKey: Data?
+    private var goBackConfirmed = false
     private var cancelFlag: BackupCancel?
     private var fileText: String?
 
-    init(actions: Actions, onClose: @escaping () -> Void = {}) {
+    init(actions: Actions, mode: Mode = .newComputer, onClose: @escaping () -> Void = {}) {
         self.actions = actions
+        self.mode = mode
         self.onClose = onClose
     }
 
     // MARK: Entry
-
-    /// Whether the waiting screen may offer "Restore my library" at all. Off in release builds until the swap onto the
-    /// restored library (task c4) ships: without it the flow downloads a library that "Restart now" never opens
-    /// (Mike, 2026-12-04, 0.9.93). Debug builds keep it on; a release build can turn it on for testing with
-    /// `defaults write <bundle id> LibraryRestoreEntryEnabled -bool YES`. c4 removes this switch.
-    static var entryEnabled: Bool {
-        #if DEBUG
-        return true
-        #else
-        return UserDefaults.standard.bool(forKey: "LibraryRestoreEntryEnabled")
-        #endif
-    }
 
     /// Asks the server whether this account has a recovery key (the one question it answers for a computer it has not
     /// approved). A locked account still offers the entry, so the person sees why.
@@ -159,6 +182,10 @@ final class LibraryRestoreModel: ObservableObject {
 
     func open() async {
         reset()
+        // A switch that failed at the last launch put everything back: say so once. A staged library that is
+        // waiting for the next launch ("Later") opens straight at "Restore is ready".
+        if actions.takeSwapFailure() { step = .failed(.restartFailed); return }
+        if actions.swapIsReady() { step = .ready; return }
         otherComputers = await actions.otherComputersSignedIn()
         guard let c = await actions.credentials() else { return }
         let engine = actions.engine
@@ -168,6 +195,7 @@ final class LibraryRestoreModel: ObservableObject {
     }
 
     private func reset() {
+        goBackConfirmed = false
         step = .choose
         wordsText = ""
         passphrase = ""
@@ -224,13 +252,21 @@ final class LibraryRestoreModel: ObservableObject {
 
     /// "Continue" on the sign-out notice: prove the key, enrol this computer, then look for backups.
     func continueAfterNotice() async {
-        guard let key, let credentials = await actions.credentials() else {
+        guard let key else {
             problem = LibraryRestoreCopy.genericFailure
             step = .words
             return
         }
         step = .working
+        // The enrolment is sent under this computer's identity as it is when it starts: on a computer that has a library
+        // that is a new one (`beginEnrol` makes it), so it is read after.
         actions.beginEnrol()
+        guard let credentials = await actions.credentials() else {
+            actions.endEnrolWithoutKey(false)
+            problem = LibraryRestoreCopy.genericFailure
+            step = .words
+            return
+        }
         let engine = actions.engine
         let result = await Task.detached { engine.enrol(credentials, key: key) }.value
         switch result {
@@ -243,6 +279,7 @@ final class LibraryRestoreModel: ObservableObject {
                 return
             }
             enrollment = got
+            groupKey = got.groupKey
             self.key = nil
             wordsText = ""
             passphrase = ""
@@ -289,11 +326,11 @@ final class LibraryRestoreModel: ObservableObject {
     // MARK: The picker
 
     private func listBackups(_ credentials: BackupCredentials) async {
-        guard let enrollment else { return }
+        guard let groupKey else { return }
         step = .working
         let engine = actions.engine
         let version = actions.appVersion
-        let result = await Task.detached { engine.list(credentials, groupKey: enrollment.groupKey, appVersion: version) }.value
+        let result = await Task.detached { engine.list(credentials, groupKey: groupKey, appVersion: version) }.value
         switch result {
         case let .success(list) where list.isEmpty:
             step = .noBackups
@@ -319,7 +356,7 @@ final class LibraryRestoreModel: ObservableObject {
     // MARK: The restore
 
     func restoreSelected() async {
-        guard let id = selected, let row = rows.first(where: { $0.id == id }), let enrollment else { return }
+        guard let id = selected, let row = rows.first(where: { $0.id == id }), let groupKey else { return }
         switch row.state {
         case .newer: pickerNotice = LibraryRestoreCopy.newer; return
         case .unreadable: pickerNotice = LibraryRestoreCopy.cannotOpen; return
@@ -331,6 +368,11 @@ final class LibraryRestoreModel: ObservableObject {
             fail(.lowDisk(needed: needed))
             return
         }
+        // The library in use is replaced: say what happens and ask first.
+        if mode == .existingLibrary, !goBackConfirmed {
+            step = .confirmGoBack
+            return
+        }
         guard let job = actions.job(id), let credentials = await actions.credentials() else {
             fail(.other(LibraryRestoreCopy.genericFailure))
             return
@@ -340,12 +382,20 @@ final class LibraryRestoreModel: ObservableObject {
         cancelFlag = cancel
         defer { cancelFlag = nil }
         let engine = actions.engine
-        let groupKey = enrollment.groupKey
         step = .checking
         let checked = await Task.detached { engine.check(credentials, groupKey: groupKey, job: job, cancel: cancel, progress: { _ in }) }.value
         if case let .failure(f) = checked {
             restoreFailed(f, drop: f.code == "damaged" ? job : nil)
             return
+        }
+        // What the person has now is saved before anything is built beside it.
+        if mode == .existingLibrary {
+            step = .working
+            guard await actions.snapshotCurrent() else {
+                goBackConfirmed = false
+                fail(.snapshotFailed)
+                return
+            }
         }
         let newKey: Data?
         do { newKey = try actions.newLibraryKey() } catch {
@@ -361,9 +411,15 @@ final class LibraryRestoreModel: ObservableObject {
             })
         }.value
         switch ran {
-        case .success: step = .ready
+        case .success: await readyToSwitch()
         case let .failure(f): restoreFailed(f, drop: f.code == "damaged" ? job : nil)
         }
+    }
+
+    /// The library is built: check it once more and mark it for the switch. Until the next launch nothing is replaced.
+    private func readyToSwitch() async {
+        step = .working
+        step = await actions.stageSwap() ? .ready : .failed(.swapFailed)
     }
 
     fileprivate func progressed(done: Int64, total: Int64) {
@@ -381,12 +437,24 @@ final class LibraryRestoreModel: ObservableObject {
         }
     }
 
+    var canRestart: Bool { actions.canRestart() }
+
     func stopRestore() { cancelFlag?.cancel() }
+
+    /// "Restore" on the go-back confirm.
+    func confirmGoBack() async {
+        goBackConfirmed = true
+        await restoreSelected()
+    }
+
+    /// "Cancel" on the go-back confirm: back to the picker, nothing saved or built.
+    func cancelGoBack() { step = .picker }
 
     private func fail(_ failure: Failure) { step = .failed(failure) }
 
     /// "Try again" after a stop: back to the picker, where the same row is still chosen.
     func tryAgain() async {
+        if case .failed(.swapFailed) = step, !rows.isEmpty { await readyToSwitch(); return }
         if rows.isEmpty { close(); return }
         step = .picker
         await restoreSelected()

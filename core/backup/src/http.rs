@@ -258,6 +258,14 @@ pub struct Snapshots {
     pub snapshots: Vec<SnapshotInfo>,
 }
 
+/// One call of "Remove from backups too". `done: false` means more is left: ask again.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RemoveAllResult {
+    pub removed_snapshots: u64,
+    pub removed_objects: u64,
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CommitResult {
     pub snapshot_id: String,
@@ -531,6 +539,14 @@ impl BackupClient {
             mode: req.mode,
             proven: AtomicBool::new(false),
         })
+    }
+
+    /// "Remove from backups too" (irreversible): deletes every snapshot of the account and its objects now. A
+    /// computer may do it while backups are allowed or in the 30 day grace after a lapse. 409 `upload_in_progress`
+    /// while an upload or cleanup holds the slot ([`ServerError::UploadInProgress`]); 429 after 10 calls an hour
+    /// ([`ServerError::RecoveryPaused`], the same mapping every 429 gets). Ask again while `done` is false.
+    pub fn remove_all(&self) -> HttpResult<RemoveAllResult> {
+        self.json_call("v1/backup/remove_all", json!({ "confirm": "remove_all" }))
     }
 
     pub fn snapshots(&self) -> HttpResult<Snapshots> {

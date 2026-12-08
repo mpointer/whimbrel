@@ -395,6 +395,7 @@ mod tests {
             ("pub fn start_sync(", "crate::syncing::content::start("),
             ("pub fn start_capture(", "crate::capture::service::start("),
             ("pub fn start_retention(", "crate::retention::start("),
+            ("pub fn start_backups(", "crate::backup::scheduler::Scheduler::new("),
         ] {
             let body = &src[src.find(start).unwrap()..];
             let body = &body[..body.find(call).unwrap()];

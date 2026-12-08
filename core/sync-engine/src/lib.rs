@@ -2126,15 +2126,31 @@ mod tests {
     }
 }
 
-// Linux test builds only. The tests link libsql's bundled SQLite (a dev-dependency) and memory's
+// The guard below must hold whichever test runs first: run this one alone to check it.
+#[cfg(test)]
+mod libsql_first_tests {
+    #[tokio::test]
+    async fn a_relay_opens_after_a_store() {
+        let _store = memory::Store::open_in_memory().unwrap();
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = libsql::Builder::new_local(dir.path().join("relay.db"))
+            .build()
+            .await
+            .unwrap();
+        db.connect().unwrap();
+    }
+}
+
+// Linux and macOS test builds. The tests link libsql's bundled SQLite (a dev-dependency) and memory's
 // rusqlite-bundled SQLite into one binary. The linker keeps one copy of the sqlite3 symbols
-// (CI passes --allow-multiple-definition), so rusqlite and libsql share it. libsql's first open
+// (on Linux, CI passes --allow-multiple-definition), so rusqlite and libsql share it. libsql's first open
 // sets SQLite's threading mode with sqlite3_config, which SQLite refuses (SQLITE_MISUSE) once
 // anything has opened a database; memory's rusqlite does that first in nearly every test. Opening
 // one libsql database before main puts libsql's setup first, so every later open is fine.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 #[used]
-#[link_section = ".init_array"]
+#[cfg_attr(target_os = "linux", link_section = ".init_array")]
+#[cfg_attr(target_os = "macos", link_section = "__DATA,__mod_init_func")]
 static LIBSQL_FIRST: extern "C" fn() = {
     extern "C" fn init() {
         #[allow(deprecated)]

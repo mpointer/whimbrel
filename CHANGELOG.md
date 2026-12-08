@@ -4,6 +4,23 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.94] - 2026-12-07
+
+### Mac and Windows
+- Calendar sync saves each update in one step, so a failed sync can no longer leave a calendar half updated. A calendar check that finds no changes no longer restarts search indexing.
+
+### Mac
+- You can restore your library from a backup: on a new computer while it waits for approval, or over the library you have now. Whimbrel keeps what you had, so you can go back.
+- After a restore, the topic vectors are rebuilt along with the search index, so topics group by meaning again.
+
+### Windows
+- After a restore, the topic vectors are rebuilt along with the search index, so topics group by meaning again. The "Search by meaning is still being built" line counts them too.
+- Settings > Sync & Devices shows a Backups card when sync is on. It says whether hosted backups are available to your account and what state they are in.
+- In Settings > Sync & Devices, the Backups card has Save recovery key. It makes your account recovery key (24 words), lets you copy the words, print them as a QR code or save them in a password-protected file, and asks for three of the words back before it stores the key and turns backups on. Copied words leave the clipboard history and are cleared after 60 seconds.
+- "Remove from backups too" is now a choice when you delete a client and your backups are on. Ticked and confirmed, it deletes every backup you have and makes a new one tonight. If this computer cannot reach the server, or a backup is running, the removal waits and runs when it can. Left unticked, nothing changes.
+- Backups can now test themselves. "Test restore now" on the Backups card downloads your newest backup, opens every piece and builds a temporary library from it, then deletes it, and says whether it passed. Once a month, on power and not on a metered connection, Whimbrel runs the same test by itself.
+- The installer and the app are now signed. Windows shows Future Me Answered, LLC as the publisher, not "Unknown publisher".
+
 ## [0.9.93] - 2026-12-05
 
 ### Mac and Windows

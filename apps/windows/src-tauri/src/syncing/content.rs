@@ -395,6 +395,7 @@ pub fn start(
     alerts: Arc<QuestionAlerts>,
     settings: Arc<Mutex<SettingsFile>>,
     recordings: PathBuf,
+    paused: Arc<dyn Fn() -> bool + Send + Sync>,
 ) {
     let spawned = std::thread::Builder::new().name("whimbrel-content-sync".into()).spawn(move || {
         crate::meetings::perf::background_thread();
@@ -408,6 +409,7 @@ pub fn start(
         start_watchdog(heartbeat.clone());
         let mark = |step: &'static str| heartbeat.lock().unwrap().mark(step, Instant::now());
         let mut was_ready = false;
+        let mut was_paused = false;
         loop {
             // Not held when the PC is locked: a meeting just stopped may have notes waiting to leave. After sleep
             // the wall-clock gap in `Schedule::decide` already asks for a round at once.
@@ -427,7 +429,21 @@ pub fn start(
                     tracing::warn!("content sync paused: sync isn't ready");
                 }
             }
-            let Some(trigger) = schedule.decide(credentials.is_some(), Instant::now(), SystemTime::now()) else {
+            // A restored library waits for "Keep this library": nothing is sent or pulled meanwhile (the Mac gates both
+            // rounds at the same point). Said once each way.
+            let restore_pause = paused();
+            if restore_pause != was_paused {
+                was_paused = restore_pause;
+                if restore_pause {
+                    tracing::warn!("content sync paused: a restored library waits for the person's choice");
+                } else {
+                    tracing::info!("content sync resumes: the restored library was kept or put back");
+                }
+            }
+            // A pause is the same as not ready to the schedule: a local write waiting for its round is forgotten (not left to
+            // wake the loop every few hundred milliseconds for up to 30 days), and the round that follows the pause is the
+            // "became ready" one, at once.
+            let Some(trigger) = schedule.decide(credentials.is_some() && !restore_pause, Instant::now(), SystemTime::now()) else {
                 continue;
             };
             let Some(credentials) = credentials else { continue };
@@ -712,6 +728,22 @@ mod tests {
         assert_eq!(s.decide(false, t0, w0), None);
         assert_eq!(s.decide(true, t0 + TICK, w0 + TICK), Some(Trigger::BecameReady), "the ready round is the first");
         assert_eq!(s.decide(true, t0 + Duration::from_secs(30), w0 + TICK * 2), None, "the old activation is gone");
+    }
+
+    #[test]
+    fn a_pause_for_a_restore_leaves_no_write_waiting_so_the_loop_does_not_spin_and_the_round_after_it_is_at_once() {
+        let (mut s, t0, w0) = started();
+        let t = t0 + Duration::from_secs(30);
+        s.note_writes(6, t);
+        // Paused: the loop passes "not ready" for every tick, however long the pause and however many writes come.
+        for i in 0..5u32 {
+            let now = t + Duration::from_secs(10 * (i as u64 + 1));
+            s.note_writes(7 + i as u64, now);
+            assert_eq!(s.decide(false, now, w0 + TICK * (i + 1)), None);
+            assert_eq!(s.next_wait(now), TICK, "nothing is waiting, so the loop sleeps a full tick");
+        }
+        let later = t + Duration::from_secs(120);
+        assert_eq!(s.decide(true, later, w0 + TICK * 9), Some(Trigger::BecameReady), "Keep: a round runs at once");
     }
 
     #[test]

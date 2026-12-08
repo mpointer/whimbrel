@@ -127,6 +127,8 @@ pub fn run() {
             // The main window starts hidden (tauri.conf.json): Tauri creates it before `setup`,
             // and it would sit there blank and unresponsive through the wait and the alert above.
             show_main_window(app.handle());
+            // A restored library waiting for its switch is swapped in now, before anything opens the library (c4a).
+            let _ = crate::backup::swap_launch::resume_at_launch(&paths.root, &secrets, crate::backup::swap_launch::unix_ms());
             app.manage(LaunchState::new(
                 paths.db.clone(),
                 paths.minilm.clone(),
@@ -136,6 +138,8 @@ pub fn run() {
                 crate::launch::live::physical_ram_bytes(),
             ));
             app.manage(LaunchPaths(paths));
+            app.manage(crate::commands::backup_recovery::RecoveryState::default());
+            app.manage(crate::commands::backup_restore::RestoreState::default());
             let outcomes = app.state::<LaunchState>().start();
             // Fast path: a launch that needs no one (a plain or keyed open) is waited for, so an
             // existing install opens before the first paint, as before. The wait ends at once
@@ -513,6 +517,26 @@ pub fn run() {
             commands::launch::setup_reuses_key,
             commands::launch::setup_has_fresh_material,
             commands::encryption::encryption_card,
+            commands::backup::backup_card,
+            commands::backup::backup_card_now,
+            commands::backup::backup_back_up_now,
+            commands::backup::backup_test_restore_now,
+            commands::backup::backup_pause,
+            commands::backup::backup_resume,
+            commands::backup::backup_try_again,
+            commands::backup_recovery::backup_recovery_begin,
+            commands::backup_restore::backup_restore_entry,
+            commands::backup_restore::backup_restore_do,
+            commands::backup_restore::backup_restore_view,
+            commands::backup_restore::backup_restore_choose_file,
+            commands::restored_library::restored_library_view,
+            commands::restored_library::restore_indexing_percent,
+            commands::restored_library::restored_library_do,
+            commands::backup_recovery::backup_recovery_ask,
+            commands::backup_recovery::backup_recovery_save_file,
+            commands::backup_recovery::backup_recovery_copy,
+            commands::backup_recovery::backup_recovery_confirm,
+            commands::backup_recovery::backup_recovery_cancel,
             commands::encryption::encryption_precheck_for_setup,
             commands::encryption::encryption_encrypt,
             commands::delete_everything::delete_everything_preview,
@@ -588,6 +612,11 @@ pub fn run() {
                         let _ = meetings.stop();
                     }
                 }
+                // A backup that is running stops at its next piece and is waited for, so nothing still holds the
+                // library when the process goes.
+                if let Some(backups) = &state.backups {
+                    backups.shutdown();
+                }
                 // Quitting during the engine benchmark isn't the crash its marker stands for.
                 let _ = std::fs::remove_file(crate::meetings::benchmark::marker(&state.paths));
             }
@@ -650,13 +679,28 @@ fn finish_launch(app: &AppHandle, outcome: LaunchOutcome<StoreHandle>) {
     if restored > 0 {
         tracing::info!(accounts = restored, "the Google accounts kept by Delete everything are connected again");
     }
+    // A restore over this computer's library gave it a new device identity: what becomes of the old one is settled now,
+    // before sync starts, because the first push round must already know the old id (backups phase 3, c4c).
+    let identity_outcome = crate::backup::restore_identity::at_launch(
+        &paths.root,
+        &launch.secrets,
+        store.as_ref().map(|s| s as &dyn crate::backup::restore_identity::Kv),
+    );
+    if identity_outcome != crate::backup::restore_identity::Launch::Nothing {
+        tracing::info!(outcome = ?identity_outcome, "the earlier device identity after a restore");
+    }
     let mcp_gate = launch.mcp.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let mut state = AppState::start(paths, launch.secrets.clone(), launch.settings.clone(), Launched { store, mcp_gate });
     state.start_capture();
     state.start_jobs();
     state.start_sync();
+    // A restored library on a new computer is kept at once; its key becomes db-key and the sync hold is released.
+    crate::backup::swap_launch::finish_new_computer(&state.paths.root, &launch.secrets, state.sync.as_ref());
+    // A restore over a library that was kept (by choice or at day 30) gets its key made db-key.
+    crate::backup::swap_launch::promote_at_launch(&state.paths.root, &launch.secrets);
     state.start_detection(app.clone());
     state.start_retention();
+    state.start_backups();
     state.start_model_defaults();
     state.start_routines();
     state.start_mcp_server();

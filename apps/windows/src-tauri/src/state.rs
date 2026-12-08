@@ -77,6 +77,8 @@ pub struct AppState {
     pub gmail: Option<Arc<GmailService>>,
     /// The daily retention sweep (M3.3 Task 8).
     pub retention: Option<Arc<crate::retention::Retention>>,
+    /// The hosted backup scheduler (backups phase 3, d1a). Dormant until backups are turned on.
+    pub backups: Option<Arc<crate::backup::scheduler::Scheduler>>,
     /// The MCP server sidecar (M3.4 Task 5): created always, started only if the user turned it on.
     pub mcp_server: Option<Arc<crate::mcp_server::McpServer>>,
     pub startup_errors: Vec<String>,
@@ -268,6 +270,7 @@ impl AppState {
             calendar: None,
             gmail: None,
             retention: None,
+            backups: None,
             mcp_server: None,
             startup_errors,
             mcp_gate,
@@ -316,6 +319,13 @@ impl AppState {
                 self.question_alerts.clone(),
                 self.settings.clone(),
                 self.paths.recordings.clone(),
+                {
+                    let root = self.paths.root.clone();
+                    let sync = controller.clone();
+                    // Paused for a restore over a library (the marker), and while a restore's enrolment or choice is
+                    // pending (the hold): the old library must not push under an identity the enrolment replaced.
+                    Arc::new(move || crate::backup::restored_banner::sync_paused(&root) || sync.recovery_hold() || sync.recovery_enrol_pending())
+                },
             );
         }
         self.sync = Some(controller);
@@ -435,6 +445,18 @@ impl AppState {
         }
     }
 
+    /// Starts the hosted backup scheduler: a first look a minute after launch, then every 15 minutes. It runs
+    /// nothing, and asks the server nothing, until backups are on and the recovery key is saved (d2). Needs sync
+    /// (the sign-in and the account key), so it comes after [`start_sync`](Self::start_sync); kept out of `start`
+    /// so tests never back anything up.
+    pub fn start_backups(&mut self) {
+        let (Some(store), Some(sync)) = (self.io_lane().cloned(), self.sync.clone()) else { return };
+        let env = crate::backup::live::LiveEnv::new(sync, self.secrets.clone(), store, self.paths.clone());
+        let scheduler = crate::backup::scheduler::Scheduler::new(Arc::new(env));
+        scheduler.start();
+        self.backups = Some(scheduler);
+    }
+
     /// Starts the daily read of the hosted-model defaults file, on the background lane.
     pub fn start_model_defaults(&self) {
         if let Some(store) = &self.store {
@@ -512,7 +534,7 @@ impl AppState {
 
     /// The connection for scheduled background writes (sync rounds, capture ingest,
     /// retention): the I/O lane, or the main store if it didn't open. `None` without a store.
-    fn io_lane(&self) -> Option<&StoreHandle> {
+    pub(crate) fn io_lane(&self) -> Option<&StoreHandle> {
         self.store.as_ref().map(|main| self.io_store.as_ref().unwrap_or(main))
     }
 

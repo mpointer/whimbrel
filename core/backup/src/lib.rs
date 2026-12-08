@@ -26,6 +26,7 @@ mod rowcodec;
 pub mod schedule;
 pub mod snapshot;
 pub mod store;
+pub mod swap;
 pub mod tables;
 
 pub use error::{BackupError, Result};

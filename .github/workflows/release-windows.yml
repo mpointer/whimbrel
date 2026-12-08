@@ -5,6 +5,9 @@
 # The same job then cross-builds the Windows on Arm installer (apps/windows/scripts/
 # arm64-env.ps1, #814). Its steps may fail without failing the release: latest.json then
 # lists x64 only, and the run says so. An x64 install only ever updates to x64.
+# With the repository variable WINDOWS_SIGNING on, every file the installers carry, and the installers,
+# are Authenticode-signed with Azure Artifact Signing, and the run fails if anything shipped is unsigned
+# (docs/windows-signing.md). With it off, the installers ship unsigned, as before, and the run says so.
 name: release-windows
 
 on:
@@ -29,6 +32,12 @@ jobs:
   publish:
     # Only the upstream repository has the runner, the signing key and the bucket.
     if: github.repository == 'mpointer/kestrel'
+    # Signing signs in to Azure with this job's GitHub OIDC token (no stored secret). The Azure federated
+    # credential trusts this environment, so it works for tag pushes and for runs from main alike.
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
     # With the repository variable WINDOWS_HEAVY on, only the runner instance labelled
     # kestrel-windows-heavy takes this job, as with rust-tests.yml's Windows jobs, so a release
     # build never shares the PC with another Rust build (it may then wait for one to finish).
@@ -84,6 +93,15 @@ jobs:
         run: |
           npm ci --prefix apps/windows
           npm ci --prefix apps/windows/ui
+      - name: Windows signing - tools and settings
+        if: vars.WINDOWS_SIGNING == 'on'
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
+        run: ./apps/windows/scripts/setup-signing.ps1
       - name: Build the MCP server program (the installer carries it)
         run: ./apps/windows/scripts/prepare-sidecar.ps1 -ForBundle
       - name: Stage Node and the connectors (the installer carries them)
@@ -93,10 +111,17 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          AZURE_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
         run: |
           Set-Content -Encoding ascii updater-artifacts.json '{"bundle":{"createUpdaterArtifacts":true}}'
-          npm run tauri build -- --config updater-artifacts.json --config src-tauri/tauri.bundle.conf.json
+          # setup-signing.ps1's overlay sets bundle.windows.signCommand (Authenticode, when WINDOWS_SIGNING is on).
+          $sign = if ($env:WIN_SIGN_CONFIG) { @('--config', $env:WIN_SIGN_CONFIG) } else { @() }
+          npm run tauri build -- --config updater-artifacts.json --config src-tauri/tauri.bundle.conf.json @sign
           if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
+      - name: Everything the installer ships is signed
+        if: vars.WINDOWS_SIGNING == 'on'
+        run: ./apps/windows/scripts/verify-signed.ps1 -Installer "$env:CARGO_TARGET_DIR\release\bundle\nsis\Whimbrel_$($env:VERSION)_x64-setup.exe" -Arch x64
       # Windows on Arm, cross-built on this x64 runner (#814): the Arm64 MCP server, Node and
       # llama.cpp, then the installer. The x64 installer is already built, so restaging
       # bundle-resources for Arm64 changes nothing it carries.
@@ -121,10 +146,19 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          AZURE_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
         run: |
           . ./scripts/arm64-env.ps1
-          npm run tauri build -- --target aarch64-pc-windows-msvc --config updater-artifacts.json --config src-tauri/tauri.bundle.arm64.conf.json
+          $sign = if ($env:WIN_SIGN_CONFIG) { @('--config', $env:WIN_SIGN_CONFIG) } else { @() }
+          npm run tauri build -- --target aarch64-pc-windows-msvc --config updater-artifacts.json --config src-tauri/tauri.bundle.arm64.conf.json @sign
           if ($LASTEXITCODE -ne 0) { throw "Arm64 tauri build failed" }
+      # An unsigned Arm64 installer is left out of the release (like a failed Arm64 build), never shipped.
+      - name: Windows on Arm - everything the installer ships is signed
+        id: arm_verify
+        if: vars.WINDOWS_SIGNING == 'on' && steps.arm_build.outcome == 'success'
+        continue-on-error: true
+        run: ./apps/windows/scripts/verify-signed.ps1 -Installer "$env:CARGO_TARGET_DIR\aarch64-pc-windows-msvc\release\bundle\nsis\Whimbrel_$($env:VERSION)_arm64-setup.exe" -Arch arm64
       - name: Write latest.json
         run: |
           $name = "Whimbrel_$($env:VERSION)_x64-setup.exe"
@@ -142,7 +176,7 @@ jobs:
           $rows = @("| $name | $($installer.Length) | $sha256 |")
           $armName = "Whimbrel_$($env:VERSION)_arm64-setup.exe"
           $armDir = "$env:CARGO_TARGET_DIR\aarch64-pc-windows-msvc\release\bundle\nsis"
-          if ("${{ steps.arm_build.outcome }}" -eq "success" -and (Test-Path "$armDir\$armName.sig")) {
+          if ("${{ steps.arm_build.outcome }}" -eq "success" -and "${{ steps.arm_verify.outcome }}" -ne "failure" -and (Test-Path "$armDir\$armName.sig")) {
             $platforms["windows-aarch64"] = @{
               signature = (Get-Content "$armDir\$armName.sig" -Raw).Trim()
               url       = "$env:UPDATES_URL/windows/$armName"
@@ -154,7 +188,12 @@ jobs:
             "ARM_INSTALLER=$armDir\$armName" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
             "ARM_INSTALLER_NAME=$armName" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           } else {
-            Write-Host "::warning::No Windows on Arm installer this run (stage: ${{ steps.arm_stage.outcome }}, build: ${{ steps.arm_build.outcome }}); latest.json lists x64 only."
+            Write-Host "::warning::No Windows on Arm installer this run (stage: ${{ steps.arm_stage.outcome }}, build: ${{ steps.arm_build.outcome }}, signature check: ${{ steps.arm_verify.outcome }}); latest.json lists x64 only."
+          }
+          if ("${{ vars.WINDOWS_SIGNING }}" -ne "on") {
+            Write-Host "::warning::WINDOWS_SIGNING is off: these installers are not Authenticode-signed."
+            $rows += ""
+            $rows += "Not Authenticode-signed (WINDOWS_SIGNING is off)."
           }
           $manifest = @{
             version   = $env:VERSION
@@ -185,6 +224,8 @@ jobs:
           $served = Invoke-RestMethod "$env:UPDATES_URL/windows/latest.json" -Headers @{ "User-Agent" = "whimbrel-release" }
           if ($served.version -ne $env:VERSION) { throw "served latest.json is $($served.version), expected $env:VERSION" }
           if ($env:ARM_INSTALLER -and -not $served.platforms."windows-aarch64") { throw "served latest.json has no windows-aarch64 entry" }
-      - name: Remove Secrets.toml
+      - name: Remove Secrets.toml and the signing token
         if: always()
-        run: Remove-Item -ErrorAction SilentlyContinue apps/windows/src-tauri/Secrets.toml
+        run: |
+          Remove-Item -ErrorAction SilentlyContinue apps/windows/src-tauri/Secrets.toml
+          Remove-Item -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'azure-federated-token')

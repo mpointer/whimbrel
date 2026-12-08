@@ -129,16 +129,23 @@ class FakeBridge implements ClientControlsBridge {
     return this.next(this.inventories);
   };
   /** The linked items and token each delete was sent with. */
-  deleteExtras: { reviewedLinked: ClientItemRef[]; token: number }[] = [];
+  deleteExtras: { reviewedLinked: ClientItemRef[]; token: number; removeFromBackups?: boolean }[] = [];
   /** What `jobsRunning` answers. */
   running = 0;
   /** Tokens cancelled; `tooLate` makes a cancel answer false. A cancel ends a gated delete with `cancelled`. */
   cancels: number[] = [];
   tooLate = false;
   private cancelled: (() => void) | null = null;
-  delete = async (key: string, includePossible: ClientItemRef[], deleteExports: boolean, reviewedLinked: ClientItemRef[], token: number) => {
+  delete = async (
+    key: string,
+    includePossible: ClientItemRef[],
+    deleteExports: boolean,
+    reviewedLinked: ClientItemRef[],
+    token: number,
+    removeFromBackups?: boolean,
+  ) => {
     this.deleteCalls.push({ key, includePossible, deleteExports });
-    this.deleteExtras.push({ reviewedLinked, token });
+    this.deleteExtras.push({ reviewedLinked, token, removeFromBackups });
     if (this.gate) {
       const cancel = new Promise<"cancelled">((r) => (this.cancelled = () => r("cancelled")));
       if ((await Promise.race([this.gate.then(() => "done" as const), cancel])) === "cancelled") return err<ClientDeleteReceipt>("cancelled");
@@ -187,6 +194,67 @@ async function reviewed(bridge = new FakeBridge(), mode: "delete" | "export" = "
   await m.load();
   return { m, bridge };
 }
+
+describe("remove from backups too (c7)", () => {
+  it("is_off_and_not_offered_until_the_screen_says_backups_are_on", async () => {
+    const { m, bridge } = await reviewed();
+    expect(m.backupsOffered).toBe(false);
+    expect(m.removeFromBackups).toBe(false);
+    m.setRemoveFromBackups(true);
+    expect(m.removeFromBackups).toBe(false);
+    m.setConfirmText(NAME);
+    await m.delete();
+    expect(bridge.deleteExtras[0].removeFromBackups).toBe(false);
+  });
+
+  it("a_ticked_box_asks_a_second_question_and_deletes_nothing_until_it_is_answered", async () => {
+    const { m, bridge } = await reviewed();
+    m.setBackupsOffered(true);
+    expect(m.removeFromBackups).toBe(false);
+    m.setRemoveFromBackups(true);
+    m.setConfirmText(NAME);
+    await m.delete();
+    expect(m.confirmingRemoval).toBe(true);
+    expect(bridge.deleteCalls).toEqual([]);
+    await m.delete();
+    expect(bridge.deleteCalls).toHaveLength(1);
+    expect(bridge.deleteExtras[0].removeFromBackups).toBe(true);
+    expect(m.confirmingRemoval).toBe(false);
+  });
+
+  it("cancelling_the_second_question_or_changing_the_name_goes_back_with_nothing_deleted", async () => {
+    const { m, bridge } = await reviewed();
+    m.setBackupsOffered(true);
+    m.setRemoveFromBackups(true);
+    m.setConfirmText(NAME);
+    await m.delete();
+    m.cancelRemovalConfirm();
+    expect(m.confirmingRemoval).toBe(false);
+    await m.delete();
+    expect(m.confirmingRemoval).toBe(true);
+    m.setConfirmText(NAME + "x");
+    expect(m.confirmingRemoval).toBe(false);
+    expect(bridge.deleteCalls).toEqual([]);
+  });
+
+  it("an_unticked_box_deletes_in_one_press_and_asks_for_no_removal", async () => {
+    const { m, bridge } = await reviewed();
+    m.setBackupsOffered(true);
+    m.setConfirmText(NAME);
+    await m.delete();
+    expect(bridge.deleteCalls).toHaveLength(1);
+    expect(bridge.deleteExtras[0].removeFromBackups).toBe(false);
+  });
+
+  it("backups_turning_off_while_the_screen_is_open_clears_the_tick", async () => {
+    const { m } = await reviewed();
+    m.setBackupsOffered(true);
+    m.setRemoveFromBackups(true);
+    m.setBackupsOffered(false);
+    expect(m.removesBackups).toBe(false);
+    expect(m.removeFromBackups).toBe(false);
+  });
+});
 
 describe("delete review", () => {
   it("confirm_requires_exact_name", async () => {

@@ -696,6 +696,24 @@ final class AppState: ObservableObject {
     /// `syncState` and the library only when a tick or the card asks.
     lazy var backupScheduler: BackupScheduler = BackupScheduler.live(
         syncState: syncState, store: coreStore, deviceId: deviceId, isAsleep: { [weak self] in self?.systemActivity.state.asleep ?? false })
+    /// The Backups card's line while a restored library is still being indexed (docs/superpowers/plans/2026-12-01-backups-phase3-apps.md, c4).
+    lazy var restoreIndexing: RestoreIndexingMonitor = {
+        let engine = LiveRestoreSwapEngine()
+        let root = SpikePaths.root
+        let store = coreStore
+        return RestoreIndexingMonitor(
+            applies: { engine.status(root: root).map { $0.phase == .active || $0.phase == .kept } ?? false },
+            read: {
+                guard let store else { return nil }
+                return await withCheckedContinuation { c in CoreMemoryStore.accessQueue.async { c.resume(returning: store.restoreIndexingProgress()) } }
+            })
+    }()
+    /// The banner after a restore on a computer that had a library: Keep this library, Go back to what I had.
+    lazy var restoredLibraryBanner: RestoredLibraryBannerModel = RestoredLibraryBannerModel(
+        engine: LiveRestoreSwapEngine(), root: SpikePaths.root,
+        canRestart: { [weak self] in self?.activeMeetingId == nil },
+        forgetOldIdentity: { [weak self] in self?.syncState.forgetPreviousDeviceIdentity() },
+        restart: { [weak self] in AppRestart.relaunchAfterExit(waitingAlsoFor: self?.mcpServerProcess.processIdentifier) })
     let routineScheduler = RoutineScheduler()
     /// Which routines are running from Run now, and what the last one said (Automations and Settings).
     let routineRunNow = RoutineRunNowState()
@@ -1271,7 +1289,25 @@ final class AppState: ObservableObject {
                 .store(in: &cancellables)
         }
         Task { await profileSuggestions.reload() }
-        Task { await syncState.silentResumeIfPossible() }
+        // A restore that was switched to at this launch: the restored library is open, so sync may start (its first round
+        // sends the old computer's unpushed rows before anything else), and a new computer keeps the library.
+        LibraryRestoreModel.restartHook = { [weak self] in AppRestart.relaunchAfterExit(waitingAlsoFor: self?.mcpServerProcess.processIdentifier) }
+        syncState.restorePause = { LiveRestoreSwapEngine().status(root: SpikePaths.root)?.syncPaused ?? false }
+        restoreIndexing.start()
+        Task {
+            let store = coreStore
+            await RestoreSwapAfterLaunch.finishGoBack(root: SpikePaths.root, engine: LiveRestoreSwapEngine(), syncState: syncState) { former in
+                guard let store else { return false }
+                return await withCheckedContinuation { c in
+                    CoreMemoryStore.accessQueue.async {
+                        guard let next = FormerDeviceIds.adding(former, to: store.backupKVGet(FormerDeviceIds.key)) else { c.resume(returning: true); return }
+                        c.resume(returning: store.backupKVSet(FormerDeviceIds.key, next))
+                    }
+                }
+            }
+            await RestoreSwapAfterLaunch.finishNewComputer(root: SpikePaths.root, engine: LiveRestoreSwapEngine(), keys: DbKeyStore(), syncState: syncState)
+            await syncState.silentResumeIfPossible()
+        }
         // Ollama's installed models, now and every 10 minutes: they decide which one stands in
         // for a default that isn't installed (`RoutingSettings.ollamaDefaultModel`), with no
         // Settings or picker open. A failed read keeps the last list.

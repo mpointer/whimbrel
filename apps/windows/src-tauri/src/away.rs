@@ -100,6 +100,12 @@ impl Gate {
         self.recording.get().is_some_and(|probe| probe())
     }
 
+    /// Whether the PC is suspended (asleep), not merely locked or idle. Backups wait on this alone: a locked
+    /// screen on power is not asleep.
+    pub fn is_suspended(&self) -> bool {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).suspended
+    }
+
     /// Whether the loops should hold: sleeping, locked or on the screen saver, and no recording.
     pub fn is_away(&self) -> bool {
         if self.recording() {
@@ -154,6 +160,11 @@ pub fn gate() -> &'static Gate {
 /// See [`Gate::is_away`].
 pub fn is_away() -> bool {
     gate().is_away()
+}
+
+/// See [`Gate::is_suspended`].
+pub fn is_suspended() -> bool {
+    gate().is_suspended()
 }
 
 /// See [`Gate::sleep`].

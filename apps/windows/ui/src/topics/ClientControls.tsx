@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ClientInventory, ClientItem, ClientLeftForYou, ClientReviewFlag } from "../clientControls";
 import { useL10n } from "../l10n";
+import { removalCopy, removalReceiptLine } from "./backupRemoval";
 import {
   ClientRetentionReviewModel,
   ClientReviewModel,
@@ -359,6 +360,17 @@ function Review({ model, inv }: { model: ClientReviewModel; inv: ClientInventory
             )}
           </section>
           <p className="muted small">{reappearsLine()}</p>
+          {model.backupsOffered ? (
+            <section>
+              <label className="toggle">
+                <input type="checkbox" checked={model.removeFromBackups} onChange={(e) => model.setRemoveFromBackups(e.target.checked)} />
+                {removalCopy.label()}
+              </label>
+              <p className="muted small">{removalCopy.helper()}</p>
+            </section>
+          ) : (
+            <p className="muted small">{removalCopy.olderBackups()}</p>
+          )}
         </>
       ) : null}
     </div>
@@ -370,6 +382,8 @@ function PinnedControls({ model }: { model: ClientReviewModel }) {
   const { t } = useL10n();
   if (model.mode === "delete")
     return (
+      <>
+      {model.confirmingRemoval && <p role="alert">{removalCopy.confirm()}</p>}
       <label className="field">
         <span>
           {t("Type the client's name to confirm: {name}", {
@@ -391,6 +405,7 @@ function PinnedControls({ model }: { model: ClientReviewModel }) {
           }}
         />
       </label>
+      </>
     );
   return (
     <>
@@ -519,6 +534,7 @@ function ReceiptView({ model }: { model: ClientReviewModel }) {
       <p className="muted small">{gmailThreadsLine()}</p>
       {rollbackCopyRemovedLine(r) && <p className="muted small">{rollbackCopyRemovedLine(r)}</p>}
       {r.client !== "removed_here_only" && <p>{pendingDevicesLine(r.pending_devices)}</p>}
+      {removalReceiptLine(r.backup_removal) && <p role="status">{removalReceiptLine(r.backup_removal)}</p>}
       <section>
         <h3 className="section-label">{t("Left for you")}</h3>
         {leftLines(r.left_for_you).map((l, i) => (
@@ -542,11 +558,11 @@ function Footer({ model, onClose }: { model: ClientReviewModel; onClose: () => v
   if (p.kind === "review" && model.mode === "delete") {
     buttons = (
       <>
-        <button className="mode" onClick={onClose}>
+        <button className="mode" onClick={() => (model.confirmingRemoval ? model.cancelRemovalConfirm() : onClose())}>
           {t("Cancel")}
         </button>
         <button className="mode mode--active" disabled={!model.canDelete} onClick={() => void model.delete()}>
-          {t("Delete client and chosen items")}
+          {model.confirmingRemoval ? removalCopy.confirmButton() : t("Delete client and chosen items")}
         </button>
         {model.notice === "busy" && (
           <button className="mode" onClick={() => void model.retry()}>

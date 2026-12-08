@@ -88,6 +88,7 @@ final class SettingsSyncCoordinator: ObservableObject {
     /// thrown — a failed settings sync shouldn't interrupt anything else
     /// in the app.
     func syncNow() async {
+        guard !syncState.syncPausedForRestore else { return }
         guard case let .ready(tursoToken, tursoDatabaseUrl) = syncState.status else { return }
         // `SyncKeychain.loadGroupKey()` is `throws -> String?`; `try?` on a
         // function that already returns an Optional flattens to that same

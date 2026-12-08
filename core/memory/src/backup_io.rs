@@ -122,7 +122,24 @@ impl Store {
     pub fn embedding_rebuild_progress(&self) -> rusqlite::Result<(i64, i64)> {
         let total: i64 = self.conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))?;
         let vectors: i64 = self.conn.query_row("SELECT COUNT(*) FROM items_vec", [], |r| r.get(0))?;
-        Ok((vectors.min(total), total))
+        let (mut done, mut all) = (vectors.min(total), total);
+        // Topic vectors count in the same line while a restore still owes them.
+        let after: Option<String> = {
+            use rusqlite::OptionalExtension;
+            self.conn
+                .query_row("SELECT value FROM kv_meta WHERE key = 'topic_vec_rebuild_after'", [], |r| r.get(0))
+                .optional()?
+        };
+        if let Some(after) = after {
+            let (sources, left): (i64, i64) = self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(s.id > ?1 AND NOT EXISTS                    (SELECT 1 FROM topic_source_vec v WHERE v.rowid = s.id)), 0)                  FROM topic_source s JOIN topic_source_text t ON t.source_id = s.id",
+                [after.parse::<i64>().unwrap_or(0)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            all += sources;
+            done += sources - left;
+        }
+        Ok((done, all))
     }
 
     /// After a restore, the computer whose snapshot this library came from (the former self) and the
@@ -159,16 +176,92 @@ impl Store {
         Ok(v.and_then(|s| s.parse().ok()))
     }
 
-    /// Marks every operation still waiting in the outbox as delivered with the receipt
-    /// `dropped:restore_superseded`. For a restore whose former self kept sending after the snapshot: what
+    /// Marks every operation that was waiting in the outbox when the library was restored as delivered with the
+    /// receipt `dropped:restore_superseded`. For a restore whose former self kept sending after the snapshot: what
     /// it held pending was sent by it (or superseded by newer versions), and sending the older copy again
-    /// under a newer number would put the old version over the new one on every peer.
+    /// under a newer number would put the old version over the new one on every peer. Operations queued after the
+    /// restore (edits made while syncing was paused) are this library's own and are left to be sent.
     pub fn supersede_pending_outbox(&self, now_unix_ms: i64) -> rusqlite::Result<usize> {
         self.conn.execute(
             "UPDATE sync_outbox SET state = 'delivered', delivered_at_unix_ms = ?1, updated_at_unix_ms = ?1, \
              remote_receipt = 'dropped:restore_superseded', lease_owner = NULL, lease_expires_at_unix_ms = NULL \
-             WHERE state IN ('pending', 'leased', 'blocked')",
+             WHERE state IN ('pending', 'leased', 'blocked') AND updated_at_unix_ms < COALESCE(\
+             (SELECT CAST(value AS INTEGER) FROM kv_meta WHERE key = 'restore_outbox_cutoff_ms'), 9223372036854775807)",
             [now_unix_ms],
         )
+    }
+}
+
+#[cfg(test)]
+mod topic_vec_rebuild_tests {
+    use crate::embedding::{Embedder, EmbeddingError, EMBEDDING_OUTPUT_DIM};
+    use crate::Store;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+    impl Embedder for Counting {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn embed(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
+            if !text.is_empty() {
+                self.0.fetch_add(1, SeqCst);
+            }
+            Ok(vec![0.25; EMBEDDING_OUTPUT_DIM])
+        }
+    }
+
+    /// A library as a restore leaves it: items and topic sources, no vectors of either kind.
+    fn restored(owed: bool) -> (tempfile::TempDir, Store, Arc<Counting>, i64) {
+        let dir = tempfile::tempdir().unwrap();
+        let model = Arc::new(Counting::default());
+        let s = crate::test_store::open_with_embedder(&dir.path().join("t.db"), model.clone());
+        crate::cards::tests::capture(&s, 1, 1_000, "com.notes", "Bake sale", "Cookies are a dollar each at the sale");
+        let item: i64 = s.conn.query_row("SELECT MIN(id) FROM items", [], |r| r.get(0)).unwrap();
+        s.conn
+            .execute_batch(&format!(
+                "INSERT INTO topic_source (kind, ref_id, ts_unix_ms, indexed_at_unix_ms) VALUES ('email', {item}, 1, 1), ('meeting', 99, 2, 2), ('episode', 7, 3, 3);
+                 INSERT INTO topic_source_text (source_id, text) SELECT id, 'text of ' || kind FROM topic_source;
+                 DELETE FROM topic_source_vec; DELETE FROM items_vec;
+                 INSERT OR REPLACE INTO kv_meta (key, value) VALUES ('embedding_reindex_cursor', 'items:0');"
+            ))
+            .unwrap();
+        if owed {
+            s.conn.execute("INSERT INTO kv_meta (key, value) VALUES ('topic_vec_rebuild_after', '0')", []).unwrap();
+        }
+        model.0.store(0, SeqCst);
+        (dir, s, model, item)
+    }
+
+    fn count(s: &Store, sql: &str) -> i64 {
+        s.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn the_sweep_rebuilds_topic_vectors_after_the_items_in_one_progress_line() {
+        let (_dir, s, model, item) = restored(true);
+        let items = count(&s, "SELECT COUNT(*) FROM items");
+        assert_eq!(s.embedding_rebuild_progress().unwrap(), (0, items + 3));
+        while s.reindex_batch(1).unwrap() > 0 {
+            let (done, all) = s.embedding_rebuild_progress().unwrap();
+            assert!(done <= all);
+        }
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM topic_source_vec"), 3);
+        assert_eq!(model.0.load(SeqCst) as i64, items + 2, "the email copies its item's vector, the other two are embedded");
+        let same = format!(
+            "SELECT (SELECT v.embedding FROM topic_source_vec v JOIN topic_source t ON t.id = v.rowid WHERE t.kind = 'email')                   = (SELECT embedding FROM items_vec WHERE rowid = {item})"
+        );
+        assert_eq!(count(&s, &same), 1);
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM kv_meta WHERE key = 'topic_vec_rebuild_after'"), 0, "done once");
+        assert_eq!(s.embedding_rebuild_progress().unwrap(), (items, items));
+    }
+
+    #[test]
+    fn a_library_that_was_not_restored_is_left_alone() {
+        let (_dir, s, _, _) = restored(false);
+        while s.reindex_batch(10).unwrap() > 0 {}
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM topic_source_vec"), 0);
     }
 }

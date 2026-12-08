@@ -7,6 +7,7 @@
 
 pub mod alert;
 pub mod away;
+pub mod backup;
 pub mod app;
 pub mod capture;
 pub mod chat;
@@ -48,6 +49,7 @@ pub mod storage;
 pub mod disk_alert;
 pub mod retention;
 pub mod routines;
+pub mod secret_clipboard;
 pub mod secrets;
 pub mod db_key;
 pub mod delete_everything;

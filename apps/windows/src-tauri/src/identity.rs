@@ -86,6 +86,49 @@ impl DeviceIdentity {
     }
 }
 
+/// Decodes a stored secret; `Malformed` when it is not 32 bytes of base64.
+fn decode(stored: &str) -> Result<[u8; 32], IdentityError> {
+    STANDARD.decode(stored.trim()).ok().and_then(|b| b.try_into().ok()).ok_or(IdentityError::Malformed)
+}
+
+/// A restore over a library this PC already has gives the restored library a new identity (backups phase 3, c4c; the
+/// Mac's `rotateDeviceIdentityForRestore`). The current secret is copied to the previous slot first, and only when that
+/// slot is empty, so an earlier rotation's copy is never lost; then the new secret replaces it. A crash between the two
+/// leaves both slots holding the old secret, which is the old identity still.
+pub fn rotate(secrets: &dyn SecretStore) -> Result<DeviceIdentity, IdentityError> {
+    if let Some(current) = secrets.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY)? {
+        decode(&current)?;
+        if secrets.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_PREVIOUS)?.is_none() {
+            secrets.set_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_PREVIOUS, current.trim())?;
+        }
+    }
+    let keypair = sync::DeviceKeypair::generate();
+    let secret = keypair.to_secret_bytes();
+    secrets.set_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY, &STANDARD.encode(secret))?;
+    Ok(DeviceIdentity::from_secret(secret))
+}
+
+/// The enrolment certainly did not go through: the previous secret is the identity again, and its slot is emptied.
+/// `None` when there is no previous secret (nothing was rotated).
+pub fn rollback(secrets: &dyn SecretStore) -> Result<Option<DeviceIdentity>, IdentityError> {
+    let Some(previous) = secrets.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_PREVIOUS)? else { return Ok(None) };
+    let secret = decode(&previous)?;
+    secrets.set_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY, previous.trim())?;
+    secrets.delete(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_PREVIOUS)?;
+    Ok(Some(DeviceIdentity::from_secret(secret)))
+}
+
+/// The device id this PC had before a restore over its library, while its secret is still kept.
+pub fn previous_device_id(secrets: &dyn SecretStore) -> Result<Option<String>, IdentityError> {
+    let Some(previous) = secrets.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_PREVIOUS)? else { return Ok(None) };
+    Ok(Some(DeviceIdentity::from_secret(decode(&previous)?).device_id))
+}
+
+/// The restored library was kept, or its 30 days are over: the old secret is no longer needed.
+pub fn forget_previous(secrets: &dyn SecretStore) -> Result<(), IdentityError> {
+    Ok(secrets.delete(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_PREVIOUS)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,5 +193,57 @@ mod tests {
         let (id, _) = DeviceIdentity::load_or_create(&secrets).unwrap();
         let stored = secrets.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY).unwrap().unwrap();
         assert!(!format!("{id:?}").contains(&stored));
+    }
+
+    #[test]
+    fn rotating_gives_a_new_identity_and_keeps_the_old_secret_in_its_own_slot() {
+        let secrets = MemorySecrets::default();
+        let (old, _) = DeviceIdentity::load_or_create(&secrets).unwrap();
+        let new = rotate(&secrets).unwrap();
+        assert_ne!(old.device_id, new.device_id);
+        assert_eq!(DeviceIdentity::load_or_create(&secrets).unwrap().0.device_id, new.device_id, "the next launch is the new identity");
+        assert_eq!(previous_device_id(&secrets).unwrap().as_deref(), Some(old.device_id.as_str()));
+    }
+
+    #[test]
+    fn rotating_again_never_overwrites_the_oldest_copy() {
+        let secrets = MemorySecrets::default();
+        let (old, _) = DeviceIdentity::load_or_create(&secrets).unwrap();
+        rotate(&secrets).unwrap();
+        let third = rotate(&secrets).unwrap();
+        assert_eq!(previous_device_id(&secrets).unwrap().as_deref(), Some(old.device_id.as_str()), "the first identity's secret is still the only copy");
+        assert_eq!(DeviceIdentity::load_or_create(&secrets).unwrap().0.device_id, third.device_id);
+    }
+
+    #[test]
+    fn rolling_back_makes_the_old_identity_this_pcs_again_and_empties_the_slot() {
+        let secrets = MemorySecrets::default();
+        let (old, _) = DeviceIdentity::load_or_create(&secrets).unwrap();
+        rotate(&secrets).unwrap();
+        let back = rollback(&secrets).unwrap().expect("something to roll back");
+        assert_eq!(back.device_id, old.device_id);
+        assert_eq!(DeviceIdentity::load_or_create(&secrets).unwrap().0.device_id, old.device_id);
+        assert_eq!(previous_device_id(&secrets).unwrap(), None);
+        assert!(rollback(&secrets).unwrap().is_none(), "nothing left to roll back");
+    }
+
+    #[test]
+    fn forgetting_drops_the_old_secret_and_keeps_the_new_identity() {
+        let secrets = MemorySecrets::default();
+        DeviceIdentity::load_or_create(&secrets).unwrap();
+        let new = rotate(&secrets).unwrap();
+        forget_previous(&secrets).unwrap();
+        assert_eq!(previous_device_id(&secrets).unwrap(), None);
+        assert_eq!(DeviceIdentity::load_or_create(&secrets).unwrap().0.device_id, new.device_id);
+        forget_previous(&secrets).unwrap();
+    }
+
+    #[test]
+    fn a_malformed_current_secret_is_not_rotated_over() {
+        let secrets = MemorySecrets::default();
+        secrets.set_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY, "not a key").unwrap();
+        assert_eq!(rotate(&secrets).unwrap_err(), IdentityError::Malformed);
+        assert_eq!(secrets.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY).unwrap().as_deref(), Some("not a key"), "refused, not replaced");
+        assert_eq!(previous_device_id(&secrets).unwrap(), None);
     }
 }

@@ -88,6 +88,7 @@ KEEP = [
     "kestrel-sync-existing",
     "kestrel_lead",
     "kestrel-website",                            # the marketing Worker and its hostname
+    "mpointer@10164132/kestrel@1309376746",       # the repository in GitHub OIDC tokens (immutable subject)
     "mpointer/kestrel",                           # the GitHub repository: workflow gates, release
                                                   # URLs, runner registration. The public export
                                                   # (step 4d) is where this becomes mpointer/whimbrel.

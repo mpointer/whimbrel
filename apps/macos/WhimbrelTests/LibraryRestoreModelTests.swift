@@ -42,6 +42,9 @@ final class LibraryRestoreModelTests: XCTestCase {
     private var closed = 0
     private var free: Int64 = 1 << 40
     private var otherComputers = false
+    private var stageResult = true
+    private var swapReady = false
+    private var swapFailureOnRecord = false
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let row = RestorePickerRow(id: "s1", createdAtMs: 1_700_000_000_000, bytes: 400_000_000, deviceName: "Mike's MacBook", state: .openable)
 
@@ -51,9 +54,15 @@ final class LibraryRestoreModelTests: XCTestCase {
         closed = 0
         free = 1 << 40
         otherComputers = false
+        stageResult = true
+        swapReady = false
+        swapFailureOnRecord = false
     }
 
-    private func makeModel() -> LibraryRestoreModel {
+    var snapshotWorks = true
+    var canRestartNow = true
+
+    private func makeModel(mode: LibraryRestoreModel.Mode = .newComputer) -> LibraryRestoreModel {
         LibraryRestoreModel(actions: .init(
             engine: engine,
             credentials: { BackupCredentials(baseURL: "http://127.0.0.1:1", idToken: "id-token-secret", devicePublicKey: "dk") },
@@ -69,7 +78,13 @@ final class LibraryRestoreModelTests: XCTestCase {
             freeDiskBytes: { [unowned self] in free },
             appVersion: "1",
             now: { [unowned self] in now },
-            restart: { [unowned self] in events.append("restart") }),
+            stageSwap: { [unowned self] in events.append("stage"); return stageResult },
+            swapIsReady: { [unowned self] in swapReady },
+            takeSwapFailure: { [unowned self] in defer { swapFailureOnRecord = false }; return swapFailureOnRecord },
+            restart: { [unowned self] in events.append("restart") },
+            canRestart: { [unowned self] in canRestartNow },
+            snapshotCurrent: { [unowned self] in events.append("snapshot"); return snapshotWorks }),
+            mode: mode,
             onClose: { [unowned self] in closed += 1 })
     }
 
@@ -298,6 +313,69 @@ final class LibraryRestoreModelTests: XCTestCase {
         await m.continueAfterNotice()
         XCTAssertEqual(m.step, .filePassphrase)
         XCTAssertEqual(m.problem, LibraryRestoreCopy.wrongFilePassphrase)
+    }
+}
+
+extension LibraryRestoreModelTests {
+    func testGoingBackEnrolsAsANewIdentityThenAsksFirstThenBacksUpBeforeBuilding() async {
+        engine.listResult = .success([row])
+        let m = makeModel(mode: .existingLibrary)
+        await m.open()
+        await enrolWith(m)
+        XCTAssertEqual(m.step, .picker)
+        XCTAssertEqual(engine.enrols, 1, "the same recovery-key path as a new computer")
+        await m.restoreSelected()
+        XCTAssertEqual(m.step, .confirmGoBack)
+        XCTAssertEqual(
+            LibraryRestoreCopy.confirmGoBack,
+            "Restore this backup? Whimbrel saves what you have now, builds the restored library beside it, and switches after a restart. Syncing stays paused until you keep it.")
+        XCTAssertEqual(engine.runs, 0, "nothing is built before the person agrees")
+        XCTAssertFalse(events.contains("snapshot"))
+        m.cancelGoBack()
+        XCTAssertEqual(m.step, .picker)
+        await m.restoreSelected()
+        await m.confirmGoBack()
+        XCTAssertEqual(m.step, .ready)
+        XCTAssertEqual(events.filter { $0 == "snapshot" || $0 == "stage" }, ["snapshot", "stage"], "saved first, built, then marked for the switch")
+        XCTAssertEqual(engine.runs, 1)
+    }
+
+    func testAFailedBeforeRestoreBackupStopsTheRestoreAndBuildsNothing() async {
+        engine.listResult = .success([row])
+        snapshotWorks = false
+        let m = makeModel(mode: .existingLibrary)
+        await m.open()
+        await enrolWith(m)
+        await m.restoreSelected()
+        await m.confirmGoBack()
+        XCTAssertEqual(m.step, .failed(.snapshotFailed))
+        XCTAssertEqual(
+            LibraryRestoreCopy.snapshotFailed, "Couldn't back up this library first. Restore stopped. Your library is unchanged.")
+        XCTAssertEqual(engine.runs, 0)
+        XCTAssertFalse(events.contains("stage"))
+        // Try again asks again and backs up again.
+        snapshotWorks = true
+        await m.tryAgain()
+        XCTAssertEqual(m.step, .confirmGoBack)
+        await m.confirmGoBack()
+        XCTAssertEqual(m.step, .ready)
+    }
+
+    func testRestartIsOffWhileARecordingRunsAndSaysWhy() async {
+        canRestartNow = false
+        let m = makeModel(mode: .existingLibrary)
+        XCTAssertFalse(m.canRestart)
+        XCTAssertEqual(LibraryRestoreCopy.recordingBlocksRestart, "Finish the recording to restart.")
+        XCTAssertEqual(LibraryRestoreCopy.goBackReady, "Your earlier library is ready. Restart Whimbrel to switch back.")
+    }
+
+    func testANewComputerNeverAsksOrSavesAnything() async {
+        engine.listResult = .success([row])
+        let m = makeModel()
+        await enrolWith(m)
+        await m.restoreSelected()
+        XCTAssertEqual(m.step, .ready)
+        XCTAssertFalse(events.contains("snapshot"))
     }
 }
 

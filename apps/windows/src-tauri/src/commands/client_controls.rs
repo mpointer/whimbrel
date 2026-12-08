@@ -110,6 +110,10 @@ pub struct ClientDeleteSelection {
     /// The page's number for this delete, for `client_cancel_wait` (below 2^53). Absent: it cannot be cancelled.
     #[serde(default)]
     pub token: Option<u64>,
+    /// "Remove from backups too" was ticked and confirmed (backups phase 3, c7). Acted on only once the delete itself
+    /// went through, and only when hosted backups are on for this PC.
+    #[serde(default)]
+    pub remove_from_backups: bool,
 }
 
 /// A delete waiting for background work, by its token: Cancel sets `cancel`; once `started` it is too late.
@@ -185,6 +189,7 @@ pub async fn client_delete(state: State<'_, AppState>, selection: ClientDeleteSe
         },
         reviewed_linked: selection.reviewed_linked,
     };
+    let remove_from_backups = selection.remove_from_backups;
     let device = state.identity.as_ref().map(|i| i.device_id.clone());
     let key = group_key(&state)?;
     let token = selection.token.unwrap_or_else(|| NEXT_SHELL_TOKEN.fetch_add(1, Ordering::Relaxed));
@@ -208,7 +213,33 @@ pub async fn client_delete(state: State<'_, AppState>, selection: ClientDeleteSe
         cc::delete_with_pause(s, &held, device.as_deref(), key.as_ref(), pause)
     })
     .await?;
-    envelope(&r)
+    let mut value = envelope(&r)?;
+    // Only after the local delete went through (a partial one too: something was deleted), and never for a failed or
+    // cancelled one. The debt is written first and then asked about, so a lost connection never loses it.
+    if remove_from_backups && r.is_ok() {
+        let outcome = remove_from_backups_after_delete(&state).await;
+        if let Some(data) = value.get_mut("data").and_then(Value::as_object_mut) {
+            data.insert("backup_removal".into(), Value::String(outcome.into()));
+        }
+    }
+    Ok(value)
+}
+
+/// `"removed"` (the server did it and tonight's backup is starting), `"queued"` (it will be done when this PC can reach
+/// the server, or when the upload in progress ends) or `"none"` (hosted backups are not on, so there is nothing to do).
+async fn remove_from_backups_after_delete(state: &AppState) -> &'static str {
+    let Some(scheduler) = state.backups.clone() else { return "none" };
+    tokio::task::spawn_blocking(move || {
+        if !scheduler.owe_removal() {
+            "none"
+        } else if scheduler.remove_backups_now() {
+            "queued"
+        } else {
+            "removed"
+        }
+    })
+    .await
+    .unwrap_or("queued")
 }
 
 /// Cancels the delete with `token` while it waits for background work: nothing is deleted. `true` = cancelled;

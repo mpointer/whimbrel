@@ -355,6 +355,8 @@ final class ContentSyncCoordinator: ObservableObject {
         await syncState.renewIfDue()
         // A replaced loop wakes up here after its wait; the new loop owns the next round.
         guard !Task.isCancelled else { return .skipped }
+        // A restored library waits for "Keep this library": nothing is sent or pulled meanwhile.
+        guard !syncState.syncPausedForRestore else { return .skipped }
         guard case let .ready(tursoToken, tursoDatabaseUrl) = syncState.status else {
             return failRound(reason: "sync status is not ready", message: String(localized: "Not enrolled in sync yet."))
         }

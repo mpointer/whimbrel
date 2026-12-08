@@ -15,7 +15,30 @@ struct Marker {
     file_name: String,
 }
 
-fn sidecars(library: &Path) -> Vec<PathBuf> {
+/// Writes `bytes` to `path` so a crash leaves the old file or the new one, never half of one: a temporary
+/// file beside it, flushed to disk, renamed over, then the folder flushed.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)?;
+    sync_dir(path.parent());
+    Ok(())
+}
+
+/// Flushes a folder's entries to disk (best effort: a folder that cannot be opened is skipped).
+pub(crate) fn sync_dir(dir: Option<&Path>) {
+    if let Some(Ok(d)) = dir.map(std::fs::File::open) {
+        let _ = d.sync_all();
+    }
+}
+
+pub(crate) fn sidecars(library: &Path) -> Vec<PathBuf> {
     let mut v = vec![library.to_path_buf()];
     for s in ["-wal", "-shm"] {
         let mut p = library.as_os_str().to_owned();
@@ -29,11 +52,6 @@ fn sidecars(library: &Path) -> Vec<PathBuf> {
 /// The library must not be open. Returns the folder.
 pub fn set_aside(library: &Path, aside_root: &Path, now_unix_ms: i64) -> Result<PathBuf> {
     std::fs::create_dir_all(aside_root)?;
-    let name = library
-        .file_name()
-        .ok_or_else(|| BackupError::Invalid("library path".into()))?
-        .to_string_lossy()
-        .into_owned();
     let mut n = 0u32;
     let dir = loop {
         let d = aside_root.join(format!("{PREFIX}{now_unix_ms}-{n}"));
@@ -43,20 +61,39 @@ pub fn set_aside(library: &Path, aside_root: &Path, now_unix_ms: i64) -> Result<
             Err(e) => return Err(e.into()),
         }
     };
+    set_aside_into(library, &dir, now_unix_ms)?;
+    Ok(dir)
+}
+
+/// [`set_aside`] into a folder the caller named, safe to run again after a crash: a file already moved is
+/// skipped, and one that exists in both places is an error (nothing is ever overwritten). The marker is
+/// written last, and atomically, so a folder is listed only when every file has moved.
+pub fn set_aside_into(library: &Path, dir: &Path, now_unix_ms: i64) -> Result<()> {
+    let name = library
+        .file_name()
+        .ok_or_else(|| BackupError::Invalid("library path".into()))?
+        .to_string_lossy()
+        .into_owned();
+    std::fs::create_dir_all(dir)?;
     for f in sidecars(library) {
-        if f.exists() {
-            std::fs::rename(&f, dir.join(f.file_name().expect("has a name")))?;
+        if !f.exists() {
+            continue;
         }
+        let dest = dir.join(f.file_name().expect("has a name"));
+        if dest.exists() {
+            return Err(BackupError::Invalid("the folder already holds that file".into()));
+        }
+        std::fs::rename(&f, &dest)?;
     }
-    std::fs::write(
-        dir.join(MARKER),
-        serde_json::to_vec(&Marker {
+    sync_dir(library.parent());
+    write_atomic(
+        &dir.join(MARKER),
+        &serde_json::to_vec(&Marker {
             set_aside_at_unix_ms: now_unix_ms,
             file_name: name,
         })
         .expect("marker"),
-    )?;
-    Ok(dir)
+    )
 }
 
 fn marker(dir: &Path) -> Option<Marker> {
@@ -90,15 +127,12 @@ pub fn purge_expired(aside_root: &Path, now_unix_ms: i64) -> Result<Vec<PathBuf>
     Ok(gone)
 }
 
-/// "Go back to what I had": moves a set-aside library back to `library`, which must not exist.
+/// "Go back to what I had": moves a set-aside library back to `library`. Nothing is overwritten: a file that
+/// is in the folder and already at the destination is an error. It is safe to run again after a crash: files
+/// already moved are skipped, and the folder goes only when it holds none.
 pub fn put_back(aside_dir: &Path, library: &Path) -> Result<()> {
     let m =
         marker(aside_dir).ok_or_else(|| BackupError::Invalid("not a set-aside library".into()))?;
-    if sidecars(library).iter().any(|p| p.exists()) {
-        return Err(BackupError::Invalid(
-            "a library already exists there".into(),
-        ));
-    }
     let name = library
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -108,12 +142,20 @@ pub fn put_back(aside_dir: &Path, library: &Path) -> Result<()> {
             "this is another library's file".into(),
         ));
     }
-    for f in sidecars(library) {
-        let src = aside_dir.join(f.file_name().expect("has a name"));
-        if src.exists() {
-            std::fs::rename(&src, &f)?;
-        }
+    let pending: Vec<(PathBuf, PathBuf)> = sidecars(library)
+        .into_iter()
+        .map(|f| (aside_dir.join(f.file_name().expect("has a name")), f))
+        .filter(|(src, _)| src.exists())
+        .collect();
+    if pending.iter().any(|(_, dest)| dest.exists()) {
+        return Err(BackupError::Invalid(
+            "a library already exists there".into(),
+        ));
     }
+    for (src, dest) in pending {
+        std::fs::rename(&src, &dest)?;
+    }
+    sync_dir(library.parent());
     let _ = std::fs::remove_dir_all(aside_dir);
     Ok(())
 }

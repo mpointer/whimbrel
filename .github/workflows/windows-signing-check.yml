@@ -1,0 +1,58 @@
+# Rehearses Windows code signing without building or publishing anything (docs/windows-signing.md).
+# Run it from main after the Azure setup and the repository variables are in place, and before turning
+# WINDOWS_SIGNING on: it proves the OIDC sign-in, the role, the dlib, signtool and .NET on the runner by
+# signing a copy of a Windows program and checking the signature. It runs no project build code.
+name: windows-signing-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign-one-file:
+    if: github.repository == 'mpointer/kestrel'
+    runs-on: [self-hosted, Windows, X64, kestrel-windows]
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apps/windows/scripts
+      - name: Signing tools and settings
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: ./apps/windows/scripts/setup-signing.ps1
+      - name: Sign a test file and check it
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'whimbrel-signing-check.exe'
+          # A copy of signtool itself: it carries its own (embedded) signature, which signing replaces. A
+          # System32 program won't do: Windows recognises those from its own catalogs, so the check would
+          # read Microsoft's signature instead of ours.
+          Copy-Item $env:WIN_SIGN_SIGNTOOL $file -Force
+          ./apps/windows/scripts/sign-file.ps1 -Path $file
+          $sig = Get-AuthenticodeSignature -LiteralPath $file
+          Write-Host "status: $($sig.Status)"
+          Write-Host "signer: $($sig.SignerCertificate.Subject)"
+          Write-Host "timestamp: $($sig.TimeStamperCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "the test file isn't validly signed: $($sig.StatusMessage)" }
+          if ($sig.SignerCertificate.Subject -match 'O=Microsoft Corporation') { throw "the test file still shows Microsoft's signature, not ours" }
+          if (-not $sig.TimeStamperCertificate) { throw "the test file has no timestamp" }
+          "Signed by $($sig.SignerCertificate.Subject)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - name: Remove the test file and the token
+        if: always()
+        run: |
+          Remove-Item -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'whimbrel-signing-check.exe')
+          Remove-Item -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'azure-federated-token')

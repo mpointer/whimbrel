@@ -115,6 +115,11 @@ fn restore_clears_audio_paths_and_resets_the_embedding_cursor() {
         )
         .unwrap();
     assert_eq!(cursor, "items:0");
+    let owed: i64 = rusqlite::Connection::open(&dest)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM kv_meta WHERE key = 'topic_vec_rebuild_after' AND value = '0'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(owed, 1, "a restore owes the topic vectors");
     let s = memory::Store::open(&dest, &lib.models()).unwrap();
     let (done, total) = s.embedding_rebuild_progress().unwrap();
     assert_eq!(done, 0);

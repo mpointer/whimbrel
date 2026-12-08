@@ -184,6 +184,12 @@ final class SyncState: ObservableObject {
         get { defaults.bool(forKey: Self.recoveryRestoreHoldKey) }
         set { defaults.set(newValue, forKey: Self.recoveryRestoreHoldKey) }
     }
+    /// True while a restored library on a computer that had one waits for the person's choice (backups task c4): the
+    /// sync rounds do not run, and the library's edits stay here and go up after "Keep this library". The answer is the
+    /// restore marker in the data folder, so a crash can never leave a restored library syncing by mistake. The app
+    /// sets the reader at start; nothing is paused when there is none.
+    var restorePause: () -> Bool = { false }
+    var syncPausedForRestore: Bool { restorePause() }
     /// Whether the waiting poll is running (for tests).
     var isWaitingPollRunning: Bool { waitingPollTask != nil }
 
@@ -507,6 +513,46 @@ final class SyncState: ObservableObject {
         recoveryRestoreHold = false
         guard let key = (try? loadExistingDevicePublicKey()) ?? nil else { return }
         try? await handle(result: .approved(tursoToken: enrollment.tursoToken, tursoDatabaseUrl: enrollment.tursoDatabaseUrl, wrappedGroupKey: nil), devicePublicKeyBase64: key)
+    }
+
+    // MARK: - A restore over a library this computer already has (backups c4, spec 9.3)
+
+    /// The restored library gets a new device identity: a new keypair, enrolled with the recovery key (which signs out
+    /// every earlier device, this computer's old identity included). The old secret goes to a separate Keychain slot
+    /// first, and is never overwritten while it is the only copy. Call just before the enrolment is sent.
+    func rotateDeviceIdentityForRestore() throws {
+        if let current = try keys.loadDeviceSecretKey(), try keys.loadPreviousDeviceSecretKey() == nil {
+            try keys.savePreviousDeviceSecretKey(current)
+        }
+        guard let generated = CoreMemoryStore.generateSyncDeviceKeypair() else { throw SyncStateError.cryptoFailed }
+        try keys.saveDeviceSecretKey(generated.secretKeyBase64)
+    }
+
+    /// The enrolment certainly did not go through: the old identity is this computer's identity again.
+    func rollbackDeviceIdentityForRestore() throws {
+        guard let previous = try keys.loadPreviousDeviceSecretKey() else { return }
+        try keys.saveDeviceSecretKey(previous)
+        try keys.deletePreviousDeviceSecretKey()
+    }
+
+    /// The device id (public key) this computer had before a restore over its library, while its secret is still kept.
+    func previousDeviceIdentityPublicKey() -> String? {
+        guard let secret = (try? keys.loadPreviousDeviceSecretKey()) ?? nil else { return nil }
+        return CoreMemoryStore.syncDevicePublicKey(secretKeyBase64: secret)
+    }
+
+    /// The 30 days are over, or the restored library was kept: the old secret is no longer needed.
+    func forgetPreviousDeviceIdentity() {
+        try? keys.deletePreviousDeviceSecretKey()
+    }
+
+    /// The restored library is now the open one (the next launch after "Restart now"): sync starts as for any signed-in
+    /// computer. The first round sends the old computer's unpushed rows from this library before it pushes anything of
+    /// its own (sync-engine `restore_flush`, which runs first in every round and stops the round if it fails).
+    func releaseRecoveryHoldAfterSwap() async {
+        guard recoveryRestoreHold else { return }
+        recoveryRestoreHold = false
+        await silentResumeIfPossible()
     }
 
     /// The Devices panel's "Approve" action: wraps this device's group
@@ -1345,6 +1391,16 @@ protocol SyncKeyStore {
     func loadGroupKey() throws -> String?
     func saveGroupKey(_ base64: String) throws
     func deleteGroupKey() throws
+    /// The identity this computer had before a restore over its library (backups c4). Stores that do not keep one say so.
+    func loadPreviousDeviceSecretKey() throws -> String?
+    func savePreviousDeviceSecretKey(_ base64: String) throws
+    func deletePreviousDeviceSecretKey() throws
+}
+
+extension SyncKeyStore {
+    func loadPreviousDeviceSecretKey() throws -> String? { nil }
+    func savePreviousDeviceSecretKey(_ base64: String) throws { throw SyncStateError.cryptoFailed }
+    func deletePreviousDeviceSecretKey() throws {}
 }
 
 struct SyncKeychainStore: SyncKeyStore {
@@ -1353,6 +1409,9 @@ struct SyncKeychainStore: SyncKeyStore {
     func loadGroupKey() throws -> String? { try SyncKeychain.loadGroupKey() }
     func saveGroupKey(_ base64: String) throws { try SyncKeychain.saveGroupKey(base64) }
     func deleteGroupKey() throws { try SyncKeychain.deleteGroupKey() }
+    func loadPreviousDeviceSecretKey() throws -> String? { try SyncKeychain.loadPreviousDeviceSecretKey() }
+    func savePreviousDeviceSecretKey(_ base64: String) throws { try SyncKeychain.savePreviousDeviceSecretKey(base64) }
+    func deletePreviousDeviceSecretKey() throws { try SyncKeychain.deletePreviousDeviceSecretKey() }
 }
 
 enum SyncStateError: Error {

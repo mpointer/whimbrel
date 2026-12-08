@@ -2218,11 +2218,11 @@ impl Store {
     /// Turns deferred embedding for synced items on or off (see `defer_embedding`); returns
     /// what it was, so a caller can put it back. Ending a deferral revives the reindex sweep
     /// job, which may have finished before these items arrived and would otherwise wait for
-    /// the next calendar or email write, or a restart.
+    /// the next email write, calendar change or restart.
     pub fn set_defer_embedding(&self, on: bool) -> bool {
         let was = self.defer_embedding.replace(on);
         if was && !on {
-            // Best effort: on failure the next calendar or email write, or a restart, revives it.
+            // Best effort: on failure the next email write, calendar change or restart revives it.
             let _ = Self::ensure_reindex_sweep_job_seeded(&self.conn);
         }
         was
@@ -4238,7 +4238,7 @@ impl Store {
             // the capture's `items` row: `title` is the window title, `body_text` the text. A capture
             // held only in `capture_item` (the quarantined ones) has no `items` row and is not sent.
             "SELECT local_seq, ts_unix_ms, COALESCE(app_bundle_id, ''), COALESCE(title, ''), url, body_text, COALESCE(hash, 0), source \
-             FROM items WHERE kind = 'capture' AND device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2",
+             FROM items WHERE kind = 'capture' AND device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2",
         )?;
         let capture_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::CaptureItem {
@@ -4262,7 +4262,7 @@ impl Store {
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
              summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
-             FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled')",
+             FROM meeting WHERE device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled')",
             crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL
         ))?;
         // As the push paths: an unreadable epoch never fails a round, the row just goes without it.
@@ -4315,7 +4315,7 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT t.local_seq, m.local_seq, m.id, t.start_cs, t.speaker_label, t.text \
              FROM transcript_segment t JOIN meeting m ON m.id = t.meeting_id \
-             WHERE m.device_id = ?1 AND t.local_seq IS NOT NULL AND t.local_seq > ?2 AND m.local_seq IS NOT NULL AND m.status IN ('completed', 'cancelled')",
+             WHERE m.device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND t.local_seq IS NOT NULL AND t.local_seq > ?2 AND m.local_seq IS NOT NULL AND m.status IN ('completed', 'cancelled')",
         )?;
         let segment_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::TranscriptSegment {
@@ -4375,7 +4375,7 @@ impl Store {
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
              summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
-             FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled'){}{}",
+             FROM meeting WHERE device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled'){}{}",
             crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL,
             owned,
             if skip_outbox_owned { "" } else { " AND ?3 = ?3" }
@@ -4464,7 +4464,7 @@ impl Store {
 
         let mut stmt = self.conn.prepare(
             "SELECT local_seq, kind, source, ts_unix_ms, actors, title, body_text, refs, flags, hash, external_id, app_bundle_id, url \
-             FROM items WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND kind IN ('capture', 'calendar_event')",
+             FROM items WHERE device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2 AND kind IN ('capture', 'calendar_event')",
         )?;
         let non_thread_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::Item {
@@ -4500,7 +4500,7 @@ impl Store {
             "SELECT items.local_seq, items.thread_id, items.source, items.ts_unix_ms, items.actors, items.title, items.body_text, \
              items.refs, items.flags, items.hash, items.external_id, items.app_bundle_id, items.url, meeting.local_seq \
              FROM items JOIN meeting ON meeting.id = items.thread_id \
-             WHERE items.device_id = ?1 AND items.local_seq IS NOT NULL AND items.local_seq > ?2 \
+             WHERE items.device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND items.local_seq IS NOT NULL AND items.local_seq > ?2 \
              AND items.kind = 'transcript' AND meeting.status IN ('completed', 'cancelled'){owned}"
         ))?;
         let thread_rows = stmt.query_map(params![device_id, since_local_seq, floor], |row| {
@@ -5157,26 +5157,31 @@ impl Store {
         items: &[NewCalendarEventItem],
         now_ms: i64,
     ) -> rusqlite::Result<()> {
-        let mut seen = std::collections::HashSet::new();
-        for it in items {
-            if !seen.insert((it.source.as_str(), it.external_id.as_str())) {
-                continue;
-            }
-            // A client delete forgot this event: a poll must not bring it back.
-            if self.is_forgotten_calendar_event(&it.source, &it.external_id)? {
-                continue;
-            }
-            let actors_json =
-                serde_json::to_string(&it.actors).unwrap_or_else(|_| "[]".to_string());
-            // Stamped only when the change test below passes; this clears `removed`.
-            let flags_json = calendar_flags::CalendarFlags {
-                removed: false,
-                changed_at: now_ms,
-            }
-            .to_json();
-            self.with_write_tx(|| {
+        // One transaction for the whole batch: a poll re-sends every event in the sync window, and
+        // one commit per event made an unchanged poll of a large calendar cost a disk
+        // sync per event. A failure rolls the batch back; the next poll sends it again.
+        let changed = self.with_write_tx(|| {
+            let mut changed = 0;
+            let mut seen = std::collections::HashSet::new();
+            for it in items {
+                if !seen.insert((it.source.as_str(), it.external_id.as_str())) {
+                    continue;
+                }
+                // A client delete forgot this event: a poll must not bring it back.
+                if self.is_forgotten_calendar_event(&it.source, &it.external_id)? {
+                    continue;
+                }
+                let actors_json =
+                    serde_json::to_string(&it.actors).unwrap_or_else(|_| "[]".to_string());
+                // Stamped only when the change test below passes; this clears `removed`.
+                let flags_json = calendar_flags::CalendarFlags {
+                    removed: false,
+                    changed_at: now_ms,
+                }
+                .to_json();
                 let local_seq = self.next_local_seq()?;
-                self.conn.execute(
+                // 0 when the `DO UPDATE ... WHERE` found nothing changed.
+                changed += self.conn.execute(
                     "INSERT INTO items (device_id, kind, source, ts_unix_ms, actors, title, body_text, external_id, local_seq, flags) \
                      VALUES (?1, 'calendar_event', ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8) \
                      ON CONFLICT(kind, source, external_id) WHERE external_id IS NOT NULL DO UPDATE SET \
@@ -5189,14 +5194,17 @@ impl Store {
                         OR items.title IS NOT excluded.title \
                         OR items.body_text IS NOT excluded.body_text",
                     params![it.device_id, it.source, it.ts_unix_ms, actors_json, it.title, it.external_id, local_seq, flags_json],
-                )
-            })?;
-        }
-        if !items.is_empty() {
+                )?;
+            }
+            Ok(changed)
+        })?;
+        if changed > 0 {
             // Guarantees the backlog sweep notices this write promptly instead of
             // waiting for the next app launch -- see
             // ensure_reindex_cursor_not_stuck_at_items_done's doc comment for the
-            // bug this closes. Reuses ensure_reindex_sweep_job_seeded directly: it's
+            // bug this closes. Only when a row was inserted or changed: an unchanged
+            // poll has nothing to index, and reviving the job every poll woke the
+            // sweep for nothing. Reuses ensure_reindex_sweep_job_seeded directly: it's
             // already a no-op when the job is already 'pending' (its own
             // `WHERE jobs.status != 'pending'` guard), so this never disturbs an
             // in-progress backoff retry.
@@ -5856,7 +5864,7 @@ impl Store {
     /// model (an ambient batch, which releases it afterwards).
     ///
     /// The model is checked, and so loaded, only once there is a row to embed: a caught-up sweep
-    /// (woken by every calendar or email write) must not load 740 MB to find nothing to do.
+    /// (woken by email writes and by calendar writes that change something) must not load 740 MB to find nothing to do.
     fn reindex_rows(&self, max_rows: usize, background: bool) -> Result<usize, EmbeddingError> {
         if max_rows == 0 {
             return Ok(0);
@@ -5915,7 +5923,8 @@ impl Store {
                 // cursor is still reached: the items_vec_au trigger rewinds the cursor to just
                 // before it.
                 persist(current_after)?;
-                return Ok(processed);
+                // Items first: most topic vectors are copied from theirs.
+                return Ok(processed + self.rebuild_topic_vectors(remaining, background)?);
             }
 
             if !checked_model {
@@ -5944,6 +5953,62 @@ impl Store {
                 processed += 1;
             }
             persist(current_after)?;
+        }
+        Ok(processed)
+    }
+
+    /// After a restore only (`topic_vec_rebuild_after` is set): gives up to `max_rows` topic sources their vector
+    /// back, since a backup carries none. An email, calendar event or snapshot copies its item's vector; a meeting,
+    /// an episode or a source with no item embeds its stored text. Returns how many it processed; the key is removed
+    /// when none are left. A row that cannot be embedded is passed over, as in the items sweep.
+    fn rebuild_topic_vectors(&self, max_rows: usize, background: bool) -> Result<usize, EmbeddingError> {
+        let to_err = |e: rusqlite::Error| EmbeddingError::InferenceFailed(e.to_string());
+        let after: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM kv_meta WHERE key = 'topic_vec_rebuild_after'", [], |r| r.get(0))
+            .optional()
+            .map_err(to_err)?;
+        let Some(after) = after.map(|a| a.parse::<i64>().unwrap_or(0)) else { return Ok(0) };
+        let rows: Vec<(i64, Option<Vec<u8>>, String)> = self
+            .conn
+            .prepare(
+                "SELECT s.id,                    (SELECT v.embedding FROM items_vec v WHERE v.rowid = s.ref_id                       AND s.kind IN ('email', 'calendar_event', 'snapshot')),                    t.text                  FROM topic_source s JOIN topic_source_text t ON t.source_id = s.id                  WHERE s.id > ?1 AND NOT EXISTS (SELECT 1 FROM topic_source_vec v WHERE v.rowid = s.id)                  ORDER BY s.id LIMIT ?2",
+            )
+            .and_then(|mut st| {
+                st.query_map(params![after, max_rows as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+            })
+            .map_err(to_err)?;
+        if rows.is_empty() {
+            self.conn.execute("DELETE FROM kv_meta WHERE key = 'topic_vec_rebuild_after'", []).map_err(to_err)?;
+            return Ok(0);
+        }
+        if rows.iter().any(|(_, copied, _)| copied.is_none()) {
+            // No model: leave the position alone and try again later.
+            if background { self.embedder.embed_passage_background("")? } else { self.embedder.embed("")? };
+        }
+        let processed = rows.len();
+        for (id, copied, text) in rows {
+            let blob = copied.or_else(|| {
+                let vector = if background { self.embedder.embed_passage_background(&text) } else { self.embed_passage(&text) };
+                vector.ok().map(|v| embedding_to_blob(&v))
+            });
+            if let Some(blob) = blob {
+                self.conn.execute("DELETE FROM topic_source_vec WHERE rowid = ?1", [id]).map_err(to_err)?;
+                self.conn
+                    .execute("INSERT INTO topic_source_vec (rowid, embedding) VALUES (?1, ?2)", params![id, blob])
+                    .map_err(to_err)?;
+                let topics: Vec<i64> = self
+                    .conn
+                    .prepare_cached("SELECT topic_id FROM topic_member WHERE source_id = ?1 AND origin != 'removed'")
+                    .and_then(|mut st| st.query_map([id], |r| r.get(0))?.collect())
+                    .map_err(to_err)?;
+                for topic in topics {
+                    topics::cluster::refresh_topic_stats(&self.conn, topic).map_err(to_err)?;
+                }
+            }
+            self.conn
+                .execute("UPDATE kv_meta SET value = ?1 WHERE key = 'topic_vec_rebuild_after'", [id.to_string()])
+                .map_err(to_err)?;
         }
         Ok(processed)
     }
@@ -17720,6 +17785,40 @@ mod tests {
             status, "done",
             "an empty batch must never revive the sweep job"
         );
+    }
+
+    #[test]
+    fn only_a_calendar_poll_that_changes_something_revives_the_reindex_sweep_job() {
+        let store = Store::open_in_memory().unwrap();
+        let sweep = |store: &Store| -> String {
+            store
+                .conn
+                .query_row("SELECT status FROM jobs WHERE job_type = 'reindex_sweep'", [], |r| r.get(0))
+                .unwrap()
+        };
+        let set_done = |store: &Store| {
+            store
+                .conn
+                .execute("UPDATE jobs SET status = 'done' WHERE job_type = 'reindex_sweep'", [])
+                .unwrap();
+        };
+        let batch = [calendar_item("a", 1000, "A", &[]), calendar_item("b", 2000, "B", &[])];
+        store.upsert_calendar_event_items(&batch).unwrap();
+
+        set_done(&store);
+        store.upsert_calendar_event_items(&batch).unwrap();
+        assert_eq!(sweep(&store), "done", "an unchanged re-poll has nothing to index");
+
+        store
+            .upsert_calendar_event_items(&[batch[0].clone(), calendar_item("b", 2000, "B moved", &[])])
+            .unwrap();
+        assert_eq!(sweep(&store), "pending", "a changed event must be reindexed");
+
+        set_done(&store);
+        store
+            .upsert_calendar_event_items(&[batch[0].clone(), calendar_item("c", 3000, "C", &[])])
+            .unwrap();
+        assert_eq!(sweep(&store), "pending", "a new event must be indexed");
     }
 
     #[test]

@@ -18,6 +18,13 @@ struct LaunchEnvironment {
     static func dbPath(in dataRoot: URL) -> URL { dataRoot.appendingPathComponent("core-memory.sqlite") }
 }
 
+/// What the launch needs to finish a restore switch (backups task c4): core's swap, and the Keychain store that holds the
+/// restore key. Tests pass a fake engine and a throwaway Keychain service.
+struct RestoreSwapHooks {
+    var engine: RestoreSwapEngine
+    var keys: DbKeyStore
+}
+
 /// The main store a launch opened, as `AppState` takes it.
 struct LaunchedStore {
     let store: CoreMemoryStore?
@@ -63,6 +70,10 @@ final class AppLaunch: ObservableObject {
     var recording: () -> Bool = { false }
     private var mcpAllowed = false
     private var started = false
+    /// Set by the app before `start()`. The launch finishes a restore switch before it opens anything.
+    var restoreSwap: RestoreSwapHooks?
+    /// What the restore marker said after the switch step (nil when no restore is on record).
+    private(set) var restoreState: RestoreSwapState?
 
     /// `startMcp`: the key the main store opened with (nil for plain), when the plan reaches
     /// `StartMcpServer`. `physicalMemory`: overridable for tests.
@@ -93,11 +104,22 @@ final class AppLaunch: ObservableObject {
         guard !started else { return }
         started = true
         Task { @MainActor in
+            // A restore that finished building is switched to here, before anything opens the library. The integrity
+            // check can take minutes on a big library, so it runs off the main thread.
+            if let hooks = restoreSwap {
+                let root = environment.dataRoot
+                restoreState = await Task.detached { RestoreSwapLaunch.resume(root: root, engine: hooks.engine, keys: hooks.keys) }.value
+            }
             let outcome = await coordinator.run()
             switch outcome {
             case let .opened(o):
                 presenter.launchFinished(opened: true)
                 result = .opened(o, mcpAllowed: mcpAllowed)
+                // A kept restore's key becomes `db-key` now that the library has opened with it.
+                if let hooks = restoreSwap {
+                    let root = environment.dataRoot
+                    Task.detached { RestoreSwapLaunch.promoteIfKept(root: root, engine: hooks.engine, keys: hooks.keys) }
+                }
             case .openedWithoutStore:
                 presenter.launchFinished(opened: false)
                 result = .openedWithoutStore

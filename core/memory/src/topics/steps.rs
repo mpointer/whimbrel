@@ -1283,7 +1283,24 @@ fn step_filter(include_google: bool) -> &'static str {
 mod tests {
     use super::*;
 
-    const FRI_NOV_6_NOON_UTC: i64 = 1_793_966_400_000; // 2026-11-06 12:00 UTC
+    /// A recent Friday, noon UTC: the mail these tests read is newer than the 30-day floor whatever day they run, and
+    /// "Friday" in its text resolves to the Friday a week later. (A fixed date stops passing 30 days after it.)
+    fn fri_noon_utc() -> i64 {
+        use chrono::{Datelike, TimeZone, Utc};
+        let today = Utc.timestamp_millis_opt(crate::now_unix_ms()).unwrap().date_naive();
+        // The latest Friday at least 4 days back, so the Monday after it is not in the future either.
+        let mut d = today - chrono::Duration::days(4);
+        while d.weekday() != chrono::Weekday::Fri {
+            d -= chrono::Duration::days(1);
+        }
+        Utc.from_utc_datetime(&d.and_hms_opt(12, 0, 0).unwrap()).timestamp_millis()
+    }
+
+    /// The calendar day, `YYYY-MM-DD`, `days` after the Friday above.
+    fn day_after_fri(days: i64) -> String {
+        use chrono::{TimeZone, Utc};
+        Utc.timestamp_millis_opt(fri_noon_utc() + days * DAY_MS).unwrap().format("%Y-%m-%d").to_string()
+    }
 
     fn now() -> i64 {
         crate::now_unix_ms()
@@ -1484,7 +1501,7 @@ mod tests {
     fn mine_and_owed_lines_become_steps_with_due_dates() {
         let s = Store::open_in_memory().unwrap();
         let (t, _) = seed(&s);
-        mail(&s, "x", FRI_NOV_6_NOON_UTC, "Please send the SOW Friday.\nPriya will confirm the budget soon.\nHow was the trip last week?", Some((t, "seed")));
+        mail(&s, "x", fri_noon_utc(), "Please send the SOW Friday.\nPriya will confirm the budget soon.\nHow was the trip last week?", Some((t, "seed")));
         let src = s.next_step_sources(10).unwrap().remove(0);
         assert_eq!(src.candidates.len(), 3, "{:?}", src.candidates);
         let owed = LineLabel {
@@ -1508,7 +1525,7 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(
             rows[0],
-            ("email:x#0".into(), "mine".into(), Some("2026-11-13".into()))
+            ("email:x#0".into(), "mine".into(), Some(day_after_fri(7)))
         );
         assert_eq!(rows[1].0, "email:x#1");
         assert_eq!(rows[1].1, "owed");
@@ -1521,7 +1538,7 @@ mod tests {
         mail(
             &s,
             "a",
-            FRI_NOV_6_NOON_UTC,
+            fri_noon_utc(),
             "Please send the SOW Friday.",
             Some((t, "seed")),
         );
@@ -1531,7 +1548,7 @@ mod tests {
         mail(
             &s,
             "b",
-            FRI_NOV_6_NOON_UTC + 3 * DAY_MS,
+            fri_noon_utc() + 3 * DAY_MS,
             "Sent the SOW over, can you confirm?",
             Some((t, "seed")),
         );
@@ -1557,7 +1574,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(status, "done");
-        assert_eq!(by, "email 2026-11-09: SOW");
+        assert_eq!(by, format!("email {}: SOW", day_after_fri(3)));
     }
 
     #[test]

@@ -35,7 +35,7 @@ enum BackupCardButton: String, CaseIterable {
 
     /// What this build can do. A button outside this set is left off the card until the screen behind it exists.
     static let implemented: Set<BackupCardButton> = [
-        .backUpNow, .pause, .resume, .tryAgain, .copyDetails, .signIn, .freeUpSpace, .updateWhimbrel, .seePlus,
+        .backUpNow, .pause, .resume, .tryAgain, .copyDetails, .signIn, .freeUpSpace, .updateWhimbrel, .seePlus, .restore,
     ]
 }
 

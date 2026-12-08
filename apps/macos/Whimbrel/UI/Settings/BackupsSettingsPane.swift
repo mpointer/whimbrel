@@ -13,6 +13,8 @@ struct BackupsCardActions {
     var appVersion: String
     /// Opens the Recovery screen (task c2).
     var saveRecoveryKey: () -> Void = {}
+    /// Opens "Restore from a backup" on a computer that has a library (task c4). The card does not offer the button yet.
+    var restore: () -> Void = {}
 
     static let plusURL = URL(string: "https://whimbrelapp.com/pricing")!
 
@@ -44,7 +46,9 @@ struct BackupsCardActions {
         case .saveRecoveryKey:
             saveRecoveryKey()
         // The screens behind these arrive in the next pull requests; the card does not offer them yet.
-        case .backUpToFile, .confirmKey, .restore, .testRestore, .download:
+        case .restore:
+            restore()
+        case .backUpToFile, .confirmKey, .testRestore, .download:
             break
         }
     }
