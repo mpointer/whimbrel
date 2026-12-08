@@ -975,8 +975,8 @@ public enum WHomeGallery {
                 footer: { Text("This Mac").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10) },
                 banner: { EmptyView() },
                 content: { WIntegrationsView(model: integrationsModel, actions: WIntegrationsActions()) },
-                // As in the app: every section but Today has the Ask button beside the field.
-                onAsk: { _, _ in }, showsAskButton: true
+                // As in the app: the one Ask bar is pinned at the foot of every main screen.
+                pinnedAsk: .available(placeholder: "Ask anything about your meetings")
             )
             .frame(height: height)
         )
@@ -1009,7 +1009,6 @@ public enum WHomeGallery {
         m.timeline = stops(paused: paused).filter { if case .history = $0 { return false } else { return true } }
         m.sections = withSections ? sections() : []
         m.elements = elements
-        m.pinnedAsk = .available(placeholder: "Ask anything about your meetings")
         return m
     }
 
@@ -1047,8 +1046,8 @@ public enum WHomeGallery {
                 },
                 banner: { EmptyView() },
                 content: { WHomeView(model: model, actions: WHomeActions()) { live }.environment(\.wScrollsContent, true) },
-                // As the app does on Today: Command K goes to the pinned Ask bar, so the header field has no keycap.
-                onCommandK: model.pinnedAsk == nil ? nil : {}
+                // As the app does on every main screen: the one Ask bar is pinned at the foot, and Command K goes to it.
+                pinnedAsk: .available(placeholder: "Ask anything about your meetings")
             )
             .frame(height: height)
         )
@@ -1062,7 +1061,8 @@ public enum WHomeGallery {
                 onSubmit: { _, _ in }, memory: .on, onWhatIsCaptured: {}, recording: WShellRecording(state: .recording, elapsedSeconds: 848), onStop: {},
                 pauseChoices: { WPauseChoices(isPaused: false, onPause: { _ in }, onResume: {}) },
                 footer: { Text("This Mac").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10) }, banner: { EmptyView() },
-                content: { WEmptyState(glyph: "video", title: "Meetings", help: "A section other than Today keeps its own screen.").frame(maxHeight: .infinity) }
+                content: { WEmptyState(glyph: "video", title: "Meetings", help: "A section other than Today keeps its own screen.").frame(maxHeight: .infinity) },
+                pinnedAsk: .available(placeholder: "Ask anything about your meetings")
             )
             .frame(height: 560)
         )
@@ -1095,21 +1095,21 @@ public enum WHomeGallery {
         for look in WCrowdSample.looks.prefix(2) {
             add("home-crowd-card-expanded-\(look.suffix)", AnyView(shell(model(crowd: 80), height: 1400).environment(\.wAttendeesStartExpanded, true)), mode: look.mode, height: 1400)
         }
+        // The line shows the newest two past stops; Show earlier opens the rest in place.
+        add("home-show-earlier-open", AnyView(shell(base, height: 1500).environment(\.wHomeEarlierStartsOpen, true)), height: 1500)
         add("home-ruled", shell(model(WHomeElements(timeline: .ruled)), height: 1300), height: 1300)
         add("home-ask-prompt", shell(model(WHomeElements(ask: .prompt)), height: 700), height: 700)
         add("home-actions-links", shell(model(WHomeElements(actions: .links)), height: 1100), height: 1100)
 
         var empty = WHomeModel()
-        empty.hero = .noCalendar(title: "Nothing on today yet.", help: "Connect a calendar to see upcoming meetings here.", actionTitle: "Connect Calendar")
+        empty.hero = .noCalendar(title: "Nothing on today yet.", help: "Connect a calendar to see upcoming meetings here.", actionTitle: "Connect a calendar")
         empty.timeline = [.now(time: "9:52 AM", label: "Memory on")]
-        empty.pinnedAsk = .available(placeholder: "Ask anything about your meetings")
         add("home-empty", shell(empty, height: 700), height: 700)
         // Nothing on today, with meetings coming up and recent ones: the one-line state, then Coming up and Recent, never a blank card.
         var quietDay = WHomeModel()
-        quietDay.hero = .noMeetings(title: "Nothing on today yet.", help: "Start a manual note to begin.", actionTitle: "Start note")
+        quietDay.hero = .noMeetings(title: "No meetings today.", help: "Your next meetings are under Coming up.", actionTitle: "Start recording")
         quietDay.timeline = [.now(time: "9:52 AM", label: "Memory on")]
         quietDay.sections = sections().filter { $0.kind == .week || $0.kind == .recent }
-        quietDay.pinnedAsk = .available(placeholder: "Ask anything about your meetings")
         add("home-quiet-day", shell(quietDay, height: 900), height: 900)
         // The window size of the comparison screenshots.
         add("home-900x652", shell(base, height: 652), width: 900, height: 652)
@@ -1809,7 +1809,7 @@ public enum WConversationGallery {
     }
 
     static let chatStartModel = WChatStartModel(
-        greeting: "Good morning", ask: .available(placeholder: "Ask anything about your meetings"), askTitle: "Ask",
+        greeting: "Good morning", ask: .available(placeholder: "Ask anything about your meetings"),
         presetsTitle: "Try asking",
         presets: [
             WChatPreset(id: "quietly-slipping", title: "What's quietly slipping?", question: "What's quietly slipping?"),
@@ -1844,7 +1844,9 @@ public enum WConversationGallery {
                             .padding(.horizontal, 28).padding(.vertical, 16)
                             .frame(maxWidth: .infinity)
                     }
-                }
+                },
+                // The Conversations tab has no field of its own: the shell's one Ask bar is pinned at its foot.
+                pinnedAsk: .available(placeholder: "Ask anything about your meetings")
             )
             .frame(height: height)
         )

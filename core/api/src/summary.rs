@@ -813,6 +813,8 @@ fn summarize_over_chain(
         provider.as_str(),
         &model,
     );
+    // Device-local, like the sources below: which prompt wording wrote this summary (the thumbs row reads it).
+    let _ = store.set_meeting_summary_prompt_version(meeting_id, Some(llm::SUMMARY_PROMPT_VERSION));
     // Device-local, so it never touches the summary row above or what sync carries. Replaced as a
     // set only when sources were asked for; a summary stored without them leaves the old rows to
     // stop matching on their own.

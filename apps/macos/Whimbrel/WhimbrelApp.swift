@@ -44,9 +44,12 @@ final class AppHost: ObservableObject {
     private var pendingURLs: [URL] = []
     private var cancellable: AnyCancellable?
     private var mainWindowShown = false
+    /// After a crash: the offer to email a redacted report. Nothing is sent without the person.
+    let crashReportOffer: CrashReportOffer
 
     init(launch: AppLaunch) {
         self.launch = launch
+        self.crashReportOffer = CrashReportOffer(finder: .live(defaults: launch.environment.defaults))
         launch.start()
         // The publisher gives the current value at once: an open that finished before the scenes
         // existed builds AppState here, exactly when `@StateObject` built it before X4. A later
@@ -117,6 +120,7 @@ final class AppHost: ObservableObject {
     func mainWindowAppeared() {
         guard !mainWindowShown else { return }
         mainWindowShown = true
+        crashReportOffer.check()
         let launch = launch
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
@@ -139,6 +143,7 @@ struct LaunchGateView<Content: View>: View {
                         NoStoreNoticeHost()
                         // Task 13c item 4: the library vanished and a new empty one opened (once).
                         LibraryMissingNoticeHost(coordinator: host.launch.coordinator)
+                        CrashReportNoticeHost(offer: host.crashReportOffer)
                     }
                 }
                 .modifier(RecordingRefusalAlert(refusal: appState.recordingRefusal))
@@ -383,6 +388,8 @@ struct WhimbrelApp: App {
 
     /// Help > Send Feedback…: a new email to hello@whimbrelapp.com with the version, macOS
     /// and Mac model filled in, so every report says what it ran on.
+    static let feedbackAddress = "hello@whimbrelapp.com"
+
     static func feedbackMailURL() -> URL {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
         let os = ProcessInfo.processInfo.operatingSystemVersionString
@@ -392,11 +399,11 @@ struct WhimbrelApp: App {
         sysctlbyname("hw.model", &model, &size, nil, 0)
         var parts = URLComponents()
         parts.scheme = "mailto"
-        parts.path = "hello@whimbrelapp.com"
+        parts.path = feedbackAddress
         parts.queryItems = [
             URLQueryItem(name: "subject", value: "Whimbrel feedback (Mac \(version))"),
             URLQueryItem(name: "body", value: "\n\n---\nWhimbrel \(version) · macOS \(os) · \(String(cString: model))"),
         ]
-        return parts.url ?? URL(string: "mailto:hello@whimbrelapp.com")!
+        return parts.url ?? URL(string: "mailto:\(feedbackAddress)")!
     }
 }

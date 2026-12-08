@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { meetingRecordStartEvent, nextMeetingPrep, todaySchedule } from "../api";
+import { meetingRecordStart, meetingRecordStartEvent, nextMeetingPrep, todaySchedule } from "../api";
 import { describeError, isCommandError } from "../errors";
 import type { NextMeetingView, ScheduleView } from "../generated/types";
 
@@ -13,9 +13,14 @@ export interface ScheduleState {
   starting: string | null;
   error: string | null;
   start: (eventId: string) => void;
+  /** Starts a recording with no calendar event (a manual recording). */
+  startNote: () => void;
 }
 
 /** How often the schedule is re-read on its own, so a meeting that ends or is recorded elsewhere shows up. */
+/** `starting` while a manual recording starts: it has no event id. */
+export const MANUAL = "manual";
+
 const RELOAD_MS = 60_000;
 
 /**
@@ -72,5 +77,17 @@ export function useSchedule(onChanged: () => void): ScheduleState {
     [load, onChanged],
   );
 
-  return { schedule, next, now, starting, error, start };
+  const startNote = useCallback(() => {
+    setStarting(MANUAL);
+    setError(null);
+    meetingRecordStart()
+      .then(() => {
+        load();
+        onChanged();
+      })
+      .catch((e: unknown) => setError(message(e)))
+      .finally(() => setStarting(null));
+  }, [load, onChanged]);
+
+  return { schedule, next, now, starting, error, start, startNote };
 }

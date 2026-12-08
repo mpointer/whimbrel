@@ -182,7 +182,7 @@
   background: var(--color-background-page, var(--color-background-card));
 }
 /* Scrolling text never shows through the page's bottom padding under the stuck composer. */
-.th-cv-composer:not(.th-cv-topic-ask)::after {
+.th-cv-composer::after {
   content: "";
   position: absolute;
   inset-inline: 0;
@@ -379,12 +379,6 @@
   inset-inline-start: 0;
 }
 
-/* A topic page's Ask box sits in the page, not stuck to the window's bottom. */
-.th-cv-composer.th-cv-topic-ask {
-  position: static;
-  padding-inline: 0;
-}
-
 /* P1: the one chat view's top. */
 .th-chat-start {
   display: flex;
@@ -396,29 +390,6 @@
   font-size: 1.5rem;
   font-weight: 600;
   color: var(--color-text-primary);
-}
-.th-chat-field {
-  display: flex;
-  align-items: center;
-  gap: var(--w-space-sm);
-  padding: var(--w-space-xs) var(--w-space-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--w-radius-control);
-  background: var(--color-background-card);
-}
-.th-chat-field input {
-  flex: 1;
-  min-width: 0;
-  min-height: 2.25rem;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-primary);
-  font: inherit;
-  outline: none;
-}
-.th-chat-field:focus-within {
-  outline: 2px solid var(--color-accent-primary);
-  outline-offset: 1px;
 }
 .th-chat-presets {
   display: flex;

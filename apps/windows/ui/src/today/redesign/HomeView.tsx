@@ -39,6 +39,7 @@ import { UpcomingBody, upcomingShows } from "../UpcomingCard";
 import { elementsFromOptions } from "./elements";
 import {
   arrangeTimeline,
+  capPastStops,
   blockItems,
   blockRange,
   buildTimeline,
@@ -50,6 +51,7 @@ import {
   heroOf,
   minutesLabel,
   NO_FILTER,
+  quietOf,
   recentDays,
   soonLabel,
   type Hero,
@@ -80,8 +82,6 @@ export interface RedesignedHomeProps {
   onOpenPrep: (key: string) => void;
   prep: ReactNode;
   onOpenSection: (target: HomeSection) => void;
-  /** The Ask bar pinned at Home's foot (P1); the line and the sections scroll above it. */
-  askBar?: ReactNode;
 }
 
 export { withDividers };
@@ -118,6 +118,7 @@ export function RedesignedHome(p: RedesignedHomeProps) {
     blocks,
   });
   const [weekOpen, setWeekOpen] = useState(false);
+  const [earlierOpen, setEarlierOpen] = useState(false);
   const dayEmpty = (hero.kind === "noCalendar" || hero.kind === "noMeetings") && dayIsEmpty(stops);
 
   // The sidebar's Thread list: Today when the line has content, then the first days of Recent.
@@ -146,6 +147,28 @@ export function RedesignedHome(p: RedesignedHomeProps) {
 
   // --- the next meeting, in the line ---
   const open = (id: number | null) => id != null && p.onOpenMeeting(id);
+  // The empty states: what is happening, in one line, with its one action (Connect a calendar or Start recording).
+  const week = p.upcoming ? comingUp(p.upcoming, now) : null;
+  const quietLine = (h: Hero) => {
+    const q = quietOf(h, { hasHistory: days.length > 0, hasComingUp: !!week && upcomingShows(week) });
+    if (!q) return null;
+    return (
+      <p className="th-quiet-day">
+        <WIcon name="calendar" />
+        <b>{q.title}</b>
+        {q.help ? <span className="th-quiet-help">{q.help}</span> : null}
+        {q.action === "connect" ? (
+          <WButton link={links} onClick={() => p.onOpenSection("connectors")}>
+            {t("Connect a calendar")}
+          </WButton>
+        ) : (
+          <WButton link={links} disabled={!!sched.schedule?.recording || sched.starting != null} onClick={sched.startNote}>
+            {t("Start recording")}
+          </WButton>
+        )}
+      </p>
+    );
+  };
   const heroBlock = (h: Hero) => {
     if (h.kind === "live") {
       return (
@@ -181,17 +204,7 @@ export function RedesignedHome(p: RedesignedHomeProps) {
         />
       );
     }
-    if (h.kind === "noCalendar") {
-      return (
-        <p className="th-quiet">
-          {t("No calendar is connected.")}{" "}
-          <WButton link={links} variant="quiet" onClick={() => p.onOpenSection("connectors")}>
-            {t("Connect a calendar")}
-          </WButton>
-        </p>
-      );
-    }
-    return <p className="th-quiet">{h.kind === "noMeetings" ? t("No meetings today.") : t("Nothing else on your calendar today.")}</p>;
+    return quietLine(h);
   };
   const heroStop = (last: boolean) => {
     const live = hero.kind === "live";
@@ -253,7 +266,9 @@ export function RedesignedHome(p: RedesignedHomeProps) {
         ]
       : []),
   ];
-  const tail = behind.map((s) => renderStop(s, false));
+  // Only the newest two past stops show; Show earlier opens the rest in place (and Show less closes them again).
+  const { shown, hidden } = capPastStops(behind, earlierOpen);
+  const tail = shown.map((s) => renderStop(s, false));
   const timeline = (
     <section id={threadAnchorId("today")} tabIndex={-1} className="th-timeline" data-section="schedule" aria-labelledby="th-timeline-label">
       {section("th-timeline-label", t("Today"))}
@@ -262,6 +277,11 @@ export function RedesignedHome(p: RedesignedHomeProps) {
         <WSpineNow key={timeLabel(now, locale)} time={timeLabel(now, locale)} text={nowText} last={tail.length === 0} />
         {tail}
       </WSpine>
+      {hidden > 0 ? (
+        <WButton variant="quiet" link={links} aria-expanded={earlierOpen} onClick={() => setEarlierOpen(!earlierOpen)}>
+          {earlierOpen ? t("Show less") : t("Show earlier")}
+        </WButton>
+      ) : null}
     </section>
   );
 
@@ -270,15 +290,9 @@ export function RedesignedHome(p: RedesignedHomeProps) {
   // view. The capture note stays: the recording and memory state is never hidden.
   const emptyDay = (
     <>
-      <p className="th-quiet-day" id={threadAnchorId("today")} tabIndex={-1}>
-        <WIcon name="calendar" />
-        <b>{t("Nothing on today yet.")}</b>
-        {hero.kind === "noCalendar" ? (
-          <WButton link={links} onClick={() => p.onOpenSection("connectors")}>
-            {t("Connect a calendar")}
-          </WButton>
-        ) : null}
-      </p>
+      <div id={threadAnchorId("today")} tabIndex={-1}>
+        {quietLine(hero)}
+      </div>
       {note ? (
         <p className="th-capture-note" role="status">
           {note}
@@ -286,7 +300,6 @@ export function RedesignedHome(p: RedesignedHomeProps) {
       ) : null}
     </>
   );
-  const week = p.upcoming ? comingUp(p.upcoming, now) : null;
   // Owner decision: on a busy day Coming up is one line that opens.
   const busyDay = todayMeetingCount(stops, hero) >= BUSY_DAY_MEETINGS;
   // The parts of Home below the greeting, in order. A skin's divider goes above each one after the first.
@@ -383,7 +396,6 @@ export function RedesignedHome(p: RedesignedHomeProps) {
         </p>
       ) : null}
       {withDividers(parts, dividers)}
-      {p.askBar ? <div className="th-today-ask-dock">{p.askBar}</div> : null}
     </>,
   );
 }

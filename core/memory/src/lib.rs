@@ -57,6 +57,7 @@ pub mod speaker_names;
 pub mod summary_fallback;
 pub mod custom_routine;
 pub mod summary_text;
+pub mod summary_feedback;
 pub mod recap_sent;
 pub mod token;
 pub mod topics;
@@ -75,6 +76,7 @@ mod fs_atomic;
 pub use fs_atomic::move_no_replace;
 mod keyed;
 pub mod keyed_migrate;
+pub mod conversation_text;
 pub use keyed::{db_file_state, DbFileState, DbKey, KeyedOpenError, KeyedOpenOptions, KEYED_HMAC_ALGORITHM, KEYED_PAGE_SIZE};
 mod open_registry;
 pub use open_registry::open_in_this_process;
@@ -565,6 +567,18 @@ pub struct ConversationRow {
     pub updated_at_unix_ms: i64,
     pub topic: Option<topics::page::TopicRef>,
     pub latest_answer_line: Option<String>,
+}
+
+/// The line a list row shows under its title: the newest answer's first line, or, when that answer
+/// only reports a failed search or an error (it cites nothing and reads as one), the question asked.
+fn preview_line(answer: Option<&str>, query: Option<&str>, citations: Option<&str>, sources: Option<&str>) -> Option<String> {
+    let answer = answer?;
+    // `[]` and NULL both mean nothing was cited; an answer with sources found something.
+    let cites_nothing = |j: Option<&str>| j.map(|j| matches!(j.trim(), "" | "[]" | "null")).unwrap_or(true);
+    if cites_nothing(citations) && cites_nothing(sources) && conversation_text::is_retrieval_failure_answer(answer) {
+        return query.and_then(first_answer_line);
+    }
+    first_answer_line(answer)
 }
 
 /// The most of an answer's first line a list row carries.
@@ -2693,6 +2707,7 @@ impl Store {
             Self::ensure_items_backfilled(conn)?;
         }
         Self::ensure_failed_summaries_requeued(conn)?;
+        Self::ensure_conversation_titles_repaired(conn)?;
         Self::ensure_thread_priority_table(conn)?;
         prep::ensure_meeting_prep_table(conn)?;
         limited_use::ensure_answer_provenance_table(conn)?;
@@ -2712,6 +2727,7 @@ impl Store {
         summary_fallback::ensure_summary_fallback_table(conn)?;
         custom_routine::ensure_custom_routine_tables(conn)?;
         recap_sent::ensure_recap_sent_table(conn)?;
+        summary_feedback::ensure_summary_feedback_table(conn)?;
         Self::ensure_items_app_fields_columns(conn)?;
         if legacy {
             Self::ensure_items_app_fields_backfilled(conn)?;
@@ -2830,6 +2846,44 @@ impl Store {
                ON CONFLICT(key) DO NOTHING;
              COMMIT;",
         )
+    }
+
+    /// Once per database, puts back the question as the title of every conversation whose stored title
+    /// fails `conversation_text::is_usable_title` (a generated "Context missing for ..." and the like).
+    /// The question is the first 60 characters of the conversation's first exchange, as
+    /// `insert_conversation` makes it; a conversation with no exchange is left alone. Gated on a
+    /// `kv_meta` key, and one transaction, so a second open writes nothing.
+    fn ensure_conversation_titles_repaired(conn: &Connection) -> rusqlite::Result<()> {
+        const KEY: &str = "conversation_titles_repaired_v1";
+        let done: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM kv_meta WHERE key = ?1)", params![KEY], |r| r.get(0))?;
+        if done {
+            return Ok(());
+        }
+        let titles: Vec<(i64, String)> = conn
+            .prepare("SELECT id, title FROM conversation")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let tx = conn.unchecked_transaction()?;
+        for (id, title) in titles {
+            if conversation_text::is_usable_title(&title) {
+                continue;
+            }
+            let first: Option<String> = tx
+                .query_row(
+                    "SELECT query FROM conversation_exchange WHERE conversation_id = ?1 ORDER BY created_at_unix_ms ASC, id ASC LIMIT 1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(question) = first else { continue };
+            let placeholder: String = question.chars().take(60).collect();
+            tx.execute(
+                "UPDATE conversation SET title = ?1, title_is_placeholder = 1 WHERE id = ?2",
+                params![placeholder, id],
+            )?;
+        }
+        tx.execute("INSERT INTO kv_meta (key, value) VALUES (?1, '1') ON CONFLICT(key) DO NOTHING", params![KEY])?;
+        tx.commit()
     }
 
     /// Raw TypeSafe judgments per thread (Reply Priorities). The ordering number is
@@ -3149,6 +3203,8 @@ impl Store {
             ("keep_media", "INTEGER NOT NULL DEFAULT 0"),
             // Device-local: the language the audio was transcribed in (Task 20).
             ("spoken_language", "TEXT"),
+            // Device-local: `llm::SUMMARY_PROMPT_VERSION` when the summary was written (note feedback).
+            ("summary_prompt_version", "INTEGER"),
             // `Vec<Attendee>` JSON (names and emails), see `speaker_names`; `attendees` keeps the names.
             ("attendee_details", "TEXT"),
         ];
@@ -3869,6 +3925,7 @@ impl Store {
                 "UPDATE meeting SET start_unix_ms = ?1, end_unix_ms = ?2, title = ?3, attendees = ?4, trigger = ?5, status = ?6, \
                  transcript_path = ?7, notes = ?8, summary_tldr = ?9, summary_decisions_json = ?10, summary_action_items_json = ?11, \
                  summary_open_questions_json = ?12, summary_provider = ?13, summary_model = ?14, local_seq = ?15, \
+                 summary_prompt_version = CASE WHEN summary_tldr IS ?9 THEN summary_prompt_version END, \
                  keep_media = COALESCE(?17, keep_media), attendee_details = ?18, \
                  trimmed_keep_ms = COALESCE(?19, trimmed_keep_ms), \
                  calendar_source = CASE WHEN calendar_source = 'google' OR ?20 IS NULL THEN calendar_source ELSE ?20 END \
@@ -7979,6 +8036,10 @@ impl Store {
             params![cutoff_unix_ms],
         )?;
         self.conn.execute(
+            &format!("DELETE FROM meeting_summary_feedback WHERE meeting_id IN {expired_ids}"),
+            params![cutoff_unix_ms],
+        )?;
+        self.conn.execute(
             &format!("DELETE FROM meeting_action_item WHERE meeting_id IN {expired_ids}"),
             params![cutoff_unix_ms],
         )?;
@@ -8165,6 +8226,7 @@ impl Store {
         )?;
         tx.execute("DELETE FROM meeting_summary_fallback WHERE meeting_id = ?1", params![id])?;
         tx.execute("DELETE FROM meeting_recap_sent WHERE meeting_id = ?1", params![id])?;
+        tx.execute("DELETE FROM meeting_summary_feedback WHERE meeting_id = ?1", params![id])?;
         tx.execute(
             "DELETE FROM meeting_action_item WHERE meeting_id = ?1",
             params![id],
@@ -8622,6 +8684,12 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT c.id, c.title, c.starred, c.updated_at_unix_ms, tc.topic_id, \
              (SELECT e.answer FROM conversation_exchange e WHERE e.conversation_id = c.id \
+              ORDER BY e.created_at_unix_ms DESC, e.id DESC LIMIT 1), \
+             (SELECT e.query FROM conversation_exchange e WHERE e.conversation_id = c.id \
+              ORDER BY e.created_at_unix_ms DESC, e.id DESC LIMIT 1), \
+             (SELECT e.citations_json FROM conversation_exchange e WHERE e.conversation_id = c.id \
+              ORDER BY e.created_at_unix_ms DESC, e.id DESC LIMIT 1), \
+             (SELECT e.sources_json FROM conversation_exchange e WHERE e.conversation_id = c.id \
               ORDER BY e.created_at_unix_ms DESC, e.id DESC LIMIT 1) \
              FROM conversation c LEFT JOIN topic_conversation tc ON tc.conversation_id = c.id \
              ORDER BY c.starred DESC, c.updated_at_unix_ms DESC, c.id DESC",
@@ -8635,6 +8703,9 @@ impl Store {
                     row.get::<_, i64>(3)?,
                     row.get::<_, Option<i64>>(4)?,
                     row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -8643,7 +8714,7 @@ impl Store {
         let mut resolved: std::collections::HashMap<i64, Option<topics::page::TopicRef>> =
             std::collections::HashMap::new();
         let mut rows = Vec::with_capacity(raw.len());
-        for (id, title, starred, updated_at_unix_ms, topic_id, answer) in raw {
+        for (id, title, starred, updated_at_unix_ms, topic_id, answer, query, citations, sources) in raw {
             let topic = match topic_id {
                 Some(t) => {
                     if !resolved.contains_key(&t) {
@@ -8659,7 +8730,7 @@ impl Store {
                 starred,
                 updated_at_unix_ms,
                 topic,
-                latest_answer_line: answer.as_deref().and_then(first_answer_line),
+                latest_answer_line: preview_line(answer.as_deref(), query.as_deref(), citations.as_deref(), sources.as_deref()),
             });
         }
         Ok(rows)
@@ -8726,6 +8797,10 @@ impl Store {
         id: i64,
         generated_title: &str,
     ) -> rusqlite::Result<bool> {
+        // A refusal, an error or an empty line keeps the placeholder (the question).
+        if !conversation_text::is_usable_title(generated_title) {
+            return Ok(false);
+        }
         let rows_affected = self.conn.execute(
             "UPDATE conversation SET title = ?1, title_is_placeholder = 0 WHERE id = ?2 AND title_is_placeholder = 1",
             params![generated_title, id],
@@ -10336,6 +10411,7 @@ impl Store {
         )?;
         tx.execute("DELETE FROM meeting_summary_fallback WHERE meeting_id = ?1", params![drop])?;
         tx.execute("DELETE FROM meeting_recap_sent WHERE meeting_id = ?1", params![drop])?;
+        tx.execute("DELETE FROM meeting_summary_feedback WHERE meeting_id = ?1", params![drop])?;
         tx.execute(
             "DELETE FROM meeting_snapshot WHERE meeting_id = ?1",
             params![drop],
@@ -14822,6 +14898,64 @@ mod tests {
             convo.exchanges[1].citations_json,
             "[{\"kind\":\"capture\",\"id\":5}]"
         );
+    }
+
+    #[test]
+    fn set_title_keeps_the_placeholder_for_an_unusable_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite"), &models_dir_for_tests()).unwrap();
+        let id = store.insert_conversation("What did Acme say?", 1_000).unwrap();
+        for bad in ["", "Context missing for Acme query", "a\nb", "{\"t\":1}"] {
+            assert!(!store.set_conversation_title_if_placeholder(id, bad).unwrap(), "{bad:?}");
+        }
+        assert_eq!(store.get_conversation(id).unwrap().unwrap().title, "What did Acme say?");
+        assert!(store.set_conversation_title_if_placeholder(id, "Acme discussion").unwrap());
+    }
+
+    #[test]
+    fn conversation_rows_show_the_question_when_the_newest_answer_is_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite"), &models_dir_for_tests()).unwrap();
+        let failed = store.insert_conversation("What did Acme say?", 1_000).unwrap();
+        store
+            .append_conversation_exchange(failed, "What did Acme say?", "I couldn't find anything about Acme.", "[]", None, 1_100)
+            .unwrap();
+        let cited = store.insert_conversation("q", 2_000).unwrap();
+        store
+            .append_conversation_exchange(cited, "q", "I couldn't find the date, but Acme renews in May [1].", "[{\"n\":1}]", None, 2_100)
+            .unwrap();
+        let rows = store.conversation_rows().unwrap();
+        let by = |id: i64| rows.iter().find(|r| r.id == id).unwrap().latest_answer_line.clone();
+        assert_eq!(by(failed).as_deref(), Some("What did Acme say?"));
+        assert_eq!(by(cited).as_deref(), Some("I couldn't find the date, but Acme renews in May."), "an answer with sources is shown");
+    }
+
+    #[test]
+    fn the_title_repair_resets_bad_titles_once_and_leaves_good_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite"), &models_dir_for_tests()).unwrap();
+        let q = "What did Acme say about the renewal in the last email thread we had together? Long.";
+        let bad = store.insert_conversation(q, 1_000).unwrap();
+        store.append_conversation_exchange(bad, q, "a", "[]", None, 1_100).unwrap();
+        store.append_conversation_exchange(bad, "later", "b", "[]", None, 1_200).unwrap();
+        store.rename_conversation(bad, "Context missing for Acme query").unwrap();
+        let good = store.insert_conversation("g", 2_000).unwrap();
+        store.append_conversation_exchange(good, "g", "a", "[]", None, 2_100).unwrap();
+        store.rename_conversation(good, "Acme renewal").unwrap();
+        let no_exchange = store.insert_conversation("n", 3_000).unwrap();
+        store.rename_conversation(no_exchange, "I don't have that").unwrap();
+        store.conn.execute("DELETE FROM kv_meta WHERE key = 'conversation_titles_repaired_v1'", []).unwrap();
+
+        Store::ensure_conversation_titles_repaired(&store.conn).unwrap();
+        let title = |id| store.get_conversation(id).unwrap().unwrap().title;
+        assert_eq!(title(bad), q.chars().take(60).collect::<String>());
+        assert_eq!(title(good), "Acme renewal");
+        assert_eq!(title(no_exchange), "I don't have that", "no question to restore");
+
+        // Once: a bad title set after the repair is left to the setter's guard, not rewritten.
+        store.rename_conversation(good, "Sorry, I can't help").unwrap();
+        Store::ensure_conversation_titles_repaired(&store.conn).unwrap();
+        assert_eq!(title(good), "Sorry, I can't help");
     }
 
     #[test]

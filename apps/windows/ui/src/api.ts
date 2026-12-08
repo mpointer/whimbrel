@@ -491,10 +491,11 @@ export const recapSend = (meetingId: number, to: string[], subject: string, body
 export const recapMailto = (to: string[], subject: string, body: string) => invoke<RecapMailto>("recap_mailto", { to, subject, body });
 export const recapOpenMail = (url: string) => invoke<void>("recap_open_mail", { url });
 export const recapSent = (meetingId: number) => invoke<RecapSentView | null>("recap_sent", { meetingId });
-/** "How are these notes?": whether this meeting's question is answered or hidden on this PC, and the two ways to settle it. Kept on this PC only. */
+/** "How is this summary?": whether this meeting's question is answered or hidden on this PC, and the two ways to settle it. Kept on this PC only. */
 export const noteFeedbackSettled = (meetingId: number) => invoke<boolean>("note_feedback_settled", { meetingId });
+/** Logs the answer and stores it in the core with the summary's facts. Resolves to the `mailto:` link of the optional email about it (open it with `recapOpenMail`), or null. */
 export const noteFeedbackRecord = (meetingId: number, rating: "good" | "notGood", summaryModel: string | null, summaryProvider: string | null) =>
-  invoke<void>("note_feedback_record", { meetingId, rating, summaryModel, summaryProvider });
+  invoke<string | null>("note_feedback_record", { meetingId, rating, summaryModel, summaryProvider });
 export const noteFeedbackHide = (meetingId: number) => invoke<void>("note_feedback_hide", { meetingId });
 export const meetingTranscript = (id: number) => invoke<TranscriptView>("meeting_transcript", { id });
 /** The stored transcript lines with ids and numeric times, a page at a time, unmerged (finished note, redesign only). */

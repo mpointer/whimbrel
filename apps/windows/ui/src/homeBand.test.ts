@@ -58,7 +58,8 @@ describe("the header image is Home's", () => {
     const source = read("./shell/redesign/RedesignedShell.tsx");
     expect(source).toContain('<SkinHeader image={active === "today" && !liveShown && !screenTitle} />');
     // The same condition the header row uses for Home's own filters.
-    expect(source).toContain('filters={active === "today" && !liveShown && !screenTitle}');
+    expect(source).toContain('const homeChips = active === "today" && !liveShown && !screenTitle;');
+    expect(source).toContain("filters={homeChips}");
   });
 
   it("has no second header outside the shell, so the shell's Home rule is the only one", () => {

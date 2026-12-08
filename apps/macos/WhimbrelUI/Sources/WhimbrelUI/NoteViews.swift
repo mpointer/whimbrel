@@ -393,7 +393,9 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
             extras
             if !model.provenance.isEmpty && !model.isEditing { provenanceBlock }
             if let feedback = model.feedback, !model.isEditing {
-                WNoteFeedbackRow(feedback: feedback, rate: actions.rateNote, hide: actions.hideFeedback)
+                WNoteFeedbackRow(
+                    feedback: feedback, rate: actions.rateNote, hide: actions.hideFeedback, regenerate: actions.regenerate,
+                    chooseModel: actions.chooseModel, emailUs: actions.emailFeedback)
             }
         }
         .frame(maxWidth: 640 * contentScale, alignment: .leading)

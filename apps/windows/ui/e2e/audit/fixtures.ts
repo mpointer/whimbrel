@@ -361,7 +361,7 @@ export const answers = (now: number): Record<string, unknown> => {
     meeting_live_alerts: [],
     meeting_live_transcript: { enabled: true, lines: [] },
     meeting_regeneration_conflict: false,
-    // "How are these notes?" not yet answered on this PC, so the finished note shows the question.
+    // "How is this summary?" not yet answered on this PC, so the finished note shows the question.
     note_feedback_settled: false,
     note_feedback_record: null,
     note_feedback_hide: null,

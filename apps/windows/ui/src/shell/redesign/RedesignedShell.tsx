@@ -1,6 +1,6 @@
 // The app shell in the Thread look, behind the redesign flag: the sidebar (with the Thread list on Home), the recording
-// state above the header row, the header row (title, search and ask, capture state) on every section, and Ctrl+1 to
-// Ctrl+8 and Ctrl+K. App.tsx decides (after all its own hooks) and hands over what it already holds. Nothing here
+// state above the header row, the header row (title, search, capture state) on every section, the one Ask bar pinned at the
+// foot of every main screen, and Ctrl+1 to Ctrl+8 and Ctrl+K. App.tsx decides (after all its own hooks) and hands over what it already holds. Nothing here
 // loads the sections' data.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -9,14 +9,15 @@ import { ModelStatusLine } from "../../settings/ModelStatusLine";
 import { SyncStoppedLine } from "../../settings/SyncStoppedLine";
 import { waitingLabel } from "../../automations/automationsModel";
 import { MARK_EVENT, RecordingContext } from "../../meetings/redesign/recordingContext";
-import { TODAY_ASK_FOCUS_EVENT } from "../../today/redesign/TodayAskBar";
+import { ASK_BAR_FOCUS_EVENT, ShellAskBar } from "./ShellAskBar";
+import { pinnedAsk } from "./askBarModel";
+import { useConversationNav, useTopicShown } from "../../conversations/nav";
 import { RecordingBar } from "../../meetings/redesign/RecordingBar";
 import { clockOffsetCs, degradedShown, pauseToggle } from "../../meetings/redesign/liveModel";
 import { meetingMarkerAdd } from "../../api";
 import { useLiveScreenShown, useLiveScreenTitle } from "./liveScreen";
 import { useScreenTitle } from "./screenTitle";
 import { t, useL10n } from "../../l10n";
-import type { RoutePreviewView } from "../../generated/types";
 import { SkinHeader, TabIcon } from "../../SkinIcon";
 import { timeLabel } from "../../library/rows";
 import type { Tab, TabId } from "../../tabs";
@@ -45,15 +46,13 @@ export interface RedesignedShellProps {
   onWhatIsCaptured: () => void;
   /** The sync line's Open: Settings, Status. */
   onOpenStatus: () => void;
-  /** The header field's Enter and Ctrl+Enter: open the Library tab on Find (what to search or ask is in the Find store). */
+  /** The header field's Enter: open the Library tab on Find (what to search is in the Find store). Enter never asks. */
   onFind: () => void;
-  /** The header's Ask control (Ctrl+Enter), screen 6: true when the section answers it itself (Today, a new conversation); false leaves it to the Find page. */
-  onAsk?: (query: string, shown: RoutePreviewView | null, filtered: boolean) => void;
   /** The banners, the heading and the section, as the old shell lays them out inside its panel. */
   children: ReactNode;
 }
 
-export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptured, onOpenStatus, onFind, onAsk, children }: RedesignedShellProps) {
+export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptured, onOpenStatus, onFind, children }: RedesignedShellProps) {
   const { locale } = useL10n();
   const skin = useSkin();
   const elements = elementsFromOptions(skin.skin.today.options, skin.skin.today.archetype);
@@ -72,6 +71,11 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
   const [focusTick, setFocusTick] = useState(0);
   const order = useMemo(() => tabs.map((x) => x.id), [tabs]);
   const tab = tabs.find((x) => x.id === active) ?? tabs[0];
+  const conversation = useConversationNav().view;
+  const topic = useTopicShown();
+  // The one Ask bar, or null where the screen draws a composer of its own (the live meeting, a finished note, an open conversation).
+  const askBar = pinnedAsk({ tab: active, topic, conversation, liveShown, screenTitle });
+  const homeChips = active === "today" && !liveShown && !screenTitle;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,8 +101,8 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
       if (!action) return;
       e.preventDefault();
       if (action.kind === "section") onChoose(action.id);
-      // Ctrl+K: Today's pinned Ask bar takes it when it is on screen; anywhere else the header's field.
-      else if (window.dispatchEvent(new CustomEvent(TODAY_ASK_FOCUS_EVENT, { cancelable: true }))) setFocusTick((n) => n + 1);
+      // Ctrl+K: the pinned Ask bar takes it when it is on screen with a field; otherwise the header's field.
+      else if (window.dispatchEvent(new CustomEvent(ASK_BAR_FOCUS_EVENT, { cancelable: true }))) setFocusTick((n) => n + 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -208,17 +212,17 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
           capture={short ? null : captureControl}
           ask={elements.ask}
           placeholder={t("Search your work memory")}
-          filters={active === "today" && !liveShown && !screenTitle}
+          filters={homeChips}
           now={capture.now}
           inputRef={search}
           focusTick={focusTick}
           onFind={onFind}
-          onAsk={onAsk}
-          homeAsk={active === "today" && !liveShown && !screenTitle}
+          askBar={askBar !== null}
         />
         <main id="panel" aria-label={tab.label} className="content w-content">
           {children}
         </main>
+        {askBar ? <ShellAskBar tab={active} ask={askBar} homeChips={homeChips} /> : null}
       </div>
     </WRoot>
     </div>

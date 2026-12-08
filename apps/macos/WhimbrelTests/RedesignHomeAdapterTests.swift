@@ -453,11 +453,20 @@ final class RedesignHomeAdapterTests: XCTestCase {
         XCTAssertNil(rows[1].latestAnswerLine)
     }
 
-    func test_the_ask_bar_on_conversations_starts_an_everything_conversation() {
-        XCTAssertEqual(WhimbrelTab.today.askTarget(topicId: nil), .today)
-        XCTAssertEqual(WhimbrelTab.conversations.askTarget(topicId: 7), .conversation(.everything))
-        XCTAssertEqual(WhimbrelTab.library.askTarget(topicId: 7), .library)
-        XCTAssertEqual(WhimbrelTab.meetings.askTarget(topicId: nil), .library)
+    func test_the_one_ask_bar_is_on_every_main_screen_and_asks_about_everything_except_on_a_topic_page() {
+        func bar(_ tab: WhimbrelTab, topic: Int64? = nil, conversationOpen: Bool = false, recording: Bool = false) -> WhimbrelTab.PinnedAsk? {
+            tab.pinnedAsk(topicId: topic, conversationOpen: conversationOpen, recordingOverToday: recording)
+        }
+        for tab in WhimbrelTab.visibleTabs where tab != .settings { XCTAssertEqual(bar(tab), .everything, "\(tab) has the bar") }
+        XCTAssertNil(bar(.settings), "Settings has no Ask bar")
+        // A topic id only means something on the Topics tab.
+        XCTAssertEqual(bar(.conversations, topic: 7), .everything)
+        XCTAssertEqual(bar(.library, topic: 7), .everything)
+        XCTAssertEqual(bar(.topics, topic: 7), .topic(7))
+        // Where the screen has a composer of its own, the bar steps aside: an open conversation, the live meeting over Today.
+        XCTAssertNil(bar(.conversations, conversationOpen: true))
+        XCTAssertNil(bar(.today, recording: true))
+        XCTAssertEqual(bar(.meetings, recording: true), .everything, "a recording only takes Today's place")
     }
 
     func test_a_meeting_answer_continues_only_once_it_is_finished() {

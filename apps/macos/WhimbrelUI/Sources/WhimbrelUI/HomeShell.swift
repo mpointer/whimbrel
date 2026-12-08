@@ -82,6 +82,13 @@ public struct WShellHeader: Equatable, Sendable {
     }
 }
 
+/// A screen that draws its own Ask composer at its foot (a meeting's Ask bar, the live meeting's) sets this, so the shell's pinned Ask
+/// bar steps aside and the two never stack.
+public struct WOwnsAskKey: PreferenceKey {
+    public static let defaultValue = false
+    public static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 /// The "Thread" list in the sidebar (Home only): a part of the line to scroll to.
 struct WThreadList: View {
     @Environment(\.wTheme) private var theme
@@ -139,9 +146,7 @@ struct WShellHeaderRow<Choices: View>: View {
     @Binding var filter: WHomeFilter
     let focus: FocusState<Bool>.Binding
     let choices: Choices
-    /// A button beside the field that asks with its text ("Ask", with the Command Return keycap). Nil draws none.
-    let onAskButton: ((String, WHomeFilter) -> Void)?
-    /// The Command K keycap on the field: off where Command K goes somewhere else (Home's pinned Ask bar).
+    /// The Command K keycap on the field: off where Command K goes to the pinned Ask bar instead.
     var showsShortcut = true
     @Environment(\.wStrings) private var strings
 
@@ -171,15 +176,6 @@ struct WShellHeaderRow<Choices: View>: View {
             }
             .frame(maxWidth: 520 * k)
             .layoutPriority(1)
-            if let onAskButton, case .available = header.ask {
-                let empty = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                WButton(strings.find.askButton, glyph: "sparkles", shortcutHint: strings.find.askShortcutHint, kind: .secondary) {
-                    onAskButton(query.trimmingCharacters(in: .whitespacesAndNewlines), filter)
-                }
-                .disabled(empty)
-                // Never squeezed: the field gives up width first, so "Ask" and its keycap always show whole.
-                .fixedSize()
-            }
             Spacer(minLength: 0)
             WCaptureState(state: memory, onWhatIsCaptured: onWhatIsCaptured) { choices }
         }
@@ -257,19 +253,18 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
     let onFilterChange: ((WHomeFilter) -> Void)?
     /// A new `token` sets the field and the chips to these (the page starting a search of its own).
     let push: WShellPush?
-    /// Cmd Return in the window: the text and filters as they are. Nil leaves the key alone.
-    let onAsk: ((String, WHomeFilter) -> Void)?
     /// A change moves the keyboard focus to the field (the app's Search Library command).
     let focusRequest: Int
     /// At the right of the filter chips ("3 results").
     let filterTrailing: String?
-    /// Command Return asks only while the header field has the keyboard, or while this is true (the Find page is showing). Anywhere else the
-    /// key belongs to what is there: an editor, a sheet.
-    let askKeyActive: Bool
-    /// Draws an Ask button beside the field (Home and the other sections, where Enter only searches).
-    let showsAskButton: Bool
-    /// What Command K does instead of putting the keyboard in the header field: on Home, the pinned Ask bar. Nil: the field.
-    let onCommandK: (() -> Void)?
+    /// The one Ask: a bar pinned at the foot of the section, drawn on every main screen that has no composer of its own. A question
+    /// goes to `onPinnedAsk` (never empty). Nil draws none. Command K puts the keyboard in it; without it, in the header field.
+    let pinnedAsk: WHomeAsk?
+    let onPinnedAsk: (String) -> Void
+    /// Counts up each time the bar takes the keyboard (Command K).
+    @State private var askFocus = 0
+    /// A screen that draws its own pinned composer (a meeting's Ask, the live meeting's) says so through `WOwnsAskKey`.
+    @State private var screenOwnsAsk = false
 
     public init(
         items: [WShellItem], selection: String, onSelect: @escaping (String) -> Void,
@@ -283,18 +278,16 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
         @ViewBuilder banner: () -> Banner, @ViewBuilder content: () -> Content,
         initialQuery: String = "", initialFilter: WHomeFilter = WHomeFilter(),
         onQueryChange: ((String) -> Void)? = nil, onFilterChange: ((WHomeFilter) -> Void)? = nil, push: WShellPush? = nil,
-        onAsk: ((String, WHomeFilter) -> Void)? = nil, focusRequest: Int = 0, filterTrailing: String? = nil,
-        askKeyActive: Bool = false, showsAskButton: Bool = false, onCommandK: (() -> Void)? = nil
+        focusRequest: Int = 0, filterTrailing: String? = nil,
+        pinnedAsk: WHomeAsk? = nil, onPinnedAsk: @escaping (String) -> Void = { _ in }
     ) {
-        self.onCommandK = onCommandK
-        self.askKeyActive = askKeyActive
-        self.showsAskButton = showsAskButton
+        self.pinnedAsk = pinnedAsk
+        self.onPinnedAsk = onPinnedAsk
         self._ownQuery = State(initialValue: initialQuery)
         self._ownFilter = State(initialValue: initialFilter)
         self.onQueryChange = onQueryChange
         self.onFilterChange = onFilterChange
         self.push = push
-        self.onAsk = onAsk
         self.focusRequest = focusRequest
         self.filterTrailing = filterTrailing
         self.items = items
@@ -329,6 +322,9 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
         if case .available = header.ask { return true } else { return false }
     }
 
+    /// The bar shows unless the screen draws its own composer; Command K then goes to the header field.
+    private var showsAskBar: Bool { pinnedAsk != nil && !screenOwnsAsk }
+
     public var body: some View {
         HStack(spacing: 0) {
             WSidebar {
@@ -360,33 +356,30 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
                     WShellHeaderRow(
                         header: header, askStyle: elements.ask, memory: memory, onWhatIsCaptured: onWhatIsCaptured,
                         onSetUpAsk: onSetUpAsk, onSubmit: onSubmit, query: query, filter: filter, focus: $fieldFocused, choices: choices,
-                        onAskButton: showsAskButton ? onAsk : nil, showsShortcut: onCommandK == nil)
+                        showsShortcut: !showsAskBar)
                     if showsFilters && searchAvailable { WHomeFilterChips(people: people, apps: appChoices, filter: filter, trailing: filterTrailing) }
                 }
                 .padding(.horizontal, theme.space(20))
                 .padding(.vertical, theme.space(12))
                 .environment(\.wActionStyle, elements.actions)
                 content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .onPreferenceChange(WOwnsAskKey.self) { screenOwnsAsk = $0 }
+                if let pinnedAsk, !screenOwnsAsk {
+                    WHomeAskBar(ask: pinnedAsk, focusRequest: askFocus, onAsk: onPinnedAsk, onSetUp: onSetUpAsk)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .wPageBackground()
         }
         .background(theme.backgroundPage)
         .background {
-            // Command K puts the keyboard in the field, as the keycap on it says. Command Return asks, where the app handles it.
+            // Command K puts the keyboard in the Ask bar, as the keycap on it says; where no bar is drawn, in the header field.
             Button("") {
-                if let onCommandK { onCommandK() } else if searchAvailable { fieldFocused = true }
+                if showsAskBar { askFocus += 1 } else if searchAvailable { fieldFocused = true }
             }
                 .keyboardShortcut("k", modifiers: .command)
                 .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-            if let onAsk, fieldFocused || askKeyActive {
-                Button("") {
-                    let trimmed = query.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                    onAsk(trimmed, filter.wrappedValue)
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-                .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-            }
         }
         .onChange(of: focusRequest) { _, _ in if searchAvailable { fieldFocused = true } }
         .onChange(of: ownQuery) { _, new in onQueryChange?(new) }

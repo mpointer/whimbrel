@@ -113,11 +113,12 @@ struct ConversationsListRedesign: View {
         }
     }
 
-    /// The top of the section (P1, one chat view): the greeting, the Ask field and the preset questions (core's starter prompts).
+    /// The top of the section (P1, one chat view): the greeting and the preset questions (core's starter prompts). The question field
+    /// is the shell's one Ask bar, pinned at the foot.
     @MainActor
     static func startModel(appState: AppState, now: Date = Date()) -> WChatStartModel {
         WChatStartModel(
-            greeting: greeting(now), ask: HomeRedesignAdapter.ask(appState), askTitle: String(localized: "Ask"),
+            greeting: greeting(now), ask: HomeRedesignAdapter.ask(appState),
             presetsTitle: String(localized: "Try asking", comment: "Label above the preset questions at the top of the Conversations section."),
             presets: CoreMemoryStore.starterPrompts().map { WChatPreset(id: $0.id, title: $0.title, question: $0.query) },
             recentsTitle: String(localized: "Recent conversations", comment: "Label above the list of conversations, under the Ask field."))
@@ -146,12 +147,10 @@ struct ConversationsListRedesign: View {
 
     var body: some View {
         ScrollView {
-            // The one chat view's top: ask here, or start from a preset; the conversations below are the recent ones.
+            // The one chat view's top: start from a preset (or ask in the bar below); the conversations here are the recent ones.
             WChatStart(
                 model: Self.startModel(appState: appState),
-                actions: WChatStartActions(
-                    ask: { appState.startConversation(scope: .everything, question: $0) },
-                    setUp: { appState.pendingSettingsSection = .ai; appState.openSettingsWindow?() })
+                actions: WChatStartActions(ask: { appState.startConversation(scope: .everything, question: $0) })
             ) {
                 VStack(alignment: .leading, spacing: theme.space(12)) {
                     if model.rows.count > 5 {

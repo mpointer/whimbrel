@@ -23,7 +23,7 @@ struct TodayView: View {
 
     @State private var recentMeetings: [CoreMeeting] = []
     /// Until the first `refresh()` lands, an active meeting holds the live slot (a spinner) instead of
-    /// the empty state, so a rebuild mid-meeting (a skin switch) does not flash "Start note".
+    /// the empty state, so a rebuild mid-meeting (a skin switch) does not flash "Start recording".
     @State private var recentLoaded = false
     /// Seeds the live meeting screen for the live call only; finished meetings are not embedded.
     @State private var liveDraft: CoreMeetingNoteDraft?

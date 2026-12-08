@@ -105,24 +105,30 @@
   flex: 1 1 6rem;
   min-width: 4rem;
 }
-.w-shell-search .w-ask-form .w-button,
-.w-shell-ask .w-button {
+.w-shell-search .w-ask-form .w-button {
   flex: none;
   white-space: nowrap;
 }
-.w-shell-ask {
-  display: inline-flex;
-  min-width: 0;
+/* The one Ask bar, pinned at the foot of every main screen (ShellAskBar): the stage is a column, the section scrolls above it. */
+.w-shell-askbar {
+  flex: none;
+  padding: var(--w-space-sm) var(--w-space-xl) var(--w-space-lg);
+  background: var(--color-background-page);
 }
-@container hsearch (max-width: 38rem) {
-  /* Ask shrinks to its icon: the name stays on the button for assistive technology and as its tooltip, and the keycap goes. */
-  .w-shell-ask .w-button {
-    min-width: var(--w-target);
-    padding-inline: 0;
+.w-shell-askbar > .th-today-ask {
+  max-width: 760px;
+  margin: 0 auto;
+}
+@media (max-width: 40rem) {
+  .w-shell-askbar {
+    padding-inline: var(--w-space-md);
   }
-  .w-shell-ask .w-button > span {
-    display: none;
-  }
+}
+/* A short window: the stage is the one scroller, so the bar sticks to the foot of it instead. */
+.w-shell-box--short .w-shell-askbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
 }
 .w-shell-capture {
   min-width: 0;

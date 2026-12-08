@@ -1,7 +1,9 @@
-//! "How are these notes? Good / Not good": the answers this PC keeps (the Mac's
+//! "How is this summary? Good / Not good": the answers this PC keeps (the Mac's
 //! `WNoteFeedbackLog`). The log is one device-local settings key
 //! ([`crate::settings::keys::NOTE_FEEDBACK_LOG`]) that settings sync does not list, so it is
-//! never synced, and nothing sends it. Each answer records the meeting and the model that wrote
+//! never synced, and nothing sends it. This log only settles which meetings were asked: the
+//! answer itself, with the summary's facts and no text, is also stored by the core (`memory::summary_feedback`),
+//! and the person may email it from the note and sends it themselves. Each answer records the meeting and the model that wrote
 //! the summary on screen. The question is asked once per meeting: answered or hidden settles it.
 //!
 //! Plain data with no Windows dependency, so its tests run anywhere.

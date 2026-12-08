@@ -1222,8 +1222,9 @@ for (const mode of ["light", "dark"] as const) {
       await settle(page, 900);
     };
     const askFor = async (page: Page, text: string, wait = 3200) => {
-      await field(page).fill(text);
-      await page.keyboard.press("Control+Enter");
+      // The one Ask bar, pinned at the foot of every main screen (the header field only searches).
+      await page.locator("[data-ask-bar] input").fill(text);
+      await page.keyboard.press("Enter");
       await settle(page, wait);
     };
     const chip = async (page: Page, chipName: string, choice: string) => {
@@ -1514,7 +1515,7 @@ for (const mode of ["light", "dark"] as const) {
       await openToday(page, conv("default", "answer"));
       await tab(page, "topics");
       await settle(page, 1500);
-      await page.getByRole("textbox", { name: "Ask about Northwind" }).fill("What is still open with Northwind?");
+      await page.getByRole("textbox", { name: "Ask about this topic" }).fill("What is still open with Northwind?");
       await page.getByRole("button", { name: "Ask", exact: true }).last().click();
       await settle(page, 1100);
       await shot(page, `conv-topic-ask-${mode}-large`);

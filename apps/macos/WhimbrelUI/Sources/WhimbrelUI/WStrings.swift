@@ -86,12 +86,16 @@ public struct WHomeStrings: Sendable {
     /// Spoken state of a collapsed row.
     public var expanded: String
     public var collapsed: String
+    /// The control under Today's time line: shows the past stops beyond the newest two, and hides them again.
+    public var showEarlier: String
+    public var showLess: String
 
     public init(
         peopleFilter: String, anyPerson: String, appsFilter: String, datesFilter: String, anyApp: String, anyDate: String, today: String, yesterday: String,
         lastSevenDays: String, customRange: String, rangeFrom: String, rangeTo: String, applyRange: String,
         searchFilters: String, sections: String, pauseFifteenMinutes: String, pauseOneHour: String,
-        pauseUntilTomorrow: String, resumeNow: String, thread: String, lastWeek: String, expanded: String, collapsed: String
+        pauseUntilTomorrow: String, resumeNow: String, thread: String, lastWeek: String, expanded: String, collapsed: String,
+        showEarlier: String = "Show earlier", showLess: String = "Show less"
     ) {
         self.peopleFilter = peopleFilter
         self.anyPerson = anyPerson
@@ -116,6 +120,8 @@ public struct WHomeStrings: Sendable {
         self.lastWeek = lastWeek
         self.expanded = expanded
         self.collapsed = collapsed
+        self.showEarlier = showEarlier
+        self.showLess = showLess
     }
 
     public static let english = WHomeStrings(
@@ -220,8 +226,7 @@ public struct WFindStrings: Sendable {
     /// Date templates for the day headings (this year, another year). Notation, not words.
     public static let dayTemplate = "EEEMMMd"
     public static let dayTemplateWithYear = "yMMMEEEd"
-    public var askShortcutHint: String = "\u{2318}\u{21A9}"
-    /// The header field's placeholder when the section's own one does not fit beside the Ask button (a narrow window).
+    /// The header field's placeholder when the section's own one does not fit (a narrow window).
     public var askPlaceholderShort: String = "Ask a question…"
     // States
     public var emptyTitle: String = "Find anything you worked on"
@@ -311,6 +316,12 @@ public struct WNoteStrings: Sendable {
     public var feedbackHide: String
     /// Shown in place of the question once it is answered.
     public var feedbackThanks: String
+    /// After Not good on a summary the small local model wrote.
+    public var feedbackStrongerModel: String
+    /// The button that opens the model setting.
+    public var feedbackChooseModel: String
+    /// The button that opens the optional email about the answer.
+    public var feedbackEmail: String
 
     public init(
         note: String, viewSwitch: String, copy: String, copyTranscript: String, moreCopyFormats: String, copyAsMarkdown: String, copyAsSlack: String, sendRecap: String, edit: String,
@@ -318,7 +329,9 @@ public struct WNoteStrings: Sendable {
         marginIntro: String,
         openInTranscriptAt: @escaping @Sendable (String) -> String, dueOn: @escaping @Sendable (String) -> String,
         speakerLanes: String, showingLine: @escaping @Sendable (String) -> String, lanesHint: String,
-        feedbackQuestion: String, feedbackGood: String, feedbackNotGood: String, feedbackHide: String, feedbackThanks: String
+        feedbackQuestion: String, feedbackGood: String, feedbackNotGood: String, feedbackHide: String, feedbackThanks: String,
+        feedbackStrongerModel: String = "A stronger model usually writes better summaries.", feedbackChooseModel: String = "Choose a model",
+        feedbackEmail: String = "Email us about this"
     ) {
         self.note = note
         self.viewSwitch = viewSwitch
@@ -346,6 +359,9 @@ public struct WNoteStrings: Sendable {
         self.feedbackNotGood = feedbackNotGood
         self.feedbackHide = feedbackHide
         self.feedbackThanks = feedbackThanks
+        self.feedbackStrongerModel = feedbackStrongerModel
+        self.feedbackChooseModel = feedbackChooseModel
+        self.feedbackEmail = feedbackEmail
     }
 
     public static let english = WNoteStrings(
@@ -356,7 +372,7 @@ public struct WNoteStrings: Sendable {
         openInTranscriptAt: { "Open in transcript at \($0)" }, dueOn: { "Due \($0)" },
         speakerLanes: "Speaker lanes", showingLine: { "Showing the line at \($0)" },
         lanesHint: "Use the arrow keys to move between spans, and Return to open the line.",
-        feedbackQuestion: "How are these notes?", feedbackGood: "Good", feedbackNotGood: "Not good", feedbackHide: "Hide",
+        feedbackQuestion: "How is this summary?", feedbackGood: "Good", feedbackNotGood: "Not good", feedbackHide: "Hide",
         feedbackThanks: "Thanks. Your answer stays on this Mac."
     )
 }

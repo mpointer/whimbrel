@@ -192,8 +192,8 @@ for (const lang of [...FULL_LOCALES, ...SUBSET_LOCALES])
 
 /** What the fixture day gives Home to draw, each once: the next meeting, the day's schedule, open threads and the recap.
  *  Earlier days are collapsed groups with no section of their own, and no skin changes which sections there are. */
-// P1: Recent (the days before today, by day) and the Ask bar pinned at the foot are part of Home too.
-const EXPECTED_SECTIONS = ["recap", "recent", "schedule", "threads", "today-ask", "upNext"];
+// P1: Recent (the days before today, by day) is part of Home too. The one Ask bar is pinned by the shell, outside `main`.
+const EXPECTED_SECTIONS = ["recap", "recent", "schedule", "threads", "upNext"];
 
 /** The page is drawn at one fixed moment, as the audit does (Wed 18 Nov 2026, 10:22 UTC), so the fixture day (a meeting in 9 minutes,
  *  earlier ones this morning) lands in the same sections whatever the time of day the run is at. */

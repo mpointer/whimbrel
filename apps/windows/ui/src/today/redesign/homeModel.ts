@@ -67,6 +67,33 @@ export function heroOf(input: HeroInput): Hero {
   return { kind: "none" };
 }
 
+/** What Today says when no meeting is live or next, and the one action it offers. The same four cases, in the same words, as
+ *  the Mac app (`TodayLogic.quiet`). `help` is null when there is nothing more to say. */
+export interface Quiet {
+  title: string;
+  help: string | null;
+  /** "connect": Connect a calendar. "start": Start recording (a manual recording). */
+  action: "connect" | "start";
+}
+
+export interface QuietInput {
+  /** Meetings from before today exist (the Recent section has rows). */
+  hasHistory: boolean;
+  /** Coming up has rows for the next days. */
+  hasComingUp: boolean;
+}
+
+export function quietOf(hero: Hero, input: QuietInput): Quiet | null {
+  if (hero.kind === "live" || hero.kind === "next") return null;
+  // Coming up is drawn right below, so the line only points at it when it has something.
+  const comingUpHelp = input.hasComingUp ? t("Your next meetings are under Coming up.") : null;
+  if (hero.kind === "noCalendar") return { title: t("Nothing on today yet."), help: t("Connect a calendar to see upcoming meetings here."), action: "connect" };
+  if (hero.kind === "none") return { title: t("Nothing else on your calendar today."), help: comingUpHelp, action: "start" };
+  // A calendar is connected and nothing is on today. Nothing recorded before and nothing coming: a new user.
+  if (!input.hasHistory && !input.hasComingUp) return { title: t("Nothing on today yet."), help: t("Start a recording to begin."), action: "start" };
+  return { title: t("No meetings today."), help: comingUpHelp, action: "start" };
+}
+
 // --- the time line --------------------------------------------------------------------------------
 
 export interface MeetingStop {
@@ -427,6 +454,15 @@ export function arrangeTimeline(stops: Stop[]): { ahead: Stop[]; behind: Stop[] 
   return { ahead: ordered.filter((s) => s.at > nowAt), behind: ordered.filter((s) => s.at <= nowAt) };
 }
 
+/** How many past stops (meetings and memory blocks behind the now marker) the line shows before "Show earlier". */
+export const VISIBLE_PAST_STOPS = 2;
+
+/** The past stops as drawn: the newest `VISIBLE_PAST_STOPS` until `showAll`, the rest counted in `hidden`. `behind` is newest
+ *  first (see arrangeTimeline), so the stops cut are the oldest. What is ahead and the now marker are never cut. */
+export function capPastStops(behind: Stop[], showAll: boolean): { shown: Stop[]; hidden: number } {
+  const hidden = Math.max(0, behind.length - VISIBLE_PAST_STOPS);
+  return { shown: showAll || hidden === 0 ? behind : behind.slice(0, VISIBLE_PAST_STOPS), hidden };
+}
 
 // --- P1: Coming up and Recent ----------------------------------------------------------------------------------------
 

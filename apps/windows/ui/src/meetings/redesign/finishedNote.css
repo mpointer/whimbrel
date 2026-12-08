@@ -16,9 +16,9 @@
   flex-direction: column;
   gap: var(--w-space-md);
   --th-fin-margin: 21rem;
-  /* The note is read in the reading serif under every skin (the skin's display face is for titles on other screens): the title, your
-     notes, the summary and the note lines, and the editors of that text, all take it from here. Controls keep the UI face. */
-  --sx-font-reading: var(--w-font-reading);
+  /* The note is read in the app's sans face under every skin, as on the Mac (the skin's display face is for titles on other screens):
+     the title takes it from here, and the body and headings from .w-note-block and .w-note-heading. */
+  --sx-font-reading: var(--w-font-ui);
 }
 .th-fin-quiet {
   margin: 0;
@@ -729,11 +729,61 @@ li.th-fin-row {
   display: none;
 }
 
-/* "How are these notes?" with its answers, on one line that wraps when the window is narrow. */
+/* "How is this summary?" with its answers, on one line that wraps when the window is narrow. */
 .th-fin-feedback {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 0;
+}
+
+/* ---- The people in the meeting: one line of chips, then "+N more" (AttendeeChips.tsx) ---- */
+.th-fin-people-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* Read by the measure as the chips' spacing: keep it equal to .th-fin-people's gap. */
+  column-gap: var(--w-space-sm);
+}
+.th-fin-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--w-space-sm);
+}
+.th-fin-people-pending {
+  height: 1px;
+}
+.th-fin-people-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.25rem;
+  padding: 0 var(--w-space-md);
+  border: 0;
+  border-radius: var(--w-radius-pill);
+  background: var(--color-selection);
+  color: var(--color-accent-primary);
+  font: inherit;
+  font-size: var(--w-text-secondary-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+button.th-fin-people-more {
+  cursor: pointer;
+}
+/* An invisible copy of every chip and of the "+N more" chip at the counts the rules need, only to read their widths. */
+.th-fin-people-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+.th-fin-people-probe > * {
+  flex: none;
+  white-space: nowrap;
 }

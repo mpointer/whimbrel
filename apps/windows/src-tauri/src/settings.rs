@@ -53,7 +53,7 @@ pub mod keys {
     /// Device-local: OpenRouter prices cached from the catalogue when the key was last
     /// checked, `{model: {in, out}}` in cents per 1K tokens, the shape core parses.
     pub const OPENROUTER_PRICES: &str = "routing.openrouterPrices";
-    /// Device-local, never synced: the "How are these notes?" answers (`crate::note_feedback`).
+    /// Device-local, never synced: the "How is this summary?" answers (`crate::note_feedback`).
     pub const NOTE_FEEDBACK_LOG: &str = "noteFeedback.log";
     pub const SUMMARY_CUSTOM_PROMPT: &str = "summary.customPromptInstructions";
     pub const EXCLUDED_BUNDLE_IDS: &str = "captureExclusions.excludedBundleIds";

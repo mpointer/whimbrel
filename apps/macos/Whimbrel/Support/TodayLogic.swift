@@ -16,6 +16,19 @@ enum TodayHero: Equatable {
     case none
 }
 
+/// What Today says when no meeting is live or next, and why. The Windows app decides the same four cases (`quietOf` in
+/// homeModel.ts), so both say the same thing.
+enum TodayQuiet: Equatable {
+    /// No calendar connected, nothing on today: Connect a calendar.
+    case noCalendar
+    /// A calendar is connected, nothing recorded and nothing coming: Start recording.
+    case nothingRecorded
+    /// A calendar is connected and no meetings are on today (earlier days or later days have some): Start recording.
+    case noMeetingsToday
+    /// Meetings were held today and none is left: Start recording.
+    case restOfDay
+}
+
 /// Today's meeting list: ids only, so the view maps them back to its own models.
 struct TodayAgenda: Equatable {
     var upcomingToday: [String]
@@ -110,6 +123,18 @@ enum TodayLogic {
             return calendarGranted ? .noMeetings : .noCalendar
         }
         return .none
+    }
+
+    /// The empty state to draw for a hero that is not a live call or a next meeting. `heldToday`: a meeting was held today.
+    static func quiet(hero: TodayHero, calendarGranted: Bool, heldToday: Bool) -> TodayQuiet? {
+        switch hero {
+        case .live, .upcoming: return nil
+        case .noCalendar: return .noCalendar
+        case .noMeetings: return .nothingRecorded
+        case .none:
+            if heldToday { return .restOfDay }
+            return calendarGranted ? .noMeetingsToday : .noCalendar
+        }
     }
 
     /// Today: upcoming meetings (earliest first) then meetings already held today (newest first).

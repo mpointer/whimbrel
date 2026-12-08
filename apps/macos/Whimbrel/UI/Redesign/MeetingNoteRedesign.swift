@@ -427,21 +427,60 @@ extension MeetingDetailContentView {
         if let log = noteFeedbackLog {
             model.feedback = WNoteFeedbackLog.shown(
                 meetingId: meeting.id, log: log, justAnswered: noteFeedbackJustAnswered, mode: model.mode, state: model.state,
-                hasAILines: model.hasAILines, isEditing: model.isEditing)
+                hasAILines: model.hasAILines, isEditing: model.isEditing, followUp: noteFeedbackFollowUp)
         }
         return model
     }
 
     /// Logs the answer on this Mac with the model that wrote the summary on screen, then thanks the person.
+    /// The core also stores the answer with the facts of the summary on screen (model, provider, prompt version,
+    /// meeting length, language) and no text; the line after the answer offers Regenerate, a stronger model and the
+    /// optional email. Nothing is sent: the email opens in the person's mail app for them to read and send.
     func rateNote(_ rating: WNoteRating) {
         NoteFeedbackStore.record(meetingId: meeting.id, rating: rating, summaryModel: currentModel, summaryProvider: currentProvider)
         noteFeedbackLog = NoteFeedbackStore.load()
         noteFeedbackJustAnswered = true
+        noteFeedbackEmail = nil
+        let canRegenerate = transcriptText != nil
+        noteFeedbackFollowUp = WNoteFollowUp.after(rating: rating, provider: currentProvider, canRegenerate: canRegenerate, emailReady: false)
+        guard let store = appState.coreStore else { return }
+        let meetingId = meeting.id, provider = currentProvider
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
+        CoreMemoryStore.accessQueue.async {
+            let email = store.recordSummaryFeedback(meetingId: meetingId, rating: rating == .good ? "up" : "down", nowUnixMs: now, app: "Whimbrel \(version) (Mac)")
+            DispatchQueue.main.async {
+                // The person may have moved on to another meeting or dismissed the line while this ran.
+                guard meetingId == meeting.id, noteFeedbackJustAnswered, let email else { return }
+                noteFeedbackEmail = email
+                noteFeedbackFollowUp = WNoteFollowUp.after(rating: rating, provider: provider, canRegenerate: canRegenerate, emailReady: true)
+            }
+        }
     }
 
     func hideNoteFeedback() {
-        NoteFeedbackStore.hide(meetingId: meeting.id)
+        if noteFeedbackJustAnswered {
+            // The line after an answer: the answer is already kept, so closing it only hides the line.
+            noteFeedbackJustAnswered = false
+            noteFeedbackFollowUp = nil
+            noteFeedbackEmail = nil
+        } else {
+            NoteFeedbackStore.hide(meetingId: meeting.id)
+        }
         noteFeedbackLog = NoteFeedbackStore.load()
+    }
+
+    /// Opens a new email to us with the text the core made. The person sees it and sends it themselves.
+    func emailNoteFeedback() {
+        guard let email = noteFeedbackEmail else { return }
+        NSWorkspace.shared.open(CrashReportText.mailURL(subject: email.subject, body: email.body))
+    }
+
+    /// Opens Settings at the AI section, where the model is chosen.
+    func chooseStrongerModel() {
+        appState.pendingSettingsSection = .ai
+        NSApp.activate(ignoringOtherApps: true)
+        appState.openSettingsWindow?()
     }
 
     var noteActions: WNoteActions {
@@ -465,7 +504,9 @@ extension MeetingDetailContentView {
             },
             removeMark: { removeMarker($0) },
             rateNote: { rateNote($0) },
-            hideFeedback: { hideNoteFeedback() })
+            hideFeedback: { hideNoteFeedback() },
+            chooseModel: { chooseStrongerModel() },
+            emailFeedback: { emailNoteFeedback() })
     }
 
     @ViewBuilder
@@ -531,6 +572,8 @@ extension MeetingDetailContentView {
                 MeetingAskBar(session: askSession, meeting: meeting, segmentCount: segments.count, hasWrittenNotes: hasWrittenNotes) { segmentId in
                     highlightSegment(segmentId)
                 }
+                // The meeting's own Ask: the shell's pinned Ask bar steps aside.
+                .preference(key: WOwnsAskKey.self, value: true)
                 .onDisappear { askSession.teardown() }
             },
             speaker: { segment in
@@ -546,6 +589,8 @@ extension MeetingDetailContentView {
             .task { loadMarkers() }
             .task(id: meeting.id) {
                 noteFeedbackJustAnswered = false
+                noteFeedbackFollowUp = nil
+                noteFeedbackEmail = nil
                 noteFeedbackLog = NoteFeedbackStore.load()
             }
             .task(id: noteSourcesKey) { loadNoteSources() }

@@ -35,16 +35,16 @@ final class OneMainAskTests: XCTestCase {
     }
 
     func testEveryTabAsksInConversations() {
-        // The shell turns .library into a new conversation about everything too; no tab sends a question to Find any more.
-        for tab in WhimbrelTab.visibleTabs {
-            switch tab.askTarget(topicId: nil) {
-            case .today, .library, .conversation: break
-            }
+        // Every question from the pinned bar starts a conversation; no tab sends a question to Find any more.
+        for tab in WhimbrelTab.visibleTabs where tab != .settings {
+            XCTAssertEqual(tab.pinnedAsk(topicId: nil, conversationOpen: false, recordingOverToday: false)?.scope, .everything)
         }
         let shell = try! String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Whimbrel/UI/WhimbrelShellView.swift"), encoding: .utf8)
         XCTAssertFalse(shell.contains("findBridge.askRequest += 1"), "Command Return on Library no longer asks on the Find page")
         XCTAssertFalse(shell.contains("askOnToday"), "Today no longer answers in place")
+        XCTAssertFalse(shell.contains("showsAskButton"), "the header has no Ask button; the pinned bar is the one Ask")
+        XCTAssertFalse(shell.contains("onAsk:"), "the header has no Ask (Command Return) of its own")
         let find = try! String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Whimbrel/UI/Redesign/FindRedesign.swift"), encoding: .utf8)
         XCTAssertFalse(find.contains("askRequest"), "the Find page has no Ask of its own")

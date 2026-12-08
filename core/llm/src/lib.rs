@@ -2354,16 +2354,25 @@ const ACTION_ITEM_GUIDANCE: &str = "\"action_items\" lists EVERY commitment, req
      \"due\" is when, in the speakers' words, or null; \"quote\" is the short wording from the \
      transcript that shows it. Do not invent owners or dates.\n\n";
 
+/// Which wording of the meeting summary prompt wrote a summary. Bump it whenever a change to the summary
+/// request would change what a summary reads like (the golden files in `tests/fixtures/summary_prompts`
+/// change in the same commit). It is stored with each summary, device-local, so a thumbs rating can say
+/// which prompt it rated. 1 is the Markdown headings-and-bullets `tldr` (2026-11-27); 2 asks for short topic
+/// headings, one-line bullets, an example and two to five topics (2026-12-08).
+pub const SUMMARY_PROMPT_VERSION: i64 = 2;
+
 /// What the model is told about the `tldr` field in the whole-meeting and reduce calls: it is the summary,
-/// written as Markdown so a note can show it as headings and bullets. A part's own `tldr` (the chunk call) stays
+/// written as Markdown so the summary can show it as headings and bullets. A part's own `tldr` (the chunk call) stays
 /// a short plain paragraph: it is only background for the next part and input to the reduce call. The decisions,
 /// action items and open questions stay their own lists. Older, stored summaries are not rewritten; they stay
 /// one paragraph until they are regenerated.
 const TLDR_GUIDANCE: &str = "\"tldr\" is the summary, written as Markdown inside the JSON string, like a well-structured \
-     meeting note: a short \"## \" heading for each topic, then \"- \" bullets under it, with indented \"  - \" bullets \
-     for detail. Write each line break as \\n. Keep numbers, names and dates inline in the bullets. Use no bold, \
-     tables or HTML. Do not repeat the decisions, action items or open questions in it. Keep it short, about \
-     one paragraph's worth (under 150 words), usually one to four topics.\n\n";
+     meeting summary a person can scan. Use a short \"## \" heading for each topic (a few words, not a sentence), then \
+     \"- \" bullets under it, one short line each, with indented \"  - \" bullets for detail. Write each line break as \\n. \
+     For example: \"## Pricing\\n- Moving to per-seat plans in March\\n  - Starter stays at $12\\n- Legal reviews the terms\\n\\n\
+     ## Hiring\\n- Two offers out\". Keep numbers, names and dates inline in the bullets. Use no bold, tables or HTML. \
+     Do not put the decisions, action items or open questions in it. Write two to five topics with two to five bullets \
+     each, about 80 to 220 words in all, and never one long paragraph.\n\n";
 
 /// The JSON shape a summary answer takes; `with_title` for the whole-meeting and reduce calls.
 fn summary_shape(with_title: bool) -> String {
@@ -2837,6 +2846,10 @@ pub fn generate_conversation_title(
     );
     let completion = client.complete(&prompt)?;
     let title = completion.text.trim().trim_matches('"').to_string();
+    // A refusal, an error, JSON or a paragraph is not a title: the caller keeps the placeholder.
+    if !memory::conversation_text::is_usable_title(&title) {
+        return Err(LlmError::Provider("the model's reply was not usable as a title".into()));
+    }
     Ok((title, completion.token_usage))
 }
 
@@ -4464,9 +4477,15 @@ mod tests {
     fn only_the_whole_meeting_and_reduce_requests_ask_for_markdown() {
         let whole = whole_prompt("n", "t", "", "", false);
         assert!(whole.contains("\"tldr\" is the summary, written as Markdown"));
-        assert!(whole.contains("Do not repeat the decisions, action items or open questions"));
+        assert!(whole.contains("Do not put the decisions, action items or open questions in it"));
+        assert!(whole.contains("never one long paragraph"));
         let chunk = chunk_prompt(0, 2, "n", "c", "", None, false);
         assert!(!chunk.contains("written as Markdown"), "a part's tldr is background for the next part, so it stays plain");
+    }
+
+    #[test]
+    fn the_summary_prompt_has_a_version_a_rating_can_cite() {
+        assert!(SUMMARY_PROMPT_VERSION >= 2);
     }
 
     #[test]
@@ -5906,6 +5925,14 @@ mod tests {
         let prompt = client.last_prompt();
         assert!(prompt.contains("Q: What did O'Brien say?"), "{prompt}");
         assert!(!prompt.contains("provided context"), "a failed answer must not title the conversation: {prompt}");
+    }
+
+    #[test]
+    fn an_unusable_title_reply_is_an_error_so_the_placeholder_stays() {
+        for reply in ["Context missing for the O'Brien query", "I'm sorry, I couldn't find that", "", "{\"title\": \"x\"}"] {
+            let client = MockClient::responding_with(reply);
+            assert!(generate_conversation_title(&client, "q", "a", "").is_err(), "{reply:?}");
+        }
     }
 
     #[test]

@@ -9,7 +9,6 @@ import { earlierMeetings } from "./layoutModel";
 import { useSchedule } from "./useSchedule";
 import { RedesignedHome, type HomeSection } from "./redesign/HomeView";
 import { LiveOrHome } from "../meetings/redesign/LiveGate";
-import { TodayAskBar } from "./redesign/TodayAskBar";
 import { recapFor, shouldGenerate } from "./todayModel";
 
 function message(e: unknown): string {
@@ -111,7 +110,6 @@ export function TodayView({
             onOpenPrep={setPrepKey}
             prep={prepKey ? <PrepBriefPanel prepKey={prepKey} onClose={() => setPrepKey(null)} onOpenMeeting={(id) => setSelected({ kind: "meeting", id })} /> : null}
             onOpenSection={(target) => onOpenSection?.(target)}
-            askBar={<TodayAskBar />}
           />
         }
       />

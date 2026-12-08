@@ -403,14 +403,18 @@ pub const MOBILE_BETA_URL: &str = "https://whimbrelapp.com/mobile-beta/";
 /// Help → "Join the Whimbrel Discord…"). The same invite as the website's `discordUrl`.
 pub const DISCORD_URL: &str = "https://discord.gg/fetZZA8Ax";
 
+/// The plans page behind "See Plus" on the Backups card (the Mac's `plusURL`).
+pub const PRICING_URL: &str = "https://whimbrelapp.com/pricing";
+
 /// The pages the UI may open: every provider's key and policy page, the Ollama download,
-/// the phone beta sign-up and the Discord invite. Anything else is refused, so the UI cannot be made to open
+/// the phone beta sign-up, the Discord invite and the plans page. Anything else is refused, so the UI cannot be made to open
 /// an arbitrary URL.
 pub fn external_url_allowed(url: &str) -> bool {
     url == "https://ollama.com/download"
         || url == super::launch::RESTORE_HELP_URL
         || url == MOBILE_BETA_URL
         || url == DISCORD_URL
+        || url == PRICING_URL
         || api::providers::PROVIDERS.iter().any(|p| p.key_page_url == Some(url) || p.policy_url == Some(url))
 }
 
@@ -670,6 +674,19 @@ mod tests {
         assert!(external_url_allowed("https://openrouter.ai/privacy"));
         assert!(external_url_allowed("https://whimbrelapp.com/mobile-beta/"));
         assert!(!external_url_allowed("https://whimbrelapp.com/mobile-beta/?x=1"));
+        // Every page the UI holds as a constant must open: "See Plus" shipped without being listed.
+        for source in [
+            include_str!("../../../ui/src/settings/AboutCard.tsx"),
+            include_str!("../../../ui/src/settings/LibraryMissingBanner.tsx"),
+            include_str!("../../../ui/src/settings/redesign/sections/devices/BackupsCard.tsx"),
+            include_str!("../../../ui/src/settings/redesign/sections/devices/PhoneCard.tsx"),
+        ] {
+            let urls: Vec<&str> = source.lines().filter_map(|l| l.split_once("_URL = \"")?.1.split('"').next()).collect();
+            assert!(!urls.is_empty());
+            for url in urls {
+                assert!(external_url_allowed(url), "the UI opens {url}, which is not on the list");
+            }
+        }
         assert!(external_url_allowed("https://discord.gg/fetZZA8Ax"));
         assert!(!external_url_allowed("https://discord.gg/other"));
         assert!(!external_url_allowed("https://example.com"));

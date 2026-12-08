@@ -87,6 +87,36 @@ import Testing
         #expect(!WHomeLineRow.rows(none).contains { $0.id == "hero" })
     }
 
+    @Test @MainActor func theLineShowsTheNewestTwoPastStopsUntilShowEarlier() {
+        let m = WHomeGallery.model()
+        let past = ["b3", "b2", "b1", "m-roadmap"]
+        func ids(_ stops: [WHomeStop]) -> [String] { stops.map(\.id) }
+        let capped = ids(m.timelineStops(showAllEarlier: false))
+        // Later stops and the now marker stay; the two newest past stops stay; the older ones wait behind Show earlier.
+        #expect(capped.contains("mm-hiring") && capped.contains("mm-design") && capped.contains("now"))
+        #expect(capped.contains("bb3") && capped.contains("bb2"))
+        #expect(!capped.contains("bb1") && !capped.contains("mm-roadmap"))
+        #expect(m.hiddenPastStops == past.count - 2)
+        #expect(m.timelineStops(showAllEarlier: true) == m.timeline)
+        // The hero keeps its place just above the now marker either way.
+        let rows = WHomeLineRow.rows(m, showAllEarlier: false).map(\.id)
+        #expect(rows[rows.firstIndex(of: "now")! - 1] == "hero")
+    }
+
+    @Test func aDayWithTwoPastStopsOrFewerHasNoShowEarlier() {
+        var m = WHomeModel()
+        m.timeline = [
+            .now(time: "9:52 AM", label: "Memory on"),
+            .meeting(WHomeMeeting(id: "1", kind: .past, time: "8:00 AM", title: "A", openTitle: "Open")),
+            .meeting(WHomeMeeting(id: "2", kind: .past, time: "7:00 AM", title: "B", openTitle: "Open")),
+        ]
+        #expect(m.hiddenPastStops == 0)
+        #expect(m.timelineStops(showAllEarlier: false) == m.timeline)
+        // A later stop is never a past stop, however many there are.
+        m.timeline.insert(contentsOf: (0..<5).map { .meeting(WHomeMeeting(id: "later\($0)", kind: .upcoming, time: "3 PM", title: "L")) }, at: 0)
+        #expect(m.hiddenPastStops == 0)
+    }
+
     @Test func aPersonCountsAsAFilter() {
         #expect(!WHomeFilter(person: "Sam Okafor").isEmpty)
     }

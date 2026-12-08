@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import WhimbrelUI
 
-/// "How are these notes? Good / Not good": asked once per note that Whimbrel wrote, logged on this device with the
+/// "How is this summary? Good / Not good": asked once per note that Whimbrel wrote, logged on this device with the
 /// meeting and the summary's model.
 @Suite struct NoteFeedbackTests {
     private func entry(_ id: Int64, _ rating: WNoteRating = .good, at: Int64 = 1) -> WNoteFeedbackLog.Entry {
@@ -60,6 +60,28 @@ import Testing
         #expect(log.hidden.count == WNoteFeedbackLog.limit)
     }
 
+    @Test func notGoodOffersRegenerateAndAStrongerModelOnlyForTheSmallLocalModel() {
+        let small = WNoteFollowUp.after(rating: .notGood, provider: "local", canRegenerate: true, emailReady: true)
+        #expect(small == WNoteFollowUp(offersRegenerate: true, suggestsStrongerModel: true, offersEmail: true))
+        let hosted = WNoteFollowUp.after(rating: .notGood, provider: "anthropic", canRegenerate: true, emailReady: false)
+        #expect(hosted == WNoteFollowUp(offersRegenerate: true, suggestsStrongerModel: false, offersEmail: false))
+        #expect(!WNoteFollowUp.after(rating: .notGood, provider: nil, canRegenerate: false, emailReady: true).offersRegenerate)
+        #expect(!WNoteFollowUp.after(rating: .notGood, provider: "ollama", canRegenerate: true, emailReady: true).suggestsStrongerModel)
+    }
+
+    @Test func goodOffersOnlyTheEmail() {
+        let help = WNoteFollowUp.after(rating: .good, provider: "local", canRegenerate: true, emailReady: true)
+        #expect(help == WNoteFollowUp(offersRegenerate: false, suggestsStrongerModel: false, offersEmail: true))
+    }
+
+    @Test func theLineAfterAnAnswerShowsOnlyJustAfterAnswering() {
+        let help = WNoteFollowUp(offersRegenerate: true, suggestsStrongerModel: false, offersEmail: true)
+        let log = WNoteFeedbackLog(entries: [entry(7)])
+        #expect(WNoteFeedbackLog.shown(meetingId: 7, log: log, justAnswered: true, mode: .note, state: .ready, hasAILines: true, isEditing: false, followUp: help) == .followUp(help))
+        #expect(WNoteFeedbackLog.shown(meetingId: 7, log: log, justAnswered: true, mode: .note, state: .ready, hasAILines: true, isEditing: false) == .thanks)
+        #expect(WNoteFeedbackLog.shown(meetingId: 7, log: log, justAnswered: false, mode: .note, state: .ready, hasAILines: true, isEditing: false, followUp: help) == nil)
+    }
+
     @Test func anUnreadableLogStartsEmpty() {
         #expect(WNoteFeedbackLog.decoded(Data("not json".utf8)) == WNoteFeedbackLog())
         #expect(WNoteFeedbackLog.decoded(nil) == WNoteFeedbackLog())
@@ -67,7 +89,7 @@ import Testing
 
     @Test func theWordsArePlainAndSayWhereTheAnswerStays() {
         let s = WNoteStrings.english
-        #expect(s.feedbackQuestion == "How are these notes?")
+        #expect(s.feedbackQuestion == "How is this summary?")
         #expect(s.feedbackGood == "Good" && s.feedbackNotGood == "Not good")
         #expect(s.feedbackThanks.contains("this Mac"))
         for text in [s.feedbackQuestion, s.feedbackGood, s.feedbackNotGood, s.feedbackHide, s.feedbackThanks] {

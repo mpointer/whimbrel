@@ -2827,6 +2827,16 @@ char *whimbrel_meeting_record_recap_sent(StoreHandle *handle, int64_t meeting_id
 /* data: {"sent_unix_ms","recipient_count"} of the meeting's last recap send, or null. */
 char *whimbrel_meeting_recap_sent(StoreHandle *handle, int64_t meeting_id);
 
+/* Records a thumbs answer ("up" or "down") about the meeting's summary on screen, with the model, provider, prompt
+   version, meeting length and spoken language read from the meeting (device-local, no note or transcript text).
+   data: {"id","meeting_id","rating","at_unix_ms","summary_model","summary_provider","summary_prompt_version",
+   "meeting_length_s","spoken_language"}, or null when the meeting doesn't exist. */
+char *whimbrel_summary_feedback_record(StoreHandle *handle, int64_t meeting_id, const char *rating, int64_t now_unix_ms);
+
+/* The optional email about a stored answer, for the person to read and send. `app` is the app name and version.
+   data: {"subject","body"}, or null for an unknown id. */
+char *whimbrel_summary_feedback_email(StoreHandle *handle, int64_t id, const char *app);
+
 /* data: [MeetingSpeaker]. */
 char *whimbrel_meeting_speakers(StoreHandle *handle, int64_t meeting_id);
 

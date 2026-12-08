@@ -136,7 +136,9 @@ enum WhimbrelUIStrings {
                 thread: String(localized: "Thread", comment: "Heading of the sidebar list of parts of the day: Today, Yesterday, Last week."),
                 lastWeek: String(localized: "Earlier", comment: "Collapsed row on Today for meetings from the seven days before yesterday, and its entry in the sidebar list."),
                 expanded: String(localized: "Expanded", comment: "Spoken state of a row on Today that is open."),
-                collapsed: String(localized: "Collapsed", comment: "Spoken state of a row on Today that is closed.")
+                collapsed: String(localized: "Collapsed", comment: "Spoken state of a row on Today that is closed."),
+                showEarlier: String(localized: "Show earlier", comment: "Button under Today's time line that shows the earlier meetings and memory blocks of the day, which are hidden after the newest two."),
+                showLess: String(localized: "Show less")
             ),
             live: WLiveStrings(
                 recordingPaused: String(localized: "Recording paused", comment: "State of a paused recording, as written in the menu bar menu and as spoken once when a recording is paused."),
@@ -192,11 +194,14 @@ enum WhimbrelUIStrings {
                     String(localized: "Showing the line at \(time)", comment: "Spoken once when a transcript line is highlighted. The placeholder is a time in the meeting, for example 18:25.")
                 },
                 lanesHint: String(localized: "Use the arrow keys to move between spans, and Return to open the line.", comment: "Spoken hint of the speaker lanes above a transcript."),
-                feedbackQuestion: String(localized: "How are these notes?", comment: "Question at the foot of a finished meeting note that Whimbrel wrote. Two buttons follow: Good and Not good."),
-                feedbackGood: String(localized: "Good", comment: "Answer to \"How are these notes?\" at the foot of a finished meeting note."),
-                feedbackNotGood: String(localized: "Not good", comment: "Answer to \"How are these notes?\" at the foot of a finished meeting note."),
-                feedbackHide: String(localized: "Hide", comment: "Button beside \"How are these notes?\" on a finished meeting note. It closes the question without an answer."),
-                feedbackThanks: String(localized: "Thanks. Your answer stays on this Mac.", comment: "Shown in place of \"How are these notes?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere.")
+                feedbackQuestion: String(localized: "How is this summary?", comment: "Question at the foot of a finished meeting summary that Whimbrel wrote. Two buttons follow: Good and Not good."),
+                feedbackGood: String(localized: "Good", comment: "Answer to \"How is this summary?\" at the foot of a finished meeting note."),
+                feedbackNotGood: String(localized: "Not good", comment: "Answer to \"How is this summary?\" at the foot of a finished meeting note."),
+                feedbackHide: String(localized: "Hide", comment: "Button beside \"How is this summary?\" on a finished meeting note. It closes the question without an answer."),
+                feedbackThanks: String(localized: "Thanks. Your answer stays on this Mac.", comment: "Shown in place of \"How is this summary?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere."),
+                feedbackStrongerModel: String(localized: "A stronger model usually writes better summaries.", comment: "Under a meeting summary after the person answered Not good, when the small model on this Mac wrote it. A button to choose a model follows."),
+                feedbackChooseModel: String(localized: "Choose a model", comment: "Button after \"A stronger model usually writes better summaries.\" It opens the AI settings."),
+                feedbackEmail: String(localized: "Email us about this", comment: "Button on the line after the person answers \"How is this summary?\". It opens a new email with the answer, the model and the meeting length in it, and no notes. The person reads it and sends it themselves.")
             ),
             find: findStrings(),
             menu: menuStrings(),

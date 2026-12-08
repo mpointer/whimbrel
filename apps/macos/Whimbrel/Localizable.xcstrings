@@ -5154,6 +5154,41 @@
         }
       }
     },
+    "A stronger model usually writes better summaries." : {
+      "comment" : "Under a meeting summary after the person answered Not good, when the small model on this Mac wrote it. A button to choose a model follows.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein stärkeres Modell schreibt meist bessere Zusammenfassungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un modelo más potente suele escribir mejores resúmenes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un modèle plus puissant rédige généralement de meilleurs résumés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un modèle plus puissant rédige généralement de meilleurs résumés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um modelo mais potente costuma escrever resumos melhores."
+          }
+        }
+      }
+    },
     "A sync bug (fixed 2026-08-05) could duplicate a peer's meeting once per lifecycle update — this finds and removes any leftover duplicates from before the fix. Never affects this device's own meetings." : {
       "localizations" : {
         "de" : {
@@ -8903,6 +8938,42 @@
     "Ask" : {
       "shouldTranslate" : false
     },
+    "Ask about this topic" : {
+      "comment" : "Placeholder of the Ask bar at the foot of a topic page: its question is asked about that topic.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zu diesem Thema fragen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Preguntar sobre este tema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poser une question sur ce sujet"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poser une question sur ce sujet"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Perguntar sobre este tópico"
+          }
+        }
+      }
+    },
     "Ask Whimbrel about your meetings" : {
       "localizations" : {
         "de" : {
@@ -12484,6 +12555,41 @@
         }
       }
     },
+    "Choose a model" : {
+      "comment" : "Button after \"A stronger model usually writes better summaries.\" It opens the AI settings.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modell wählen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elegir un modelo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisir un modèle"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisir un modèle"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escolher um modelo"
+          }
+        }
+      }
+    },
     "Choose Model File…" : {
       "localizations" : {
         "de" : {
@@ -14817,6 +14923,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Conectar"
+          }
+        }
+      }
+    },
+    "Connect a calendar" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kalender verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectar un calendario"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connecter un calendrier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Connecter un calendrier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectar um calendário"
           }
         }
       }
@@ -22582,6 +22722,41 @@
         }
       }
     },
+    "Don't ask again" : {
+      "comment" : "Button on the crash banner. Turns the crash report offer off for good.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht mehr fragen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No volver a preguntar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ne plus demander"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ne plus demander"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não perguntar novamente"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "de" : {
@@ -23988,6 +24163,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conversas de e-mail"
+          }
+        }
+      }
+    },
+    "Email us about this" : {
+      "comment" : "Button on the line after the person answers \"How is this summary?\". It opens a new email with the answer, the model and the meeting length in it, and no notes. The person reads it and sends it themselves.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Per E-Mail dazu schreiben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escríbenos sobre esto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Écrivez-nous à ce sujet"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Écrivez-nous à ce sujet"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escreva-nos sobre isto"
           }
         }
       }
@@ -28495,7 +28705,7 @@
       }
     },
     "Good" : {
-      "comment" : "Answer to \"How are these notes?\" at the foot of a finished meeting note.",
+      "comment" : "Answer to \"How is this summary?\" at the foot of a finished meeting note.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -29285,7 +29495,7 @@
       }
     },
     "Hide" : {
-      "comment" : "Button beside \"How are these notes?\" on a finished meeting note. It closes the question without an answer.",
+      "comment" : "Button beside \"How is this summary?\" on a finished meeting note. It closes the question without an answer.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -29421,41 +29631,6 @@
         }
       }
     },
-    "How are these notes?" : {
-      "comment" : "Question at the foot of a finished meeting note that Whimbrel wrote. Two buttons follow: Good and Not good.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Wie sind diese Notizen?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "¿Qué tal estas notas?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Que pensez-vous de ces notes ?"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Que pensez-vous de ces notes ?"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "O que achou destas notas?"
-          }
-        }
-      }
-    },
     "How far back" : {
       "comment" : "Custom routine sheet: how far back each run reads.",
       "localizations" : {
@@ -29487,6 +29662,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Até quando"
+          }
+        }
+      }
+    },
+    "How is this summary?" : {
+      "comment" : "Question at the foot of a finished meeting summary that Whimbrel wrote. Two buttons follow: Good and Not good.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wie ist diese Zusammenfassung?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Qué tal este resumen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Que pensez-vous de ce résumé ?"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Que pensez-vous de ce résumé ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Como está este resumo?"
           }
         }
       }
@@ -38933,6 +39143,40 @@
         }
       }
     },
+    "No meetings today." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Heute keine Meetings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hoy no hay reuniones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune réunion aujourd’hui."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune réunion aujourd’hui."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhuma reunião hoje."
+          }
+        }
+      }
+    },
     "No OpenAI API key configured — add one in Settings > AI & Routing." : {
       "localizations" : {
         "de" : {
@@ -41800,7 +42044,7 @@
       }
     },
     "Not good" : {
-      "comment" : "Answer to \"How are these notes?\" at the foot of a finished meeting note.",
+      "comment" : "Answer to \"How is this summary?\" at the foot of a finished meeting note.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -42538,6 +42782,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "As notas no seu vault não são alteradas enquanto a sincronização do vault estiver desativada. Exclua-as você mesmo se citarem este cliente."
+          }
+        }
+      }
+    },
+    "Nothing else on your calendar today." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Heute steht nichts mehr in Ihrem Kalender."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hoy no queda nada más en tu calendario."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plus rien dans votre calendrier aujourd’hui."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plus rien dans votre calendrier aujourd’hui."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nada mais no seu calendário hoje."
           }
         }
       }
@@ -52567,6 +52845,182 @@
         }
       }
     },
+    "Send…" : {
+      "comment" : "Button on the crash banner. Opens a new email with the report in it. The person reads it and sends it themselves.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Senden …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enviar…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoyer…"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoyer…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enviar…"
+          }
+        }
+      }
+    },
+    "Start a recording to begin." : {
+      "comment" : "Today's empty state when a calendar is connected and nothing has been recorded yet. The button beside it is Start recording.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Starte eine Aufnahme, um zu beginnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inicia una grabación para empezar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancez un enregistrement pour commencer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancez un enregistrement pour commencer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inicie uma gravação para começar."
+          }
+        }
+      }
+    },
+    "Start recording" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aufnahme starten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar grabación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Démarrer l'enregistrement"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Démarrer l'enregistrement"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar gravação"
+          }
+        }
+      }
+    },
+    "Whimbrel closed unexpectedly last time." : {
+      "comment" : "Banner at the top of the main window after the app crashed. Two sentences, then three buttons.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel wurde beim letzten Mal unerwartet beendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel se cerró inesperadamente la última vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel s’est fermé de façon inattendue la dernière fois."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel s’est fermé de façon inattendue la dernière fois."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel fechou inesperadamente da última vez."
+          }
+        }
+      }
+    },
+    "Show earlier" : {
+      "comment" : "Button under Today's time line that shows the earlier meetings and memory blocks of the day, which are hidden after the newest two.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Frühere anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar anteriores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher les précédents"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher les précédents"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar anteriores"
+          }
+        }
+      }
+    },
     "Whimbrel could not switch to the restored library. Your library is unchanged." : {
       "comment" : "Restore switch failed and everything was put back (phase 3, PR c4). English only until reviewed.",
       "localizations" : {
@@ -52773,6 +53227,77 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Manter esta biblioteca? Você não poderá voltar ao que tinha."
+          }
+        }
+      }
+    },
+    "You can email a short report about it. It names the error and where the app stopped, with the Whimbrel, macOS and Mac model. Email addresses, meeting titles and your user name are removed. Nothing is sent unless you send the email yourself." : {
+      "comment" : "Second line of the crash banner. Says what the report holds and that nothing is sent automatically.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Du kannst einen kurzen Bericht dazu per E-Mail senden. Er nennt den Fehler und die Stelle, an der die App angehalten hat, dazu die Versionen von Whimbrel und macOS sowie das Mac-Modell. E-Mail-Adressen, Meeting-Titel und dein Benutzername werden entfernt. Es wird nichts gesendet, solange du die E-Mail nicht selbst abschickst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Puedes enviar por correo un informe breve. Indica el error y dónde se detuvo la app, junto con las versiones de Whimbrel y macOS y el modelo de Mac. Se eliminan las direcciones de correo, los títulos de reuniones y tu nombre de usuario. No se envía nada a menos que envíes tú el correo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous pouvez envoyer un court rapport par e-mail. Il indique l’erreur et l’endroit où l’app s’est arrêtée, avec les versions de Whimbrel et de macOS et le modèle de Mac. Les adresses e-mail, les titres de réunions et votre nom d’utilisateur sont retirés. Rien n’est envoyé tant que vous n’envoyez pas l’e-mail vous-même."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous pouvez envoyer un court rapport par courriel. Il indique l’erreur et l’endroit où l’app s’est arrêtée, avec les versions de Whimbrel et de macOS et le modèle de Mac. Les adresses courriel, les titres de réunions et votre nom d’utilisateur sont retirés. Rien n’est envoyé tant que vous n’envoyez pas le courriel vous-même."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Você pode enviar um relatório curto por e-mail. Ele indica o erro e onde o app parou, com as versões do Whimbrel e do macOS e o modelo do Mac. Endereços de e-mail, títulos de reuniões e seu nome de usuário são removidos. Nada é enviado a menos que você envie o e-mail por conta própria."
+          }
+        }
+      }
+    },
+    "Your next meetings are under Coming up." : {
+      "comment" : "Today's quiet line, under 'No meetings today.' or 'Nothing else on your calendar today.', when the Coming up section below has meetings.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deine nächsten Meetings stehen unter „Demnächst“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus próximas reuniones están en «Próximamente»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos prochaines réunions sont sous « À venir »."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos prochaines réunions sont sous « À venir »."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As suas próximas reuniões estão em «Em breve»."
           }
         }
       }
@@ -64411,7 +64936,7 @@
       }
     },
     "Thanks. Your answer stays on this Mac." : {
-      "comment" : "Shown in place of \"How are these notes?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere.",
+      "comment" : "Shown in place of \"How is this summary?\" once the person answers. The answer is kept on this Mac only and is not sent anywhere.",
       "localizations" : {
         "de" : {
           "stringUnit" : {

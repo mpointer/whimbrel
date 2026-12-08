@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Ask dictation, asked on the first tap of the microphone; recognition stays on the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Reminders fire on time when allowed; never requested from the user. USE_EXACT_ALARM is Play-restricted, so it is not declared. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 

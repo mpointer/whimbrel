@@ -221,6 +221,14 @@
     <string name="ask_model_line">%1$s · your key</string>
     <string name="ask_copy">Copy</string>
     <string name="ask_copy_answer">Copy answer</string>
+    <string name="ask_dictate">Dictate</string>
+    <string name="ask_stop_dictation">Stop dictation</string>
+    <string name="ask_dictation_denied">Turn on Microphone for Whimbrel in Settings</string>
+    <string name="ask_open_settings">Open Settings</string>
+    <string name="ask_dictation_unavailable">Dictation needs on-device speech recognition, which this phone doesn\'t have for your language.</string>
+    <string name="ask_read_aloud">Read aloud</string>
+    <string name="ask_read_answer_aloud">Read answer aloud</string>
+    <string name="ask_stop_reading">Stop reading</string>
     <string name="ask_answer_clip_label">Whimbrel answer</string>
     <string name="citation_not_here">Not on this phone</string>
     <string name="action_open_source">open the source</string>

@@ -282,10 +282,14 @@ public struct WNoteActions {
     /// Opens the transcript at the nearest line to a marked moment.
     public var openMark: (String) -> Void
     public var removeMark: (String) -> Void
-    /// The answer to "How are these notes?".
+    /// The answer to "How is this summary?".
     public var rateNote: (WNoteRating) -> Void
-    /// Closes the feedback question without an answer.
+    /// Closes the feedback question without an answer, or the line after an answer.
     public var hideFeedback: () -> Void
+    /// Opens the setting where the model is chosen (after Not good on a small local model's summary).
+    public var chooseModel: () -> Void
+    /// Opens the optional email about the answer, for the person to read and send.
+    public var emailFeedback: () -> Void
 
     public init(
         back: @escaping () -> Void = {}, setMode: @escaping (WNoteMode) -> Void = { _ in }, copyPlain: @escaping () -> Void = {},
@@ -294,7 +298,7 @@ public struct WNoteActions {
         selectSource: @escaping (String?) -> Void = { _ in }, openSegment: @escaping (String) -> Void = { _ in },
         toggleActionItem: @escaping (String, Bool) -> Void = { _, _ in }, openMark: @escaping (String) -> Void = { _ in },
         removeMark: @escaping (String) -> Void = { _ in }, rateNote: @escaping (WNoteRating) -> Void = { _ in },
-        hideFeedback: @escaping () -> Void = {}
+        hideFeedback: @escaping () -> Void = {}, chooseModel: @escaping () -> Void = {}, emailFeedback: @escaping () -> Void = {}
     ) {
         self.back = back
         self.setMode = setMode
@@ -312,6 +316,8 @@ public struct WNoteActions {
         self.removeMark = removeMark
         self.rateNote = rateNote
         self.hideFeedback = hideFeedback
+        self.chooseModel = chooseModel
+        self.emailFeedback = emailFeedback
     }
 }
 

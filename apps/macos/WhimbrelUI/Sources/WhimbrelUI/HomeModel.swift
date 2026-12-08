@@ -349,8 +349,6 @@ public struct WHomeModel: Equatable, Sendable {
     public var emptyHelp: String?
     public var sections: [WHomeSection] = []
     public var elements = WHomeElements()
-    /// The Ask bar pinned at the foot of Home: a field when Ask can run, a button into setup when it cannot, nil for none.
-    public var pinnedAsk: WHomeAsk?
 
     public init() {}
 
@@ -367,6 +365,42 @@ public struct WHomeModel: Equatable, Sendable {
             return WHomeThreadEntry(id: anchor, title: heading, detail: "")
         }
         return [WHomeThreadEntry(id: "today", title: todayTitle, detail: nowTime)] + history + days.prefix(Self.threadDays)
+    }
+
+    /// How many past stops (meetings and memory blocks below the now marker) the line shows before "Show earlier".
+    public static let visiblePastStops = 2
+
+    /// A past stop: a held meeting or a memory block, below the now marker. Later stops, the now marker, the notice and the
+    /// "Yesterday" / "Last week" rows are never past stops.
+    private static func isPastStop(_ stop: WHomeStop) -> Bool {
+        switch stop {
+        case .meeting, .memory: return true
+        case .now, .notice, .history: return false
+        }
+    }
+
+    private var pastStopRange: Range<Int> {
+        let now = timeline.firstIndex { if case .now = $0 { return true } else { return false } } ?? timeline.count
+        return now..<timeline.count
+    }
+
+    /// How many past stops "Show earlier" would reveal: the ones beyond the newest `visiblePastStops`.
+    public var hiddenPastStops: Int {
+        let past = pastStopRange.filter { Self.isPastStop(timeline[$0]) }.count
+        return max(0, past - Self.visiblePastStops)
+    }
+
+    /// The time line as drawn: every later stop and the now marker always, only the newest `visiblePastStops` past stops
+    /// until `showAllEarlier`. The line is newest first, so the stops cut are the oldest.
+    public func timelineStops(showAllEarlier: Bool) -> [WHomeStop] {
+        if showAllEarlier || hiddenPastStops == 0 { return timeline }
+        var seen = 0
+        let past = pastStopRange
+        return timeline.enumerated().compactMap { index, stop in
+            guard past.contains(index), Self.isPastStop(stop) else { return stop }
+            seen += 1
+            return seen <= Self.visiblePastStops ? stop : nil
+        }
     }
 
     /// The meetings of the time line, in order, never including the hero's meeting.
@@ -400,9 +434,6 @@ public struct WHomeActions {
     public var openBlock: (String) -> Void = { _ in }
     /// A row's action in a section below the line.
     public var rowAction: (WHomeSection.Kind, String) -> Void = { _, _ in }
-    /// The pinned Ask bar's question (never empty), and its setup button when Ask cannot run yet.
-    public var ask: (String) -> Void = { _ in }
-    public var setUpAsk: () -> Void = {}
     public var retry: () -> Void = {}
 
     public init() {}

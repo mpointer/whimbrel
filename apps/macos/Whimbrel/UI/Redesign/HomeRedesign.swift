@@ -201,6 +201,31 @@ enum HomeRedesignAdapter {
             })
     }
 
+    /// The empty state for a day with no live call and no next meeting: what is happening in one line, with its one action. The same
+    /// four cases, in the same words, as the Windows app (`quietOf` in homeModel.ts). `.none` when a call is live or a meeting is next.
+    static func quietHero(_ content: TodayContent, now: Date, calendar: Calendar = .current) -> WHomeHero {
+        let heldToday = content.recentMeetings.contains {
+            calendar.isDate(Date(timeIntervalSince1970: Double($0.startUnixMs) / 1000), inSameDayAs: now)
+        }
+        guard let quiet = TodayLogic.quiet(hero: content.hero, calendarGranted: content.calendarGranted, heldToday: heldToday) else { return .none }
+        // Coming up is drawn right below, so the line only points at it when it has something.
+        let comingUpHelp = comingUpRows(content, now: now, calendar: calendar).isEmpty ? ""
+            : String(localized: "Your next meetings are under Coming up.", comment: "Today's quiet line, under 'No meetings today.' or 'Nothing else on your calendar today.', when the Coming up section below has meetings.")
+        let startNote = String(localized: "Start recording")
+        switch quiet {
+        case .noCalendar:
+            return .noCalendar(
+                title: String(localized: "Nothing on today yet."), help: String(localized: "Connect a calendar to see upcoming meetings here."),
+                actionTitle: String(localized: "Connect a calendar"))
+        case .nothingRecorded:
+            return .noMeetings(title: String(localized: "Nothing on today yet."), help: String(localized: "Start a recording to begin."), actionTitle: startNote)
+        case .noMeetingsToday:
+            return .noMeetings(title: String(localized: "No meetings today."), help: comingUpHelp, actionTitle: startNote)
+        case .restOfDay:
+            return .noMeetings(title: String(localized: "Nothing else on your calendar today."), help: comingUpHelp, actionTitle: startNote)
+        }
+    }
+
     static func model(
         content: TodayContent, data: HomeRedesignData, memory: WMemoryState, elapsedSeconds: Int?,
         now: Date, voice: SkinVoice, elements: WHomeElements
@@ -238,16 +263,8 @@ enum HomeRedesignAdapter {
                     startTitle: row.showsStart ? String(localized: "Start") : nil,
                     briefTitle: hasBrief ? String(localized: "Open brief") : nil, facts: facts))
             }
-        case .noCalendar:
-            m.hero = .noCalendar(
-                title: String(localized: "Nothing on today yet."), help: String(localized: "Connect a calendar to see upcoming meetings here."),
-                actionTitle: String(localized: "Connect Calendar"))
-        case .noMeetings:
-            m.hero = .noMeetings(
-                title: String(localized: "Nothing on today yet."), help: String(localized: "Start a manual note to begin."),
-                actionTitle: String(localized: "Start note"))
-        case .none:
-            m.hero = .none
+        case .noCalendar, .noMeetings, .none:
+            m.hero = quietHero(content, now: now)
         }
 
         // The line, newest at the top. Later meetings above the hero, furthest ahead first; memory blocks and past meetings
@@ -440,8 +457,8 @@ struct TodayHomeRedesignView: View {
             VStack(spacing: 0) {
                 // The skin's header image and badge (not while a meeting records: the live screen takes Home's place).
                 if live == nil { SkinHomeImagesView() }
-                // Ask on Today is the bar pinned at Home's foot: a question opens in Conversations.
-                if let live { live } else { WHomeView(model: withAsk(model), actions: wiring(), scroll: scroll, askFocus: appState.homeAskFocus) { EmptyView() } }
+                // Ask on Today is the shell's one Ask bar, pinned at the foot of every main screen.
+                if let live { live } else { WHomeView(model: model, actions: wiring(), scroll: scroll) { EmptyView() } }
             }
                 .redesignThemed()
                 .onAppear {
@@ -452,18 +469,8 @@ struct TodayHomeRedesignView: View {
         }
     }
 
-    /// Home with its pinned Ask bar: a field when Ask can run, a button into setup when it cannot.
-    private func withAsk(_ model: WHomeModel) -> WHomeModel {
-        var m = model
-        m.pinnedAsk = HomeRedesignAdapter.ask(appState)
-        return m
-    }
-
     private func wiring() -> WHomeActions {
         var a = WHomeActions()
-        // The People, Apps and Dates chips showing above Home carry into the conversation, as the header's Ask does.
-        a.ask = { question in appState.startConversation(scope: .everything, question: question, filter: findBridge?.filter) }
-        a.setUpAsk = actions.openSettings
         a.startMeeting = { id in
             if let eventId = HomeRedesignAdapter.parseEvent(id), let event = content.upcoming.first(where: { $0.id == eventId }) { actions.startMeeting(event) }
         }

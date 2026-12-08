@@ -1,5 +1,5 @@
 // The header's search field (where it collapses to an icon, see searchCollapse.test.ts): driven with the stub tree. Ctrl+K's tick opens
-// it; Escape in the empty field closes it, and the icon says so; Escape on the Ask button beside the field does nothing.
+// it; Escape in the empty field closes it, and the icon says so. The header has no Ask button: the one Ask is the bar at the foot.
 
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -23,7 +23,7 @@ const row = (t: Tree) => t.one((n) => typeof n.props.className === "string" && n
 const toggle = (t: Tree) => t.one((n) => n.tag === "button" && n.props["aria-controls"] === "w-shell-search", "search icon");
 const box = (t: Tree) => t.one((n) => n.props.id === "w-shell-search", "search box");
 const field = (t: Tree) => t.one((n) => n.tag === "input", "field");
-const askButton = (t: Tree): TNode => t.one((n) => n.tag === "button" && n.props.title !== undefined && String(n.props["aria-keyshortcuts"]) === "Control+Enter", "Ask button");
+const askButtons = (t: Tree): TNode[] => t.all((n) => n.tag === "button" && String(n.props["aria-keyshortcuts"]) === "Control+Enter");
 
 describe("the collapsed search field", () => {
   it("is closed, and the icon says so, until it is asked for", () => {
@@ -70,10 +70,10 @@ describe("the collapsed search field", () => {
     setHeaderText("");
   });
 
-  it("Escape on the Ask button does not close the field: focus is not in it", () => {
+  it("has no Ask button beside the field (Ctrl+Enter is gone), and Escape off the field does not close it", () => {
     setHeaderText("");
     const t = draw(1);
-    expect(askButton(t)).toBeDefined();
+    expect(askButtons(t)).toHaveLength(0);
     press(box(t), "Escape", { tag: "button" });
     t.render();
     expect(row(t).props["data-search"]).toBe("open");

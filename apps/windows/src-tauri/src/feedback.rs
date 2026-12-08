@@ -29,6 +29,12 @@ pub fn mail_url(version: &str, windows: &str, attachment: Option<&str>) -> Strin
     format!("mailto:{ADDRESS}?subject={}&body={}", encode(&subject), encode(&body))
 }
 
+/// The `mailto:` link for an email to Whimbrel with this subject and body, as the summary feedback email under a
+/// summary is opened (the text comes from the core: `memory::note_feedback`). Nothing is sent: the mail app shows it.
+pub fn text_mail_url(subject: &str, body: &str) -> String {
+    format!("mailto:{ADDRESS}?subject={}&body={}", encode(subject), encode(body))
+}
+
 /// What Send feedback did with the diagnostics bundle, for the About card.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -147,6 +153,15 @@ mod tests {
             url,
             "mailto:hello@whimbrelapp.com?subject=Whimbrel%20feedback%20%28Windows%200.9.39%29\
              &body=%0A%0A---%0AWhimbrel%200.9.39%20%C2%B7%20Windows%2011%2024H2%20%28build%2026100.2314%29"
+        );
+    }
+
+    #[test]
+    fn a_text_email_has_the_address_and_an_encoded_subject_and_body() {
+        let url = text_mail_url("Whimbrel summary feedback (thumbs down)", "Rating: down\nModel: a&b");
+        assert_eq!(
+            url,
+            "mailto:hello@whimbrelapp.com?subject=Whimbrel%20summary%20feedback%20%28thumbs%20down%29&body=Rating%3A%20down%0AModel%3A%20a%26b"
         );
     }
 

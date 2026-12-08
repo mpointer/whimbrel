@@ -27,8 +27,15 @@ import Testing
         #expect(kinds.last == .recent)
     }
 
-    @MainActor @Test func homeHasTheAskBarPinnedInTheSample() {
-        #expect(WHomeGallery.model().pinnedAsk == .available(placeholder: "Ask anything about your meetings"))
-        #expect(WHomeModel().pinnedAsk == nil, "no bar unless the app asks for one")
+    @Test func aScreenWithItsOwnAskComposerTakesTheShellBarsPlace() {
+        // A meeting's Ask bar or the live meeting's says so with WOwnsAskKey; one such screen is enough, and the default is no.
+        var owns = WOwnsAskKey.defaultValue
+        #expect(!owns)
+        WOwnsAskKey.reduce(value: &owns, nextValue: { false })
+        #expect(!owns)
+        WOwnsAskKey.reduce(value: &owns, nextValue: { true })
+        #expect(owns)
+        WOwnsAskKey.reduce(value: &owns, nextValue: { false })
+        #expect(owns)
     }
 }

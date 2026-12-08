@@ -2,7 +2,7 @@ import XCTest
 import WhimbrelUI
 @testable import Whimbrel
 
-/// "How are these notes?" answers are kept on this Mac: in local settings, under a key settings sync never sends.
+/// "How is this summary?" answers are kept on this Mac: in local settings, under a key settings sync never sends.
 final class NoteFeedbackStoreTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!

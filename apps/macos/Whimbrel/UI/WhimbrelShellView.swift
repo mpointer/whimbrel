@@ -46,27 +46,34 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
     /// The sections the sidebar and the Go menu list, in order.
     static let visibleTabs: [WhimbrelTab] = [.today, .meetings, .library, .topics, .conversations, .automations, .integrations, .settings]
 
-    /// Where a question from the shell's Ask bar goes (no search filter set).
-    enum AskTarget: Equatable {
-        /// Asked on Today: a new conversation about everything, as the bar pinned at Home's foot asks (with filter chips on, Find).
-        case today
-        /// A new conversation with this scope, its row made once the first answer is in.
-        case conversation(CoreConversationScope)
-        /// No conversation of the section's own: a new conversation about everything (P1: Library no longer asks).
-        case library
-    }
+    /// What the one Ask bar, pinned at the foot of every main screen, asks about. Every question starts a new conversation.
+    enum PinnedAsk: Equatable {
+        /// All of memory, under the Find chips that are showing.
+        case everything
+        /// The topic page shown: a conversation about that topic (it carries no chips; the topic is its scope).
+        case topic(Int64)
 
-    /// Spec part 4, scope by where you ask: Today opens a conversation (P1: one chat view); the Conversations section asks about
-    /// everything; a topic page (`topicId`, the topic shown) asks about that topic. Elsewhere the Library's Ask.
-    func askTarget(topicId: Int64?) -> AskTarget {
-        switch self {
-        case .today: return .today
-        case .conversations: return .conversation(.everything)
-        case .topics: return topicId.map { .conversation(.topic($0)) } ?? .library
-        case .meetings, .library, .automations, .integrations, .settings: return .library
+        var scope: CoreConversationScope {
+            switch self {
+            case .everything: return .everything
+            case .topic(let id): return .topic(id)
+            }
         }
     }
 
+    /// Scope by where you ask: a topic page (`topicId`, the topic shown) asks about that topic; every other screen asks about
+    /// everything. Nil on Settings (no Ask there), and where the screen draws a composer of its own, so two bars never stack: an open conversation, and Today
+    /// while a meeting records over it (the live meeting has its own Ask). A meeting's own Ask bar steps the bar aside the same
+    /// way through `WOwnsAskKey`.
+    func pinnedAsk(topicId: Int64?, conversationOpen: Bool, recordingOverToday: Bool) -> PinnedAsk? {
+        switch self {
+        case .today: return recordingOverToday ? nil : .everything
+        case .conversations: return conversationOpen ? nil : .everything
+        case .topics: return topicId.map(PinnedAsk.topic) ?? .everything
+        case .settings: return nil
+        case .meetings, .library, .automations, .integrations: return .everything
+        }
+    }
 }
 
 struct WhimbrelShellView: View {
@@ -187,6 +194,10 @@ struct WhimbrelShellView: View {
     private var shell: some View {
         SwiftUI.TimelineView(.periodic(from: .now, by: appState.activeMeetingId == nil ? 30 : 1)) { context in
             let onHome = appState.selectedTab == .today
+            let pinned = appState.selectedTab.pinnedAsk(
+                topicId: appState.selectedTopicId,
+                conversationOpen: appState.conversationDraft != nil || appState.selectedConversationId != nil,
+                recordingOverToday: appState.activeMeetingId != nil)
             WShell(
                 items: WhimbrelTab.visibleTabs.map {
                     WShellItem(id: $0.rawValue, glyph: glyph($0), title: $0.title, shortcut: "\u{2318}" + String($0.goKey))
@@ -244,33 +255,22 @@ struct WhimbrelShellView: View {
                 },
                 initialQuery: findBridge.query, initialFilter: findBridge.filter,
                 onQueryChange: { findBridge.shellQueryChanged($0) }, onFilterChange: { findBridge.shellFilterChanged($0) }, push: findBridge.push,
-                onAsk: { query, _ in
-                    // Command Return asks, from any section, in Conversations: the one chat view (P1). Enter only searches.
-                    findBridge.shellQueryChanged(query)
-                    guard !query.isEmpty else { return }
-                    if !HomeRedesignAdapter.ask(appState).isAvailable {
-                        // No provider is set up: the set-up the field's own button leads to.
-                        openSettings()
-                        return
-                    }
-                    // The chips showing (on Today and Library) carry into the conversation; a chip that is not showing does not apply.
-                    // The same rule as `showsFilters` above: a chip that is not on screen never applies.
-                    let chips = onHome || (appState.selectedTab == .library && findBridge.showsFilters) ? findBridge.filter : nil
-                    switch appState.selectedTab.askTarget(topicId: appState.selectedTopicId) {
-                    case .conversation(let scope):
-                        appState.startConversation(scope: scope, question: query, filter: chips)
-                    case .today, .library:
-                        appState.startConversation(scope: .everything, question: query, filter: chips)
-                    }
-                },
                 focusRequest: findBridge.focusRequest, filterTrailing: appState.selectedTab == .library ? findBridge.countText : nil,
-                // Command Return belongs to the header field while it has the keyboard, and to the Find page while that shows; anywhere else (an
-                // editor, a sheet on Meetings) it is left alone. Off the Library tab an Ask button beside the field says that asking is possible.
-                askKeyActive: appState.selectedTab == .library && findBridge.showsFilters,
-                // Not on Today: the bar pinned at Home's foot is Today's one Ask. On Library it asks in Conversations like anywhere else.
-                showsAskButton: !(onHome && appState.activeMeetingId == nil),
-                // On Today, Command K goes to the Ask bar pinned at Home's foot (while no meeting records over Home).
-                onCommandK: onHome && appState.activeMeetingId == nil ? { appState.homeAskFocus += 1 } : nil
+                // The one Ask: a bar pinned at the foot of every main screen. Command K goes to it. Enter in the header field only searches.
+                pinnedAsk: pinned.map { (scope) -> WHomeAsk in
+                    let ask = HomeRedesignAdapter.ask(appState)
+                    if case .topic = scope, case .available = ask {
+                        return .available(placeholder: String(localized: "Ask about this topic", comment: "Placeholder of the Ask bar at the foot of a topic page: its question is asked about that topic."))
+                    }
+                    return ask
+                },
+                onPinnedAsk: { query in
+                    guard let scope = pinned else { return }
+                    // The chips showing (on Today and Library) carry into a question about everything; a chip that is not on screen never
+                    // applies (the same rule as `showsFilters` above).
+                    let chips = onHome || (appState.selectedTab == .library && findBridge.showsFilters) ? findBridge.filter : nil
+                    appState.startConversation(scope: scope.scope, question: query, filter: chips)
+                }
             )
             .redesignThemed()
             .onAppear { loadHomeApps() }

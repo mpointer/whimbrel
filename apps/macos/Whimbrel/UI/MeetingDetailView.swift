@@ -73,6 +73,7 @@ func actionItemsHaveUserInteraction(existing: [CoreMeetingActionItem]) -> Bool {
 struct MeetingDetailView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openSettings) var openSettings
     let meetingId: Int64
 
     @State private var loadedMeeting: CoreMeeting?
@@ -244,6 +245,9 @@ struct MeetingDetailContentView: View {
     @State var noteFeedbackLog: WNoteFeedbackLog?
     /// The person answered on this page just now: the thanks shows until the page is opened again.
     @State var noteFeedbackJustAnswered = false
+    /// What the line after an answer offers, and the text of the optional email about that answer (kept in the core).
+    @State var noteFeedbackFollowUp: WNoteFollowUp?
+    @State var noteFeedbackEmail: CoreSummaryFeedbackEmail?
     /// What the redesigned page keeps between passes of its body (see `NoteTranscriptCache`).
     @State var noteCache = NoteTranscriptCache()
     @State var isEditing = false

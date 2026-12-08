@@ -1,8 +1,10 @@
 import Foundation
 import WhimbrelUI
 
-/// Keeps the "How are these notes?" answers on this Mac. The log lives in the app's local settings under one key that
+/// Keeps the "How is this summary?" answers on this Mac. The log lives in the app's local settings under one key that
 /// is not in settings sync's field list (`SettingsSyncCoordinator`), so it is never synced, and nothing sends it.
+/// This log only settles which meetings were asked. The answer itself, with the summary's facts, is also stored by the
+/// core (`CoreMemoryStore.recordSummaryFeedback`); the person may email it from the note, and sends it themselves.
 enum NoteFeedbackStore {
     /// No product name in the key: it is a new key, and the name check keeps the old name out of new code.
     static let key = "noteFeedback.log.v1"

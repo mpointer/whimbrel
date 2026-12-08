@@ -2974,6 +2974,7 @@ mod tests {
             ("meeting_part", "audio and transcript file paths and times of a recording's parts"),
             ("meeting_speaker_pending", "a synced voice row waiting for its meeting: ids, a person key and a status"),
             ("meeting_summary_fallback", "content-free by design: provider ids, a model id and a reason code"),
+            ("meeting_summary_feedback", "content-free by design: a rating, model and provider ids, a prompt version, a length and a language code"),
             ("routine_custom_meeting_run", "which meetings an after-meeting routine ran for: a uid, a meeting id and a time"),
             ("profile_suggestion", "a profile fact, not meeting text; `purge_client_text` scrubs it by name"),
             ("pushed_meeting_row", "which server rows a meeting was pushed under: ids and a row type"),

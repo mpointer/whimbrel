@@ -996,8 +996,9 @@ final class TopicsPaneTests: XCTestCase {
     }
 
     func test_asking_on_a_topic_page_asks_about_that_topic() {
-        XCTAssertEqual(WhimbrelTab.topics.askTarget(topicId: 7), .conversation(.topic(7)))
-        // No topic shown yet: the old Ask, as before.
-        XCTAssertEqual(WhimbrelTab.topics.askTarget(topicId: nil), .library)
+        XCTAssertEqual(WhimbrelTab.topics.pinnedAsk(topicId: 7, conversationOpen: false, recordingOverToday: false), .topic(7))
+        XCTAssertEqual(WhimbrelTab.PinnedAsk.topic(7).scope, .topic(7))
+        // No topic shown yet: a question about everything, as before.
+        XCTAssertEqual(WhimbrelTab.topics.pinnedAsk(topicId: nil, conversationOpen: false, recordingOverToday: false), .everything)
     }
 }

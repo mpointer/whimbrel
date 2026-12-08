@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayBlock } from "../../api";
 import type { ScheduleEvent, ScheduleView } from "../../generated/types";
-import { arrangeTimeline, BUSY_DAY_MEETINGS, comingUp, COMING_UP_DAYS, todayMeetingCount, peopleFrom, appDot, appName, blockItems, buildTimeline, captureLine, dateRange, dayIsEmpty, heroOf, meetingIntervals, nextEvent, recentDays, searchArgs, soonLabel } from "./homeModel";
+import { arrangeTimeline, capPastStops, VISIBLE_PAST_STOPS,BUSY_DAY_MEETINGS, comingUp, COMING_UP_DAYS, todayMeetingCount, peopleFrom, appDot, appName, blockItems, buildTimeline, captureLine, dateRange, dayIsEmpty, heroOf, quietOf, meetingIntervals, nextEvent, recentDays, searchArgs, soonLabel } from "./homeModel";
 
 const MIN = 60_000;
 const at = (h: number, m = 0, day = 18) => new Date(2026, 10, day, h, m, 0, 0).getTime();
@@ -160,6 +160,25 @@ describe("people and the line's order", () => {
     expect(ahead.map((x) => x.at)).toEqual([at(13, 30)]);
     expect(behind.map((x) => x.at)).toEqual([at(9, 40), at(9, 0), at(8, 0)]);
   });
+  it("shows the newest two past stops and counts the rest for Show earlier", () => {
+    const s = schedule([event("e1", "Pricing", at(10, 30)), event("e2", "Design", at(13, 30))], [held(1, "Standup", at(8, 0)), held(2, "Sync", at(8, 30))]);
+    const stops = buildTimeline({ now: NOW, locale: "en-US", schedule: s, heroEventId: "e1", heroMeetingId: null, blocks: [block(at(9, 40), at(10, 5)), block(at(9, 0), at(9, 30))] });
+    const { ahead, behind } = arrangeTimeline(stops);
+    expect(VISIBLE_PAST_STOPS).toBe(2);
+    expect(behind.map((x) => x.at)).toEqual([at(9, 40), at(9, 0), at(8, 30), at(8, 0)]);
+    const capped = capPastStops(behind, false);
+    expect(capped.shown.map((x) => x.at)).toEqual([at(9, 40), at(9, 0)]);
+    expect(capped.hidden).toBe(2);
+    // Opened: every past stop, in the same order. What is ahead is not cut either way.
+    expect(capPastStops(behind, true)).toEqual({ shown: behind, hidden: 2 });
+    expect(ahead.map((x) => x.at)).toEqual([at(13, 30)]);
+  });
+  it("has no Show earlier when the day has two past stops or fewer", () => {
+    const stops = buildTimeline({ now: NOW, locale: "en-US", schedule: schedule([], [held(1, "Standup", at(8, 0)), held(2, "Sync", at(9, 0))]), heroEventId: null, heroMeetingId: null, blocks: [] });
+    const { behind } = arrangeTimeline(stops);
+    expect(capPastStops(behind, false)).toEqual({ shown: behind, hidden: 0 });
+    expect(capPastStops([], false)).toEqual({ shown: [], hidden: 0 });
+  });
   it("lists Recent by day, newest first, with yesterday named and each day an anchor for the sidebar", () => {
     const m = (id: number, d: number, h: number) => held(id, `M${id}`, at(h, 0, d));
     const days = recentDays([m(3, 12, 10), m(1, 17, 15), m(2, 17, 9), m(9, 18, 8)], NOW, "en-US");
@@ -237,5 +256,41 @@ describe("a busy day", () => {
     expect(todayMeetingCount([{ kind: "now", key: "now", at: 0 }], { kind: "noMeetings" } as never)).toBe(0);
     expect(todayMeetingCount([meeting(1), meeting(2), meeting(3)], { kind: "next", event: {} } as never)).toBe(4);
     expect(todayMeetingCount([meeting(1), meeting(2), meeting(3)], { kind: "noCalendar" })).toBe(3);
+  });
+});
+
+describe("the empty states of Today", () => {
+  const quiet = { hasHistory: true, hasComingUp: false };
+  it("a brand-new user with no calendar is offered Connect a calendar", () => {
+    expect(quietOf({ kind: "noCalendar" }, { hasHistory: false, hasComingUp: false })).toEqual({
+      title: "Nothing on today yet.",
+      help: "Connect a calendar to see upcoming meetings here.",
+      action: "connect",
+    });
+  });
+  it("no calendar still offers Connect a calendar when earlier days have meetings", () => {
+    expect(quietOf({ kind: "noCalendar" }, quiet)?.action).toBe("connect");
+  });
+  it("a connected calendar with nothing recorded yet is offered Start recording", () => {
+    expect(quietOf({ kind: "noMeetings" }, { hasHistory: false, hasComingUp: false })).toEqual({
+      title: "Nothing on today yet.",
+      help: "Start a recording to begin.",
+      action: "start",
+    });
+  });
+  it("a calendar with nothing today but meetings before says so and points to Coming up when there is some", () => {
+    expect(quietOf({ kind: "noMeetings" }, quiet)).toEqual({ title: "No meetings today.", help: null, action: "start" });
+    expect(quietOf({ kind: "noMeetings" }, { hasHistory: false, hasComingUp: true })).toEqual({
+      title: "No meetings today.",
+      help: "Your next meetings are under Coming up.",
+      action: "start",
+    });
+  });
+  it("a quiet rest of the day after earlier meetings offers Start recording, and Coming up when there is some", () => {
+    expect(quietOf({ kind: "none" }, quiet)).toEqual({ title: "Nothing else on your calendar today.", help: null, action: "start" });
+    expect(quietOf({ kind: "none" }, { hasHistory: true, hasComingUp: true })?.help).toBe("Your next meetings are under Coming up.");
+  });
+  it("has nothing to say while a meeting is live or next", () => {
+    expect(quietOf({ kind: "live", meetingId: 1, title: "x", since: null }, quiet)).toBeNull();
   });
 });

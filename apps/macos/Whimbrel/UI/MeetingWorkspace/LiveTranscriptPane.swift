@@ -1,4 +1,5 @@
 import SwiftUI
+import WhimbrelUI
 
 /// The provisional transcript shown while a meeting is being recorded. Lines are Me / Others
 /// with a time; the header says the text is provisional and about a minute behind. See
@@ -116,6 +117,8 @@ struct LiveMeetingSection: View {
             MeetingAskBar(session: live.askSession, meeting: meeting, segmentCount: live.segments.count, liveContext: true) { id in
                 highlight(id)
             }
+            // The meeting's own Ask: the shell's pinned Ask bar steps aside.
+            .preference(key: WOwnsAskKey.self, value: true)
         }
         .padding(.horizontal, padsHorizontally ? Spacing.xl : 0)
         .padding(.top, Spacing.sm)

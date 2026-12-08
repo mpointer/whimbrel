@@ -84,7 +84,10 @@ export function conversationsChanged(): void {
 /** The topic the Topics tab shows now, or null when it shows the list (an Ask from a topic page asks about that topic). */
 export function setTopicShown(topic: { id: number; name: string } | null): void {
   topicShown = topic;
+  listeners.forEach((l) => l());
 }
+/** The same, read by a screen that redraws when it changes (the shell's Ask bar asks about the topic shown). */
+export const useTopicShown = (): { id: number; name: string } | null => useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => topicShown);
 export const topicShownNow = (): { id: number; name: string } | null => topicShown;
 
 /** Tests only. */

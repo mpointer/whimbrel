@@ -49,14 +49,14 @@ function ConversationsList({ version }: { version: number }) {
     );
   }, []);
   useEffect(load, [load, version]);
-  // Back from a page (or a delete) puts focus where the person was: the conversation's row, or New conversation when it is gone.
+  // Back from a page (or a delete) puts focus where the person was: the conversation's row, or the Ask bar when it is gone.
   const returned = useRef(takeListReturn());
   useEffect(() => {
     if (read.kind !== "rows" || !returned.current) return;
     const id = returned.current.id;
     returned.current = null;
     requestAnimationFrame(() => {
-      const target = (id !== null ? root.current?.querySelector<HTMLElement>(`[data-conv-row="${id}"]`) : null) ?? root.current?.querySelector<HTMLElement>("[data-conv-new]");
+      const target = (id !== null ? root.current?.querySelector<HTMLElement>(`[data-conv-row="${id}"]`) : null) ?? document.querySelector<HTMLElement>("[data-ask-bar] input");
       target?.focus();
     });
   }, [read.kind]);
@@ -66,7 +66,7 @@ function ConversationsList({ version }: { version: number }) {
 
   const focusRow = (id: number | null) =>
     requestAnimationFrame(() => {
-      const target = (id !== null ? root.current?.querySelector<HTMLElement>(`[data-conv-row="${id}"]`) : null) ?? root.current?.querySelector<HTMLElement>("[data-conv-new]");
+      const target = (id !== null ? root.current?.querySelector<HTMLElement>(`[data-conv-row="${id}"]`) : null) ?? document.querySelector<HTMLElement>("[data-ask-bar] input");
       target?.focus();
     });
   const act = (work: Promise<unknown>, then?: () => void) =>
@@ -89,7 +89,7 @@ function ConversationsList({ version }: { version: number }) {
 
   return (
     <div className="th-cv-list" ref={root}>
-      {/* The one chat view's top (P1): greeting, Ask and presets. The rows below are the recent conversations. */}
+      {/* The one chat view's top (P1): greeting and presets (the Ask field is the shell's bar). The rows below are the recent conversations. */}
       <ChatStart />
       {rows.length > 5 ? (
         <div className="th-cv-list-head">

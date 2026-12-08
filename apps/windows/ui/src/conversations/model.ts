@@ -1,6 +1,6 @@
-// Conversations (screen 6), the pure parts: where a question from the header goes, what a held answer keeps, a conversation's scope line,
+// Conversations (screen 6), the pure parts: where a question from the pinned Ask bar goes, what a held answer keeps, a conversation's scope line,
 // the topic chip's choices and the list's order. (docs/ui-redesign/screens/conversations.md)
-// The Mac defines the routing rule in `WhimbrelTab.askTarget` (WhimbrelShellView.swift); the rest follows `AskAnswerRedesign.swift`,
+// The Mac defines the routing rule in `WhimbrelTab.pinnedAsk` (WhimbrelShellView.swift); the rest follows `AskAnswerRedesign.swift`,
 // `ConversationRedesign.swift` and `ConversationsListRedesign.swift`.
 
 import type { ContextItemRef, ConversationListRow, ConversationScopeView, MeetingAskExchange, RoutePreviewView, SavedExchangeInput, TopicRefView } from "../generated/types";
@@ -14,7 +14,7 @@ import type { TabId } from "../tabs";
 
 export type AskTarget = { kind: "conversation"; scope: ConversationScopeView };
 
-/** Where a question from the shell's Ask control goes (Ctrl+Enter, or its Ask button; Enter always searches). P1, one main Ask: always a new
+/** Where a question from the shell's one Ask bar, pinned at the foot of every main screen, goes. P1, one main Ask: always a new
  *  conversation in Conversations, the one chat view. A topic page (`topicId`: the topic shown) asks about that topic; anywhere else about
  *  everything. `filtered`: a People, Apps or Dates chip is set and showing (on Today or the Find page); the conversation is then about
  *  everything and asked under them, and keeps the Dates and App as Find kept them. A visible filter is never dropped. */

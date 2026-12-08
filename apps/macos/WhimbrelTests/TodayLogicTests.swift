@@ -37,7 +37,7 @@ final class TodayLogicTests: XCTestCase {
     }
 
     /// A rebuilt Today (skin switch mid-meeting) has not loaded the recent list yet; the live
-    /// slot must hold its place rather than flash the upcoming hero or "Start note".
+    /// slot must hold its place rather than flash the upcoming hero or "Start recording".
     func testAnActiveMeetingIsLiveBeforeTheRecentListHasLoaded() {
         let hero = TodayLogic.hero(
             activeMeetingId: 7, recentMeetingIds: [], recentLoaded: false, upcoming: [up("a", date(6, 15))],
@@ -48,7 +48,7 @@ final class TodayLogicTests: XCTestCase {
             activeMeetingId: 7, recentMeetingIds: [], recentLoaded: false, upcoming: [],
             calendarGranted: true, now: date(6, 12), calendar: calendar
         )
-        XCTAssertEqual(empty, .live(meetingId: 7), "not the No meetings / Start note empty state")
+        XCTAssertEqual(empty, .live(meetingId: 7), "not the No meetings / Start recording empty state")
     }
 
     func testTheEarliestUpcomingMeetingToday_isTheHero() {
@@ -92,6 +92,34 @@ final class TodayLogicTests: XCTestCase {
             calendarGranted: false, now: date(6, 12), calendar: calendar
         )
         XCTAssertEqual(hero, .none)
+    }
+
+    // MARK: the quiet states
+
+    func testQuietIsNothingWhileACallIsLiveOrAMeetingIsNext() {
+        XCTAssertNil(TodayLogic.quiet(hero: .live(meetingId: 1), calendarGranted: true, heldToday: false))
+        XCTAssertNil(TodayLogic.quiet(hero: .upcoming(eventId: "a"), calendarGranted: true, heldToday: false))
+    }
+
+    func testABrandNewUserWithoutACalendarIsOfferedToConnectOne() {
+        XCTAssertEqual(TodayLogic.quiet(hero: .noCalendar, calendarGranted: false, heldToday: false), .noCalendar)
+    }
+
+    func testAConnectedCalendarWithNothingRecordedIsOfferedAManualNote() {
+        XCTAssertEqual(TodayLogic.quiet(hero: .noMeetings, calendarGranted: true, heldToday: false), .nothingRecorded)
+    }
+
+    func testNothingTodayButEarlierDaysHaveMeetingsSaysNoMeetingsToday() {
+        XCTAssertEqual(TodayLogic.quiet(hero: .none, calendarGranted: true, heldToday: false), .noMeetingsToday)
+    }
+
+    func testNothingTodayWithoutACalendarButEarlierMeetingsStillOffersConnect() {
+        XCTAssertEqual(TodayLogic.quiet(hero: .none, calendarGranted: false, heldToday: false), .noCalendar)
+    }
+
+    func testAQuietRestOfTheDayAfterMeetingsHeldTodayIsItsOwnState() {
+        XCTAssertEqual(TodayLogic.quiet(hero: .none, calendarGranted: true, heldToday: true), .restOfDay)
+        XCTAssertEqual(TodayLogic.quiet(hero: .none, calendarGranted: false, heldToday: true), .restOfDay)
     }
 
     // MARK: agenda

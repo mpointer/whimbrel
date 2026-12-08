@@ -23,11 +23,8 @@ import { LibraryMissingBanner } from "./settings/LibraryMissingBanner";
 import { RedesignedShell } from "./shell/redesign/RedesignedShell";
 import { FindLibrary } from "./library/redesign/FindLibrary";
 import { ConversationsView } from "./conversations/ConversationsView";
-import { headerState } from "./library/redesign/findStore";
-import { askTarget } from "./conversations/model";
 import { IntegrationsView } from "./integrations/IntegrationsView";
-import { startConversation, topicShownNow, useConversationNav } from "./conversations/nav";
-import type { RoutePreviewView } from "./generated/types";
+import { useConversationNav } from "./conversations/nav";
 import "./decoration.css";
 
 export function App() {
@@ -157,14 +154,6 @@ export function App() {
     </>
   );
 
-  /** The shell's Ask control, screen 6 (the Mac's `WhimbrelTab.askTarget`). P1, one main Ask: always a new conversation in Conversations,
-   *  about the topic shown on a topic page and about everything anywhere else, asked under the chips that are showing. Enter always searches. */
-  const askFromHeader = (query: string, shown: RoutePreviewView | null, filtered: boolean): void => {
-    const topic = topicShownNow();
-    const target = askTarget(tab.id, topic?.id ?? null, filtered);
-    startConversation(target.scope, query, target.scope.kind === "topic" ? (topic?.name ?? null) : null, shown, filtered ? headerState().filter : null);
-  };
-
   return (
     <RedesignedShell
       tabs={allTabs}
@@ -174,7 +163,6 @@ export function App() {
       onWhatIsCaptured={() => openSettings("capture")}
       onOpenStatus={() => openSettings("status")}
       onFind={() => setActive("library")}
-      onAsk={askFromHeader}
     >
       {content}
     </RedesignedShell>

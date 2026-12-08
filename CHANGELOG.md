@@ -4,6 +4,26 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.95] - 2026-12-08
+
+### Mac and Windows
+- There is now one place to ask: a bar at the foot of every main screen except Settings. Cmd-K (Ctrl+K on Windows) goes to it. The Ask button in the header, its Cmd-Return shortcut and the separate field on Conversations are gone.
+- Conversations no longer get titles or previews like "Context missing…". The question is shown instead, and existing bad titles are repaired.
+- Today's time line now shows your two most recent earlier meetings, with Show earlier for the rest, so Coming up is in view sooner.
+- Meeting summaries are now written as short headed sections with bullets that are quick to scan. Summaries you already have are not changed.
+- Under a finished summary, "How is this summary?" now offers Regenerate after Not good, suggests a stronger model when the small built-in model wrote the summary, and can open an email to us with the rating and the model used. The email holds no summary or transcript, and nothing is sent unless you send it.
+- Today now says why it is empty (no calendar, nothing recorded, no meetings today, or a quiet rest of the day) and offers Connect a calendar or Start recording.
+
+### Mac
+- If Whimbrel crashes, it now offers a short report you can email us. It leaves out email addresses, meeting titles and your user name, and nothing is sent unless you send the email yourself. You can turn the offer off.
+
+### Windows
+- A meeting's page shows who was there on one line under the summary, with "+N more" for the rest. The meeting title uses the app's usual font. A failed summary now says why in plain words.
+- "See Plus" on the Backups card now opens the plans page. It showed "That page is not one Whimbrel opens."
+
+### Phones
+- On Android, Ask can take your question by voice, recognized on your phone only, and read an answer aloud. Voice input needs Android 12 or later.
+
 ## [0.9.94] - 2026-12-07
 
 ### Mac and Windows

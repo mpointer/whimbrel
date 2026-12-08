@@ -618,7 +618,7 @@ impl Pipeline {
             let instructions = settings.instructions(PromptSurface::MeetingSummary);
             (routing.clone(), routing.ollama_model.clone(), instructions)
         };
-        let keys = ApiKeys::load(&*self.secrets).map_err(|e| e.to_string())?;
+        let keys = ApiKeys::load(&*self.secrets).map_err(|e| summary_failure_unreadable(&e.to_string()))?;
         let config = routing.routing_config(&keys, &instructions);
         let custom = instructions.custom.clone();
         let (transcript, notes) = (transcript.to_string(), notes.to_string());
@@ -632,16 +632,16 @@ impl Pipeline {
                     .map(|_| ())
                     .map_err(|e| {
                         if !whimbrel_only {
-                            return crate::error::CommandError::from(e).to_string();
+                            return summary_failure_message(&crate::error::CommandError::from(e));
                         }
                         // Thread-local: read on the store thread that just failed.
                         match api::summary::take_last_summary_failure_reason() {
                             Some((reason, _status)) => resummarize_failure(reason),
-                            None => crate::error::CommandError::from(e).to_string(),
+                            None => summary_failure_message(&crate::error::CommandError::from(e)),
                         }
                     })
             })
-            .map_err(|e| e.to_string())?
+            .map_err(|e| summary_failure_unreadable(&e.to_string()))?
     }
 
     /// Runs `f` while no meeting is being transcribed, and keeps one from starting until it
@@ -841,9 +841,9 @@ impl Pipeline {
                 // previous pass's, about to be replaced), so the sources are checked against this transcript alone;
                 // writing the rows prunes the ones they do not fit.
                 api::summary::summarize_meeting_options(s, meeting_id, &summary_notes, &transcript, &slides_text(s, meeting_id), &ollama_model, &config, &custom, false, api::summary::SourceMode::RowsPending)
-                    .map_err(|e| crate::error::CommandError::from(e).to_string())
+                    .map_err(|e| summary_failure_message(&crate::error::CommandError::from(e)))
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| summary_failure_unreadable(&e.to_string()))?;
         let summary_ms = summarizing.elapsed().as_millis() as u64;
         record_summary(meeting_id, Some(audio), &summary);
         match &summary {
@@ -1100,6 +1100,51 @@ pub fn resummarize_failure(reason: &str) -> String {
         "local_only" => tr("Couldn't re-summarize because local-only mode is on.", &[]),
         _ => tr("Couldn't re-summarize because Whimbrel was not available.", &[]),
     }
+}
+
+/// The sentence the summary-failure marker holds for a failed summary, in the UI language: the sentences `ui/src/errors.ts`
+/// shows for the same failures (the Mac's `userFacingMessage`), so "What went wrong" never shows a code, a Debug name or an
+/// error from below. Only the provider's own reason, worded for the user, gets through; anything else is a log line, and the
+/// page says it did not work.
+pub fn summary_failure_message(err: &CommandError) -> String {
+    match err {
+        CommandError::SpendCap { scope, spent_cents, cap_cents } => {
+            let (spent, cap) = (spent_cents.to_string(), cap_cents.to_string());
+            let params = [("spent", spent.as_str()), ("cap", cap.as_str())];
+            match scope {
+                crate::error::SpendScope::User => tr("You've reached today's spend cap ({spent}¢ of {cap}¢). It resets at midnight UTC, or raise it in Settings.", &params),
+                _ => tr("Whimbrel's app-wide spend limit for today is reached ({spent}¢ of {cap}¢). Try again tomorrow.", &params),
+            }
+        }
+        CommandError::BudgetSpent { provider, spent_cents, budget_cents } => {
+            let label = match provider.as_str() {
+                "anthropic" => "Anthropic",
+                "openai" => "OpenAI",
+                "google" => "Google",
+                "openrouter" => "OpenRouter",
+                "whimbrel" => "Whimbrel AI",
+                _ => "AI",
+            };
+            let dollars = |cents: &i64| format!("${:.2}", *cents as f64 / 100.0);
+            let (spent, budget) = (dollars(spent_cents), dollars(budget_cents));
+            tr("Your {provider} budget for this month is spent ({spent} of {budget}). Raise it in Settings → AI.", &[("provider", label), ("spent", &spent), ("budget", &budget)])
+        }
+        CommandError::ProviderFailure { reason } => match reason.as_ref().map(|r| (r, r.message())) {
+            Some((_, Some(message))) => message,
+            Some((crate::error::ProviderFailureReason::LocalModelMissing, None)) => tr("No local model is installed.", &[]),
+            _ => tr("No model provider could answer. Check that Ollama is running or that a hosted provider has a key in Settings.", &[]),
+        },
+        other => {
+            tracing::warn!(error = %other, "the summary failed for a reason that is not the user's to read");
+            tr("That did not work. Try again.", &[])
+        }
+    }
+}
+
+/// Same for an error that is not a `CommandError` (a store or key-reading failure on the way): its text goes to the log only.
+fn summary_failure_unreadable(raw: &str) -> String {
+    tracing::warn!(error = %raw, "the summary failed for a reason that is not the user's to read");
+    tr("That did not work. Try again.", &[])
 }
 
 /// The Mac's label for a diarized speaker: 0-based ids become "Speaker 1", "Speaker 2".
@@ -1593,6 +1638,61 @@ mod paused_tests {
         assert!(spans.covers(200, 300) && spans.covers(950, 1_000) && !spans.covers(600, 700));
         // The compressed copy (Free up space) shares the stamp, so it finds the same marker.
         assert!(paused_spans(&dir.join("system-audio-2026-11-18T10-00-00.000Z.m4a")).covers(200, 300));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // What "What went wrong" may say: the user's sentences, never an error from below.
+    #[test]
+    fn a_failed_summary_says_the_users_sentence_for_a_cap_a_budget_or_a_provider() {
+        use crate::error::{ProviderFailureReason, SpendScope};
+        let cap = |scope| CommandError::SpendCap { scope, spent_cents: 205, cap_cents: 200 };
+        assert_eq!(
+            summary_failure_message(&cap(SpendScope::User)),
+            "You've reached today's spend cap (205¢ of 200¢). It resets at midnight UTC, or raise it in Settings."
+        );
+        assert_eq!(
+            summary_failure_message(&cap(SpendScope::Global)),
+            "Whimbrel's app-wide spend limit for today is reached (205¢ of 200¢). Try again tomorrow."
+        );
+        assert_eq!(
+            summary_failure_message(&CommandError::BudgetSpent { provider: "openai".into(), spent_cents: 2512, budget_cents: 2500 }),
+            "Your OpenAI budget for this month is spent ($25.12 of $25.00). Raise it in Settings \u{2192} AI."
+        );
+        let key = CommandError::ProviderFailure { reason: Some(ProviderFailureReason::Unauthorized { provider: "anthropic".into() }) };
+        assert_eq!(summary_failure_message(&key), "Anthropic rejected the API key. Check it in Settings \u{2192} AI.");
+        let general = "No model provider could answer. Check that Ollama is running or that a hosted provider has a key in Settings.";
+        assert_eq!(summary_failure_message(&CommandError::provider_failure()), general);
+        // An HTTP status from a hosted provider never shows: only the general line.
+        let http = CommandError::ProviderFailure { reason: Some(ProviderFailureReason::Other { provider: "openai".into(), status: Some(500) }) };
+        assert_eq!(summary_failure_message(&http), general);
+        let net = CommandError::ProviderFailure { reason: Some(ProviderFailureReason::Network { provider: "google".into() }) };
+        assert_eq!(summary_failure_message(&net), general);
+        let local = CommandError::ProviderFailure { reason: Some(ProviderFailureReason::LocalModelMissing) };
+        assert_eq!(summary_failure_message(&local), "No local model is installed.");
+    }
+
+    #[test]
+    fn a_failed_summary_keeps_raw_error_text_out_of_the_marker() {
+        let raw = r#"HTTP 429: {"error":{"type":"rate_limit_error","message":"too many"}} at store.rs:42"#;
+        let plain = "That did not work. Try again.";
+        for err in [CommandError::store(raw), CommandError::secrets(raw), CommandError::network(raw), CommandError::not_configured(raw), CommandError::invalid_input(raw)] {
+            let said = summary_failure_message(&err);
+            assert_eq!(said, plain);
+            assert!(!said.contains("HTTP") && !said.contains('{'), "{said}");
+        }
+        assert_eq!(summary_failure_unreadable(raw), plain);
+    }
+
+    #[test]
+    fn the_marker_holds_the_plain_sentence_and_the_page_reads_it_back() {
+        let dir = std::env::temp_dir().join(format!("whimbrel-summary-failure-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = dir.join("system-audio-2026-11-18T10-00-00.000Z.wav");
+        let failed: Result<(), String> = Err(summary_failure_message(&CommandError::store(r#"{"error":"boom"}"#)));
+        record_summary(1, Some(&audio), &failed);
+        assert_eq!(summary_failure(&audio).as_deref(), Some("That did not work. Try again."));
+        record_summary(1, Some(&audio), &Ok::<(), String>(()));
+        assert_eq!(summary_failure(&audio), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

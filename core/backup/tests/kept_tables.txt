@@ -47,6 +47,7 @@ meeting_snapshot
 meeting_speaker
 meeting_speaker_pending
 meeting_summary_fallback
+meeting_summary_feedback
 person
 profile_suggestion
 profile_suggestion_resolution

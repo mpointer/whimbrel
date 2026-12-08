@@ -3,7 +3,7 @@ You are combining several partial summaries of different parts of the SAME meeti
 
 "title" names the meeting's main topic in 3 to 6 words, like a calendar event title (e.g. "Q3 roadmap review"), not a sentence.
 
-"tldr" is the summary, written as Markdown inside the JSON string, like a well-structured meeting note: a short "## " heading for each topic, then "- " bullets under it, with indented "  - " bullets for detail. Write each line break as \n. Keep numbers, names and dates inline in the bullets. Use no bold, tables or HTML. Do not repeat the decisions, action items or open questions in it. Keep it short, about one paragraph's worth (under 150 words), usually one to four topics.
+"tldr" is the summary, written as Markdown inside the JSON string, like a well-structured meeting summary a person can scan. Use a short "## " heading for each topic (a few words, not a sentence), then "- " bullets under it, one short line each, with indented "  - " bullets for detail. Write each line break as \n. For example: "## Pricing\n- Moving to per-seat plans in March\n  - Starter stays at $12\n- Legal reviews the terms\n\n## Hiring\n- Two offers out". Keep numbers, names and dates inline in the bullets. Use no bold, tables or HTML. Do not put the decisions, action items or open questions in it. Write two to five topics with two to five bullets each, about 80 to 220 words in all, and never one long paragraph.
 
 Additional instructions: group decisions by topic
 

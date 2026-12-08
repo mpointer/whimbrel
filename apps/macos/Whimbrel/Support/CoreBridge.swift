@@ -1906,6 +1906,16 @@ struct CoreMailtoDraft: Decodable, Equatable {
     }
 }
 
+/// The stored row of a thumbs answer; only its id is read (the rest stays in the core).
+struct CoreSummaryFeedbackRow: Decodable, Equatable { let id: Int64 }
+
+/// The text of the optional email about a thumbs answer: the rating, model, provider, prompt version, meeting
+/// length and language, and no meeting content. The person reads it and sends it themselves.
+struct CoreSummaryFeedbackEmail: Decodable, Equatable {
+    let subject: String
+    let body: String
+}
+
 /// The meeting's last recap send.
 struct CoreRecapSent: Decodable, Equatable {
     let sentUnixMs: Int64
@@ -4579,6 +4589,15 @@ final class CoreMemoryStore {
         defer { whimbrel_core_free_string(json) }
         if case .success(let value) = CoreLLMEnvelope<CoreRecapSent>.result(json) { return value }
         return nil
+    }
+
+    /// Stores a thumbs answer ("up" or "down") about the meeting's summary, with the model, provider, prompt version,
+    /// meeting length and language the core reads from the meeting (device-local, no note or transcript text), and
+    /// returns the text of the optional email about it. Nil when the meeting does not exist or the core fails.
+    func recordSummaryFeedback(meetingId: Int64, rating: String, nowUnixMs: Int64, app: String) -> CoreSummaryFeedbackEmail? {
+        let stored: CoreSummaryFeedbackRow? = rating.withCString { speakerNamesResult(whimbrel_summary_feedback_record(handle, meetingId, $0, nowUnixMs)) }
+        guard let stored else { return nil }
+        return app.withCString { speakerNamesResult(whimbrel_summary_feedback_email(handle, stored.id, $0)) }
     }
 
     /// The recap text in `format` ("plain", "markdown", "slack" or "email"); nil on a bad argument.

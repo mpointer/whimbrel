@@ -291,8 +291,8 @@ private struct TopicPageView: View {
     /// Nil until the store opens: the page then shows no Client section.
     let clientBridge: ClientControlsBridge?
     let openClientReview: (ClientReviewModel.Mode) -> Void
-    /// The topic's conversations, newest first. (Its Ask is the shell's Ask
-    /// bar, which asks about the topic shown: `WhimbrelTab.askTarget`.)
+    /// The topic's conversations, newest first. (Its Ask is the shell's one Ask
+    /// bar, pinned at the foot, which asks about the topic shown: `WhimbrelTab.pinnedAsk`.)
     let conversations: [CoreMemoryStore.ConversationSummary]?
 
     @AppStorage("com.mpointer.kestrel.topicSummaryCollapsed") private var summaryCollapsed = false

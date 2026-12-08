@@ -1,6 +1,25 @@
 package com.mpointer.whimbrel.mobile.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import com.mpointer.whimbrel.mobile.ask.AskLanguage
+import com.mpointer.whimbrel.mobile.ask.Dictation
+import com.mpointer.whimbrel.mobile.ask.DictationLogic
+import com.mpointer.whimbrel.mobile.ask.DictationState
+import com.mpointer.whimbrel.mobile.ask.ReadAloud
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,7 +120,7 @@ private val cardShape = RoundedCornerShape(WTokens.Radius.card)
 
 /**
  * Ask about your meetings, captures and routine runs, answered by the user's own hosted key. Ported from
- * `AskView.swift`, without dictation and read-aloud (not on Android yet).
+ * `AskView.swift`, with on-device dictation and read-aloud.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,6 +139,26 @@ fun AskScreen(sync: SyncModel, model: AskModel, labels: StateFlow<DeviceLabels>,
     var runId by rememberSaveable { mutableStateOf<Long?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     val ready = route is AskRoute.Ready
+
+    // Dictation hears on the phone only; read-aloud speaks in the language answers are written in.
+    val dictation = remember(context) { Dictation(context) }
+    val readAloud = remember(context) { ReadAloud(context) { AskLanguage.outputTag(java.util.Locale.getDefault().country) } }
+    var draftBeforeDictation by rememberSaveable { mutableStateOf("") }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { dictation.permission(it); if (it) dictation.start(true) }
+    fun micGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(dictation.transcript) {
+        if (dictation.transcript.isNotEmpty()) draft = DictationLogic.merge(draftBeforeDictation, dictation.transcript)
+    }
+    // Leaving the screen stops both (the Ask run itself stops on leaving the tab); coming back from Settings picks up a grant.
+    val owner = LocalContext.current as? LifecycleOwner
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && dictation.state == DictationState.Denied) dictation.permission(micGranted())
+            if (event == Lifecycle.Event.ON_STOP) { dictation.stop(); readAloud.stop() }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer); dictation.stop(); readAloud.shutdown() }
+    }
 
     // The keyboard covers the bottom of the window; the tab bar under this screen already takes part of that,
     // so only the rest is padded.
@@ -152,7 +191,10 @@ fun AskScreen(sync: SyncModel, model: AskModel, labels: StateFlow<DeviceLabels>,
                                 Text(stringResource(R.string.ask_intro), style = WTokens.TypeScale.body.style(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             items(turns, key = { it.id }) { turn ->
-                                TurnView(turn, deviceLabels, strings, onOpenMeeting, openCapture = { captureId = it }, openRun = { runId = it })
+                                TurnView(
+                                    turn, deviceLabels, strings, onOpenMeeting, openCapture = { captureId = it }, openRun = { runId = it },
+                                    reading = readAloud.speaking == turn.id, onReadAloud = { readAloud.toggle(turn.id, turn.answer) },
+                                )
                             }
                         }
                     } else {
@@ -180,8 +222,20 @@ fun AskScreen(sync: SyncModel, model: AskModel, labels: StateFlow<DeviceLabels>,
                 if (ready) {
                     Composer(
                         draft = draft, onDraft = { draft = it }, busy = model.isBusyNow(turns),
+                        dictation = dictation.state,
+                        onMic = {
+                            if (dictation.state == DictationState.Listening) dictation.stop() else {
+                                draftBeforeDictation = draft.trim()
+                                dictation.transcript = ""
+                                if (micGranted()) dictation.start(true) else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        onOpenSettings = {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        },
                         onSend = {
                             if (draft.isNotBlank() && !model.isBusy) {
+                                dictation.stop()
                                 model.send(draft)
                                 draft = ""
                             }
@@ -210,11 +264,30 @@ private fun Message(text: Int) {
 }
 
 @Composable
-private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
+private fun Composer(
+    draft: String, onDraft: (String) -> Unit, busy: Boolean, dictation: DictationState, onMic: () -> Unit, onOpenSettings: () -> Unit,
+    onSend: () -> Unit, onStop: () -> Unit,
+) {
     val question = stringResource(R.string.ask_question_field)
+    val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = WTokens.Size.contentMax).fillMaxWidth()) {
+        // Why the microphone is off, with the way to turn it back on.
+        when (dictation) {
+            DictationState.Denied -> Column(Modifier.fillMaxWidth().padding(horizontal = WTokens.Space.lg)) {
+                Text(stringResource(R.string.ask_dictation_denied), style = WTokens.TypeScale.secondary.style(), color = scheme.onSurfaceVariant)
+                TextButton(onClick = onOpenSettings, Modifier.heightIn(min = WTokens.Size.target)) {
+                    Text(stringResource(R.string.ask_open_settings), style = WTokens.TypeScale.time.style())
+                }
+            }
+            DictationState.Unavailable -> Text(
+                stringResource(R.string.ask_dictation_unavailable), Modifier.fillMaxWidth().padding(horizontal = WTokens.Space.lg),
+                style = WTokens.TypeScale.secondary.style(), color = scheme.onSurfaceVariant,
+            )
+            else -> {}
+        }
         Row(
-            Modifier.widthIn(max = WTokens.Size.contentMax).fillMaxWidth().padding(horizontal = WTokens.Space.lg, vertical = WTokens.Space.sm),
+            Modifier.fillMaxWidth().padding(horizontal = WTokens.Space.lg, vertical = WTokens.Space.sm),
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(WTokens.Space.sm),
         ) {
             OutlinedTextField(
@@ -224,6 +297,14 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, on
                 textStyle = WTokens.TypeScale.body.style(), maxLines = 5, shape = RoundedCornerShape(22.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }),
             )
+            val listening = dictation == DictationState.Listening
+            val micOff = dictation == DictationState.Denied || dictation == DictationState.Unavailable || dictation == DictationState.Starting
+            val micLabel = stringResource(if (listening) R.string.ask_stop_dictation else R.string.ask_dictate)
+            if (listening) {
+                FilledIconButton(onClick = onMic, Modifier.size(WTokens.Size.target)) { Icon(MicIcon, micLabel) }
+            } else {
+                OutlinedIconButton(onClick = onMic, Modifier.size(WTokens.Size.target), enabled = !micOff) { Icon(MicIcon, micLabel) }
+            }
             if (busy) {
                 FilledIconButton(onClick = onStop, Modifier.size(WTokens.Size.target)) { Icon(StopIcon, stringResource(R.string.ask_stop)) }
             } else {
@@ -231,6 +312,7 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, on
                     Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ask_send))
                 }
             }
+        }
         }
     }
 }
@@ -243,6 +325,7 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, on
 private fun TurnView(
     turn: AskTurn, labels: DeviceLabels, strings: ReadStrings,
     onOpenMeeting: (Long) -> Unit, openCapture: (Long) -> Unit, openRun: (Long) -> Unit,
+    reading: Boolean, onReadAloud: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val asked = stringResource(R.string.ask_you_asked, turn.question)
@@ -272,12 +355,23 @@ private fun TurnView(
             val copyAnswer = stringResource(R.string.ask_copy_answer)
             Column {
                 Text(stringResource(R.string.ask_model_line, turn.model), style = WTokens.TypeScale.caption.style(), color = scheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(WTokens.Space.lg)) {
+                val readLabel = stringResource(if (reading) R.string.ask_stop_reading else R.string.ask_read_answer_aloud)
+                Row(
+                    Modifier.clip(RoundedCornerShape(WTokens.Radius.control)).clickable(role = Role.Button, onClick = onReadAloud)
+                        .heightIn(min = WTokens.Size.target).widthIn(min = WTokens.Size.target).semantics { contentDescription = readLabel },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(WTokens.Space.xs),
+                ) {
+                    Icon(if (reading) StopIcon else SpeakerIcon, null, Modifier.size(textIconSize(18)), tint = scheme.primary)
+                    Text(stringResource(if (reading) R.string.ask_stop_reading else R.string.ask_read_aloud), style = WTokens.TypeScale.time.style(), color = scheme.primary)
+                }
                 Box(
                     Modifier.clip(RoundedCornerShape(WTokens.Radius.control))
                         .clickable(role = Role.Button) { clipboard.setText(AnnotatedString(turn.answer)) }
                         .heightIn(min = WTokens.Size.target).widthIn(min = WTokens.Size.target).semantics { contentDescription = copyAnswer },
                     contentAlignment = Alignment.CenterStart,
                 ) { Text(stringResource(R.string.ask_copy), style = WTokens.TypeScale.time.style(), color = scheme.primary) }
+                }
             }
         }
     }

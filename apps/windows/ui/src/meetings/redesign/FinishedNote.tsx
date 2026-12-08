@@ -5,7 +5,7 @@
 // keyboard; a narrow window folds the cards away and shows the selected one under its line.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { meetingUpdateActionItem, noteFeedbackHide, noteFeedbackRecord, noteFeedbackSettled, recapDraft, recapSent, recapText, type RecapFormat } from "../../api";
+import { meetingUpdateActionItem, noteFeedbackHide, noteFeedbackRecord, noteFeedbackSettled, recapDraft, recapOpenMail, recapSent, recapText, type RecapFormat } from "../../api";
 import { describeError, isCommandError } from "../../errors";
 import type { RecapDraft, RecapSentView, TopicRefView } from "../../generated/types";
 import { useL10n } from "../../l10n";
@@ -26,8 +26,9 @@ import { SlidesStrip } from "../SlidesStrip";
 import { TrimSheet } from "../TrimSheet";
 import { FallbackNotice } from "../Workspace";
 import { displayOrder, transcriptionNoticeText, transcriptLanguageOptions } from "../workspaceModel";
+import { AttendeeChips } from "./AttendeeChips";
 import { NoteFeedback } from "./NoteFeedback";
-import { noteFeedbackShown, type NoteRating } from "./noteFeedbackModel";
+import { noteFeedbackShown, noteFollowUp, type NoteRating } from "./noteFeedbackModel";
 import { NoteMenu, type NoteMenuItem } from "./NoteMenu";
 import { SummaryMarkdown } from "./SummaryMarkdown";
 import { buildNote, hasWhimbrelLines, holdMargin, marginShown, noteState, offsetClock, sourceName, sourceSpeaker, summaryIsStructured, type LineTarget, type NoteMode } from "./noteModel";
@@ -108,13 +109,18 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
   // The margin's answer, taken when Edit began (see holdMargin).
   const marginHeld = useRef<boolean | null>(null);
 
-  // "How are these notes?": null until this PC says whether the meeting is settled, so nothing is asked twice.
+  // "How is this summary?": null until this PC says whether the meeting is settled, so nothing is asked twice.
   const [feedbackSettled, setFeedbackSettled] = useState<boolean | null>(null);
   const [feedbackJustAnswered, setFeedbackJustAnswered] = useState(false);
+  // The answer just given and the link of the optional email about it (nothing is sent: the person reads it and sends it).
+  const [feedbackRating, setFeedbackRating] = useState<NoteRating | null>(null);
+  const [feedbackMail, setFeedbackMail] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     setFeedbackSettled(null);
     setFeedbackJustAnswered(false);
+    setFeedbackRating(null);
+    setFeedbackMail(null);
     noteFeedbackSettled(meetingId).then((s) => alive && setFeedbackSettled(s), () => {});
     return () => {
       alive = false;
@@ -223,12 +229,22 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
   const rateNote = (rating: NoteRating) => {
     setFeedbackJustAnswered(true);
     setFeedbackSettled(true);
-    noteFeedbackRecord(meetingId, rating, view.summaryModel ?? null, view.summaryProvider ?? null).catch(() => {});
+    setFeedbackRating(rating);
+    setFeedbackMail(null);
+    noteFeedbackRecord(meetingId, rating, view.summaryModel ?? null, view.summaryProvider ?? null).then(setFeedbackMail, () => {});
   };
   const hideFeedback = () => {
     setFeedbackSettled(true);
+    // After an answer the answer is kept; closing the line only hides it.
+    if (feedbackJustAnswered) {
+      setFeedbackJustAnswered(false);
+      return;
+    }
     noteFeedbackHide(meetingId).catch(() => {});
   };
+  const feedbackFollowUp = feedbackRating
+    ? noteFollowUp({ rating: feedbackRating, provider: view.summaryProvider ?? null, canRegenerate, mailUrl: feedbackMail })
+    : null;
 
   const copy = (format: RecapFormat) => {
     setShareError(null);
@@ -372,7 +388,6 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
           <h2 className="th-fin-title" tabIndex={-1} ref={titleRef}>
             {title}
           </h2>
-          {view.attendees.length > 0 ? <p className="th-fin-attendees">{view.attendees.join(", ")}</p> : null}
           {topic ? <TopicChip topic={topic} /> : null}
           {view.conferenceLink ? (
             <p className="th-fin-attendees">
@@ -431,6 +446,14 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
           ) : null}
         </section>
       </div>
+
+      {/* The people sit under the summary (after what the page shows, where there is no summary), so the summary is the first thing on
+          the page however many were invited: one line of chips, then "+N more" (the Mac's attendeesBlock). */}
+      {view.attendees.length > 0 ? (
+        <div className="th-fin-row">
+          <AttendeeChips people={view.attendees} />
+        </div>
+      ) : null}
 
       {model.decisions.length > 0 ? (
         <>
@@ -537,7 +560,21 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
               {summaryMine || view.decisionsAreEdited || view.openQuestionsAreEdited ? t("Edited by you") : view.summaryFallback ? null : t("Written by Whimbrel")}
             </p>
           ) : null}
-          <NoteFeedback shown={feedback} onRate={rateNote} onHide={hideFeedback} />
+          <NoteFeedback
+            shown={feedback}
+            onRate={rateNote}
+            onHide={hideFeedback}
+            followUp={feedbackFollowUp}
+            onRegenerate={() => {
+              setFeedbackJustAnswered(false);
+              data.askThenRegenerate();
+            }}
+            onChooseModel={() => onOpenSettings?.()}
+            onEmail={() => {
+              if (feedbackMail) recapOpenMail(feedbackMail).catch(() => {});
+              setFeedbackJustAnswered(false);
+            }}
+          />
           <MeetingAskBar
             key={`after-${meetingId}`}
             meetingId={meetingId}

@@ -233,9 +233,6 @@ final class AppState: ObservableObject {
 
     /// Opens a new conversation asking about `scope`, asking `question` first when there is one.
     /// Nothing is stored until an answer is in.
-    /// Bumped by Command K on Today: the keyboard goes to the Ask bar pinned at Home's foot.
-    @Published var homeAskFocus = 0
-
         func startConversation(scope: CoreConversationScope, question: String?, filter: WHomeFilter? = nil) {
         conversationDraft = ConversationDraft.make(scope: scope, question: question, filter: filter)
         selectedTab = .conversations

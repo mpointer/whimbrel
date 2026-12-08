@@ -39,6 +39,7 @@ mod meeting_marker_ffi;
 mod meeting_parts_ffi;
 mod speaker_names_ffi;
 mod recap_ffi;
+mod summary_feedback_ffi;
 mod model_defaults_ffi;
 mod storage_ffi;
 mod store_key_ffi;

@@ -12,29 +12,17 @@ public struct WHomeView<Live: View>: View {
     let actions: WHomeActions
     let scroll: WHomeScroll?
     let live: Live
-    /// Bumped to put the keyboard in the pinned Ask bar (Command K on Today).
-    let askFocus: Int
+    @Environment(\.wHomeEarlierStartsOpen) private var earlierStartsOpen
     @State private var open: Set<String> = []
 
-    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil, askFocus: Int = 0, @ViewBuilder live: () -> Live) {
+    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil, @ViewBuilder live: () -> Live) {
         self.model = model
         self.actions = actions
         self.scroll = scroll
-        self.askFocus = askFocus
         self.live = live()
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            page
-            if let ask = model.pinnedAsk {
-                WHomeAskBar(ask: ask, focusRequest: askFocus, onAsk: actions.ask, onSetUp: actions.setUpAsk)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private var page: some View {
         ScrollViewReader { proxy in
             Group {
                 if scrolls { ScrollView { column } } else { column }
@@ -49,6 +37,11 @@ public struct WHomeView<Live: View>: View {
         .wPageBackground()
         .environment(\.wActionStyle, model.elements.actions)
         .environment(\.wLabelStyle, model.elements.labels)
+        .onAppear { if earlierStartsOpen { open.insert(WHomeEarlier.id) } }
+    }
+
+    private var earlierBinding: Binding<Bool> {
+        Binding(get: { open.contains(WHomeEarlier.id) }, set: { if $0 { open.insert(WHomeEarlier.id) } else { open.remove(WHomeEarlier.id) } })
     }
 
     private var column: some View {
@@ -57,10 +50,14 @@ public struct WHomeView<Live: View>: View {
             if model.load == .loading { WProgressLine(label: strings.loading) }
             if case .failed(let title, let help) = model.load {
                 WErrorState(title: title, help: help, onRetry: actions.retry)
-            } else if model.elements.timeline == .ruled {
-                WHomeRuledTimeline(model: model, actions: actions, open: $open) { live }
             } else {
-                WHomeLineTimeline(model: model, actions: actions, open: $open) { live }
+                if model.elements.timeline == .ruled {
+                    WHomeRuledTimeline(model: model, actions: actions, open: $open) { live }
+                } else {
+                    WHomeLineTimeline(model: model, actions: actions, open: $open) { live }
+                }
+                // Only where the line is drawn: never under an error.
+                if model.hiddenPastStops > 0 { WHomeEarlierToggle(isOpen: earlierBinding) }
             }
             ForEach(model.sections) { section in
                 // A skin's divider goes above each section label after the first (the time line is the first).
@@ -77,13 +74,13 @@ public struct WHomeView<Live: View>: View {
 }
 
 extension WHomeView where Live == EmptyView {
-    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil, askFocus: Int = 0) {
-        self.init(model: model, actions: actions, scroll: scroll, askFocus: askFocus) { EmptyView() }
+    public init(model: WHomeModel, actions: WHomeActions, scroll: WHomeScroll? = nil) {
+        self.init(model: model, actions: actions, scroll: scroll) { EmptyView() }
     }
 }
 
-/// The Ask bar pinned at the foot of Home: one field and an Ask button. A question opens in Conversations (the app decides
-/// where; Home only hands it over). Without a provider it is a button into setup, as the header field is.
+/// The Ask bar pinned at the foot of every main screen (drawn by `WShell`): one field and an Ask button. A question opens in
+/// Conversations (the app decides where and about what; the bar only hands it over). Without a provider it is a button into setup.
 struct WHomeAskBar: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k
@@ -152,12 +149,36 @@ enum WHomeLineRow: Identifiable {
         }
     }
 
-    static func rows(_ model: WHomeModel) -> [WHomeLineRow] {
-        var rows = model.timeline.map(WHomeLineRow.stop)
-        let at = model.timeline.firstIndex { if case .now = $0 { return true } else { return false } } ?? rows.count
+    /// `showAllEarlier`: every past stop, not just the newest few (Home's "Show earlier").
+    static func rows(_ model: WHomeModel, showAllEarlier: Bool = true) -> [WHomeLineRow] {
+        let stops = model.timelineStops(showAllEarlier: showAllEarlier)
+        var rows = stops.map(WHomeLineRow.stop)
+        let at = stops.firstIndex { if case .now = $0 { return true } else { return false } } ?? rows.count
         if case .none = model.hero { return rows }
         rows.insert(.hero, at: at)
         return rows
+    }
+}
+
+extension EnvironmentValues {
+    /// The gallery draws Home with "Show earlier" already open.
+    @Entry var wHomeEarlierStartsOpen: Bool = false
+}
+
+enum WHomeEarlier {
+    /// The key of the open set that holds "Show earlier" open.
+    static let id = "earlier"
+}
+
+/// Under the time line: shows the past stops beyond the newest few in place, and hides them again. Only drawn when the
+/// day has more past stops than the line shows.
+struct WHomeEarlierToggle: View {
+    @Environment(\.wStrings) private var strings
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        WAction(isOpen ? strings.home.showLess : strings.home.showEarlier, kind: .quiet) { isOpen.toggle() }
+            .accessibilityValue(isOpen ? strings.home.expanded : strings.home.collapsed)
     }
 }
 
@@ -214,7 +235,7 @@ struct WHomeHeroState<Live: View>: View {
     }
 }
 
-/// A day with nothing on it, said in one line with its one action (Connect Calendar or Start note).
+/// A day with nothing on it, said in one line with its one action (Connect a calendar or Start recording).
 struct WHomeQuietLine: View {
     @Environment(\.wTheme) private var theme
     let glyph: String
@@ -229,7 +250,7 @@ struct WHomeQuietLine: View {
                 WGlyph(name: glyph, size: 13).foregroundStyle(theme.textSecondary).accessibilityHidden(true)
                 Text(title).wFont(.bodyStrong).foregroundStyle(theme.textPrimary)
             }
-            Text(help).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            if !help.isEmpty { Text(help).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
             WAction(actionTitle, kind: .secondary, action: action)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -605,7 +626,7 @@ struct WHomeLineTimeline<Live: View>: View {
     }
 
     var body: some View {
-        let rows = WHomeLineRow.rows(model)
+        let rows = WHomeLineRow.rows(model, showAllEarlier: open.contains(WHomeEarlier.id))
         let nowIndex = rows.firstIndex { if case .stop(.now) = $0 { return true } else { return false } } ?? rows.count
         WSpine {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -730,7 +751,7 @@ struct WHomeRuledTimeline<Live: View>: View {
     var body: some View {
         // A rule between rows, never above the first or next to the hero (a framed block of its own). The skin's divider style
         // draws it; a skin with none draws the plain border-coloured rule it has always used between rows.
-        let rows = WHomeLineRow.rows(model)
+        let rows = WHomeLineRow.rows(model, showAllEarlier: open.contains(WHomeEarlier.id))
         let ruled = WHomeRuledRules.ruleAbove(rows)
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in

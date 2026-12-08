@@ -438,6 +438,9 @@
   padding: var(--w-space-sm) 0;
   color: var(--color-text-primary);
 }
+.th-quiet-day .th-quiet-help {
+  color: var(--color-text-secondary);
+}
 .th-quiet-day .w-icon {
   color: var(--color-text-secondary);
 }
@@ -461,21 +464,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* P1: the Ask bar pinned at Home's foot; the page scrolls above it. A sticky box stops at the scroll area's padding, which would let
-   the page show under the bar, so while the bar is there the scroll area keeps no bottom padding and the bar carries its own. */
-.w-content:has(> * .th-today-ask-dock) {
-  padding-bottom: 0;
-}
-.th-today-ask-dock {
-  position: sticky;
-  bottom: 0;
-  margin-top: var(--w-space-lg);
-  padding: var(--w-space-sm) 0 var(--w-space-lg);
-  background: var(--color-background-page);
-  /* Where the window is short the whole stage scrolls, with its own spacing under the bar: a page-coloured shadow below the bar covers
-     it. A shadow adds nothing to the scrollable length, unlike a box would. */
-  box-shadow: 0 48px 0 var(--color-background-page);
-}
+/* The one Ask bar's box (the bar itself is pinned by the shell, shell.css `.w-shell-askbar`). */
 .th-today-ask {
   display: flex;
   align-items: center;
