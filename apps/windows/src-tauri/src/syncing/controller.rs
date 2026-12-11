@@ -94,6 +94,8 @@ pub struct DeviceView {
     pub status: String,
     pub this_device: bool,
     pub enrolled_at_unix_ms: i64,
+    /// When the device last synced (`None` when the relay does not say).
+    pub last_seen_unix_ms: Option<i64>,
     /// Short code both devices show while approving (`None` for an unparseable key).
     pub comparison_code: Option<String>,
 }
@@ -206,6 +208,7 @@ pub fn device_views(records: &[DeviceRecord], my_public_key: &str) -> Vec<Device
             status: r.status.clone(),
             this_device: r.public_key == my_public_key,
             enrolled_at_unix_ms: r.enrolled_at_unix_ms,
+            last_seen_unix_ms: r.last_seen_unix_ms,
             comparison_code: sync::device_comparison_code(&r.public_key),
         })
         .collect();
@@ -817,10 +820,10 @@ impl SyncController {
         tokens.id_token.ok_or_else(|| StepError::Token(tr("Google didn't return an ID token.", &[])))
     }
 
-    fn auth_once(&self) -> Result<EnrollmentEvent, StepError> {
+    fn auth_once(&self, start_fresh: bool) -> Result<EnrollmentEvent, StepError> {
         let id_token = self.fresh_id_token_step()?;
         let worker = self.worker().map_err(StepError::Token)?;
-        enrollment::authenticate(worker, &id_token, &self.identity(), &*self.secrets).map_err(StepError::Worker)
+        enrollment::authenticate(worker, &id_token, &self.identity(), &*self.secrets, start_fresh).map_err(StepError::Worker)
     }
 
     /// Sleeps up to `d`, returning early (false) if a cancel bumped the generation or the sync
@@ -876,13 +879,15 @@ impl SyncController {
             }
         }
         let mut delay = self.poll_base;
+        // Only Enable Sync's first request may start a new account; polling never does.
+        let mut start_fresh = fresh_sign_in;
         loop {
             if self.generation.load(Ordering::SeqCst) != generation || self.delete_in_flight.load(Ordering::SeqCst) {
                 break;
             }
             // A cancel can land while the Worker call is in flight, so every result is
             // applied only if this loop's generation is still current.
-            match self.auth_once() {
+            match self.auth_once(std::mem::take(&mut start_fresh)) {
                 Ok(EnrollmentEvent::AuthPending) => {
                     if self.apply_current(generation, &EnrollmentEvent::AuthPending).is_none() {
                         break;
@@ -898,6 +903,14 @@ impl SyncController {
                     // At the limit, the plan decides what Settings offers (Upgrade, or nothing).
                     if matches!(status, SyncStatus::DeviceLimit { .. }) {
                         let _ = self.refresh_plan();
+                    }
+                    break;
+                }
+                Err(StepError::Worker(e)) if en::is_account_deleted(&e) => {
+                    // Deleted from another device: sign out of sync and drop the key; local data stays.
+                    if self.generation.load(Ordering::SeqCst) == generation {
+                        self.clear_after_deletion(false);
+                        self.apply(&EnrollmentEvent::Failed { message: en::user_message_in(&e, &crate::l10n::ui_language()) });
                     }
                     break;
                 }
@@ -1771,6 +1784,28 @@ mod tests {
 
     /// Enable Sync after a delete whose reply was lost (the Mac's `keepSignIn: true`): the probe
     /// finds the account gone, the old group key goes, and the sign-in just made stays and enrols.
+    #[test]
+    fn a_deleted_account_signs_out_and_drops_the_key_but_nothing_else() {
+        let worker = FakeWorker::new(Err(WorkerError::Http { status: 403, body: r#"{"error":"account_deleted"}"#.into() }), vec![]);
+        let (c, secrets, resets) = ready_to_delete(worker.clone());
+        c.auth_loop_with(c.generation.load(Ordering::SeqCst), false);
+        assert!(!held(&secrets, GOOGLE_OAUTH_SERVICE, accounts::GOOGLE_SYNC));
+        assert!(!held(&secrets, crate::secrets::SYNC_SERVICE, accounts::GROUP_KEY));
+        assert_eq!(*resets.lock().unwrap(), 1);
+        assert_eq!(*worker.fresh_calls.lock().unwrap(), 0, "a renewal never starts fresh");
+        assert!(c.view().message.is_some_and(|m| m == "Your sync account was deleted from another device."), "{}", *c.status.lock().unwrap());
+    }
+
+    #[test]
+    fn only_enable_sync_asks_to_start_fresh() {
+        let worker = FakeWorker::new(approved(), vec![]);
+        let (c, _secrets, _resets) = ready_to_delete(worker.clone());
+        c.auth_loop_with(c.generation.load(Ordering::SeqCst), true);
+        assert_eq!(*worker.fresh_calls.lock().unwrap(), 1);
+        c.auth_loop_with(c.generation.load(Ordering::SeqCst), false);
+        assert_eq!(*worker.fresh_calls.lock().unwrap(), 1);
+    }
+
     #[test]
     fn enable_sync_after_a_gone_delete_keeps_its_new_sign_in_and_enrols() {
         let worker = FakeWorker::new(approved(), vec![]);

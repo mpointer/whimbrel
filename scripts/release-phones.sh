@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Publishes both phone builds for a release tag: the TestFlight upload, then the
-# Android APK on the public release. scripts/publish-public.sh runs it last, so a
-# release needs no separate phone step.
+# Publishes the phone builds for a release tag: the TestFlight upload, the Android APK
+# on the public release, then the Google Play bundle (built, not uploaded).
+# scripts/publish-public.sh runs it last, so a release needs no separate phone step.
 #
 #   scripts/release-phones.sh vX
 #
@@ -34,6 +34,12 @@ fi
 echo "==> Android: APK for $TAG"
 if ! apps/mobile/android/scripts/release-apk.sh "$TAG"; then
     echo "error: the Android APK upload failed." >&2
+    status=1
+fi
+# After the APK, so the APK is never built with -PplayStore=true.
+echo "==> Android: Google Play bundle for $TAG"
+if ! apps/mobile/android/scripts/release-aab.sh "$TAG"; then
+    echo "error: the Google Play bundle build failed." >&2
     status=1
 fi
 [ "$status" -eq 0 ] && echo "==> Phones done for $TAG"

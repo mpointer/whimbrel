@@ -2724,6 +2724,11 @@ char *whimbrel_oauth_jwt_claims(const char *jwt);
  * "name", "platform"}]}. NULL only on a NULL pointer. */
 char *whimbrel_sync_worker_authenticate_google(const char *base_url, const char *id_token, const char *device_public_key, const char *platform);
 
+/**
+ * whimbrel_sync_worker_authenticate_google for a sign-in the user started by hand (startFresh).
+ */
+char *whimbrel_sync_worker_authenticate_google_start_fresh(const char *base_url, const char *id_token, const char *device_public_key, const char *platform);
+
 /* POST /v1/devices: {"devices": [{"id", "accountId", "publicKey", "name", "platform",
  * "status", "enrolledAtUnixMs", "revokedAtUnixMs"}, ...]} or the {"error": ...}
  * envelope above. */

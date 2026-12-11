@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What the Away Mode coordinator needs from the app. A port, so the join logic is
 /// tested against a scripted Zoom window and a fake clock.
@@ -45,6 +46,8 @@ final class AwayModeCoordinator {
     /// R3: give up on the waiting room this long after the start (or at the end, if sooner).
     static let waitingRoomLimit: TimeInterval = 10 * 60
     static let overrun: TimeInterval = 5 * 60
+    /// Outcomes only, never the meeting's title (#1290).
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Whimbrel", category: "away-mode")
 
     private let env: AwayEnvironment
     private let isEnabled: () -> Bool
@@ -118,12 +121,13 @@ final class AwayModeCoordinator {
                 return state == .notOpen && joinedAt == nil ? await missed(m, failure) : await leaveAndMiss(m, failure)
             }
             if let joinedAt, env.now.timeIntervalSince(joinedAt) >= Self.muteConfirmTimeout {
-                return await leaveAndMiss(m, .notMuted)
+                return await leaveAndMiss(m, Self.unconfirmed(state))
             }
             await env.sleep(seconds: Self.pollSeconds)
         }
 
         // Muted and camera off confirmed: only now record, then disclose in the chat.
+        Self.log.notice("joined: mic muted and camera off confirmed, starting capture")
         guard let meetingId = await env.startCapture(m) else { return await leaveAndMiss(m, .appFailed) }
         let posted = await env.chat.post(Self.chatMessage(profileName: env.profileName))
         let outcome: AwayOutcome = posted ? .attended : .chatNotPosted
@@ -164,8 +168,19 @@ final class AwayModeCoordinator {
         }
     }
 
+    /// Which check failed when the mic and camera were not both confirmed off in time. Unknown or both: the
+    /// general outcome. Only the name changes: Away Mode leaves in every one of these cases.
+    static func unconfirmed(_ state: ZoomWindowState) -> AwayOutcome {
+        switch state {
+        case .inMeeting(micMuted: true, videoOff: false): .cameraOn
+        case .inMeeting(micMuted: false, videoOff: true): .micNotMuted
+        default: .notMuted
+        }
+    }
+
     private func leaveAndMiss(_ m: QualifyingMeeting, _ outcome: AwayOutcome) async -> AwayOutcome {
-        _ = await env.leaver.leave()
+        let left = await env.leaver.leave()
+        Self.log.notice("gave up: outcome=\(outcome.rawValue, privacy: .public) leave=\(left ? "ok" : "failed", privacy: .public)")
         return await missed(m, outcome)
     }
 

@@ -118,7 +118,7 @@ export async function handleReview(request: Request, env: Env, fetcher: typeof f
   const row = ok ? await env.DB.prepare("SELECT * FROM beta_signups WHERE id = ?1").bind(ok.id).first<BetaRow>() : null;
   if (!ok || !row) return page(403, "Link not valid", "<p>This review link isn't valid. Use the Approve or Decline link from the alert email.</p>");
 
-  if (!isPost) return page(200, ok.action === "approve" ? "Approve this request?" : "Decline this request?", confirmForm(row, ok.action, fields.sig as string));
+  if (!isPost) return page(200, ok.action === "approve" ? "Approve this request?" : "Decline this request?", confirmForm(row, ok.action, fields.sig as string, Boolean(env.PLAY_TEST_URL)));
 
   const now = new Date().toISOString();
   if (ok.action === "approve") return page(200, "Approve", await approve(env, row, now, new URL(request.url).origin, fetcher));
@@ -149,7 +149,7 @@ async function approve(env: Env, row: BetaRow, now: string, origin: string, fetc
     const claim = await env.DB.prepare("UPDATE beta_signups SET install_email_sent_at = ?2 WHERE id = ?1 AND install_email_sent_at IS NULL").bind(row.id, now).run();
     if (!claim.meta.changes) return "<p>Already approved. Nothing more was sent.</p>";
   }
-  const email = installEmail(row.email, language(lead.signup_language), firstName(lead.name), row.phones, testflight, env.ANDROID_RELEASE_URL || DEFAULT_ANDROID_RELEASE_URL, env.EMAIL_FROM, env.EMAIL_REPLY_TO);
+  const email = installEmail(row.email, language(lead.signup_language), firstName(lead.name), row.phones, testflight, env.ANDROID_RELEASE_URL || DEFAULT_ANDROID_RELEASE_URL, env.PLAY_TEST_URL || null, env.EMAIL_FROM, env.EMAIL_REPLY_TO);
   const result = await send(env, "transactional", email, { leadId: lead.id, origin, nowMs: Date.parse(now) }, fetcher);
   if (!result.sent) {
     if (complete) await env.DB.prepare("UPDATE beta_signups SET install_email_sent_at = NULL WHERE id = ?1").bind(row.id).run();
@@ -162,7 +162,7 @@ async function approve(env: Env, row: BetaRow, now: string, origin: string, fetc
 
 const firstName = (name: string) => name.split(/\s+/)[0] || name;
 
-function confirmForm(row: BetaRow, action: Action, sig: string): string {
+function confirmForm(row: BetaRow, action: Action, sig: string, play: boolean): string {
   const details = `<table>${[
     ["Email", row.email],
     ["Phones", PHONE_LABEL[row.phones]],
@@ -177,7 +177,12 @@ function confirmForm(row: BetaRow, action: Action, sig: string): string {
     action === "approve"
       ? `<button type="submit">Approve and send the install email</button>`
       : `<button type="submit">Decline</button> <button type="submit" name="tell" value="1" class="ghost">Decline and tell them</button>`;
-  return `${details}<form method="post" action="/beta/review">${hidden}${buttons}</form>`;
+  // Play's testing link only works for accounts in the testers' Google Group.
+  const playNote =
+    action === "approve" && play && row.phones !== "iphone" && row.status !== "approved"
+      ? `<p>Before approving: add ${esc(row.email)} to the Whimbrel beta Google Group, or the Play link won't work for them.</p>`
+      : "";
+  return `${details}${playNote}<form method="post" action="/beta/review">${hidden}${buttons}</form>`;
 }
 
 function page(status: number, title: string, body: string): Response {
@@ -284,9 +289,12 @@ interface InstallCopy {
   iphoneLater: string;
   android: string;
   androidSteps: (link: string) => string[];
+  playSteps: (link: string) => string[];
+  playAccount: string;
   updates: string;
   iphoneUpdates: string;
   androidUpdates: string;
+  playUpdates: string;
   problems: (mike: string) => string;
   sign: string;
 }
@@ -312,9 +320,18 @@ const INSTALL: Record<Language, InstallCopy> = {
       "Open Whimbrel and sign in with the Google account you use in Whimbrel on your computer.",
       "Approve the phone on your computer when Whimbrel asks.",
     ],
+    playSteps: (l) => [
+      `On your Android phone, open this link: ${l}`,
+      "Tap Become a tester, then tap Download it on Google Play.",
+      "Install Whimbrel from Google Play and open it.",
+      "Sign in with the Google account you use in Whimbrel on your computer.",
+      "Approve the phone on your computer when Whimbrel asks.",
+    ],
+    playAccount: "Use the same Google account on your phone as the one you signed up with, or Google Play won't show the test.",
     updates: "Staying up to date",
     iphoneUpdates: "On iPhone, TestFlight installs new versions for you.",
     androidUpdates: "On Android, Whimbrel shows a notice when a new version is out. Tap it and install the new file the same way.",
+    playUpdates: "On Android, Google Play installs new versions for you.",
     problems: (m) => `If something doesn't work, reply to this email or write to ${m}.`,
     sign: "Mike",
   },
@@ -338,9 +355,18 @@ const INSTALL: Record<Language, InstallCopy> = {
       "Abre Whimbrel e inicia sesión con la cuenta de Google que usas en Whimbrel en tu computadora.",
       "Aprueba el teléfono en tu computadora cuando Whimbrel lo pida.",
     ],
+    playSteps: (l) => [
+      `En tu teléfono Android, abre este enlace: ${l}`,
+      "Toca la opción para unirte como tester y luego la de descargarla en Google Play.",
+      "Instala Whimbrel desde Google Play y ábrelo.",
+      "Inicia sesión con la cuenta de Google que usas en Whimbrel en tu computadora.",
+      "Aprueba el teléfono en tu computadora cuando Whimbrel lo pida.",
+    ],
+    playAccount: "Usa en tu teléfono la misma cuenta de Google con la que te registraste; si no, Google Play no mostrará la prueba.",
     updates: "Cómo mantenerla al día",
     iphoneUpdates: "En iPhone, TestFlight instala las versiones nuevas por ti.",
     androidUpdates: "En Android, Whimbrel muestra un aviso cuando sale una versión nueva. Tócalo e instala el archivo nuevo de la misma forma.",
+    playUpdates: "En Android, Google Play instala las versiones nuevas por ti.",
     problems: (m) => `Si algo no funciona, responde a este correo o escribe a ${m}.`,
     sign: "Mike",
   },
@@ -364,9 +390,18 @@ const INSTALL: Record<Language, InstallCopy> = {
       "Ouvrez Whimbrel et connectez-vous avec le compte Google que vous utilisez dans Whimbrel sur votre ordinateur.",
       "Approuvez le téléphone sur votre ordinateur quand Whimbrel le demande.",
     ],
+    playSteps: (l) => [
+      `Sur votre téléphone Android, ouvrez ce lien : ${l}`,
+      "Touchez l'option pour devenir testeur, puis celle pour la télécharger sur Google Play.",
+      "Installez Whimbrel depuis Google Play et ouvrez-le.",
+      "Connectez-vous avec le compte Google que vous utilisez dans Whimbrel sur votre ordinateur.",
+      "Approuvez le téléphone sur votre ordinateur quand Whimbrel le demande.",
+    ],
+    playAccount: "Utilisez sur votre téléphone le même compte Google que celui de votre inscription, sinon Google Play n'affichera pas le test.",
     updates: "Rester à jour",
     iphoneUpdates: "Sur iPhone, TestFlight installe les nouvelles versions pour vous.",
     androidUpdates: "Sur Android, Whimbrel affiche un avis quand une nouvelle version sort. Touchez-le et installez le nouveau fichier de la même façon.",
+    playUpdates: "Sur Android, Google Play installe les nouvelles versions pour vous.",
     problems: (m) => `Si quelque chose ne fonctionne pas, répondez à ce courriel ou écrivez à ${m}.`,
     sign: "Mike",
   },
@@ -390,9 +425,18 @@ const INSTALL: Record<Language, InstallCopy> = {
       "Öffnen Sie Whimbrel und melden Sie sich mit dem Google-Konto an, das Sie in Whimbrel auf Ihrem Computer verwenden.",
       "Bestätigen Sie das Handy auf Ihrem Computer, wenn Whimbrel danach fragt.",
     ],
+    playSteps: (l) => [
+      `Öffnen Sie auf Ihrem Android-Handy diesen Link: ${l}`,
+      "Tippen Sie auf die Option, Tester zu werden, und dann auf die Option, die App bei Google Play herunterzuladen.",
+      "Installieren Sie Whimbrel über Google Play und öffnen Sie die App.",
+      "Melden Sie sich mit dem Google-Konto an, das Sie in Whimbrel auf Ihrem Computer verwenden.",
+      "Bestätigen Sie das Handy auf Ihrem Computer, wenn Whimbrel danach fragt.",
+    ],
+    playAccount: "Verwenden Sie auf Ihrem Handy dasselbe Google-Konto, mit dem Sie sich angemeldet haben. Sonst zeigt Google Play den Test nicht an.",
     updates: "Auf dem neuesten Stand bleiben",
     iphoneUpdates: "Auf dem iPhone installiert TestFlight neue Versionen für Sie.",
     androidUpdates: "Auf Android zeigt Whimbrel einen Hinweis, wenn eine neue Version erschienen ist. Tippen Sie darauf und installieren Sie die neue Datei auf die gleiche Weise.",
+    playUpdates: "Auf Android installiert Google Play neue Versionen für Sie.",
     problems: (m) => `Wenn etwas nicht funktioniert, antworten Sie auf diese E-Mail oder schreiben Sie an ${m}.`,
     sign: "Mike",
   },
@@ -406,6 +450,7 @@ export function installEmail(
   phones: Phones,
   testflight: string | null,
   androidUrl: string,
+  playUrl: string | null,
   from: string,
   replyTo: string | undefined,
 ): Email {
@@ -427,10 +472,17 @@ export function installEmail(
     }
   }
   if (android) {
-    text.push(c.android.toUpperCase(), c.androidSteps(androidUrl).map((s, i) => `${i + 1}. ${s}`).join("\n"));
-    html.push(heading(c.android), steps(c.androidSteps("\u0000").map((s) => esc(s).replace("\u0000", link(androidUrl, androidUrl)))));
+    // With a Play testing link, Android testers install from Google Play; otherwise the APK.
+    const url = playUrl ?? androidUrl;
+    const stepsFor = playUrl ? c.playSteps : c.androidSteps;
+    text.push(c.android.toUpperCase(), stepsFor(url).map((s, i) => `${i + 1}. ${s}`).join("\n"));
+    html.push(heading(c.android), steps(stepsFor("\u0000").map((s) => esc(s).replace("\u0000", link(url, url)))));
+    if (playUrl) {
+      text.push(c.playAccount);
+      html.push(para(esc(c.playAccount)));
+    }
   }
-  const updates = [iphone ? c.iphoneUpdates : null, android ? c.androidUpdates : null].filter((s): s is string => s !== null).join(" ");
+  const updates = [iphone ? c.iphoneUpdates : null, android ? (playUrl ? c.playUpdates : c.androidUpdates) : null].filter((s): s is string => s !== null).join(" ");
   text.push(c.updates.toUpperCase(), updates, c.problems(mike), c.sign);
   html.push(heading(c.updates), para(esc(updates)), para(esc(c.problems(mike))), para(esc(c.sign)));
   return { from, to, replyTo, subject: c.subject, text: text.join("\n\n"), html: wrap(html) };

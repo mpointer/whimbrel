@@ -37,6 +37,16 @@ pub extern "C" fn whimbrel_sync_worker_authenticate_google(base_url: *const c_ch
     outcome(client.authenticate_google(&id_token, &pk, platform.as_deref()))
 }
 
+/// `whimbrel_sync_worker_authenticate_google` for a sign-in the user started by hand.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_sync_worker_authenticate_google_start_fresh(base_url: *const c_char, id_token: *const c_char, device_public_key: *const c_char, platform: *const c_char) -> *mut c_char {
+    let (Some(client), Some(id_token), Some(pk)) = (client(base_url), cstr_to_string(id_token), cstr_to_string(device_public_key)) else {
+        return ptr::null_mut();
+    };
+    let platform = cstr_to_string(platform).filter(|p| !p.is_empty());
+    outcome(client.authenticate_google_start_fresh(&id_token, &pk, platform.as_deref()))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn whimbrel_sync_worker_list_devices(base_url: *const c_char, id_token: *const c_char, device_public_key: *const c_char) -> *mut c_char {
     let (Some(client), Some(id_token), Some(pk)) = (client(base_url), cstr_to_string(id_token), cstr_to_string(device_public_key)) else {

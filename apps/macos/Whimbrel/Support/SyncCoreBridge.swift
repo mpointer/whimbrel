@@ -168,8 +168,9 @@ extension CoreMemoryStore {
 
     /// BLOCKING: `POST /v1/auth/google`. Call off the main actor.
     /// `platform` nil (the iPhone) sends none; the core treats "" as nil.
-    static func syncWorkerAuthenticateGoogle(baseURL: String, idToken: String, devicePublicKey: String, platform: String? = nil) -> Result<GoogleAuthResult, SyncAPIError> {
-        let json = baseURL.withCString { b in idToken.withCString { t in devicePublicKey.withCString { k in (platform ?? "").withCString { p in whimbrel_sync_worker_authenticate_google(b, t, k, p) } } } }
+    static func syncWorkerAuthenticateGoogle(baseURL: String, idToken: String, devicePublicKey: String, platform: String? = nil, startFresh: Bool = false) -> Result<GoogleAuthResult, SyncAPIError> {
+        let call = startFresh ? whimbrel_sync_worker_authenticate_google_start_fresh : whimbrel_sync_worker_authenticate_google
+        let json = baseURL.withCString { b in idToken.withCString { t in devicePublicKey.withCString { k in (platform ?? "").withCString { p in call(b, t, k, p) } } } }
         return syncWorkerOutcome(json, SyncAuthReply.self).flatMap(authResult)
     }
 

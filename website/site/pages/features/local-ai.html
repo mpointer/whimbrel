@@ -1,0 +1,85 @@
+<!--
+{
+  "title": "Local AI Meeting Notes for Mac and Windows",
+  "description": "Whimbrel records meetings with no bot, transcribes on your computer with Whisper, and can write notes with a local model via Ollama. Mac, Windows, open source.",
+  "schema": ["software"],
+  "priority": 0.8,
+  "ogType": "article",
+  "crumbs": [{ "name": "Features", "path": "/#features" }, { "name": "Local AI", "path": "/features/local-ai/" }],
+  "faq": [
+    { "q": "Is there a meeting notes app for both Mac and Windows that can use local-only AI?", "a": "Yes. Whimbrel runs on Macs with Apple silicon and on Windows 11 PCs. It records meetings without a bot, keeps your notes on your computer, transcribes with an on-device Whisper model, and has a Local-only mode that sends AI requests to a model on your computer through Ollama, or to a small model it can download. The Windows app is in early access and does not have every Mac feature yet." },
+    { "q": "Is there an open-source one?", "a": "Whimbrel is open source under the Apache 2.0 license, and the source for the Mac app, the Windows app, the shared core and the sync relay is on <a href=\"https://github.com/mpointer/whimbrel\">GitHub</a>. Other open-source options exist; the <a href=\"/compare/best-local-ai-meeting-notes/\">comparison of local and open-source meeting note apps</a> lists them." },
+    { "q": "Does anything leave my computer in Local-only mode?", "a": "Your meeting audio, transcripts, notes and AI requests stay on your computer. Some things still go out: the daily update check (a random identifier that changes weekly, plus platform and version), anything you choose to connect, such as Gmail or Google Calendar, which talk to Google, and encrypted sync data if you turn sync on. The <a href=\"/privacy/#leaves\">privacy page</a> lists every item." },
+    { "q": "Can I use Ollama for meeting notes?", "a": "Yes. Install Ollama, pull a model, and choose it in Whimbrel's AI settings. Summaries, answers to your questions and routines can then run on that model. In Local-only mode, if Ollama is not running or the model is missing, Whimbrel tells you instead of sending the request to a hosted provider." },
+    { "q": "Will a local model write notes as well as a hosted one?", "a": "Not always. Small local models can be slower and less careful with long meetings than the large hosted models, and tool use in particular is weaker. Whimbrel lets you mix: keep sensitive work on a local model and use a hosted model with your own key for the rest." },
+    { "q": "How does sync between a Mac and a Windows PC stay private?", "a": "Synced data is encrypted on your device before it is uploaded, using a key that stays on your own devices, so the relay stores data it cannot read. The relay can still see technical details such as your account email, device names and the type and time of each synced item. Sync is optional, and you can run the relay yourself." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="container split">
+    <div>
+      <p class="eyebrow">Local AI</p>
+      <h1>Local AI meeting notes for Mac and Windows</h1>
+      <p class="lede">Whimbrel records your meetings without a bot, transcribes them on your computer, and can write the notes with a model that never leaves it. It is open source, and it runs on Mac and Windows.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="/download/#register">Get Whimbrel free</a>
+      </div>
+    </div>
+    {{> app-mock}}
+  </div>
+</section>
+
+<section>
+  <div class="narrow prose">
+    <h2>The short answer</h2>
+    <p>If you want one app that works on both macOS and Windows, keeps track of your notes, records meetings, can use AI that runs only on your computer, and is open source, Whimbrel is built for that. It is not the only one. To look at the others first, read our <a href="/compare/best-local-ai-meeting-notes/">comparison of open-source and local AI meeting note apps</a>.</p>
+
+    <h2>What runs on your computer</h2>
+    <ul>
+      <li><strong>Recording.</strong> Whimbrel records your microphone and the audio your meeting app plays. No bot joins the call, so it works with Zoom, Teams, Google Meet, Slack huddles and in-person talk.</li>
+      <li><strong>Transcription.</strong> A Whisper speech model runs on your machine, so your meeting audio does not have to be uploaded to become text.</li>
+      <li><strong>Speaker labels.</strong> Whimbrel separates you from the other side of the call and labels distinct speakers, also on your computer.</li>
+      <li><strong>Notes and answers.</strong> In Local-only mode, summaries, questions about your meetings and routines go to Ollama on your computer, or to a small model Whimbrel can download and run for you. They are not sent to a hosted AI provider.</li>
+      <li><strong>Memory and search.</strong> Transcripts, notes and screen memory live in a database on your computer. Screen memory reads the text of the window you are working in, not screenshots.</li>
+    </ul>
+
+    <h2>Meeting notes with Ollama</h2>
+    <p>Install <a href="https://ollama.com">Ollama</a>, pull a model, and pick it in Whimbrel's AI settings. Turn on Local-only mode and AI requests go to a model on your computer and nowhere else. If Ollama is not running, or the model is missing, Whimbrel says so rather than sending the request to a hosted provider.</p>
+    <p>You can also mix. Keep client work on a local model, and use Anthropic, OpenAI, Google Gemini or OpenRouter with your own key for the rest. You pay those providers directly.</p>
+
+    <h2>What still leaves your computer</h2>
+    <p>Local-only mode keeps your meeting content and AI requests on your machine. A few things sit outside that, and you control each one:</p>
+    <ul>
+      <li><strong>Update check.</strong> When the app starts and once a day, it sends a random identifier that changes every week, plus the platform and version. It is not linked to you.</li>
+      <li><strong>Connected accounts.</strong> If you connect Gmail or Google Calendar, Whimbrel reads them from Google on your computer. Nothing is connected until you do it.</li>
+      <li><strong>Sync.</strong> If you turn it on, data is encrypted on your device before upload. The relay stores data it cannot read, but still sees your account email, device names and the type and time of each item.</li>
+      <li><strong>Hosted AI.</strong> Only if you choose a hosted model, or Whimbrel AI. Then the text for that request goes to the provider.</li>
+    </ul>
+    <p>The <a href="/privacy/#leaves">privacy page</a> has the full table.</p>
+
+    <h2>Mac and Windows, honestly</h2>
+    <p>The Mac app needs Apple silicon (M1 or newer) and macOS 14 or later. The Windows app needs 64-bit Windows 11. Both use the same core, so a Mac and a PC can share one timeline, end-to-end encrypted. The Windows app is in early access and does not have every Mac feature yet.</p>
+
+    <h2>Open source</h2>
+    <p>Whimbrel is under the Apache 2.0 license. The apps, the shared core, the sync relay and the update feed are on <a href="https://github.com/mpointer/whimbrel">GitHub</a>, and every feature in the app is free. See <a href="/open-source/">how the open-source model works</a>.</p>
+
+    <h2>Limits worth knowing</h2>
+    <ul>
+      <li>Small local models can be slower, and less careful with long meetings, than large hosted ones.</li>
+      <li>Local-only mode needs Ollama installed, or the downloadable model.</li>
+      <li>There are no team workspaces or SSO yet.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="section-alt" id="faq">
+  <div class="narrow">
+    <h2 class="center">Local AI questions</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+{{> cta}}

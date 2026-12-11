@@ -159,6 +159,7 @@ private struct GeneralSettingsRedesignBody: View {
         WGeneralSettingsView(
             model: model, actions: actions, highlighted: highlighted,
             makeSkin: AnyView(SkinChatView(session: skinChat, setUp: openAISettings)),
-            permissions: AnyView(PermissionChecklistRedesignView().environmentObject(appState.permissions)))
+            permissions: AnyView(PermissionChecklistRedesignView().environmentObject(appState.permissions)),
+            installCounts: AnyView(InstallCountsToggle()))
     }
 }

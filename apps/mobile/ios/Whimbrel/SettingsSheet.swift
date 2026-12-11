@@ -23,6 +23,7 @@ struct SettingsSheet: View {
     /// A copy of the phone-local reminder settings; every change is written to the store and rescheduled.
     @State private var reminders: ReminderSettings?
     @State private var notificationsDenied = false
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
@@ -87,6 +88,22 @@ struct SettingsSheet: View {
                         .listRowBackground(Color.theme(.backgroundCard))
                 }
                 remindersSection
+                if enrollment.status == .approved {
+                    Section {
+                        Button("Delete my sync account…", role: .destructive) { confirmingDelete = true }
+                            .listRowBackground(Color.theme(.backgroundCard))
+                            .alert("Delete your sync account?", isPresented: $confirmingDelete) {
+                                Button("Delete", role: .destructive) { Task { await enrollment.deleteSyncAccount() } }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("This deletes your sync account and the encrypted copy on the sync server, and removes your synced data from this iPhone. Nothing on your computers is deleted. A computer that is still signed in to sync can start a new sync account. A paid plan is cancelled, and unused AI credit is lost.")
+                            }
+                        if let error = enrollment.deleteError {
+                            Text(error).foregroundStyle(Color.theme(.textSecondary))
+                                .listRowBackground(Color.theme(.backgroundCard))
+                        }
+                    }
+                }
                 Section("Theme") {
                     ForEach(themes.themes) { theme in
                         Button {

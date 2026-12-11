@@ -2818,6 +2818,14 @@
           "description": "The Worker's device id (what approve / revoke take).",
           "type": "string"
         },
+        "lastSeenUnixMs": {
+          "description": "When the device last synced (`None` when the relay does not say).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "name": {
           "type": [
             "string",
@@ -3877,11 +3885,21 @@
         "autostartAvailable": {
           "description": "False in debug builds, where the toggle is read-only.",
           "type": "boolean"
+        },
+        "installCounts": {
+          "description": "\"Send anonymous install counts\". On unless turned off.",
+          "type": "boolean"
+        },
+        "installCountsNotice": {
+          "description": "A new install that has not seen the notice with the switch yet.",
+          "type": "boolean"
         }
       },
       "required": [
         "autostart",
-        "autostartAvailable"
+        "autostartAvailable",
+        "installCounts",
+        "installCountsNotice"
       ],
       "type": "object"
     },
@@ -8104,6 +8122,50 @@
         }
       ]
     },
+    "RunDetail": {
+      "description": "A routine result's full content, from the run's `output_json`. The shapes come from core: the\nDaily Brief writes `digest_summary`, `open_loops` and `today_events`; EOD Recap and the Weekly\nDigest write `summary` and `open_loops`; a custom routine writes `result`. The Mac reads the same\nthree shapes (`WRoutineRunDetail`).",
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/definitions/RunEvent"
+          },
+          "type": "array"
+        },
+        "openLoops": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "The whole text: the summary, or a custom routine's result. Empty when the run has none.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "openLoops",
+        "events"
+      ],
+      "type": "object"
+    },
+    "RunEvent": {
+      "description": "One of today's calendar events in a Daily Brief's result.",
+      "properties": {
+        "startUnixMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "startUnixMs"
+      ],
+      "type": "object"
+    },
     "RunNowView": {
       "description": "What Run now did, for the screen.",
       "oneOf": [
@@ -8174,6 +8236,17 @@
     "RunView": {
       "description": "One run, for the history and for a routine's \"last ran\" line.",
       "properties": {
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RunDetail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The run's full result, for its history row when it opens (#1184). `None` when the output\nhas no part this reads (Reply Priorities, Meeting Prep, a failed run)."
+        },
         "id": {
           "format": "int64",
           "type": "integer"
@@ -9992,6 +10065,30 @@
         "dataUrl",
         "width",
         "height"
+      ],
+      "type": "object"
+    },
+    "TickProblemKind": {
+      "enum": [
+        "paused",
+        "failed",
+        "noStore"
+      ],
+      "type": "string"
+    },
+    "TickProblemView": {
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/TickProblemKind"
+        },
+        "sinceUnixMs": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "sinceUnixMs"
       ],
       "type": "object"
     },

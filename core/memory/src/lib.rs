@@ -1109,7 +1109,12 @@ pub enum AwayOutcome {
     WaitingRoom,
     PasscodeRequired,
     SignInRequired,
+    /// Left: couldn't confirm the mic was muted and the camera off (both, or Zoom's state unknown).
     NotMuted,
+    /// Left: the mic was muted but Zoom showed the camera on.
+    CameraOn,
+    /// Left: the camera was off but the mic was not confirmed muted.
+    MicNotMuted,
     ScreenLocked,
     AppFailed,
     MissedOverlap,
@@ -1125,6 +1130,8 @@ impl AwayOutcome {
             AwayOutcome::PasscodeRequired => "passcode_required",
             AwayOutcome::SignInRequired => "sign_in_required",
             AwayOutcome::NotMuted => "not_muted",
+            AwayOutcome::CameraOn => "camera_on",
+            AwayOutcome::MicNotMuted => "mic_not_muted",
             AwayOutcome::ScreenLocked => "screen_locked",
             AwayOutcome::AppFailed => "app_failed",
             AwayOutcome::MissedOverlap => "missed_overlap",
@@ -1140,6 +1147,8 @@ impl AwayOutcome {
             "passcode_required" => AwayOutcome::PasscodeRequired,
             "sign_in_required" => AwayOutcome::SignInRequired,
             "not_muted" => AwayOutcome::NotMuted,
+            "camera_on" => AwayOutcome::CameraOn,
+            "mic_not_muted" => AwayOutcome::MicNotMuted,
             "screen_locked" => AwayOutcome::ScreenLocked,
             "app_failed" => AwayOutcome::AppFailed,
             "missed_overlap" => AwayOutcome::MissedOverlap,
@@ -15404,6 +15413,31 @@ mod tests {
         let meetings = store.recent_meetings(10).unwrap();
         assert_eq!(meetings.len(), 1);
         assert!(meetings[0].transcript_path.is_none());
+    }
+
+    #[test]
+    fn away_outcome_names_which_check_failed() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store
+            .insert_meeting(&new_meeting(
+                "Standup",
+                1000,
+                MeetingTrigger::Away,
+                MeetingStatus::Recording,
+            ))
+            .unwrap();
+        for (outcome, text) in [
+            (AwayOutcome::CameraOn, "camera_on"),
+            (AwayOutcome::MicNotMuted, "mic_not_muted"),
+            (AwayOutcome::NotMuted, "not_muted"),
+        ] {
+            assert_eq!(outcome.as_str(), text);
+            assert_eq!(AwayOutcome::from_str(text), Some(outcome));
+            assert_eq!(serde_json::to_value(outcome).unwrap(), text);
+            store.set_meeting_away_outcome(id, outcome, 5000).unwrap();
+            assert_eq!(store.get_meeting(id).unwrap().unwrap().away_outcome, Some(outcome));
+        }
+        assert_eq!(AwayOutcome::from_str("something_newer"), None, "an unknown value reads as none");
     }
 
     #[test]

@@ -524,6 +524,11 @@ extension MeetingDetailContentView {
                     fallback: fallback, isWorking: isRegenerating, errorMessage: resummarizeError,
                     canResummarize: transcriptText != nil, onResummarize: resummarizeWithWhimbrel)
             }
+            if partsLoaded, MeetingDetailLogic.speakerTipShown(rawLabels: segments.map(\.speakerLabel), partCount: parts.count, done: speakerTipDone) {
+                Text("Click a speaker's name to confirm or fix it. Whimbrel learns their voice for next time.", comment: "Tip above a meeting transcript, shown until the user has confirmed or fixed their first speaker.")
+                    .font(.whimbrelBody(.callout))
+                    .foregroundStyle(Color.whimbrelTextSecondary)
+            }
             if namesChanged {
                 NamesChangedBanner(updating: isRegenerating, canUpdate: transcriptText != nil, error: regenerateError) { regenerate() }
             }

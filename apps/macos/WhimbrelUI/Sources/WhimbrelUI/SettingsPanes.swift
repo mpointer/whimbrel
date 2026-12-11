@@ -116,11 +116,13 @@ public struct WGeneralSettingsView: View {
     let highlighted: String?
     let makeSkin: AnyView
     let permissions: AnyView
+    let installCounts: AnyView?
 
     public init(
         model: WGeneralSettingsModel, actions: WGeneralSettingsActions, highlighted: String? = nil,
-        makeSkin: AnyView = AnyView(EmptyView()), permissions: AnyView = AnyView(EmptyView())
+        makeSkin: AnyView = AnyView(EmptyView()), permissions: AnyView = AnyView(EmptyView()), installCounts: AnyView? = nil
     ) {
+        self.installCounts = installCounts
         self.model = model
         self.actions = actions
         self.highlighted = highlighted
@@ -148,6 +150,7 @@ public struct WGeneralSettingsView: View {
                         action: actions.restartToUpdate
                     )
                 }
+                if let installCounts { installCounts.padding(theme.space(14)) }
             }
 
             WSettingsCard(heading: l.language) {

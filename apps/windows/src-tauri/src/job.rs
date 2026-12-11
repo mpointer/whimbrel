@@ -1,8 +1,9 @@
 //! A Windows Job Object that kills what is assigned to it when the app goes away (M3.4
 //! Task 5).
 //!
-//! The MCP sidecar must never outlive Whimbrel, even when Whimbrel is killed from Task
-//! Manager. The job's only handle lives in this process, so when the process ends for any
+//! The MCP sidecar and the Node connector children must never outlive Whimbrel, even when
+//! Whimbrel is killed from Task Manager or crashes: an orphaned connector node.exe locks the
+//! file an update replaces. The job's only handle lives in this process, so when the process ends for any
 //! reason the handle closes and Windows terminates the job's processes.
 //!
 //! The app itself is deliberately **not** in the job. A process in a kill-on-close job
@@ -19,6 +20,7 @@ use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
 
 pub struct KillOnCloseJob(HANDLE);
 
@@ -48,6 +50,18 @@ impl KillOnCloseJob {
     /// closes, and so are any processes it starts afterwards.
     pub fn assign(&self, child: &Child) -> io::Result<()> {
         unsafe { AssignProcessToJobObject(self.0, HANDLE(child.as_raw_handle())).map_err(io::Error::other) }
+    }
+
+    /// Puts a process we started, known only by its id, into the job: a connector child that
+    /// `mcp-host` spawned and owns. Call it right after the spawn, before the child can start
+    /// anything of its own.
+    pub fn assign_pid(&self, pid: u32) -> io::Result<()> {
+        unsafe {
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid).map_err(io::Error::other)?;
+            let assigned = AssignProcessToJobObject(self.0, process).map_err(io::Error::other);
+            let _ = CloseHandle(process);
+            assigned
+        }
     }
 }
 
@@ -88,6 +102,16 @@ mod tests {
         let mut child = long_running();
         job.assign(&child).unwrap();
         assert!(child.try_wait().unwrap().is_none(), "running while the job is open");
+        drop(job);
+        assert!(exits_within(&mut child, Duration::from_secs(5)), "killed when the job handle closed");
+    }
+
+    #[test]
+    fn a_child_assigned_by_its_id_dies_when_the_job_closes() {
+        // The connector case: mcp-host owns the child, the app knows only its process id.
+        let job = KillOnCloseJob::new().unwrap();
+        let mut child = long_running();
+        job.assign_pid(child.id()).unwrap();
         drop(job);
         assert!(exits_within(&mut child, Duration::from_secs(5)), "killed when the job handle closed");
     }

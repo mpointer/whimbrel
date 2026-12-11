@@ -25,6 +25,7 @@ public struct WAutomationsSettingsView: View {
                     label: l.runsOn, description: model.runsOn.chosenLine, options: model.runsOn.options.map { WSettingsOption(id: $0.id, title: $0.title) },
                     selection: model.runsOn.selection, style: .menu, onSelect: actions.setRunsOn)
                 if let note = model.runsOn.note { wNote(note) }
+                if let note = model.scheduleNote { wNote(note) }
             }
             if model.routines.isEmpty {
                 WSettingsCard { wNote(l.noRoutines) }

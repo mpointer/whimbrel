@@ -47,6 +47,8 @@ export interface Env {
   TESTFLIGHT_PUBLIC_URL?: string;
   /** Where Android testers download the APK. */
   ANDROID_RELEASE_URL?: string;
+  /** The Google Play closed-testing opt-in link. Set: Android testers install from Play instead of the APK. */
+  PLAY_TEST_URL?: string;
 }
 
 /** Cookie that remembers a registered visitor so the download links work without asking

@@ -203,6 +203,7 @@ impl AppState {
                             device_id: identity.device_id.clone(),
                         };
                         Arc::new(move |meeting| {
+                            crate::install_counts::mark_recorded(&settings);
                             let (config, armed) = {
                                 let s = settings.lock().unwrap();
                                 (live_transcribe_config(&paths, &s), s.live_question_armed())
@@ -397,6 +398,9 @@ impl AppState {
             let connectors = Arc::new(crate::connectors::write::Real::new(self.secrets.clone(), self.paths.root.clone()));
             let own_device_id = self.identity.as_ref().map(|i| i.device_id.clone());
             crate::routines::start(lane, self.settings.clone(), self.secrets.clone(), self.calendar.clone(), connectors, own_device_id, self.approved_devices());
+        } else {
+            // No database: routines can't run, and Automations says so (#1274).
+            crate::routines::note_tick(Some(crate::routines::TickProblemKind::NoStore));
         }
     }
 

@@ -13,6 +13,8 @@ use api::connectors::calendar::QualifyingMeeting;
 use api::routine_runs::{CloudPolicy, RunGate, RunnerRole};
 use chrono::{DateTime, Local, TimeZone};
 use memory::RoutineTemplate;
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::connectors::calendar::CalendarService;
 use crate::connectors::write::{self, Connectors};
@@ -200,6 +202,91 @@ pub fn prep_tick(
     api::meeting_prep::run_with_chain_cloud(store, meetings, now_unix_ms, lead_minutes, ollama_model, config, gate, cloud).map_err(|e| e.to_string())
 }
 
+// --- why scheduled routines didn't run (#1274) -----------------------------------------------
+
+// Why a scheduled check could not run routines: the Mac's `RoutineTickProblem.Kind` (#1272). Plain
+// comments, not doc comments, so the generated schema stays a bare string enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum TickProblemKind {
+    // A client delete or expiry holds the job pause (`api::client_controls::job_ticket` said no).
+    Paused,
+    // The routine check, or Meeting Prep's, returned an error.
+    Failed,
+    // The scheduler has no database: it never opened, or it went away.
+    NoStore,
+}
+
+/// Why scheduled routines could not run, and when the run of such checks began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TickProblem {
+    pub kind: TickProblemKind,
+    /// The first check in a row with this problem.
+    pub since_unix_ms: i64,
+    /// How many checks in a row had it, counted up to 2 (enough for [`TickProblem::is_shown`]).
+    pub checks: u8,
+}
+
+impl TickProblem {
+    /// Whether Automations shows it. A pause shows from the second check in a row, so a client
+    /// delete that ends within a minute shows nothing; the other problems show at once.
+    pub fn is_shown(&self) -> bool {
+        self.kind != TickProblemKind::Paused || self.checks >= 2
+    }
+
+    /// The problem after one more check: cleared by a check with none, kept (with its start, one
+    /// more check counted) while the same one repeats, restarted when it changes.
+    pub fn next(current: Option<TickProblem>, kind: Option<TickProblemKind>, now_unix_ms: i64) -> Option<TickProblem> {
+        let kind = kind?;
+        match current {
+            Some(mut c) if c.kind == kind => {
+                c.checks = c.checks.saturating_add(1).min(2);
+                Some(c)
+            }
+            _ => Some(TickProblem { kind, since_unix_ms: now_unix_ms, checks: 1 }),
+        }
+    }
+}
+
+/// The problem a finished check had: none after a check that ran, unless Meeting Prep's failed.
+/// `None` from here with `waited` set means the check only waited (a meeting recording, or the
+/// person's own model request) and leaves the current problem as it is, as on the Mac.
+pub fn finished_check_problem(prep_failed: bool) -> Option<TickProblemKind> {
+    prep_failed.then_some(TickProblemKind::Failed)
+}
+
+/// The scheduler's latest problem; the Automations tab reads it (`routines_tick_problem`).
+static TICK_PROBLEM: Mutex<Option<TickProblem>> = Mutex::new(None);
+
+/// Moves `slot` on by one check. True when the kind changed (started, changed or cleared), which
+/// is when the scheduler logs.
+fn advance(slot: &mut Option<TickProblem>, kind: Option<TickProblemKind>, now_unix_ms: i64) -> bool {
+    let next = TickProblem::next(*slot, kind, now_unix_ms);
+    let changed = next.map(|p| p.kind) != slot.map(|p| p.kind);
+    *slot = next;
+    changed
+}
+
+/// Records one check's problem, or clears it after a check that ran. Logs only when the problem
+/// starts, changes or ends, so a long pause does not write a line a minute.
+pub fn note_tick(kind: Option<TickProblemKind>) {
+    let now_unix_ms = chrono::Utc::now().timestamp_millis();
+    let mut slot = TICK_PROBLEM.lock().unwrap_or_else(|e| e.into_inner());
+    if advance(&mut slot, kind, now_unix_ms) {
+        match kind {
+            Some(TickProblemKind::Paused) => tracing::warn!(reason = "paused", "scheduled routines did not run: routines are paused (a client delete or expiry holds the pause)"),
+            Some(TickProblemKind::Failed) => tracing::warn!(reason = "failed", "scheduled routines did not run: the routine check returned an error"),
+            Some(TickProblemKind::NoStore) => tracing::warn!(reason = "no_store", "scheduled routines did not run: the database is not open"),
+            None => tracing::info!("scheduled routines are running again"),
+        }
+    }
+}
+
+/// The problem Automations shows now, if any ([`TickProblem::is_shown`]).
+pub fn shown_tick_problem() -> Option<TickProblem> {
+    TICK_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()).filter(TickProblem::is_shown)
+}
+
 pub fn start(
     store: StoreHandle,
     settings: Arc<Mutex<SettingsFile>>,
@@ -220,7 +307,11 @@ pub fn start(
             std::thread::sleep(delay);
             delay = TICK;
             // Skipped while a client delete runs (`api::client_controls`); held for the whole turn.
-            let Some(_ticket) = api::client_controls::job_ticket() else { continue };
+            let Some(_ticket) = api::client_controls::job_ticket() else {
+                // Not silent (#1274): Automations says routines are paused, from the second check in a row.
+                note_tick(Some(TickProblemKind::Paused));
+                continue;
+            };
             // One short lock; nothing below holds it.
             let (routing, instructions, primary, prep_lead, cloud) = {
                 let file = settings.lock().unwrap();
@@ -249,7 +340,8 @@ pub fn start(
                 // The routines wait while a meeting records; Meeting Prep below does not (it's for the next one).
                 // They also wait while the user has a model call in flight and a local model could serve them
                 // (it serves one request at a time; PR 874). The tick repeats every minute.
-                let ran = if crate::meeting_load::background_paused() || hold_for_user {
+                let waited = crate::meeting_load::background_paused() || hold_for_user;
+                let ran = if waited {
                     Vec::new()
                 } else if cloud.cloud_templates.is_empty() {
                     api::routine_runs::tick(s, now_ms, &ollama_model, &config, &events, gmail_connected, recipient.as_deref(), run_gate).map_err(|e| e.to_string())?
@@ -272,20 +364,32 @@ pub fn start(
                 };
                 // Meeting Prep is event-driven, so it is asked every tick, after the routines have seeded.
                 let upcoming = crate::connectors::calendar::shown_meetings(prep_calendar.as_deref(), s, now_ms);
+                let mut prep_failed = false;
                 let prepared = prep_tick(s, now_ms, prep_lead, &ollama_model, &config, &upcoming, run_gate, prep_policy(&cloud)).unwrap_or_else(|e| {
                     tracing::warn!(error = %e, "meeting prep: could not run");
+                    prep_failed = true;
                     Vec::new()
                 });
-                Ok::<_, String>((ran, prepared.len()))
+                Ok::<_, String>((ran, prepared.len(), prep_failed, waited))
             });
             match outcome {
-                Ok(Ok((runs, prepared))) if !runs.is_empty() || prepared > 0 => {
-                    tracing::info!(runs = runs.len(), briefs = prepared, "routines: ran what was due")
+                Ok(Ok((runs, prepared, prep_failed, waited))) => {
+                    if !runs.is_empty() || prepared > 0 {
+                        tracing::info!(runs = runs.len(), briefs = prepared, "routines: ran what was due")
+                    }
+                    let problem = finished_check_problem(prep_failed);
+                    // A check that only waited leaves the note as it is; the next one decides.
+                    if !waited || problem.is_some() {
+                        note_tick(problem);
+                    }
                 }
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => tracing::warn!(error = %e, "routines: the tick could not read the routine table"),
+                Ok(Err(e)) => {
+                    tracing::warn!(error = %e, "routines: the tick could not read the routine table");
+                    note_tick(Some(TickProblemKind::Failed));
+                }
                 Err(e) => {
                     tracing::warn!(error = %e, "routines: the store is gone; stopping");
+                    note_tick(Some(TickProblemKind::NoStore));
                     break;
                 }
             }
@@ -642,6 +746,7 @@ mod tests {
             status: status.into(),
             this_device: false,
             enrolled_at_unix_ms: 0,
+            last_seen_unix_ms: None,
             comparison_code: None,
         }
     }
@@ -659,6 +764,61 @@ mod tests {
         assert_eq!(gate("old", Some("me"), &approved_ids(&devices)), RunGate::Full);
         let devices = [device("me", "approved"), device("mac", "approved")];
         assert_eq!(gate("mac", Some("me"), &approved_ids(&devices)), RunGate::Failover);
+    }
+
+    // --- #1274: a check that can't run routines says why ---------------------------------------
+
+    fn check(slot: &mut Option<TickProblem>, kind: Option<TickProblemKind>, at: i64) -> bool {
+        advance(slot, kind, at)
+    }
+
+    #[test]
+    fn one_paused_check_shows_nothing_and_the_second_shows_the_first_checks_time() {
+        let mut slot = None;
+        assert!(check(&mut slot, Some(TickProblemKind::Paused), 1_000), "the pause starting is logged");
+        assert!(!slot.unwrap().is_shown());
+        assert!(!check(&mut slot, Some(TickProblemKind::Paused), 61_000), "the same pause is not logged again");
+        let shown = slot.filter(TickProblem::is_shown).expect("the second paused check in a row shows");
+        assert_eq!(shown.since_unix_ms, 1_000);
+        check(&mut slot, Some(TickProblemKind::Paused), 121_000);
+        assert_eq!(slot.unwrap().since_unix_ms, 1_000);
+        assert_eq!(slot.unwrap().checks, 2);
+    }
+
+    #[test]
+    fn a_check_that_runs_clears_the_note_and_resets_the_count() {
+        let mut slot = None;
+        check(&mut slot, Some(TickProblemKind::Paused), 1_000);
+        assert!(check(&mut slot, None, 61_000), "running again is logged");
+        assert_eq!(slot, None);
+        check(&mut slot, Some(TickProblemKind::Paused), 121_000);
+        assert!(!slot.unwrap().is_shown(), "a new pause starts its count again");
+        assert_eq!(slot.unwrap().since_unix_ms, 121_000);
+    }
+
+    #[test]
+    fn a_failed_check_and_a_missing_database_show_at_once() {
+        for kind in [TickProblemKind::Failed, TickProblemKind::NoStore] {
+            let mut slot = None;
+            check(&mut slot, Some(kind), 5_000);
+            assert!(slot.unwrap().is_shown());
+            assert_eq!(slot.unwrap().since_unix_ms, 5_000);
+        }
+    }
+
+    #[test]
+    fn a_different_problem_restarts_the_time() {
+        let mut slot = None;
+        check(&mut slot, Some(TickProblemKind::Failed), 1_000);
+        assert!(check(&mut slot, Some(TickProblemKind::Paused), 61_000));
+        assert_eq!(slot.unwrap().since_unix_ms, 61_000);
+        assert!(!slot.unwrap().is_shown());
+    }
+
+    #[test]
+    fn only_a_failed_meeting_prep_makes_a_finished_check_a_problem() {
+        assert_eq!(finished_check_problem(false), None);
+        assert_eq!(finished_check_problem(true), Some(TickProblemKind::Failed));
     }
 
     #[test]

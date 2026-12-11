@@ -754,7 +754,9 @@ public struct WNoteView<Options: View, Notices: View, Editor: View, Extras: View
         HStack(alignment: .top, spacing: theme.space(10)) {
             Text(time).wFont(.time).fontWeight(.regular).foregroundStyle(theme.textSecondary).frame(width: 52 * contentScale, alignment: .leading)
             VStack(alignment: .leading, spacing: theme.space(3)) {
-                speaker()
+                // The transcript container makes text selectable; the speaker slot holds the naming menu,
+                // and a selectable label takes the click so the menu never opens (#1287).
+                speaker().textSelection(.disabled)
                 Text(text).wFont(.body).foregroundStyle(theme.textPrimary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)

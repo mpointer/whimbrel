@@ -44,6 +44,9 @@ import {
   applyPlan,
   stripeEventSeen,
   recordStripeEvent,
+  recordDeletedDevices,
+  isDeletedDevice,
+  forgetDeletedDevice,
   AccountDeletingError,
   type AccountRecord,
   type DevicePlatform,
@@ -156,9 +159,9 @@ export async function handleGoogleAuth(
   env: Env,
   db: SqlExecutor = tursoSqlExecutor(env),
 ): Promise<Response> {
-  let body: { idToken?: string; devicePublicKey?: string; platform?: unknown };
+  let body: { idToken?: string; devicePublicKey?: string; platform?: unknown; startFresh?: unknown };
   try {
-    body = (await request.json()) as { idToken?: string; devicePublicKey?: string; platform?: unknown };
+    body = (await request.json()) as typeof body;
   } catch {
     return Response.json({ error: "invalid JSON body" }, { status: 400 });
   }
@@ -189,6 +192,11 @@ export async function handleGoogleAuth(
     // A phone must never become the account's first device (it can't create
     // the group key). Blank GOOGLE_IOS_CLIENT_ID / GOOGLE_ANDROID_CLIENT_ID never match (reject-by-default).
     const phone = phoneAudience(env, identity.audience);
+    // This device belonged to a deleted account: don't recreate it unless the user turned sync on by hand.
+    // Checked before the phone rule, so a phone learns the account is gone and clears its copy.
+    if (!existingAccount && body.startFresh !== true && (await isDeletedDevice(db, body.devicePublicKey))) {
+      return Response.json({ error: "account_deleted" }, { status: 403 });
+    }
     if (phone && !existingAccount) return desktopRequired(); // before createAccountDatabase
     let dataDbName: string;
     let dataDbUrl: string;
@@ -241,6 +249,8 @@ export async function handleGoogleAuth(
       });
     }
 
+    // Signing in to a live account again. Tidying only, so a failure never blocks a sign-in.
+    await forgetDeletedDevice(db, body.devicePublicKey).catch((err) => console.error("handleGoogleAuth: forget failed", err));
     let device = await findDeviceByPublicKey(db, account.id, body.devicePublicKey);
     if (device === null) {
       // Only new device keys count: a known device (a pending one polls every
@@ -1682,6 +1692,10 @@ export async function handleDeleteAccount(
     if (authResult instanceof Response) return authResult;
     // The claim shuts every other route out before anything is deleted.
     if (!(await claimForDeletion(db, authResult.account.id, Date.now()))) return accountDeleting();
+    // A failure to record must not stop the deletion the user asked for.
+    await recordDeletedDevices(db, authResult.account.id, body.devicePublicKey as string, Date.now()).catch((err) =>
+      console.error("handleDeleteAccount: recording devices failed", err),
+    );
     await deleteAccount(db, env, authResult.account, fetcher);
     return Response.json({ status: "deleted" });
   } catch (err) {

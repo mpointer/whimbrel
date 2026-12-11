@@ -27,6 +27,9 @@ interface EnrollmentBackend {
     /** "Use this phone instead": this phone becomes a pending swap for [replaceDeviceId]. */
     suspend fun swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String)
 
+    /** Deletes the sync account (approved devices only). */
+    suspend fun deleteAccount(idToken: String, devicePublicKey: String)
+
     suspend fun joinWaitlist(idToken: String, devicePublicKey: String, wants: List<String>)
 
     suspend fun accountPlan(idToken: String, devicePublicKey: String): AccountPlan

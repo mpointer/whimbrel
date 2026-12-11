@@ -62,7 +62,7 @@ function RememberedVoices({ onError }: { onError: (message: string) => void }) {
     <WSettingsList
       label={t("Remembered voices…")}
       isEmpty={people.length === 0}
-      empty={t("No remembered voices yet.")}
+      empty={t("No remembered voices yet. To teach Whimbrel a voice, open a meeting's transcript, click a speaker's name, and confirm or fix it.")}
       footer={<WButton onClick={() => setPeople(null)}>{t("Hide")}</WButton>}
     >
       {people.map((p) => (
@@ -172,7 +172,7 @@ export function MeetingsCardRedesign() {
             checked={settings.hasNames === true && settings.liveQuestionAlerts === true}
             onToggle={(on) => save({ ...settings, liveQuestionAlerts: on })}
           />
-          <WSettingsTextRow label={t("Other names people call you")} value={settings.otherNames ?? ""} onCommit={(text) => save({ ...settings, otherNames: text })} />
+          <WSettingsTextRow label={t("Other names people call you")} description={t("Separate names with commas. Live question alerts use these to notice when someone asks you something.")} placeholder={t("For example: Mike, Mikey, MP")} value={settings.otherNames ?? ""} onCommit={(text) => save({ ...settings, otherNames: text })} />
           <WSettingsToggleRow
             label={t("Remember people's voices")}
             description={t("Whimbrel learns a voice when you confirm or fix a name. Voices stay on your devices and in your encrypted sync.")}

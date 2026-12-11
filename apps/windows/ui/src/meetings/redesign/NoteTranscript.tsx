@@ -10,8 +10,9 @@ import { confirmMeetingSpeaker, meetingTranscriptLines, setMeetingSpeaker } from
 import { describeError, isCommandError } from "../../errors";
 import type { InviteeView, MeetingMarkerView, TranscriptLineView, TranscriptTurn } from "../../generated/types";
 import { useL10n } from "../../l10n";
-import { WButton, WTranscriptLine, WTranscriptView } from "../../system";
+import { WButton, WSpeakerChip, WTranscriptLine, WTranscriptView } from "../../system";
 import { SpeakerMenu } from "../SpeakerMenu";
+import { isOthersLine, speakerTipShown, useSpeakerTipDone } from "../speakerTip";
 import { buildLanes, growRange, rangeAround, rangeHolding, ROW_CHUNK, type RowRange } from "./lanesModel";
 import { lineSpeaker, offsetClock, resolveTarget, type LineTarget } from "./noteModel";
 import { SpeakerLanes } from "./SpeakerLanes";
@@ -52,6 +53,7 @@ export function NoteTranscript({
   reloadKey: number;
 }) {
   const { t } = useL10n();
+  const [tipDone, markTipDone] = useSpeakerTipDone();
   const [lines, setLines] = useState<TranscriptLineView[] | null>(null);
   const [canName, setCanName] = useState(false);
   const [invitees, setInvitees] = useState<InviteeView[]>([]);
@@ -155,6 +157,7 @@ export function NoteTranscript({
     change.then(
       () => {
         setRound((n) => n + 1);
+        markTipDone();
         onNamesChanged();
       },
       (e: unknown) => setError(message(e)),
@@ -220,6 +223,7 @@ export function NoteTranscript({
       <p className="w-visually-hidden" role="status" aria-live="polite">
         {announce}
       </p>
+      {speakerTipShown(loaded, canName, tipDone) ? <p className="th-fin-quiet">{t("Click a speaker's name to confirm or fix it. Whimbrel learns their voice for next time.")}</p> : null}
       <WTranscriptView label={t("Transcript")}>
         {range.from > 0 ? <li ref={top} className="th-fin-more" aria-hidden="true" style={{ minHeight: "1px" }} /> : null}
         {rows.map((line) => (
@@ -239,6 +243,10 @@ export function NoteTranscript({
                   onConfirm={(personKey) => line.speakerId != null && rename(confirmMeetingSpeaker(meetingId, line.speakerId, personKey))}
                   onPick={(name, email) => line.speakerId != null && rename(setMeetingSpeaker(meetingId, line.speakerId, name, email))}
                 />
+              ) : isOthersLine(line) ? (
+                <span title={t("Call audio that couldn't be split into separate voices, so it can't be named.")}>
+                  <WSpeakerChip name={lineSpeaker(line)} size="small" />
+                </span>
               ) : undefined
             }
           />

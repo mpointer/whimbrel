@@ -66,7 +66,10 @@
     // Mobile beta install email (src/beta.ts). Empty TESTFLIGHT_PUBLIC_URL: an approved
     // iPhone tester is told the TestFlight link comes in a follow-up email.
     "TESTFLIGHT_PUBLIC_URL": "",
-    "ANDROID_RELEASE_URL": "https://github.com/mpointer/whimbrel/releases/latest"
+    "ANDROID_RELEASE_URL": "https://github.com/mpointer/whimbrel/releases/latest",
+    // Empty: Android testers get the APK steps. Set to the Play closed-testing opt-in link
+    // (https://play.google.com/apps/testing/com.mpointer.whimbrel.mobile) to send Play steps.
+    "PLAY_TEST_URL": ""
     // Optional secrets (set with `npx wrangler secret put <NAME>`):
     //   RESEND_API_KEY   — a Resend API key with sending access; turns email on.
     //   TURNSTILE_SECRET — when set, /api/register requires a valid Cloudflare

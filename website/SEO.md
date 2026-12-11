@@ -13,11 +13,13 @@ Whimbrel combines things people search for separately: bot-free meeting notes, s
 | Screen memory (commercial) | rewind ai alternative, screen memory app, search everything i've seen on my computer | `/features/screen-memory/` | Get Whimbrel free |
 | Routines (commercial) | ai meeting prep, automatic daily recap, ai focus time calendar | `/features/routines/` | Get Whimbrel free |
 | Languages (commercial) | multilingual meeting notes, ai meeting notes spanish, transcribe meetings in other languages | `/features/languages/` |
-| Competitor comparison (high intent) | whimbrel vs granola vs littlebird, ai work assistant comparison | `/compare/` | Download |
+| Competitor comparison (high intent) | ai meeting notes comparison, ai note taker comparison, whimbrel vs granola vs littlebird, ai work assistant comparison | `/compare/` (links out to the head-to-head page for "littlebird vs granola") | Download |
+| Local and open-source roundup (high intent) | best open source ai meeting notes, best local ai note taker 2026, meetily alternative, local meeting note apps compared | `/compare/best-local-ai-meeting-notes/` (honest list, "which fits whom") | Download |
 | Head-to-head of two competitors | littlebird vs granola, granola vs littlebird | `/compare/littlebird-vs-granola/` (answer first, Whimbrel as a third option) | Download |
 | Competitor alternative (high intent) | granola alternative, granola for windows, granola vs … | `/compare/granola-alternative/` | Download |
 | Competitor alternatives (high intent) | littlebird alternative, shadow alternative, voicenotes alternative, bluedot alternative, grain alternative, fellow alternative | `/compare/<name>-alternative/` (six pages) | Download |
-| Open source (commercial, high intent) | open source ai meeting notes, open source granola alternative, self-hosted ai notetaker, local ai meeting assistant | `/open-source/` | Download free |
+| Local AI (commercial, high intent) | local ai meeting notes, offline meeting transcription, private ai note taker, meeting notes with ollama, local whisper meeting recorder, ai notes mac and windows | `/features/local-ai/` | Get Whimbrel free |
+| Open source (commercial, high intent) | open source ai meeting notes, open source granola alternative, self-hosted ai notetaker | `/open-source/` | Download free |
 | Pricing (commercial) | whimbrel pricing, ai meeting notes pricing, granola pricing alternative | `/pricing/` | Download free |
 | Blog (top of funnel) | articles from Soro, targeted per article | `/blog/` (embed; articles open at `/blog/?post=<slug>`) | Download |
 | Release history (navigational, long tail) | whimbrel changelog, whimbrel 0.9 release notes, what's new in whimbrel | `/changelog/` | Download |
@@ -39,6 +41,7 @@ Rule: one primary cluster per page, no two pages targeting the same query (keywo
 - **Core Web Vitals**: system font stacks (no web-font fetch), one CSS and one deferred JS file, both fingerprinted and cached for a year; the demo video uses `preload="none"` with a poster. Measured mobile CLS on `/download/` is 0.
 - **Canonical URLs** on every page, trailing-slash URLs (`/features/meeting-notes/`); the non-slash form redirects.
 - **`sitemap.xml`**: generated, indexable pages only, `lastmod` from each page's last git commit.
+- **`llms.txt`**: a plain-markdown summary of the product and its main pages for AI assistants (`site/static/llms.txt`, per llmstxt.org). Every claim in it must also be on a page; update it when the facts change (platforms, license, pricing).
 - **`robots.txt`**: blocks `/api/` and the thank-you/unavailable pages, which are also `noindex`.
 - **Structured data**: `Organization`, `WebSite`, `SoftwareApplication` (per platform on the download pages, with OS requirements and a free `Offer`), `VideoObject` for the tour, `FAQPage`, `BreadcrumbList`.
 - **Social**: Open Graph + Twitter large-image card on every page (`site/assets/og-image.png`, 1200×630).

@@ -33,6 +33,11 @@ final class RoutineScheduler: ObservableObject {
     /// `PendingApproval`, refreshed after every tick and after every real write-action
     /// execution attempt -- the Pending Approvals UI's (Task 10) real data source.
     @Published private(set) var pendingApprovals: [CoreRoutineRun] = []
+    /// Why scheduled routines could not run, from the first check in a row that could not; nil once a check runs.
+    /// Shown on Automations and in the Routines inbox (`shownTickProblem`), so a skipped check is not silent.
+    @Published private(set) var tickProblem: RoutineTickProblem?
+    /// `tickProblem` when the app shows it (`RoutineTickProblem.isShown`).
+    var shownTickProblem: RoutineTickProblem? { tickProblem.flatMap { $0.isShown ? $0 : nil } }
 
     private static let tickInterval: TimeInterval = 60
     private let log = Logger(subsystem: "com.mpointer.kestrel", category: "routine-scheduler")
@@ -106,7 +111,10 @@ final class RoutineScheduler: ObservableObject {
     }
 
     private func tick(store: CoreMemoryStore?, slowStore: CoreMemoryStore?, modelQueue: DispatchQueue, meetingsProvider: () -> [QualifyingMeeting], prepMeetingsProvider: (() -> [QualifyingMeeting])?, routing: RoutingSettings, promptLibrary: PromptLibrarySettings, leadMinutes: Double, profile: ProfileSettings, profileSuggestions: ProfileSuggestionsModel, gate: RoutineGate, cloud: RoutineCloudPolicy) {
-        guard let store, let slowStore else { return }
+        guard let store, let slowStore else {
+            noteTick(.noStore)
+            return
+        }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let upcomingMeetings = meetingsProvider()
         // Meeting Prep also covers meetings that exist only on another device (this Mac's own list is the fallback).
@@ -141,7 +149,8 @@ final class RoutineScheduler: ObservableObject {
             // With routines set to run in the cloud, core leaves them to the runner until its grace has passed
             // (`tick_cloud`, device role); with none, the tick is the same call as before.
             let localBlocked = { localModelMayRun && BackgroundModelLane.start(userBusy: UserModelGate.shared.isBusy()) != .run }
-            let completed = localBlocked() ? nil : cloud.templates.isEmpty
+            // Waiting for the person's own model request is not a problem: the next tick runs what is due.
+            let outcome: CoreTickOutcome? = localBlocked() ? nil : cloud.templates.isEmpty
                 ? slowStore.routinesTick(
                     nowUnixMs: nowMs, ollamaModel: defaults.ollamaModel, routing: routingConfig, todayEvents: todayEvents,
                     gmailConnected: gmailConnected, recipientEmail: recipientEmail,
@@ -156,21 +165,41 @@ final class RoutineScheduler: ObservableObject {
             // has its own core entry point; the runs it created are announced like any others. Flagged for the
             // cloud, core leaves each meeting the runner can prepare (not from Google Calendar) to it until shortly
             // before it starts.
-            let prepRuns = slowStore.meetingPrepRun(
+            let prepResult = slowStore.meetingPrepRun(
                 nowUnixMs: nowMs, leadMinutes: leadMinutes, ollamaModel: defaults.ollamaModel,
                 routing: routingConfig, meetings: prepMeetings, gate: gate, cloudTemplates: cloud.templates
-            ) ?? []
+            )
+            let prepRuns = prepResult ?? []
             // Profile suggestions: core owns the once-a-day gate and the failure backoff, so asking every tick is cheap.
             let suggested = localBlocked() ? 0 : slowStore.profileSuggestRun(
                 nowUnixMs: nowMs, ollamaModel: defaults.ollamaModel, routing: routingConfig, facts: profileFacts, gate: suggestEnabled ? gate : .off
             ) ?? 0
             let routines = slowStore.listRoutines() ?? []
             let pending = slowStore.pendingApprovals() ?? []
+            let completed: [CoreRoutineRun]
+            if case let .ran(runs) = outcome { completed = runs } else { completed = [] }
+            let problem = RoutineTickProblem.kind(tick: outcome, prepFailed: prepResult == nil)
             DispatchQueue.main.async {
-                self?.handleTickResult(completed: (completed ?? []) + prepRuns, routines: routines, pending: pending, store: store)
+                if outcome != nil || problem != nil { self?.noteTick(problem) }
+                self?.handleTickResult(completed: completed + prepRuns, routines: routines, pending: pending, store: store)
                 if suggested > 0 { Task { await profileSuggestions.reload() } }
             }
         }
+    }
+
+    /// Records one check's problem, or clears it after a check that ran. Logs only when the problem starts or changes,
+    /// so a long pause does not write a line a minute.
+    private func noteTick(_ kind: RoutineTickProblem.Kind?, now: Date = Date()) {
+        let next = RoutineTickProblem.next(current: tickProblem, kind: kind, now: now)
+        if next?.kind != tickProblem?.kind {
+            switch kind {
+            case .paused: log.error("Scheduled routines did not run: routines are paused (a client delete or expiry holds the pause)")
+            case .failed: log.error("Scheduled routines did not run: core returned no answer to the routine check")
+            case .noStore: log.error("Scheduled routines did not run: the database is not open")
+            case nil: log.log("Scheduled routines are running again")
+            }
+        }
+        if next != tickProblem { tickProblem = next }
     }
 
     /// Who EOD Recap's drafted email gets addressed to: the DEFAULT connected Calendar
@@ -509,6 +538,49 @@ final class RoutineScheduler: ObservableObject {
             }
             return .success(resultJson: resultText)
         }.value
+    }
+}
+
+/// Why a scheduled check could not run routines, and when the run of such checks began.
+struct RoutineTickProblem: Equatable {
+    enum Kind: Equatable {
+        /// A client delete or expiry holds the pause (`whimbrel_client_job_begin` said no).
+        case paused
+        /// Core gave no answer to the check (a database error or a malformed call).
+        case failed
+        /// The scheduler has no database to check.
+        case noStore
+    }
+
+    let kind: Kind
+    /// The first check in a row with this problem.
+    let since: Date
+    /// How many checks in a row had it, counted up to 2 (enough for `isShown`).
+    var checks: Int = 1
+
+    /// Whether the app shows it. A pause shows from the second check in a row, so a client delete that ends within a
+    /// minute shows nothing; the other problems show at once.
+    var isShown: Bool { kind != .paused || checks >= 2 }
+
+    /// The problem one check shows: none after a check that ran (or that waited for the person's own model request,
+    /// `tick == nil`) unless Meeting Prep's check failed.
+    static func kind(tick: CoreTickOutcome?, prepFailed: Bool) -> Kind? {
+        switch tick {
+        case .paused: .paused
+        case .failed: .failed
+        case .ran, nil: prepFailed ? .failed : nil
+        }
+    }
+
+    /// The problem after one more check: cleared by a check with none, kept (with its start, one more check counted)
+    /// while the same one repeats, restarted when it changes.
+    static func next(current: RoutineTickProblem?, kind: Kind?, now: Date) -> RoutineTickProblem? {
+        guard let kind else { return nil }
+        if var current, current.kind == kind {
+            current.checks = min(current.checks + 1, 2)
+            return current
+        }
+        return RoutineTickProblem(kind: kind, since: now)
     }
 }
 

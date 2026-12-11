@@ -189,6 +189,21 @@ enum CustomRoutineAdapter {
         }
     }
 
+    /// The line Automations and the Routines inbox show while scheduled checks cannot run routines.
+    static func tickProblemText(_ problem: RoutineTickProblem, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let time = calendar.isDate(problem.since, inSameDayAs: now)
+            ? problem.since.formatted(date: .omitted, time: .shortened)
+            : problem.since.formatted(date: .abbreviated, time: .shortened)
+        return switch problem.kind {
+        case .paused:
+            String(localized: "Scheduled routines haven't run since \(time). Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel.", comment: "Automations and the Routines inbox, while a client delete or expiry pauses background work. The placeholder is when the pause began.")
+        case .failed:
+            String(localized: "Scheduled routines haven't run since \(time). Whimbrel couldn't check which routines are due. It tries again every minute.", comment: "Automations and the Routines inbox, while the local database gives no answer to the routine check. The placeholder is when it began.")
+        case .noStore:
+            String(localized: "Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.", comment: "Automations and the Routines inbox, when the routine scheduler has no database.")
+        }
+    }
+
     /// Run now is offered on every routine but Meeting Prep and Away follow-up, which run around their own events.
     static func offersRunNow(template: String) -> Bool { template != "meeting_prep" && template != "away_follow_up" }
 

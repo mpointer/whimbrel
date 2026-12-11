@@ -49,6 +49,8 @@ data class SyncDeviceRecord(
     val status: String,
     val enrolledAtUnixMs: Long,
     val revokedAtUnixMs: Long? = null,
+    /** When the device last synced; null from an older relay. */
+    val lastSeenUnixMs: Long? = null,
 )
 
 /** core/api's `GroupKeyDecision`: how to obtain the group key after an approved auth. */
@@ -130,6 +132,10 @@ class SyncWorkerClient(private val native: CoreNative, private val baseUrl: Stri
 
     suspend fun swap(idToken: String, devicePublicKey: String, replaceDeviceId: String) = call {
         ok(native.syncWorkerSwapDevice(baseUrl, idToken, devicePublicKey, null, replaceDeviceId))
+    }
+
+    suspend fun deleteAccount(idToken: String, devicePublicKey: String) = call {
+        ok(native.syncWorkerDeleteAccount(baseUrl, idToken, devicePublicKey))
     }
 
     suspend fun joinWaitlist(idToken: String, devicePublicKey: String, wants: List<String>) = call {

@@ -1,0 +1,34 @@
+# Whimbrel
+
+> Whimbrel is a free, open-source (Apache 2.0) desktop app for Mac and Windows. It records meetings without a bot, transcribes them on your own computer, keeps a searchable memory of your work, and writes notes and answers with a local model (through Ollama) or your own AI key. Formerly called Kestrel.
+
+## Key facts
+
+- Platforms: Mac (Apple silicon, macOS 14 or later) and Windows 11 (64-bit; early access, not every Mac feature yet). Intel Macs are not supported.
+- Meetings: records your microphone and the audio your computer plays; no meeting bot joins the call. Works with Zoom, Teams, Google Meet, Slack huddles and in-person conversations.
+- Transcription: on your computer, with a Whisper speech model.
+- AI: local models through Ollama (or a small downloadable model), or your own Anthropic, OpenAI, Google Gemini or OpenRouter key. A Local-only mode keeps AI requests on your computer.
+- Data: stored in a database on your computer. Optional sync between devices is end-to-end encrypted; you can run the sync relay yourself.
+- Open source: Apache 2.0, source at https://github.com/mpointer/whimbrel. Every app feature is free; the optional Plus plan pays for servers Whimbrel runs (hosted sync and included AI).
+- Not built yet: team workspaces and SSO.
+
+## Main pages
+
+- [Home](https://whimbrelapp.com/): what Whimbrel is and how it works
+- [Local AI meeting notes for Mac and Windows](https://whimbrelapp.com/features/local-ai/): what runs on your computer, what still leaves it, Ollama, sync
+- [Bot-free meeting notes](https://whimbrelapp.com/features/meeting-notes/): how recording and transcription work
+- [Screen memory](https://whimbrelapp.com/features/screen-memory/): searchable history of the text you worked with
+- [Routines](https://whimbrelapp.com/features/routines/): meeting prep, daily recap and other scheduled briefings
+- [Open source](https://whimbrelapp.com/open-source/): license, self-hosting and what is paid
+- [Privacy](https://whimbrelapp.com/privacy/): the full list of what leaves your computer
+- [Pricing](https://whimbrelapp.com/pricing/)
+- [Download](https://whimbrelapp.com/download/)
+- [Changelog](https://whimbrelapp.com/changelog/)
+
+## Comparisons
+
+- [Open-source and local AI meeting note apps compared](https://whimbrelapp.com/compare/best-local-ai-meeting-notes/): Whimbrel, Meetily, anarlog, AutoDoc, LokalBot, Screenpipe, Pandecho and Granola, with sources
+- [Whimbrel vs Granola vs Littlebird](https://whimbrelapp.com/compare/)
+- [Littlebird vs Granola](https://whimbrelapp.com/compare/littlebird-vs-granola/)
+- [Granola alternative](https://whimbrelapp.com/compare/granola-alternative/)
+- [Littlebird alternative](https://whimbrelapp.com/compare/littlebird-alternative/)

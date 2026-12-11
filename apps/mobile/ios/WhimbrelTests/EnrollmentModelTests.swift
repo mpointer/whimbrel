@@ -47,7 +47,7 @@ final class FakeBackend: EnrollmentBackend {
     }
 
     private(set) var listCalls = 0
-    func listDevices(idToken: String, devicePublicKey: String) async throws -> [SyncDeviceRecord] { listCalls += 1; return devices }
+    func listDevices(idToken: String, devicePublicKey: String) async throws -> [SyncDeviceRecord] { listCalls += 1; if let listError { throw listError }; return devices }
 
     /// While set, `revokeDevice` throws it (offline).
     var revokeError: Error?
@@ -58,6 +58,13 @@ final class FakeBackend: EnrollmentBackend {
     private(set) var approvals: [(targetDeviceId: String, wrappedGroupKey: String)] = []
     func approve(idToken: String, devicePublicKey: String, targetDeviceId: String, wrappedGroupKey: String) async throws {
         approvals.append((targetDeviceId, wrappedGroupKey))
+    }
+    var deleteError: Error?
+    var listError: Error?
+    private(set) var deleteCalls = 0
+    func deleteAccount(idToken: String, devicePublicKey: String) async throws {
+        deleteCalls += 1
+        if let deleteError { throw deleteError }
     }
     private(set) var swapTargets: [String] = []
     func swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String) async throws { swapTargets.append(replaceDeviceId) }
@@ -120,6 +127,87 @@ final class EnrollmentModelTests: XCTestCase {
         }
         XCTAssertEqual(seen, [6, 12, 24, 30, 30])
         XCTAssertEqual(EnrollmentModel.nextPollInterval(current: 30, succeeded: true), 3)
+    }
+
+    // MARK: Delete sync account
+
+    private func approvedModel() async throws -> EnrollmentModel {
+        let mac = try XCTUnwrap(CoreMemoryStore.generateSyncDeviceKeypair())
+        let groupKey = try XCTUnwrap(CoreMemoryStore.generateSyncGroupKey())
+        backend.devices = [device(mac.publicKeyBase64)]
+        backend.authReplies = [{ phoneKey in
+            let wrapped = CoreMemoryStore.wrapSyncGroupKey(senderSecretKeyBase64: mac.secretKeyBase64, recipientPublicKeyBase64: phoneKey, groupKeyBase64: groupKey)
+            return .approved(tursoToken: "t", tursoDatabaseUrl: "u", wrappedGroupKey: wrapped)
+        }]
+        let model = makeModel()
+        await model.signIn()
+        await model.pollTask?.value
+        XCTAssertEqual(model.status, .approved)
+        return model
+    }
+
+    private let gone = SyncAPIError.httpError(status: 403, body: "{\"error\":\"device not approved\"}")
+
+    private func assertWiped(_ model: EnrollmentModel, wipes: Int) throws {
+        XCTAssertEqual(model.status, .signedOut)
+        XCTAssertNil(try SyncKeychain.loadGroupKey())
+        XCTAssertNil(try SyncKeychain.loadDeviceSecretKey())
+        XCTAssertEqual(backend.signOutCalls, 1)
+        XCTAssertEqual(wipes, 1)
+        XCTAssertNil(model.deleteError)
+    }
+
+    func testDeletingTheSyncAccountWipesThePhoneAndSignsOut() async throws {
+        let model = try await approvedModel()
+        var wipes = 0
+        model.onWipe = { wipes += 1 }
+        await model.deleteSyncAccount()
+        XCTAssertEqual(backend.deleteCalls, 1)
+        try assertWiped(model, wipes: wipes)
+    }
+
+    func testARefusedDeletionKeepsEverything() async throws {
+        let model = try await approvedModel()
+        backend.deleteError = SyncAPIError.httpError(status: 503, body: "{\"error\":\"account_deleting\"}")
+        await model.deleteSyncAccount()
+        XCTAssertEqual(model.status, .approved)
+        XCTAssertNotNil(try SyncKeychain.loadGroupKey())
+        XCTAssertNotNil(model.deleteError)
+        XCTAssertEqual(backend.signOutCalls, 0)
+    }
+
+    func testALostReplyWithTheAccountStillThereKeepsEverything() async throws {
+        let model = try await approvedModel()
+        backend.deleteError = SyncAPIError.malformedResponse
+        await model.deleteSyncAccount()
+        XCTAssertEqual(model.status, .approved)
+        XCTAssertNotNil(try SyncKeychain.loadGroupKey())
+        XCTAssertNotNil(model.deleteError)
+    }
+
+    func testALostReplyWithTheAccountGoneWipes() async throws {
+        let model = try await approvedModel()
+        var wipes = 0
+        model.onWipe = { wipes += 1 }
+        backend.deleteError = SyncAPIError.malformedResponse
+        backend.listError = gone
+        await model.deleteSyncAccount()
+        try assertWiped(model, wipes: wipes)
+    }
+
+    func testALostReplyThatCannotBeCheckedKeepsEverythingAndARetryFinishes() async throws {
+        let model = try await approvedModel()
+        var wipes = 0
+        model.onWipe = { wipes += 1 }
+        backend.deleteError = SyncAPIError.malformedResponse
+        backend.listError = URLError(.notConnectedToInternet)
+        await model.deleteSyncAccount()
+        XCTAssertEqual(model.status, .approved)
+        XCTAssertNotNil(model.deleteError)
+        backend.deleteError = gone
+        backend.listError = gone
+        await model.deleteSyncAccount()
+        try assertWiped(model, wipes: wipes)
     }
 
     func testClientIdValidation() {
@@ -221,6 +309,14 @@ final class EnrollmentModelTests: XCTestCase {
         XCTAssertEqual(model.status, .needsDesktopFirst)
         XCTAssertNotNil(try SyncKeychain.loadDeviceSecretKey())
         XCTAssertTrue(backend.revokedTargets.isEmpty)
+    }
+
+    func testADeletedAccountWipesAndSaysSo() async throws {
+        backend.authReplies = [{ _ in throw SyncAPIError.httpError(status: 403, body: "{\"error\":\"account_deleted\"}") }]
+        let model = makeModel()
+        await model.signIn()
+        XCTAssertEqual(model.status, .accountDeleted)
+        XCTAssertNil(try SyncKeychain.loadDeviceSecretKey())
     }
 
     func testOtherConflictsAreNotDesktopRequired() async {

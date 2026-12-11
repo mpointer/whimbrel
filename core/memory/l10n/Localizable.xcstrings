@@ -1834,6 +1834,40 @@
         }
       }
     },
+    "Your sync account was deleted from another device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ihr Sync-Konto wurde auf einem anderen Gerät gelöscht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Tu cuenta de sincronización se eliminó desde otro dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Votre compte de synchronisation a été supprimé depuis un autre appareil."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Votre compte de synchronisation a été supprimé depuis un autre appareil."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sua conta de sincronização foi excluída em outro dispositivo."
+          }
+        }
+      }
+    },
     "Your sync account is being changed. Try again in a few minutes.": {
       "comment": "Not stored: transient message core renders in English only; the shells localize it by code (Task 4).",
       "localizations": {

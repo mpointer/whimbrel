@@ -807,15 +807,30 @@ struct AIProvidersSettingsPane: View {
         }
     }
 
-    /// "This month: $12.40 of $25.00 (50%)", or "This month: $12.40" with no budget; `fraction`
-    /// (nil with no budget) fills the bar, and `over` (spend at or past the budget) turns it red.
-    nonisolated static func thisMonthLine(spentCents: Int64, budgetCents: Int64?) -> (text: String, fraction: Double?, over: Bool) {
+    /// "Since December 1: $12.40 of $25.00 (50%)", or "Since December 1: $12.40" with no budget; `fraction`
+    /// is nil with no budget. The month is core's (`usage::utc_month_start`): it starts on the 1st in UTC, so the date
+    /// is read in UTC too (in New York the month starts the evening before, and the 1st is still the right name for it).
+    /// Named by its start date so it is not read as the same period as "the last 30 days" beside it.
+    nonisolated static func thisMonthLine(spentCents: Int64, budgetCents: Int64?, now: Date = Date()) -> (text: String, fraction: Double?, over: Bool) {
+        let since = monthStartText(now: now)
         guard let budgetCents, budgetCents > 0 else {
-            return (String(localized: "This month: \(dollars(spentCents))"), nil, false)
+            return (String(localized: "Since \(since): \(dollars(spentCents))", comment: "A provider's spending this month. The first placeholder is the month's first day, for example December 1; the second is the amount."), nil, false)
         }
         let fraction = Double(spentCents) / Double(budgetCents)
         let percent = Int((fraction * 100).rounded())
-        return (String(localized: "This month: \(dollars(spentCents)) of \(dollars(budgetCents)) (\(percent)%)"), fraction, spentCents >= budgetCents)
+        return (
+            String(localized: "Since \(since): \(dollars(spentCents)) of \(dollars(budgetCents)) (\(percent)%)", comment: "A provider's spending this month against its monthly budget. The first placeholder is the month's first day, for example December 1."),
+            fraction, spentCents >= budgetCents)
+    }
+
+    /// The first day of the current UTC month, as "December 1" in the person's language.
+    nonisolated static func monthStartText(now: Date = Date()) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
+        var style = Date.FormatStyle.dateTime.month(.wide).day()
+        style.timeZone = calendar.timeZone
+        return start.formatted(style)
     }
 
     /// The cost line for one provider: the light-task model, then the user's own figure

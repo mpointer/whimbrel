@@ -169,6 +169,26 @@ impl Backend for NodeBackend {
 
 static POOL: OnceLock<Pool<NodeBackend>> = OnceLock::new();
 
+/// The connectors' host. Each child goes into a kill-on-close job as soon as it is spawned, so it
+/// ends with this process however this process ends. Without it, a child of a Whimbrel that
+/// crashed or was killed kept running and held the bundled node.exe, and the next update failed
+/// with "Error opening file for writing" (0.9.95). The job lives as long as the process: its
+/// only handle closes when the process ends, and Windows then stops every child in it.
+fn host() -> McpHost {
+    let job = match crate::job::KillOnCloseJob::new() {
+        Ok(job) => job,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not create the connectors' job; a connector may outlive the app");
+            return McpHost::new();
+        }
+    };
+    McpHost::with_spawn_hook(Box::new(move |pid| {
+        if let Err(e) = job.assign_pid(pid) {
+            tracing::warn!(pid, error = %e, "could not put a connector in the app's job");
+        }
+    }))
+}
+
 fn pool(root: &Path) -> &'static Pool<NodeBackend> {
     let pool = POOL.get_or_init(|| {
         // Stops children nobody has polled for a while (the PC was locked or asleep, no accounts), so
@@ -182,7 +202,7 @@ fn pool(root: &Path) -> &'static Pool<NodeBackend> {
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "could not start the connector reaper");
         }
-        Pool::new(NodeBackend { host: McpHost::new(), root: OnceLock::new() }, Config::default())
+        Pool::new(NodeBackend { host: host(), root: OnceLock::new() }, Config::default())
     });
     let _ = pool.backend().root.set(root.to_path_buf());
     pool

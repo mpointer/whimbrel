@@ -199,7 +199,16 @@ fn banner_change(last: &mut Option<String>, now: Option<String>) -> Option<Strin
 
 /// `downloading` is told the version just before a download starts.
 async fn check_and_stage(app: &AppHandle, downloading: impl FnOnce(&str)) -> Result<Checked, tauri_plugin_updater::Error> {
-    let Some(update) = app.updater()?.check().await? else { return Ok(Checked::NothingNewer) };
+    let mut builder = app.updater_builder();
+    if let Some(state) = app.try_state::<AppState>() {
+        let headers = crate::install_counts::headers(&mut state.settings.lock().unwrap_or_else(|e| e.into_inner()), env!("CARGO_PKG_VERSION"), chrono::Utc::now());
+        for (name, value) in headers {
+            builder = builder.header(name, value)?;
+        }
+    }
+    let Some(mut update) = builder.build()?.check().await? else { return Ok(Checked::NothingNewer) };
+    // The download is not counted, so it carries none of these.
+    update.headers.clear();
     let staged = app.state::<StagedUpdate>().version();
     if decide(staged.as_deref(), &update.version) == Decision::Keep {
         return Ok(Checked::AlreadyStaged(staged.unwrap_or_default()));

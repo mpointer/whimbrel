@@ -2640,6 +2640,40 @@
         }
       }
     },
+    "Last synced %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zuletzt synchronisiert: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última sincronización: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière synchronisation : %@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière synchronisation : %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última sincronização: %@"
+          }
+        }
+      }
+    },
     "Last time: %@" : {
       "comment" : "English until translation is asked for",
       "shouldTranslate" : false
@@ -6935,6 +6969,278 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "atrasado"
+          }
+        }
+      }
+    },
+    "Delete my sync account…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mein Sync-Konto löschen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eliminar cuenta de sincronización…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer mon compte de synchro…"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer mon compte de synchro…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Excluir conta de sincronização…"
+          }
+        }
+      }
+    },
+    "Delete your sync account?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr Sync-Konto löschen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Eliminar tu cuenta de sincronización?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer votre compte de synchro ?"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer votre compte de synchro ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Excluir sua conta de sincronização?"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eliminar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Supprimer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Excluir"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abbrechen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cancelar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Annuler"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Annuler"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cancelar"
+          }
+        }
+      }
+    },
+    "Your sync account was deleted from another device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr Sync-Konto wurde auf einem anderen Gerät gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu cuenta de sincronización se eliminó desde otro dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre compte de synchronisation a été supprimé depuis un autre appareil."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre compte de synchronisation a été supprimé depuis un autre appareil."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua conta de sincronização foi excluída em outro dispositivo."
+          }
+        }
+      }
+    },
+    "Your sync account wasn't deleted. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr Sync-Konto wurde nicht gelöscht. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se eliminó tu cuenta de sincronización. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre compte de synchro n’a pas été supprimé. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre compte de synchro n’a pas été supprimé. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua conta de sincronização não foi excluída. Tente novamente."
+          }
+        }
+      }
+    },
+    "Whimbrel couldn't confirm that your sync account was deleted. Check your connection and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel konnte nicht bestätigen, dass Ihr Sync-Konto gelöscht wurde. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel no pudo confirmar que se eliminó tu cuenta de sincronización. Revisa tu conexión e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu confirmer la suppression de votre compte de synchro. Vérifiez votre connexion et réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n’a pas pu confirmer la suppression de votre compte de synchro. Vérifiez votre connexion et réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel não conseguiu confirmar que sua conta de sincronização foi excluída. Verifique sua conexão e tente novamente."
+          }
+        }
+      }
+    },
+    "This deletes your sync account and the encrypted copy on the sync server, and removes your synced data from this iPhone. Nothing on your computers is deleted. A computer that is still signed in to sync can start a new sync account. A paid plan is cancelled, and unused AI credit is lost." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dadurch werden Ihr Sync-Konto und die verschlüsselte Kopie auf dem Sync-Server gelöscht und Ihre synchronisierten Daten von diesem iPhone entfernt. Auf Ihren Computern wird nichts gelöscht. Ein Computer, der noch bei der Synchronisierung angemeldet ist, kann ein neues Sync-Konto anlegen. Ein kostenpflichtiger Tarif wird gekündigt, und nicht genutztes KI-Guthaben verfällt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esto elimina tu cuenta de sincronización y la copia cifrada del servidor de sincronización, y quita tus datos sincronizados de este iPhone. No se elimina nada de tus computadoras. Una computadora que siga conectada a la sincronización puede crear una cuenta de sincronización nueva. Se cancela cualquier plan de pago y se pierde el crédito de IA no usado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette action supprime votre compte de synchro et la copie chiffrée sur le serveur de synchro, et retire vos données synchronisées de cet iPhone. Rien n’est supprimé sur vos ordinateurs. Un ordinateur encore connecté à la synchro peut créer un nouveau compte de synchro. Tout forfait payant est annulé et le crédit IA inutilisé est perdu."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette action supprime votre compte de synchro et la copie chiffrée sur le serveur de synchro, et retire vos données synchronisées de cet iPhone. Rien n’est supprimé sur vos ordinateurs. Un ordinateur encore connecté à la synchro peut créer un nouveau compte de synchro. Tout forfait payant est annulé et le crédit IA inutilisé est perdu."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Isso exclui sua conta de sincronização e a cópia criptografada no servidor de sincronização, e remove seus dados sincronizados deste iPhone. Nada é excluído dos seus computadores. Um computador ainda conectado à sincronização pode criar uma nova conta de sincronização. O plano pago é cancelado e o crédito de IA não usado é perdido."
           }
         }
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ApprovalView, HostView, RoutineKind, RoutineView, RunView } from "../generated/types";
+import type { ApprovalView, HostView, RoutineKind, RoutineView, RunView, TickProblemView } from "../generated/types";
 import {
   accountLine,
   actionDetail,
@@ -14,6 +14,7 @@ import {
   starterWhen,
   formatRange,
   formatWhen,
+  tickProblemText,
   hasModelPicker,
   hasSchedule,
   hostAny,
@@ -296,5 +297,19 @@ describe("starter routines (P2)", () => {
   it("says when each runs", () => {
     expect(starterWhen(routine({ kind: "dailyBrief", schedule: "16:00" }), "en-US")).toBe("Every day at 4:00 PM");
     expect(starterWhen(routine({ kind: "meetingPrep" }))).toBe("Before each calendar meeting");
+  });
+});
+
+describe("why scheduled routines haven't run (#1274)", () => {
+  const since = new Date(2026, 11, 9, 17, 2).getTime();
+  const line = (kind: TickProblemView["kind"]) => tickProblemText({ kind, sinceUnixMs: since }, LOCALE);
+  it("says routines are paused, since the first missed check", () => {
+    expect(line("paused")).toBe("Scheduled routines haven't run since Dec 9, 5:02 PM. Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel.");
+  });
+  it("says the check failed and that it tries again", () => {
+    expect(line("failed")).toBe("Scheduled routines haven't run since Dec 9, 5:02 PM. Whimbrel couldn't check which routines are due. It tries again every minute.");
+  });
+  it("says the database didn't open, with no time", () => {
+    expect(line("noStore")).toBe("Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.");
   });
 });

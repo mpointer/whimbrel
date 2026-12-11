@@ -47,4 +47,10 @@ describe("speaker names", () => {
     expect(offered).toContain("Ana Ruiz?");
     expect(offered).not.toContain('role="menu"');
   });
+
+  it("explains in a hover text why an Others line can't be named, and only that line", () => {
+    const others = renderToStaticMarkup(<SpeakerMenu turn={turn({ speaker: "Others", label: "Others", speakerId: null })} invitees={[]} offered={false} onConfirm={none} onPick={none} />);
+    expect(others).toContain("Call audio that couldn&#x27;t be split into separate voices, so it can&#x27;t be named.");
+    expect(renderToStaticMarkup(<SpeakerMenu turn={turn({ speaker: "Me", label: "Me", speakerId: null })} invitees={[]} offered={false} onConfirm={none} onPick={none} />)).not.toContain("title=");
+  });
 });

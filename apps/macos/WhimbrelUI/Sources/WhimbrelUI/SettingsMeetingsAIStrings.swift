@@ -50,7 +50,9 @@ public struct WMeetingsLabels {
     public var rememberVoicesNote = "Whimbrel learns a voice when you confirm or fix a name. Voices stay on your devices and in your encrypted sync."
     public var rememberedVoices = "Remembered voices"
     public var rememberedVoicesButton = "Remembered voices\u{2026}"
-    public var noVoices = "No remembered voices yet."
+    public var noVoices = "No remembered voices yet. To teach Whimbrel a voice, open a meeting's transcript, click a speaker's name, and confirm or fix it."
+    public var otherNamesPlaceholder = "For example: Mike, Mikey, MP"
+    public var otherNamesNote = "Separate names with commas. Live question alerts use these to notice when someone asks you something."
     public var deleteVoice = "Delete"
     public var deleteVoiceQuestion: @Sendable (String) -> String = { "Delete the remembered voice of \($0)?" }
     public var done = "Done"
@@ -111,6 +113,8 @@ public struct WAILabels {
     public var googleBilling = "My Google AI Studio project has billing on"
     public var googleBillingNote = "Gmail and Calendar text goes to Gemini only when its project has billing on, because Google may train on the free tier."
     public var openRouterModel = "OpenRouter model"
+    /// Label of the row in each provider's card that picks the model that provider answers with.
+    public var providerModel = "Model"
     public var openRouterPlaceholder = "vendor/model or vendor/model:free"
     public var notPicked = "Not picked"
     public var noModelsLoaded = "No models loaded. Save a key above, then choose Refresh Models."

@@ -83,6 +83,30 @@ pub struct RunView {
     pub origin_label: Option<String>,
     /// What a custom routine's run read (its output's `sources`); empty for a built-in.
     pub sources: Vec<CustomSource>,
+    /// The run's full result, for its history row when it opens (#1184). `None` when the output
+    /// has no part this reads (Reply Priorities, Meeting Prep, a failed run).
+    pub detail: Option<RunDetail>,
+}
+
+/// A routine result's full content, from the run's `output_json`. The shapes come from core: the
+/// Daily Brief writes `digest_summary`, `open_loops` and `today_events`; EOD Recap and the Weekly
+/// Digest write `summary` and `open_loops`; a custom routine writes `result`. The Mac reads the same
+/// three shapes (`WRoutineRunDetail`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunDetail {
+    /// The whole text: the summary, or a custom routine's result. Empty when the run has none.
+    pub text: String,
+    pub open_loops: Vec<String>,
+    pub events: Vec<RunEvent>,
+}
+
+/// One of today's calendar events in a Daily Brief's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunEvent {
+    pub title: String,
+    pub start_unix_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -225,6 +249,33 @@ fn run_sources(output_json: &str) -> Vec<CustomSource> {
         .unwrap_or_default()
 }
 
+/// The run's full result, or `None` when `output_json` does not read or has no known part.
+fn run_detail(output_json: &str) -> Option<RunDetail> {
+    let v = serde_json::from_str::<serde_json::Value>(output_json).ok()?;
+    let text = ["digest_summary", "summary", "result"]
+        .iter()
+        .find_map(|k| v[*k].as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let open_loops: Vec<String> = v["open_loops"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+        .unwrap_or_default();
+    let events: Vec<RunEvent> = v["today_events"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| Some(RunEvent { title: e["title"].as_str()?.to_string(), start_unix_ms: e["start_unix_ms"].as_i64()? }))
+                .collect()
+        })
+        .unwrap_or_default();
+    if text.is_empty() && open_loops.is_empty() && events.is_empty() {
+        return None;
+    }
+    Some(RunDetail { text, open_loops, events })
+}
+
 fn run_view(run: &RoutineRun, name: &str) -> RunView {
     RunView {
         id: run.id,
@@ -236,6 +287,7 @@ fn run_view(run: &RoutineRun, name: &str) -> RunView {
         origin_device_id: None,
         origin_label: None,
         sources: run_sources(&run.output_json),
+        detail: run_detail(&run.output_json),
     }
 }
 
@@ -339,6 +391,7 @@ pub fn runs(store: &Store, limit: usize, labeler: &DeviceLabeler) -> Result<Vec<
                 origin_label: other.as_deref().map(|id| labeler.label(id)),
                 origin_device_id: other,
                 sources: run_sources(&r.output_json),
+                detail: run_detail(&r.output_json),
             }
         })
         .collect())
@@ -411,6 +464,30 @@ fn custom_error(e: memory::custom_routine::CustomRoutineError) -> CommandError {
         E::NotFound => CommandError::invalid_input(tr("That routine no longer exists.", &[])),
         E::Db(e) => store_error(e),
     }
+}
+
+// --- why scheduled routines didn't run (#1274) -----------------------------------------------
+
+// The line Automations shows while scheduled checks can't run routines: what went wrong and since
+// when (the first check in a row). Plain comments, not doc comments, so the generated schema stays
+// a bare object. The words are the UI's (`tickProblemText`), as the Mac's are (#1272).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TickProblemView {
+    pub kind: crate::routines::TickProblemKind,
+    pub since_unix_ms: i64,
+}
+
+impl From<crate::routines::TickProblem> for TickProblemView {
+    fn from(p: crate::routines::TickProblem) -> Self {
+        TickProblemView { kind: p.kind, since_unix_ms: p.since_unix_ms }
+    }
+}
+
+/// Why scheduled routines haven't run, when Automations should say so; none once a check runs.
+#[tauri::command]
+pub fn routines_tick_problem() -> Option<TickProblemView> {
+    crate::routines::shown_tick_problem().map(TickProblemView::from)
 }
 
 /// Creates (`id` 0) or edits a custom routine; returns its id.
@@ -1071,6 +1148,7 @@ mod tests {
             status: status.into(),
             this_device: false,
             enrolled_at_unix_ms: 0,
+            last_seen_unix_ms: None,
             comparison_code: None,
         }
     }
@@ -1386,5 +1464,32 @@ mod tests {
         assert!(core_line_with("Opened the draft \"Deck\" to ana@example.com in Gmail. Whimbrel did not send it.", &echo).is_some());
         assert!(core_line_with("A custom routine may only propose an email draft. Nothing was done.", &echo).is_some());
         assert_eq!(core_line_with("Three meetings today.", &echo), None);
+    }
+
+    #[test]
+    fn run_detail_reads_the_daily_brief() {
+        let d = run_detail(
+            r#"{"digest_summary":" Two meetings. ","open_loops":["Send the deck"," ",3],"today_events":[{"id":"a","title":"Standup","start_unix_ms":1700000000000},{"title":"no start"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(d.text, "Two meetings.");
+        assert_eq!(d.open_loops, ["Send the deck"]);
+        assert_eq!(d.events, [RunEvent { title: "Standup".into(), start_unix_ms: 1_700_000_000_000 }]);
+    }
+
+    #[test]
+    fn run_detail_reads_a_digest_and_a_custom_result() {
+        let d = run_detail(r#"{"summary":"The day went well.","open_loops":["Call Sam"],"token_usage":{}}"#).unwrap();
+        assert_eq!((d.text.as_str(), d.open_loops.len(), d.events.len()), ("The day went well.", 1, 0));
+        let c = run_detail(r#"{"result":"Three things.","sources":["meetings"],"window":"day","meeting_id":null}"#).unwrap();
+        assert_eq!(c.text, "Three things.");
+    }
+
+    #[test]
+    fn run_detail_is_none_without_a_known_part() {
+        assert_eq!(run_detail(r#"{"threads":[{"id":1}]}"#), None);
+        assert_eq!(run_detail(r#"{"summary":"  ","open_loops":[]}"#), None);
+        assert_eq!(run_detail("not json"), None);
+        assert_eq!(run_detail("[]"), None);
     }
 }

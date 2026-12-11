@@ -24,8 +24,12 @@ public struct WFirstRunModel {
 public struct WFirstRunView: View {
     @Environment(\.wTheme) private var theme
     let model: WFirstRunModel
+    let extra: AnyView
 
-    public init(model: WFirstRunModel) { self.model = model }
+    public init(model: WFirstRunModel, extra: AnyView = AnyView(EmptyView())) {
+        self.model = model
+        self.extra = extra
+    }
 
     public var body: some View {
         WSetupPage(
@@ -36,6 +40,7 @@ public struct WFirstRunView: View {
             VStack(alignment: .leading, spacing: theme.space(20)) {
                 ForEach(model.groups) { WPermissionGroupView(group: $0) }
                 WRecordingPicture()
+                extra
             }
         }
     }

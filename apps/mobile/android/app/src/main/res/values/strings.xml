@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Whimbrel</string>
+    <string name="app_name" translatable="false">Whimbrel</string>
     <string name="catch_up_notification">Whimbrel is catching up on your history</string>
     <string name="catch_up_channel">Catching up on history</string>
     <string name="read_now">Now</string>
@@ -13,6 +13,7 @@
     <string name="read_synced_hours_ago">Synced %1$d h ago</string>
     <string name="version_label">Version %1$s</string>
     <string name="unsupported_cpu">This phone\'s processor is too old for Whimbrel (it needs ARMv8.2 FP16, from about 2018 on).</string>
+    <string name="core_msg_account_deleted">Your sync account was deleted from another device.</string>
     <string name="core_msg_device_revoked">This device\'s access was revoked. Sign in again from Settings to request access.</string>
     <string name="core_msg_device_not_approved">This device isn\'t approved on this account yet.</string>
     <string name="core_msg_approve_on_other_device_unnamed">Approve this computer on your other device; it was active in the last week.</string>
@@ -31,9 +32,9 @@
     <string name="core_msg_server_error">Sync is temporarily unavailable (server error %1$s).</string>
     <string name="core_msg_network">Couldn\'t reach the sync server. Check your connection and try again.</string>
     <string name="core_msg_malformed_response">The sync server returned an unexpected response. Try again.</string>
-    <string name="config_missing_client_id">Google sign-in is not configured in this build. Set GOOGLE_WEB_CLIENT_ID in secrets.properties.</string>
-    <string name="config_missing_worker_url">The sync server URL is not configured in this build. Set SYNC_WORKER_BASE_URL in secrets.properties.</string>
-    <string name="config_missing_both">Google sign-in and the sync server URL are not configured in this build. Set GOOGLE_WEB_CLIENT_ID and SYNC_WORKER_BASE_URL in secrets.properties.</string>
+    <string name="config_missing_client_id" translatable="false">Google sign-in is not configured in this build. Set GOOGLE_WEB_CLIENT_ID in secrets.properties.</string>
+    <string name="config_missing_worker_url" translatable="false">The sync server URL is not configured in this build. Set SYNC_WORKER_BASE_URL in secrets.properties.</string>
+    <string name="config_missing_both" translatable="false">Google sign-in and the sync server URL are not configured in this build. Set GOOGLE_WEB_CLIENT_ID and SYNC_WORKER_BASE_URL in secrets.properties.</string>
     <string name="limit_message">Whimbrel\'s free sync includes one computer and one phone. %1$s is your synced phone.</string>
     <string name="limit_cloud_note">Cloud lifts this limit. Subscribe from Whimbrel on your Mac or PC (Settings → Sync &amp; Devices).</string>
     <string name="limit_default_phone_name">Your other phone</string>
@@ -92,7 +93,7 @@
     <string name="prep_attendees">Attendees</string>
     <string name="prep_open_items">Open items</string>
     <string name="prep_open_questions">Open questions</string>
-    <string name="prep_attendee_note">%1$s: %2$s</string>
+    <string name="prep_attendee_note" translatable="false">%1$s: %2$s</string>
     <string name="meetings_search">Search titles</string>
     <string name="meetings_all">All</string>
     <string name="meetings_today">Today</string>
@@ -151,7 +152,7 @@
     <string name="reminders_denied">Notifications are off for Whimbrel. Turn them on in the Settings app.</string>
     <string name="reminders_footer">Reminders use your last sync.</string>
     <string name="reminder_meeting_in">%1$s in %2$d minutes</string>
-    <string name="reminder_with_topic">%1$s · %2$s</string>
+    <string name="reminder_with_topic" translatable="false">%1$s · %2$s</string>
     <plurals name="reminders_lead_minutes">
         <item quantity="one">%d minute before</item>
         <item quantity="other">%d minutes before</item>
@@ -165,7 +166,7 @@
     <string name="sync_error_unreachable">Couldn\'t reach the server. Will retry automatically.</string>
     <string name="sync_error_storage_unavailable">This phone\'s local storage is unavailable.</string>
     <string name="sync_older_history_loading">Older history is still loading.</string>
-    <!-- Sync line (X6, Task 11): another of the user's devices has not announced client deletes yet. English only: not translated yet; translation waits on Mike. -->
+    <!-- Sync line (X6, Task 11): another of the user's devices has not announced client deletes yet. -->
     <string name="sync_update_needed">Update needed on another of your devices before it applies deletes.</string>
     <string name="update_available">Whimbrel %1$s is available</string>
     <string name="update_available_detail">This phone has an older version. Tap Download, then open the downloaded file to install it over this one; your meetings and sign-in stay.</string>
@@ -175,7 +176,7 @@
     <string name="update_not_now">Not now</string>
     <string name="update_channel_name">App updates</string>
     <string name="update_notification_text">Open Whimbrel to download it.</string>
-    <!-- Settings: the last update check. English only: not translated yet; translation waits on Mike. -->
+    <!-- Settings: the last update check. -->
     <string name="update_status_never">Update check: not checked yet</string>
     <string name="update_status_up_to_date">Update check: up to date (checked %1$s)</string>
     <string name="update_status_available">Update check: version %1$s is available (checked %2$s)</string>
@@ -186,13 +187,14 @@
     <string name="update_status_http_problem">Update check: GitHub had a problem, HTTP %1$d (checked %2$s)</string>
     <string name="update_status_unreadable">Update check: GitHub\'s answer couldn\'t be read (checked %1$s)</string>
     <string name="update_notifications_off">Update notifications are off. Turn them on in your phone\'s settings to be told about new versions.</string>
-    <!-- Devices: approving another device from this phone. English only. -->
+    <!-- Devices: approving another device from this phone. -->
     <string name="devices_title">Devices</string>
     <string name="devices_none">No other devices.</string>
     <string name="devices_unnamed">Unnamed device</string>
     <string name="devices_status_pending">Waiting for approval</string>
     <string name="devices_status_approved">Approved</string>
     <string name="devices_status_resetting">Resetting…</string>
+    <string name="devices_last_synced">Last synced %1$s</string>
     <string name="devices_check_code">Check this matches the code on the new device: %1$s</string>
     <string name="devices_cant_verify">This device shows no code to compare, so it can\'t be approved from this phone. Approve it on your computer.</string>
     <string name="devices_collision">Another device waiting for approval shows the same code. Don\'t approve it.</string>
@@ -204,7 +206,7 @@
         <item quantity="one">A new device is waiting for your approval</item>
         <item quantity="other">%d new devices are waiting for your approval</item>
     </plurals>
-    <!-- Ask and Topics (ported from the iPhone, same wording with "phone" for "iPhone"). English only. -->
+    <!-- Ask and Topics (ported from the iPhone, same wording with "phone" for "iPhone"). -->
     <string name="ask_no_hosted_key">Ask on your phone needs a hosted model. Add an Anthropic, OpenAI, Google or OpenRouter key on your computer and turn on \"Sync this key\", then pull to refresh.</string>
     <string name="ask_calendar_connect_hint">Connect a calendar in Whimbrel on your computer. It shows up here after the next sync.</string>
     <string name="ask_local_only">Local-only mode is on, so Ask stays on your computer.</string>
@@ -259,4 +261,28 @@
         <item quantity="one">%d older item not shown</item>
         <item quantity="other">%d older items not shown</item>
     </plurals>
+    <string name="delete_account">Delete my sync account…</string>
+    <string name="delete_account_title">Delete your sync account?</string>
+    <string name="delete_account_message">This deletes your sync account and the encrypted copy on the sync server, and removes your synced data from this phone. Nothing on your computers is deleted. A computer that is still signed in to sync can start a new sync account. A paid plan is cancelled, and unused AI credit is lost.</string>
+    <string name="delete_account_confirm">Delete</string>
+    <string name="delete_account_cancel">Cancel</string>
+    <string name="delete_account_not_deleted">Your sync account wasn\'t deleted. Try again.</string>
+    <string name="delete_account_unconfirmed">Whimbrel couldn\'t confirm that your sync account was deleted. Check your connection and try again.</string>
+    <!-- The language these strings are in: Ask writes its answers and reads them aloud in it. -->
+    <string name="ui_language">en</string>
+    <!-- Words the design-system components draw themselves (design/WStrings.kt). -->
+    <string name="w_problem">Problem</string>
+    <string name="w_not_done">Not done</string>
+    <string name="w_search_placeholder">Search your work memory</string>
+    <string name="w_memory">Memory</string>
+    <string name="w_transcript_moment">Transcript moment</string>
+    <string name="w_seen_on_screen">Seen on screen</string>
+    <string name="w_open">Open</string>
+    <string name="w_listening">Listening</string>
+    <string name="w_cited">Cited</string>
+    <string name="w_loading">Loading</string>
+    <string name="w_try_again">Try again</string>
+    <string name="w_offline">No connection. Showing what is already on this phone.</string>
+    <string name="w_whimbrel_wrote">Whimbrel wrote: %1$s</string>
+    <string name="w_source_number">Source %1$d</string>
 </resources>

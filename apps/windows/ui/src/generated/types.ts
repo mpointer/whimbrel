@@ -1333,6 +1333,11 @@ export type SyncState =
   | "ready"
   | "error";
 /**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "TickProblemKind".
+ */
+export type TickProblemKind = "paused" | "failed" | "noStore";
+/**
  * One thing a page shows a topic chip for.
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -2484,6 +2489,10 @@ export interface DeviceView {
    * The Worker's device id (what approve / revoke take).
    */
   id: string;
+  /**
+   * When the device last synced (`None` when the relay does not say).
+   */
+  lastSeenUnixMs?: number | null;
   name?: string | null;
   platform?: string | null;
   /**
@@ -2773,6 +2782,14 @@ export interface GeneralSettings {
    * False in debug builds, where the toggle is read-only.
    */
   autostartAvailable: boolean;
+  /**
+   * "Send anonymous install counts". On unless turned off.
+   */
+  installCounts: boolean;
+  /**
+   * A new install that has not seen the notice with the switch yet.
+   */
+  installCountsNotice: boolean;
 }
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -4001,6 +4018,11 @@ export interface RoutineView {
  * via the `definition` "RunView".
  */
 export interface RunView {
+  /**
+   * The run's full result, for its history row when it opens (#1184). `None` when the output
+   * has no part this reads (Reply Priorities, Meeting Prep, a failed run).
+   */
+  detail?: RunDetail | null;
   id: number;
   /**
    * The device that made this run, set only when it was **another** device's (the run synced
@@ -4023,6 +4045,33 @@ export interface RunView {
    * What the routine reported: the brief itself, or why it failed.
    */
   summary: string;
+}
+/**
+ * A routine result's full content, from the run's `output_json`. The shapes come from core: the
+ * Daily Brief writes `digest_summary`, `open_loops` and `today_events`; EOD Recap and the Weekly
+ * Digest write `summary` and `open_loops`; a custom routine writes `result`. The Mac reads the same
+ * three shapes (`WRoutineRunDetail`).
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RunDetail".
+ */
+export interface RunDetail {
+  events: RunEvent[];
+  openLoops: string[];
+  /**
+   * The whole text: the summary, or a custom routine's result. Empty when the run has none.
+   */
+  text: string;
+}
+/**
+ * One of today's calendar events in a Daily Brief's result.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RunEvent".
+ */
+export interface RunEvent {
+  startUnixMs: number;
+  title: string;
 }
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -4422,6 +4471,14 @@ export interface Thumbnail {
   dataUrl: string;
   height: number;
   width: number;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "TickProblemView".
+ */
+export interface TickProblemView {
+  kind: TickProblemKind;
+  sinceUnixMs: number;
 }
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema

@@ -1,16 +1,44 @@
 # Whimbrel
 
-An ambient desktop assistant that remembers your work, briefs you on it, drafts what comes next, and asks before it acts.
+**Open source meeting notes for Mac and Windows, with no bot in the call.**
 
-It combines three capabilities that today live in separate products:
+Whimbrel records your meetings on your own computer, transcribes them on-device with Whisper, and writes the notes, decisions and action items afterward. It works with Zoom, Teams, Google Meet, Slack huddles and in-person conversations. No bot joins the call.
 
-1. **Bot-free meeting capture** (like [Granola](https://granola.ai)) — records system audio + microphone on your machine, no bot joins the call. Works with Zoom, Teams, Google Meet, Slack huddles, and in-person conversations. Triggered by calendar entries *and* by detecting meeting audio.
-2. **Always-on screen context** (like [Littlebird](https://littlebird.ai)) — reads the text of your active window (not screenshots) to build a searchable timeline of everything you worked on.
-3. **Routines + MCP tool suite** — cron-scheduled, proactive briefings and automations (daily brief, end-of-day digest, inbox triage) over a generic MCP host. Connectors that ship today: Outlook 365, Gmail and Google Calendar (`mcp-servers/`). Slack, Linear, Todoist and Google Drive are on the list, not in the tree. A routine can draft an email or a calendar event, and nothing goes out until you approve it.
+Licensed under [Apache 2.0](LICENSE). Every feature in the app is free. Website: [whimbrelapp.com](https://whimbrelapp.com).
 
-All of it aggregates **across devices and app instances** — Macs and Windows PCs today, phones next — into one consolidated, end-to-end-encrypted picture of your activity, meetings, and tasks.
+## Install
 
-**Planned, not built:** desktop automation with guardrails (like [Hermes Agent](https://hermes-agent.org) and [OpenClaw](https://openclaw.ai)). The computer-use driver, audit log and skill format are milestone M2.3 in [docs/05-roadmap.md](docs/05-roadmap.md) and have not started.
+| Platform | Requirements | Get it |
+|---|---|---|
+| macOS | macOS 14 or later, Apple silicon | [Download for Mac](https://whimbrelapp.com/download/mac/) (signed and notarized, free registration) |
+| Windows | Windows 11, x64 or Arm | [Download for Windows](https://whimbrelapp.com/download/windows/) (early access, free registration) |
+| Android (beta) | companion app | APK on the [Releases page](https://github.com/mpointer/whimbrel/releases) |
+| iPhone (beta) | companion app | [Ask to join](https://whimbrelapp.com/mobile-beta/) |
+
+You can also build from source: see [Building from source](#building-from-source).
+
+## What it does
+
+- **Meeting notes without a bot.** Captures system audio and your microphone, started by a calendar entry or by detecting meeting audio.
+- **Transcription on your computer.** A Whisper model runs locally; the audio does not have to leave your machine.
+- **Your choice of model for notes and chat.** Run a local model through [Ollama](https://ollama.com), or use your own Anthropic, OpenAI, Google Gemini or OpenRouter key. If you choose the optional Whimbrel AI credit instead, requests pass through Whimbrel's server to Anthropic.
+- **Memory of your screen, as text.** Reads the text of the active window through the operating system's accessibility interfaces (no screenshots, no video) and builds a searchable timeline. Ask questions and get answers with citations.
+- **Routines that ask first.** Scheduled daily briefs and drafts for email and calendar through Gmail, Google Calendar and Outlook 365 connectors. Nothing is sent until you approve it.
+- **End-to-end encrypted sync** between your computers and phone. Run your own relay for no device limit ([self-hosting guide](docs/self-hosting.md)), or use the hosted one.
+- **A local MCP server** so other AI tools you use can read your memory, if you turn it on.
+- **No analytics or tracking.** The app's update check sends a random identifier that changes every week, the platform and the app version, so installs can be counted. Nothing else leaves your computer unless you turn on sync, a connector or a hosted AI model ([privacy](https://whimbrelapp.com/privacy/)).
+
+## How it compares
+
+Whimbrel covers bot-free meeting capture (like [Granola](https://granola.ai)) and a searchable memory of your work (like [Littlebird](https://littlebird.ai)) in one app. Side-by-side comparisons, including other open-source and local AI apps: [whimbrelapp.com/compare](https://whimbrelapp.com/compare/).
+
+## Status and license
+
+Early access, version 0.9.x. The app is free; an optional paid Plus plan ($15/month) covers hosted sync on unlimited devices and AI included. Apache 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Questions and bug reports: [Discord](https://discord.gg/fetZZA8Ax) or hello@whimbrelapp.com.
+
+The roadmap's per-milestone notes in [docs/05-roadmap.md](docs/05-roadmap.md) were written as the work happened and some status lines lag the tree; the platform table below is current.
+
+Not built yet: computer-use automation (roadmap M2.3), connectors beyond Outlook 365, Gmail and Google Calendar.
 
 ## Platform strategy
 
@@ -19,7 +47,7 @@ All of it aggregates **across devices and app instances** — Macs and Windows P
 | 1 | macOS desktop (capture, meetings, memory, chat) | Shipped: signed, notarized builds with verified auto-update |
 | 2 | Routines, MCP suite, multi-device sync | Shipped: routines, three connectors, E2E-encrypted sync via the relay in `server/`. Agentic automation (M2.3) not started |
 | 3 | Windows desktop client | Shipped: Tauri shell, NSIS installer, signed updater ([12](docs/12-windows-app-design.md)) |
-| 4 | iOS and Android companion apps | In progress: iOS enrollment and sync peer ([15](docs/15-mobile-app-design.md)); Android not started |
+| 4 | iOS and Android companion apps | Beta: iPhone through TestFlight, Android APK on the releases page ([15](docs/15-mobile-app-design.md)) |
 
 ## Documentation
 
@@ -57,18 +85,12 @@ in the private repository, then arrive with the next release.
 ```
 apps/macos/    SwiftUI shell + native capture services (ScreenCaptureKit, EventKit, Accessibility)
 apps/windows/  Tauri v2 shell + Rust capture services (UIA, WASAPI)
-apps/mobile/   iOS companion app (Android not started)
+apps/mobile/   iOS and Android companion apps
 core/          Shared Rust core: ingestion, memory, agent runtime, MCP host, routines, sync
 server/        Sync relay (Cloudflare Worker); server-updates/ serves the update feed
 website/       Marketing site + lead capture (Cloudflare Worker, static pages, D1)
 docs/          Requirements and architecture documents
 ```
-
-## Status
-
-Early access. Mac and Windows builds are signed and distributed from the website; every feature is free during early access. The roadmap's per-milestone notes in [docs/05-roadmap.md](docs/05-roadmap.md) were written as the work happened and some status lines there lag the tree; the platform table above is current. [docs/08-littlebird-parity-spec.md](docs/08-littlebird-parity-spec.md) is the parity build-out backlog.
-
-Not built yet, whatever older documents say: the computer-use agent and skill format (M2.3), connectors beyond Outlook 365, Gmail and Google Calendar, and Android.
 
 ## Building from source
 

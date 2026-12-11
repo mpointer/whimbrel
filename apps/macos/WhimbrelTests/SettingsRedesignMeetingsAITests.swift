@@ -96,6 +96,18 @@ final class SettingsRedesignMeetingsAITests: XCTestCase {
         XCTAssertEqual(AIAdapter.providerChoices().map(\.id), RoutingSettings.Provider.allCases.map(\.rawValue))
     }
 
+    /// Each provider's card picks the model it answers with: only with a working key and a loaded list, and the current
+    /// choice stays in the menu even when the provider's list leaves it out (an alias such as gemini-flash-latest).
+    func testEachProviderCardPicksItsOwnModel() {
+        XCTAssertNil(AIAdapter.providerModelControl(hasKey: false, keyRefused: false, models: ["a"], selection: "a"))
+        XCTAssertNil(AIAdapter.providerModelControl(hasKey: true, keyRefused: true, models: ["a"], selection: "a"))
+        XCTAssertNil(AIAdapter.providerModelControl(hasKey: true, keyRefused: false, models: [], selection: "a"))
+        XCTAssertEqual(AIAdapter.providerModelControl(hasKey: true, keyRefused: false, models: ["a", "b"], selection: "b"), .picker(options: ["a", "b"], selection: "b"))
+        XCTAssertEqual(
+            AIAdapter.providerModelControl(hasKey: true, keyRefused: false, models: ["gemini-2.5-pro"], selection: "gemini-flash-latest"),
+            .picker(options: ["gemini-flash-latest", "gemini-2.5-pro"], selection: "gemini-flash-latest"))
+    }
+
     /// A key row is built from Bools and text the app chose; a saved key is never an input, so no key can reach a model.
     func testAKeyRowIsBuiltFromWhetherAKeyIsSavedAndNeverItsValue() {
         XCTAssertEqual(AIAdapter.placeholder(hasKey: false, prefixHint: "sk-"), "")

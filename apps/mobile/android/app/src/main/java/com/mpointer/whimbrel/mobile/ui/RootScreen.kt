@@ -102,7 +102,8 @@ fun RootScreen(
             com.mpointer.whimbrel.mobile.BuildConfig.VERSION_NAME,
         )
     }
-    val update by updates.available.collectAsState()
+    val available by updates.available.collectAsState()
+    val update = available.takeUnless { com.mpointer.whimbrel.mobile.BuildConfig.PLAY_STORE } // may be cached from a direct install
 
     val meetings = remember { MeetingsModel() }
     val routines = remember { RoutinesModel() }
@@ -112,7 +113,7 @@ fun RootScreen(
     DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             today.onAppLifecycle(event) // leaving the app returns Today's selector to Today
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch {
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !com.mpointer.whimbrel.mobile.BuildConfig.PLAY_STORE) scope.launch {
                 updates.checkIfDue()
                 updates.takeNotification() // seen in the app: the background check won't announce this version too
             }

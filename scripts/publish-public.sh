@@ -219,6 +219,11 @@ else
 fi
 echo "==> Done: https://github.com/$PUBLIC_REPO/releases/tag/$TAG"
 
+# The Mac and Windows installers go on the release too, so they can be downloaded without
+# registering. A feed that is not on this version yet only warns: rerun it later.
+"$ROOT/scripts/release-installers.sh" "$TAG" \
+    || echo "==> Installers not attached yet; run scripts/release-installers.sh $TAG once Mac and Windows are published."
+
 # The phone builds go out with the mirror, so the release page carries its APK.
 if [ "$PHONES" = "1" ]; then
     cd "$ROOT"

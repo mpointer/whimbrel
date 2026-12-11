@@ -110,7 +110,8 @@ final class UpdateChecker: ObservableObject {
         if let fetchManifest {
             data = await fetchManifest(manifestURL)
         } else if let (d, response) = try? await URLSession.shared.data(
-                      for: Self.manifestRequest(url: manifestURL, clientId: WeeklyClientId.current(), version: currentVersion)),
+                      for: Self.manifestRequest(url: manifestURL, clientId: WeeklyClientId.current(), version: currentVersion,
+                                                    facts: InstallCounts.headers(.standard))),
                   let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 {
             data = d
         } else {
@@ -249,11 +250,12 @@ final class UpdateChecker: ObservableObject {
 
     /// The manifest fetch, carrying the weekly client id the updates Worker counts
     /// unique desktops by (never tied to the account, device key or hardware).
-    nonisolated static func manifestRequest(url: URL, clientId: String, version: String) -> URLRequest {
+    nonisolated static func manifestRequest(url: URL, clientId: String, version: String, facts: [String: String] = [:]) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue(clientId, forHTTPHeaderField: "X-Whimbrel-Client")
         request.setValue("mac", forHTTPHeaderField: "X-Whimbrel-Platform")
         request.setValue(version, forHTTPHeaderField: "X-Whimbrel-Version")
+        for (name, value) in facts { request.setValue(value, forHTTPHeaderField: name) }
         return request
     }
 

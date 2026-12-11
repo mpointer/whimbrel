@@ -100,6 +100,9 @@ struct EnrollmentView: View {
             DeviceLimitView(model: model, holders: holders)
         case .approved:
             EmptyView() // shown full screen by `body` as `RootView`
+        case .accountDeleted:
+            primary(String(localized: "Your sync account was deleted from another device."))
+            signInButton
         case .removed:
             primary(String(localized: "This iPhone was removed from your Whimbrel account."))
             signInButton
@@ -174,6 +177,7 @@ final class DemoSyncedBackend: EnrollmentBackend {
     func setDeviceName(idToken: String, devicePublicKey: String, name: String) async throws {}
     func approve(idToken: String, devicePublicKey: String, targetDeviceId: String, wrappedGroupKey: String) async throws {}
     func swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String) async throws {}
+    func deleteAccount(idToken: String, devicePublicKey: String) async throws {}
     func joinWaitlist(idToken: String, devicePublicKey: String, wants: [String]) async throws {}
     func signOut() {}
 }
@@ -221,6 +225,7 @@ final class DemoEnrollmentBackend: EnrollmentBackend {
     func setDeviceName(idToken: String, devicePublicKey: String, name: String) async throws {}
     func approve(idToken: String, devicePublicKey: String, targetDeviceId: String, wrappedGroupKey: String) async throws {}
     func swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String) async throws {}
+    func deleteAccount(idToken: String, devicePublicKey: String) async throws {}
     func joinWaitlist(idToken: String, devicePublicKey: String, wants: [String]) async throws {}
     func signOut() {}
 }

@@ -3,7 +3,7 @@
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::error::CommandError;
@@ -21,6 +21,10 @@ pub struct GeneralSettings {
     pub autostart: bool,
     /// False in debug builds, where the toggle is read-only.
     pub autostart_available: bool,
+    /// "Send anonymous install counts". On unless turned off.
+    pub install_counts: bool,
+    /// A new install that has not seen the notice with the switch yet.
+    pub install_counts_notice: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +76,16 @@ pub fn apply_autostart_at_launch(app: &AppHandle, state: &AppState) {
 
 #[tauri::command]
 pub fn general_settings(app: AppHandle) -> GeneralSettings {
+    let (install_counts, install_counts_notice) = match app.try_state::<AppState>() {
+        Some(state) => {
+            let settings = state.settings.lock().unwrap();
+            (crate::install_counts::is_enabled(&settings), crate::install_counts::needs_notice(&settings))
+        }
+        None => (true, false),
+    };
     GeneralSettings {
+        install_counts,
+        install_counts_notice,
         autostart: AUTOSTART_AVAILABLE && app.autolaunch().is_enabled().unwrap_or(false),
         autostart_available: AUTOSTART_AVAILABLE,
     }
@@ -96,6 +109,20 @@ pub fn set_autostart(app: AppHandle, state: State<'_, AppState>, enabled: bool) 
         settings.save().map_err(|e| CommandError::invalid_input(tr("Could not save settings: {error}", &[("error", &e.to_string())])))?;
     }
     Ok(general_settings(app))
+}
+
+#[tauri::command]
+pub fn set_install_counts(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> GeneralSettings {
+    crate::install_counts::set_enabled(&mut state.settings.lock().unwrap(), enabled);
+    general_settings(app)
+}
+
+/// The notice was answered: count from now, with a check at once so a person who quits today is
+/// still counted.
+#[tauri::command]
+pub fn ack_install_counts_notice(app: AppHandle, state: State<'_, AppState>) {
+    crate::install_counts::mark_notice_seen(&mut state.settings.lock().unwrap());
+    crate::app::update::check_for_updates(app);
 }
 
 #[cfg(test)]

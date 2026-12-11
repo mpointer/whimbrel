@@ -35,6 +35,8 @@ internal open class FakeSyncNative(var reply: String? = null) : CoreNative {
         lastPlatform = platform
         return reply
     }
+    override fun syncWorkerDeleteAccount(baseUrl: String, idToken: String, devicePublicKey: String): String? = null
+
     override fun syncWorkerJoinWaitlist(baseUrl: String, idToken: String, devicePublicKey: String, wantsJson: String, platform: String?): String? {
         lastWants = wantsJson
         lastPlatform = platform

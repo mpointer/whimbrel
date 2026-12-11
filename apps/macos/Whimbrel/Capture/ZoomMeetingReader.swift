@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import os
 
 /// Reads what Zoom's windows show, matched on the labels in the recorded fixtures
 /// (WhimbrelTests/Fixtures/ZoomAX, Zoom Workplace 6.x, English UI).
@@ -29,6 +30,49 @@ enum ZoomMeetingReader {
     /// The live state of Zoom's windows; `.notOpen` when Zoom isn't running or can't be read.
     static func currentState() -> ZoomWindowState {
         state(from: zoomWindows().map { AXNodeSnapshot.capture($0) })
+    }
+
+    // MARK: - Logging (#1290)
+
+    /// The only labels a log line may carry: what Zoom's mic, camera, audio and leave controls say, in the
+    /// toolbar and in the menu bar. Everything else is dropped, so a line never holds a meeting title (the
+    /// Window menu lists them), a name or chat text.
+    static let loggedLabels: Set<String> = [
+        "mute", "unmute", "mute me", "unmute me", "start video", "stop video", "join audio", "leave", "end",
+        "mute audio", "unmute audio", "leave meeting", "end meeting",
+    ]
+
+    static func keptLabels(_ labels: [String]) -> [String] {
+        Set(labels.filter { loggedLabels.contains($0.lowercased()) }).sorted()
+    }
+
+    /// Pure: one log line for what the reader saw. Counts, the state it decided, and `loggedLabels` only.
+    /// `buttons` is the meeting windows' button count: zero with a meeting window open means Zoom's
+    /// toolbar was not in the accessibility tree.
+    static func observation(from windows: [AXNodeSnapshot]) -> String {
+        let meeting = windows.filter { ZoomLeaver.isMeetingWindowTitle($0.title) }
+        let buttons = meeting.flatMap { buttonLabels($0) }
+        return "state=\(state(from: windows)) windows=\(windows.count) meetingWindows=\(meeting.count) "
+            + "buttons=\(buttons.count) controls=[\(keptLabels(buttons).joined(separator: ", "))]"
+    }
+
+    /// Titles of Zoom's menu bar items, a few levels deep. Read only when a log line is written.
+    static func menuItemTitles() -> [String] {
+        guard let zoom = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else { return [] }
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(zoom.processIdentifier), kAXMenuBarAttribute as CFString, &ref) == .success,
+              let bar = ref, CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [] }
+        var titles: [String] = []
+        func walk(_ e: AXUIElement, depth: Int) {
+            if let t = AXTextWalker.stringAttribute(e, kAXTitleAttribute) { titles.append(t) }
+            guard depth > 0 else { return }
+            var kids: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &kids) == .success,
+                  let children = kids as? [AXUIElement] else { return }
+            for child in children { walk(child, depth: depth - 1) }
+        }
+        walk(bar as! AXUIElement, depth: 4)
+        return titles
     }
 
     // MARK: - Tree helpers
@@ -105,7 +149,24 @@ final class ZoomChatPoster: ZoomChatPosting {
     }
 }
 
-/// The live reader the Away Mode coordinator polls.
-struct LiveZoomStateReader: ZoomStateReading {
-    func currentState() -> ZoomWindowState { ZoomMeetingReader.currentState() }
+/// The live reader the Away Mode coordinator polls. Logs what it saw each time that changes (#1290), so a
+/// failed join can be explained from the log: labels from `ZoomMeetingReader.loggedLabels` only.
+final class LiveZoomStateReader: ZoomStateReading, @unchecked Sendable {
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Whimbrel", category: "away-mode")
+    private let lock = NSLock()
+    private var last: String?
+
+    func currentState() -> ZoomWindowState {
+        let windows = ZoomMeetingReader.zoomWindows().map { AXNodeSnapshot.capture($0) }
+        let line = ZoomMeetingReader.observation(from: windows)
+        lock.lock()
+        let changed = line != last
+        last = line
+        lock.unlock()
+        if changed {
+            let menu = ZoomMeetingReader.keptLabels(ZoomMeetingReader.menuItemTitles()).joined(separator: ", ")
+            Self.log.notice("zoom: \(line, privacy: .public) menu=[\(menu, privacy: .public)]")
+        }
+        return ZoomMeetingReader.state(from: windows)
+    }
 }

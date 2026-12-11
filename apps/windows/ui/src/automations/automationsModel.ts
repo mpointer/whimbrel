@@ -1,5 +1,5 @@
 import { t } from "../l10n";
-import type { ActionView, ApprovalView, HostView, ModelOptionView, RoutineKind, RoutineView, RunOutcome, RunView } from "../generated/types";
+import type { ActionView, ApprovalView, HostView, ModelOptionView, RoutineKind, RoutineView, RunOutcome, RunView, TickProblemView } from "../generated/types";
 
 // What the Automations tab says and decides, apart from the component.
 
@@ -78,6 +78,20 @@ export function runHeading(run: Pick<RunView, "routineName" | "ranAtUnixMs" | "o
   const name = run.routineName;
   const when = formatWhen(run.ranAtUnixMs, locale);
   return run.originLabel ? t("{name}, {when} · from {device}", { name, when, device: run.originLabel }) : t("{name}, {when}", { name, when });
+}
+
+/** The line Automations shows while scheduled checks can't run routines (issue 1274), worded as on the Mac (PR 1272).
+ *  The scheduler decides when it shows (a pause only from the second check in a row). */
+export function tickProblemText(problem: TickProblemView, locale: string): string {
+  const time = formatWhen(problem.sinceUnixMs, locale);
+  switch (problem.kind) {
+    case "paused":
+      return t("Scheduled routines haven't run since {time}. Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel.", { time });
+    case "failed":
+      return t("Scheduled routines haven't run since {time}. Whimbrel couldn't check which routines are due. It tries again every minute.", { time });
+    case "noStore":
+      return t("Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.");
+  }
 }
 
 /** Whether the schedule box holds something worth saving: a changed, complete `HH:MM`. */

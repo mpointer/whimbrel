@@ -22,6 +22,11 @@ enum WhimbrelMain {
         }
         // Before the store opens, as it ran (from WhimbrelApp.init) before X4.
         LegacyDefaultsMigration.run()
+        // Before the store opens: a database, a finished first run or a past update check means this
+        // Mac had Whimbrel before, and its install is never counted.
+        InstallCounts.establish(.standard, existingInstall: FileManager.default.fileExists(atPath: SpikePaths.database.path)
+            || UserDefaults.standard.bool(forKey: FirstRun.doneKey)
+            || UserDefaults.standard.string(forKey: WeeklyClientId.idKey) != nil)
         // X4: the launch (plain or encrypted open, or a migration) runs before the app's
         // scenes exist. When it needs no screen it is done before the first window draws,
         // so an existing install opens as before; otherwise the window shows its screens.

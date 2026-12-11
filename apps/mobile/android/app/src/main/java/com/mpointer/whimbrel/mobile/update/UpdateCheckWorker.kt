@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit
 class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
+        if (BuildConfig.PLAY_STORE) return Result.success()
         val model = UpdateModel(context.getSharedPreferences(UpdateModel.PREFS, Context.MODE_PRIVATE), BuildConfig.VERSION_NAME)
         model.checkIfDue()
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return Result.success()
@@ -45,6 +46,10 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
             val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
             val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(6, TimeUnit.HOURS).setConstraints(network).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_NAME)
         }
 
         fun ensureChannel(context: Context) {

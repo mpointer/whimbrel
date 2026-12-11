@@ -58,12 +58,12 @@ androidComponents {
 
 android {
     namespace = "com.mpointer.whimbrel.mobile"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mpointer.whimbrel.mobile"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionName = repoVersion
         versionCode = project.findProperty("versionCodeOverride")?.toString()?.toInt() ?: computedVersionCode
 
@@ -79,6 +79,10 @@ android {
                 )
             }
         }
+
+        // The Google Play build (-PplayStore=true): Play delivers updates, and its policy forbids an app that
+        // sends people to an APK instead, so the in-app update check is off. Command line only, like below.
+        buildConfigField("boolean", "PLAY_STORE", (gradle.startParameter.projectProperties["playStore"] == "true").toString())
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", secrets.getProperty("GOOGLE_WEB_CLIENT_ID", "").asBuildConfigString())
         buildConfigField("String", "SYNC_WORKER_BASE_URL", secrets.getProperty("SYNC_WORKER_BASE_URL", "").asBuildConfigString())

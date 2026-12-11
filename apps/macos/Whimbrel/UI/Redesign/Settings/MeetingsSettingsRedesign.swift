@@ -112,7 +112,9 @@ enum MeetingsAdapter {
         l.rememberVoicesNote = String(localized: "Whimbrel learns a voice when you confirm or fix a name. Voices stay on your devices and in your encrypted sync.")
         l.rememberedVoices = String(localized: "Remembered voices", comment: "Title of the sheet that lists the voices Whimbrel remembers.")
         l.rememberedVoicesButton = String(localized: "Remembered voices…")
-        l.noVoices = String(localized: "No remembered voices yet.")
+        l.noVoices = String(localized: "No remembered voices yet. To teach Whimbrel a voice, open a meeting's transcript, click a speaker's name, and confirm or fix it.")
+        l.otherNamesPlaceholder = String(localized: "For example: Mike, Mikey, MP", comment: "Placeholder in the empty Settings field for other names people call you.")
+        l.otherNamesNote = String(localized: "Separate names with commas. Live question alerts use these to notice when someone asks you something.")
         l.deleteVoice = String(localized: "Delete")
         l.deleteVoiceQuestion = { name in String(localized: "Delete the remembered voice of \(name)?", comment: "Question before a remembered voice is deleted. The placeholder is the person's name.") }
         l.done = String(localized: "Done")

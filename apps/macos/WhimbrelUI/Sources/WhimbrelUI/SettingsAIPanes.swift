@@ -133,7 +133,13 @@ public struct WAISettingsView: View {
             }
             secretRow(p.id, p.key, description: [p.keyNote, p.costLine, p.termsLine].compactMap { $0 }.joined(separator: "\u{000A}\u{000A}").nilIfEmpty)
             if let month = p.monthText {
-                WSettingsProgressRow(label: month, description: p.monthOver ? l.overBudget : nil, fraction: p.monthFraction)
+                if let fraction = p.monthFraction {
+                    WSettingsProgressRow(label: month, description: p.monthOver ? l.overBudget : nil, fraction: fraction)
+                } else {
+                    // No budget, so nothing to measure against: the figure alone. A bar with no fraction is the "working"
+                    // animation, which read as something still loading.
+                    WSettingsRowFrame(label: month, detail: nil, controlSpeaksLabel: false) { EmptyView() }
+                }
             }
             WSettingsNumberFieldRow(
                 label: l.monthlyBudget, value: p.budgetDollars, rule: WBudgetRule.rule(maxCents: model.maxBudgetCents), prefix: l.dollar,
@@ -141,6 +147,9 @@ public struct WAISettingsView: View {
             WSettingsRow(
                 label: l.syncToDevices, isOn: p.syncOn, isEnabled: p.key.isSaved, disabledReason: p.key.isSaved ? nil : l.saveKeyFirst,
                 onChange: { actions.setSync(p.id, $0) })
+            if let choice = p.modelChoice {
+                modelRow(choice, label: l.providerModel, placeholder: "", set: { actions.setProviderModel(p.id, $0) })
+            }
             if let status = p.models { WModelStatusRow(status: status, refreshTitle: l.refreshModels) { actions.refreshModels(p.id) } }
             if let billing = p.billingConfirmed {
                 WSettingsRow(label: l.googleBilling, description: l.googleBillingNote, isOn: billing, onChange: actions.setGoogleBilling)

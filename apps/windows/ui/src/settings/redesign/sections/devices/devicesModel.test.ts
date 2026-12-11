@@ -43,6 +43,15 @@ describe("a device row", () => {
     expect(deviceLines(device(), run).join(" ")).not.toMatch(/Last ran/);
   });
 
+  it("adds when another approved device last synced, and nothing when that is unknown", () => {
+    const opts = { runnerLastRun: null, locale: "en" };
+    expect(deviceLines(device({ lastSeenUnixMs: Date.UTC(2026, 10, 9, 12) }), opts).join(" ")).toMatch(/Last synced Nov 9, 2026/);
+    expect(deviceLines(device({ lastSeenUnixMs: null }), opts)).toEqual(["ABCDEFGHIJKL…"]);
+    expect(deviceLines(device(), opts)).toEqual(["ABCDEFGHIJKL…"]);
+    expect(deviceLines(device({ status: "pending", lastSeenUnixMs: 5 }), opts)).toEqual(["ABCDEFGHIJKL…"]);
+    expect(deviceLines(device({ platform: "cloud", lastSeenUnixMs: 5 }), opts).join(" ")).not.toMatch(/Last synced/);
+  });
+
   it("names the device in each button", () => {
     expect(deviceActionName("Revoke…", device())).toBe("Revoke…, Laptop");
     expect(deviceActionName("Revoke…", device({ name: null }))).toBe("Revoke…, Unnamed device");

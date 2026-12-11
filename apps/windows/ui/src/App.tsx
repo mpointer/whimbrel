@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { approvalsCount, takePendingOpenMeeting, takePendingOpenTopic } from "./api";
 import { RetentionNotice } from "./settings/RetentionNotice";
+import { InstallCountsNotice } from "./settings/InstallCountsNotice";
 import { UpdateBanner } from "./settings/UpdateBanner";
 import { ArmNotice } from "./settings/ArmNotice";
 import { SignInBanner } from "./settings/SignInBanner";
@@ -121,6 +122,7 @@ export function App() {
       <ArmNotice />
       <SignInBanner />
       <RetentionNotice key={retentionSaved} onChangeSettings={() => openSettings("capture")} />
+      <InstallCountsNotice />
       <PlusAiPrompt />
       {tab.id === "settings" ? (
         <RedesignedSettings

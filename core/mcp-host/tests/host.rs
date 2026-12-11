@@ -234,3 +234,20 @@ fn calls_with_different_meta_overlap_on_one_child() {
     assert!(started.elapsed() < std::time::Duration::from_millis(850), "they ran together, not one after another: {:?}", started.elapsed());
     host.kill(id);
 }
+
+#[test]
+fn the_spawn_hook_gets_each_childs_process_id() {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    let seen = Arc::new(Mutex::new(Vec::<u32>::new()));
+    let record = seen.clone();
+    let host = McpHost::with_spawn_hook(Box::new(move |pid| record.lock().unwrap().push(pid)));
+
+    host.connect("node", &[fixture_path()], &[]).expect("connect should succeed");
+    host.connect_checked("node", &[fixture_path()], &[], Duration::from_secs(30)).expect("connect_checked should succeed");
+
+    let pids = seen.lock().unwrap().clone();
+    assert_eq!(pids.len(), 2, "one call per spawned child: {pids:?}");
+    assert!(pids.iter().all(|&pid| pid != 0 && pid != std::process::id()));
+    assert_ne!(pids[0], pids[1]);
+}

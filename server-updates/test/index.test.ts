@@ -167,3 +167,26 @@ it("serves nothing else under models/", async () => {
   const response = await worker.fetch(new Request("https://example.com/models/other.json"), makeEnv());
   expect(response.status).toBe(404);
 });
+
+it("stores a new install's three facts after the client id, platform and version", async () => {
+  await env.UPDATES_BUCKET.put("version.json", "{}");
+  const facts = { "X-Whimbrel-Install-Week": "2026-W52", "X-Whimbrel-Install-Age": "7-13", "X-Whimbrel-Recorded": "yes" };
+  await worker.fetch(new Request("https://example.com/version.json", { headers: headers(facts) }), makeEnv());
+  expect(points).toEqual([{ blobs: [CLIENT, "mac", "0.9.35", "2026-W52", "7-13", "yes"], indexes: [CLIENT] }]);
+});
+
+it("keeps the install count but drops facts that are missing or not an exact value", async () => {
+  await env.UPDATES_BUCKET.put("version.json", "{}");
+  const good = { "X-Whimbrel-Install-Week": "2026-W52", "X-Whimbrel-Install-Age": "14+", "X-Whimbrel-Recorded": "no" };
+  for (const bad of <Record<string, string>[]>[
+    { "X-Whimbrel-Install-Week": "2026-W54" },
+    { "X-Whimbrel-Install-Week": "2026-12-23" },
+    { "X-Whimbrel-Install-Age": "3" },
+    { "X-Whimbrel-Recorded": "maybe" },
+    { "X-Whimbrel-Recorded": "" },
+  ]) {
+    await worker.fetch(new Request("https://example.com/version.json", { headers: headers({ ...good, ...bad }) }), makeEnv());
+  }
+  expect(points).toHaveLength(5);
+  for (const p of points) expect(p.blobs).toEqual([CLIENT, "mac", "0.9.35"]);
+});

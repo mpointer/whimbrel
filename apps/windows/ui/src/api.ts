@@ -98,6 +98,7 @@ import type {
   HostView,
   RoutineView,
   RunNowView,
+  TickProblemView,
   KeyCheckView,
   UsageRowView,
   ModelOptionView,
@@ -198,6 +199,8 @@ export const updateCheckStatus = () => invoke<UpdateCheck>("update_check_status"
 
 export const generalSettings = () => invoke<GeneralSettings>("general_settings");
 export const setAutostart = (enabled: boolean) => invoke<GeneralSettings>("set_autostart", { enabled });
+export const setInstallCounts = (enabled: boolean) => invoke<GeneralSettings>("set_install_counts", { enabled });
+export const ackInstallCountsNotice = () => invoke<void>("ack_install_counts_notice");
 
 /** Settings → General's language pickers. A change applies at once; re-render in `uiLanguage`. */
 export const languageSettings = () => invoke<LanguageSettings>("language_settings");
@@ -654,6 +657,8 @@ export const routineCustomSave = (id: number, input: CustomRoutineInput) => invo
 export const routineCustomDelete = (id: number) => invoke<void>("routine_custom_delete", { id });
 export const routineRunNow = (id: number) => invoke<RunNowView>("routine_run_now", { id });
 export const routineModelOptions = () => invoke<ModelOptionView[]>("routine_model_options");
+// Why scheduled routines haven't run (issue 1274); null while they run.
+export const routinesTickProblem = () => invoke<TickProblemView | null>("routines_tick_problem");
 // Run in the cloud (src-tauri/src/commands/routines.rs; the shapes are in automations/cloudRoutineModel.ts).
 export const routinesCloud = () => invoke<CloudRoutinesView>("routines_cloud");
 export const routineSetCloud = (template: string, on: boolean) => invoke<CloudRoutinesView>("routine_set_cloud", { template, on });

@@ -672,11 +672,14 @@ public struct WAutomationsModel {
     public var labels: WAutomationsLabels
     public var runsOn: WRunsOnModel
     public var routines: [WRoutineRow]
+    /// Why scheduled routines are not running right now, when they are not; shown under the device choice.
+    public var scheduleNote: String?
 
-    public init(labels: WAutomationsLabels = WAutomationsLabels(), runsOn: WRunsOnModel, routines: [WRoutineRow]) {
+    public init(labels: WAutomationsLabels = WAutomationsLabels(), runsOn: WRunsOnModel, routines: [WRoutineRow], scheduleNote: String? = nil) {
         self.labels = labels
         self.runsOn = runsOn
         self.routines = routines
+        self.scheduleNote = scheduleNote
     }
 }
 

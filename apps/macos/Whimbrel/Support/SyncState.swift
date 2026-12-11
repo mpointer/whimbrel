@@ -283,7 +283,7 @@ final class SyncState: ObservableObject {
                 }
             }
             let idToken = try await signIn.validIdToken()
-            let result = try await syncClient.authenticateGoogle(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
+            let result = try await syncClient.authenticateGoogleStartFresh(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
             try await handle(result: result, devicePublicKeyBase64: devicePublicKeyBase64)
         } catch {
             // A deliberate cancel isn't a failure worth alarming the user
@@ -350,7 +350,9 @@ final class SyncState: ObservableObject {
             // A renewal that the Worker refuses outright (device revoked, email no
             // longer allowed) leaves the old token to expire; say so instead of
             // showing "ready" while every sync round fails.
-            if case .ready = status, isPermanentFailure(error) {
+            if Self.isAccountDeleted(error) {
+                await signOutOfDeletedAccount(error)
+            } else if case .ready = status, isPermanentFailure(error) {
                 setStatus(.error(userMessage(for: error)))
             }
         }
@@ -852,6 +854,17 @@ final class SyncState: ObservableObject {
         }
     }
 
+    private static func isAccountDeleted(_ error: Error) -> Bool {
+        if case let SyncAPIError.httpError(403, body) = error { return body.contains("account_deleted") }
+        return false
+    }
+
+    /// Deleted from another device: sign out of sync and drop the key. Meetings and notes on this Mac stay.
+    private func signOutOfDeletedAccount(_ error: Error) async {
+        await clearAfterDeletion()
+        setStatus(.error(userMessage(for: error)))
+    }
+
     private func clearAfterDeletion(keepSignIn: Bool = false) async {
         stopWaitingPoll()
         try? keys.deleteGroupKey()
@@ -1059,6 +1072,11 @@ final class SyncState: ObservableObject {
                         // Stopped by a fresh start: let a later start run (a cancelled task's
                         // slot may already hold its successor, so leave that alone).
                         if !Task.isCancelled { self.waitingPollTask = nil }
+                        return
+                    }
+                    if Self.isAccountDeleted(error) {
+                        self.waitingPollTask = nil
+                        await self.signOutOfDeletedAccount(error)
                         return
                     }
                     if self.isPermanentFailure(error) {

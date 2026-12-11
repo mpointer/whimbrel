@@ -30,6 +30,12 @@ struct RoutinesInboxView: View {
             Text("Output from your scheduled routines, most recent first.")
                 .restyledFont(.caption)
                 .foregroundStyle(Color.whimbrelTextSecondary)
+            if let problem = appState.routineScheduler.shownTickProblem {
+                Label(CustomRoutineAdapter.tickProblemText(problem), systemImage: "exclamationmark.triangle")
+                    .restyledFont(.caption)
+                    .foregroundStyle(Color.whimbrelTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Divider().overlay(Color.whimbrelBorder)
 

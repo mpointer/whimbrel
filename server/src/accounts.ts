@@ -136,6 +136,10 @@ CREATE TABLE IF NOT EXISTS account_creation (
 );
 CREATE INDEX IF NOT EXISTS account_creation_ip ON account_creation(ip_bucket, created_at_unix_ms);
 
+CREATE TABLE IF NOT EXISTS deleted_device (
+  key_hash TEXT PRIMARY KEY,
+  deleted_at_unix_ms INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS backup_account (
   account_id TEXT PRIMARY KEY,
   recovery_blob TEXT,
@@ -255,12 +259,14 @@ export interface DeviceRecord {
   status: DeviceStatus;
   enrolledAtUnixMs: number;
   revokedAtUnixMs: number | null;
+  /** When the device last made an authenticated call (null if never/unknown). */
+  lastSeenUnixMs?: number | null;
   /** Set on a pending swap: the device this one revokes when approved. */
   replacesDeviceId?: string | null;
 }
 
 const DEVICE_COLUMNS =
-  "id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id";
+  "id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id, last_seen_unix_ms";
 
 /** Returns the account for `googleSub` if it has signed in before, or
  * `null` if it hasn't. Read-only — never creates anything. Callers use
@@ -783,6 +789,59 @@ export async function deleteAccountRows(db: SqlExecutor, accountId: string): Pro
   });
 }
 
+// Devices of a deleted account (migration 0009). Only a hash of the device key is kept.
+
+const DELETED_DEVICE_KEEP_MS = 365 * 24 * 60 * 60 * 1000;
+
+async function deviceKeyHash(publicKey: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(publicKey));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Before migration 0009 these behave as if nothing was ever recorded. */
+async function unlessNoDeletedDeviceTable<T>(fallback: T, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (/no such table:\s*"?deleted_device/i.test(String((err as Error)?.message ?? err))) return fallback;
+    throw err;
+  }
+}
+
+/** Records every device of the account except `exceptPublicKey`, the one asking for the deletion
+ * (the Mac keeps its key, and must be able to turn sync on again). */
+export async function recordDeletedDevices(db: SqlExecutor, accountId: string, exceptPublicKey: string, nowUnixMs: number): Promise<void> {
+  await unlessNoDeletedDeviceTable(undefined, async () => {
+    for (const device of await listDevicesForAccount(db, accountId)) {
+      if (device.publicKey === exceptPublicKey) continue;
+      await db.execute("INSERT OR REPLACE INTO deleted_device (key_hash, deleted_at_unix_ms) VALUES (?, ?)", [
+        await deviceKeyHash(device.publicKey),
+        nowUnixMs,
+      ]);
+    }
+  });
+}
+
+export async function isDeletedDevice(db: SqlExecutor, publicKey: string): Promise<boolean> {
+  const hash = await deviceKeyHash(publicKey);
+  return unlessNoDeletedDeviceTable(false, async () =>
+    (await db.execute("SELECT 1 as found FROM deleted_device WHERE key_hash = ?", [hash])).length > 0,
+  );
+}
+
+export async function forgetDeletedDevice(db: SqlExecutor, publicKey: string): Promise<void> {
+  const hash = await deviceKeyHash(publicKey);
+  await unlessNoDeletedDeviceTable(undefined, async () => {
+    await db.execute("DELETE FROM deleted_device WHERE key_hash = ?", [hash]);
+  });
+}
+
+export async function pruneDeletedDevices(db: SqlExecutor, nowUnixMs: number): Promise<void> {
+  await unlessNoDeletedDeviceTable(undefined, async () => {
+    await db.execute("DELETE FROM deleted_device WHERE deleted_at_unix_ms < ?", [nowUnixMs - DELETED_DEVICE_KEEP_MS]);
+  });
+}
+
 /** Accounts from before last-seen existed count as seen now, never as idle. */
 export async function backfillLastSeen(db: SqlExecutor, nowUnixMs: number): Promise<void> {
   await db.execute("UPDATE account SET last_seen_unix_ms = ? WHERE last_seen_unix_ms IS NULL", [nowUnixMs]);
@@ -899,5 +958,6 @@ function rowToDevice(row: SqlRow): DeviceRecord {
     enrolledAtUnixMs: Number(row.enrolled_at_unix_ms),
     revokedAtUnixMs: row.revoked_at_unix_ms == null ? null : Number(row.revoked_at_unix_ms),
     replacesDeviceId: row.replaces_device_id == null ? null : (row.replaces_device_id as string),
+    lastSeenUnixMs: row.last_seen_unix_ms == null ? null : Number(row.last_seen_unix_ms),
   };
 }

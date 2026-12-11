@@ -151,6 +151,14 @@ JNIEXPORT jbyteArray JNICALL JNI(nSyncWorkerSwapDevice)(JNIEnv *env, jobject sel
     return take(env, r);
 }
 
+JNIEXPORT jbyteArray JNICALL JNI(nSyncWorkerDeleteAccount)(JNIEnv *env, jobject self, jbyteArray base, jbyteArray token, jbyteArray pub) {
+    (void)self;
+    char *a = cstr(env, base), *b = cstr(env, token), *c = cstr(env, pub);
+    char *r = whimbrel_sync_worker_delete_account(a, b, c);
+    free(a); free(b); free(c);
+    return take(env, r);
+}
+
 JNIEXPORT jbyteArray JNICALL JNI(nSyncWorkerJoinWaitlist)(JNIEnv *env, jobject self, jbyteArray base, jbyteArray token, jbyteArray pub, jbyteArray wants, jbyteArray platform) {
     (void)self;
     char *a = cstr(env, base), *b = cstr(env, token), *c = cstr(env, pub), *d = cstr(env, wants), *e = cstr(env, platform);

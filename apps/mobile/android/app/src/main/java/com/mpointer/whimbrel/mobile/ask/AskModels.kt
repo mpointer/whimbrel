@@ -107,16 +107,19 @@ class PhoneRoutingPrefs(private val prefs: PrefStore) {
     val customInstructions: String get() = prefs.getString(PhoneSettingsSync.PREFIX + "summary.customPromptInstructions").orEmpty()
 }
 
-/** The language tag answers are written in, as the iPhone's `AppLanguage` gives it for an English app. */
+/** The language tag answers are written in, as the iPhone's `AppLanguage.uiTag` gives it. */
 object AskLanguage {
     private val englishVariants = setOf("US", "GB", "CA", "AU")
 
     /**
-     * This app is English only, so the tag is English with the phone's region when that is one of the English
-     * variants. "" for en-US, which keeps the prompt byte-identical to an unlocalized one.
+     * [language] is the language the app is showing (R.string.ui_language). Spanish and French take the phone's
+     * region; English takes it only when it is an English variant. "" for en-US, which keeps the prompt
+     * byte-identical to an unlocalized one.
      */
-    fun outputTag(country: String?): String {
-        val tag = "en-" + (country?.uppercase()?.takeIf { it in englishVariants } ?: "US")
+    fun outputTag(language: String, country: String?): String {
+        val region = country?.uppercase()?.takeIf { it.length == 2 }
+        if (language != "en") return if (region == null) language else "$language-$region"
+        val tag = "en-" + (region?.takeIf { it in englishVariants } ?: "US")
         return if (tag == "en-US") "" else tag
     }
 }

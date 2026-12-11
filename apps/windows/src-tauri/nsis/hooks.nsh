@@ -47,6 +47,24 @@ Var RetiredKestrel
   Pop $R9
   Pop $R8
 
+  ; A running node.exe from this install's node folder locks the file the installer replaces:
+  ; "Error opening file for writing: ...\Whimbrel\node\node.exe", and Retry fails the same way
+  ; (Mike, 0.9.95, 2026-12-08). The app stops the connector children it knows about before it
+  ; starts the installer, but one it lost track of (left by an earlier run, or one the MCP server
+  ; started) keeps running after the app exits. So stop every node.exe whose file is in this
+  ; install's node folder, and only those: Node.js the person runs for anything else is left alone.
+  ; The folder goes in through the environment, not the command line, so a quote in the path
+  ; can't break the command; the match is a plain prefix test, not -like, so [ ] in it are literal.
+  ; Win32_Process, not Get-Process: the installer is a 32-bit process, so the PowerShell it starts
+  ; can be 32-bit too, and Get-Process can't read a 64-bit process's path from there.
+  Push $0
+  System::Call 'Kernel32::SetEnvironmentVariable(t "WHIMBREL_NODE_DIR", t "$INSTDIR\node\")'
+  nsExec::ExecToLog `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$d = $$env:WHIMBREL_NODE_DIR; $$ids = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $$_.Name -eq 'node.exe' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [int]$$_.ProcessId }); if ($$ids.Count) { 'Stopping ' + $$ids.Count + ' Whimbrel node.exe'; Stop-Process -Id $$ids -Force -ErrorAction SilentlyContinue; Wait-Process -Id $$ids -Timeout 10 -ErrorAction SilentlyContinue }"`
+  ; nsExec leaves its exit code on the stack; the stop is best effort, so it is not checked.
+  Pop $0
+  System::Call 'Kernel32::SetEnvironmentVariable(t "WHIMBREL_NODE_DIR", p 0)'
+  Pop $0
+
   StrCpy $RetiredKestrel 0
   Push $0
   Push $1

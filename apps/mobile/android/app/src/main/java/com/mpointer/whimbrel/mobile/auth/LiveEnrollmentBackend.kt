@@ -35,6 +35,9 @@ class LiveEnrollmentBackend(
     override suspend fun swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String) =
         worker.swap(idToken, devicePublicKey, replaceDeviceId)
 
+    override suspend fun deleteAccount(idToken: String, devicePublicKey: String) =
+        worker.deleteAccount(idToken, devicePublicKey)
+
     override suspend fun joinWaitlist(idToken: String, devicePublicKey: String, wants: List<String>) =
         worker.joinWaitlist(idToken, devicePublicKey, wants)
 

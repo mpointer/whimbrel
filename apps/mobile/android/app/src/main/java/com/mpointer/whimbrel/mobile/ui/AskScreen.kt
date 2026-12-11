@@ -142,7 +142,7 @@ fun AskScreen(sync: SyncModel, model: AskModel, labels: StateFlow<DeviceLabels>,
 
     // Dictation hears on the phone only; read-aloud speaks in the language answers are written in.
     val dictation = remember(context) { Dictation(context) }
-    val readAloud = remember(context) { ReadAloud(context) { AskLanguage.outputTag(java.util.Locale.getDefault().country) } }
+    val readAloud = remember(context) { ReadAloud(context) { AskLanguage.outputTag(context.getString(R.string.ui_language), java.util.Locale.getDefault().country) } }
     var draftBeforeDictation by rememberSaveable { mutableStateOf("") }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { dictation.permission(it); if (it) dictation.start(true) }
     fun micGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

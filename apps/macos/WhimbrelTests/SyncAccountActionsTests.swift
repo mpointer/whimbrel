@@ -27,8 +27,15 @@ final class SyncAccountActionsTests: XCTestCase {
 
         func authenticateGoogle(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult {
             recorder.events.append("auth")
+            if let authError { throw authError }
             if holdAuth { return await withCheckedContinuation { heldAuth.append($0) } }
             return authResults.isEmpty ? .pending : authResults.removeFirst()
+        }
+        var authError: Error?
+        var freshCalls = 0
+        func authenticateGoogleStartFresh(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult {
+            freshCalls += 1
+            return try await authenticateGoogle(idToken: idToken, devicePublicKey: devicePublicKey)
         }
         func listDevices(idToken: String, devicePublicKey: String) async throws -> [SyncDeviceRecord] {
             recorder.events.append("listDevices")
@@ -145,6 +152,22 @@ final class SyncAccountActionsTests: XCTestCase {
     private func atTheLimit() async {
         worker.authResults = [.deviceLimit(kind: "computer", holders: [holder])]
         await state.enableSync(presentationContextProvider: WindowPresentationContextProvider())
+    }
+
+    func test_a_deleted_account_signs_out_and_drops_the_key() async {
+        keys.groupKey = "key"
+        worker.authError = SyncAPIError.httpError(status: 403, body: #"{"error":"account_deleted"}"#)
+        await state.silentResumeIfPossible()
+        XCTAssertNil(keys.groupKey)
+        XCTAssertTrue(recorder.events.contains("deleteTokens"))
+        XCTAssertTrue(recorder.events.contains("resetPushCursor"))
+        XCTAssertEqual(state.status, .error("Your sync account was deleted from another device."))
+        XCTAssertEqual(worker.freshCalls, 0, "a silent renewal never starts fresh")
+    }
+
+    func test_enable_sync_asks_to_start_fresh() async {
+        await state.enableSync(presentationContextProvider: WindowPresentationContextProvider())
+        XCTAssertEqual(worker.freshCalls, 1)
     }
 
     func test_device_limit_offers_swap_and_waitlist() async {

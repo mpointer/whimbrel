@@ -11,6 +11,7 @@ import {
   perfReportText,
   sendFeedback,
   setAutostart,
+  setInstallCounts,
   setLanguage as saveLanguage,
   setWriteIn,
   updateCheckStatus,
@@ -110,6 +111,21 @@ export function GeneralSettingsCard() {
         />
       )}
       <UpdateRows onError={setError} />
+      {settings && (
+        <>
+          <WSettingsToggleRow
+            kind="checkbox"
+            label={t("Send anonymous install counts")}
+            checked={settings.installCounts}
+            onToggle={(enabled: boolean) => setInstallCounts(enabled).then(setSettings, (e: unknown) => setError(message(e)))}
+          />
+          <WSettingsNote>
+            {t(
+              "The update check also says which week you installed Whimbrel, roughly how long ago, and whether you have recorded a meeting, so we can tell whether new people get started. It sends nothing about the meeting. You can turn this off in Settings.",
+            )}
+          </WSettingsNote>
+        </>
+      )}
     </WSettingsCard>
   );
 }

@@ -139,6 +139,7 @@ class FakeBackend : EnrollmentBackend {
 
     override suspend fun listDevices(idToken: String, devicePublicKey: String): List<SyncDeviceRecord> {
         listDevicesCalls += 1
+        listError?.let { throw it }
         return devices
     }
 
@@ -177,6 +178,15 @@ class FakeBackend : EnrollmentBackend {
         actionGate?.await()
         swapError?.let { throw it }
         swappedTargets += replaceDeviceId
+    }
+
+    var deleteError: Exception? = null
+    var listError: Exception? = null
+    var deleteCalls = 0
+
+    override suspend fun deleteAccount(idToken: String, devicePublicKey: String) {
+        deleteCalls += 1
+        deleteError?.let { throw it }
     }
 
     override suspend fun joinWaitlist(idToken: String, devicePublicKey: String, wants: List<String>) {
@@ -475,6 +485,16 @@ class EnrollmentModelTest {
         val model = makeWipingModel()
         model.resume()
         assertWiped(model)
+        assertNull(model.syncCredentials())
+    }
+
+    @Test
+    fun `a deleted account wipes and says so`() = runTest {
+        seedApprovedPhone()
+        backend.authReplies += { _ -> throw http(403, """{"error":"account_deleted"}""") }
+        val model = makeWipingModel()
+        model.resume()
+        assertEquals(EnrollmentStatus.AccountDeleted, model.status.value)
         assertNull(model.syncCredentials())
     }
 
@@ -1043,6 +1063,73 @@ class EnrollmentModelTest {
     }
 
     private fun pending(id: String, key: String) = device(key, "pending", id)
+
+    // Delete sync account
+
+    private val refused = SyncApiError.Http(503, "{\"error\":\"account_deleting\"}", "{\"status\":503}")
+    private val gone = SyncApiError.Http(403, "{\"error\":\"device not approved\"}", "{\"status\":403}")
+
+    private fun assertDeleted(model: EnrollmentModel) {
+        assertEquals(EnrollmentStatus.SignedOut, model.status.value)
+        assertNull(secrets.groupKey)
+        assertNull(secrets.deviceSecretKey)
+        assertEquals(1, backend.signOutCalls)
+        assertEquals(1, wipes)
+        assertNull(model.deleteError.value)
+    }
+
+    private fun assertKept(model: EnrollmentModel) {
+        assertEquals(EnrollmentStatus.Approved, model.status.value)
+        assertNotNull(secrets.groupKey)
+        assertNotNull(model.deleteError.value)
+        assertEquals(0, wipes)
+    }
+
+    @Test
+    fun deletingTheSyncAccountWipesThePhoneAndSignsOut() = runTest {
+        val model = approvedModel()
+        model.deleteSyncAccount()
+        assertEquals(1, backend.deleteCalls)
+        assertDeleted(model)
+    }
+
+    @Test
+    fun aRefusedDeletionKeepsEverything() = runTest {
+        val model = approvedModel()
+        backend.deleteError = refused
+        model.deleteSyncAccount()
+        assertKept(model)
+    }
+
+    @Test
+    fun aLostReplyWithTheAccountStillThereKeepsEverything() = runTest {
+        val model = approvedModel()
+        backend.deleteError = SyncApiError.MalformedResponse
+        model.deleteSyncAccount()
+        assertKept(model)
+    }
+
+    @Test
+    fun aLostReplyWithTheAccountGoneWipes() = runTest {
+        val model = approvedModel()
+        backend.deleteError = SyncApiError.MalformedResponse
+        backend.listError = gone
+        model.deleteSyncAccount()
+        assertDeleted(model)
+    }
+
+    @Test
+    fun aLostReplyThatCannotBeCheckedKeepsEverythingAndARetryFinishes() = runTest {
+        val model = approvedModel()
+        backend.deleteError = SyncApiError.MalformedResponse
+        backend.listError = java.io.IOException("offline")
+        model.deleteSyncAccount()
+        assertKept(model)
+        backend.deleteError = gone
+        backend.listError = gone
+        model.deleteSyncAccount()
+        assertDeleted(model)
+    }
 
     @Test
     fun otherDevicesLeaveOutThisPhoneAndRevokedOnes() = runTest {

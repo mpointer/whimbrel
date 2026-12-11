@@ -56,6 +56,9 @@ beforeEach(() => {
   vi.restoreAllMocks();
   // Older tests mock accounts.* and hit no real DB; last-seen bookkeeping is covered by its own test.
   vi.spyOn(accounts, "touchLastSeen").mockResolvedValue(undefined);
+  // Same for the deleted-device records (deletedDevice.realsql.test.ts covers them).
+  vi.spyOn(accounts, "isDeletedDevice").mockResolvedValue(false);
+  vi.spyOn(accounts, "forgetDeletedDevice").mockResolvedValue(undefined);
 });
 
 it("returns 404 for an unrouted path", async () => {
@@ -731,6 +734,37 @@ it("integration: lists real devices via real accounts.ts logic", async () => {
   const body = (await response.json()) as { devices: Array<{ publicKey: string; status: string }> };
   expect(body.devices).toHaveLength(2);
   expect(body.devices.map((d) => d.publicKey).sort()).toEqual(["device-a-key", "device-b-key"]);
+});
+
+it("integration: device list carries lastSeenUnixMs (null until the device is seen)", async () => {
+  vi.spyOn(googleAuth, "verifyGoogleIdToken").mockResolvedValue({
+    email: "owner@example.com",
+    googleSub: "google-sub-1",
+    audience: "test-client-id",
+  });
+  const fakeDb = new FakeSqlExecutor();
+  const account = await accounts.getOrCreateAccount(
+    fakeDb,
+    "owner@example.com",
+    "google-sub-1",
+    1000,
+    "whimbrel-sync-abc",
+    "https://whimbrel-sync-abc-test-org.turso.io",
+  );
+  const a = await accounts.enrollDevice(fakeDb, account.id, "device-a-key", "approved", 1000);
+  await accounts.enrollDevice(fakeDb, account.id, "device-b-key", "approved", 2000);
+  await fakeDb.execute("UPDATE device SET last_seen_unix_ms = ? WHERE id = ?", [5000, a.id]);
+
+  const response = await handleListDevices(
+    postDevices({ idToken: "good-token", devicePublicKey: "device-a-key" }),
+    makeEnv(),
+    fakeDb,
+  );
+
+  const body = (await response.json()) as { devices: Array<{ publicKey: string; lastSeenUnixMs: number | null }> };
+  const byKey = Object.fromEntries(body.devices.map((d) => [d.publicKey, d.lastSeenUnixMs]));
+  expect(byKey["device-a-key"]).toBe(5000);
+  expect(byKey["device-b-key"]).toBeNull();
 });
 
 function postApprove(deviceId: string, body: unknown): Request {

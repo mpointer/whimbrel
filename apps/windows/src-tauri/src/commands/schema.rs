@@ -160,6 +160,7 @@ pub fn schema_bundle() -> Value {
     generator.subschema_for::<super::routines::HostOption>();
     generator.subschema_for::<super::routines::ModelOptionView>();
     generator.subschema_for::<super::routines::RunNowView>();
+    generator.subschema_for::<super::routines::TickProblemView>();
     generator.subschema_for::<super::approvals::ApprovalView>();
     generator.subschema_for::<super::approvals::ApproveResult>();
     generator.subschema_for::<super::approvals::ActionView>();

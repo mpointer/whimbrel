@@ -32,6 +32,8 @@ internal object Native : CoreNative {
         nSyncWorkerSetDeviceName(baseUrl.toCString(), idToken.toCString(), devicePublicKey.toCString(), name.toCString()).fromCOutput()
     override fun syncWorkerSwapDevice(baseUrl: String, idToken: String, devicePublicKey: String, platform: String?, replaceDeviceId: String): String? =
         nSyncWorkerSwapDevice(baseUrl.toCString(), idToken.toCString(), devicePublicKey.toCString(), (platform ?: "").toCString(), replaceDeviceId.toCString()).fromCOutput()
+    override fun syncWorkerDeleteAccount(baseUrl: String, idToken: String, devicePublicKey: String): String? =
+        nSyncWorkerDeleteAccount(baseUrl.toCString(), idToken.toCString(), devicePublicKey.toCString()).fromCOutput()
     override fun syncWorkerJoinWaitlist(baseUrl: String, idToken: String, devicePublicKey: String, wantsJson: String, platform: String?): String? =
         nSyncWorkerJoinWaitlist(baseUrl.toCString(), idToken.toCString(), devicePublicKey.toCString(), wantsJson.toCString(), (platform ?: "").toCString()).fromCOutput()
     override fun syncWorkerAccountPlan(baseUrl: String, idToken: String, devicePublicKey: String): String? =
@@ -103,6 +105,7 @@ internal object Native : CoreNative {
     private external fun nSyncWorkerRevokeDevice(baseUrl: ByteArray, idToken: ByteArray, devicePublicKey: ByteArray, targetDeviceId: ByteArray): ByteArray?
     private external fun nSyncWorkerSetDeviceName(baseUrl: ByteArray, idToken: ByteArray, devicePublicKey: ByteArray, name: ByteArray): ByteArray?
     private external fun nSyncWorkerSwapDevice(baseUrl: ByteArray, idToken: ByteArray, devicePublicKey: ByteArray, platform: ByteArray, replaceDeviceId: ByteArray): ByteArray?
+    private external fun nSyncWorkerDeleteAccount(baseUrl: ByteArray, idToken: ByteArray, devicePublicKey: ByteArray): ByteArray?
     private external fun nSyncWorkerJoinWaitlist(baseUrl: ByteArray, idToken: ByteArray, devicePublicKey: ByteArray, wantsJson: ByteArray, platform: ByteArray): ByteArray?
     private external fun nSyncWorkerAccountPlan(baseUrl: ByteArray, idToken: ByteArray, devicePublicKey: ByteArray): ByteArray?
     private external fun nSyncWorkerErrorIsPermanent(errorJson: ByteArray): Boolean

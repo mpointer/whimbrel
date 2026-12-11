@@ -22,6 +22,7 @@ pub mod note_feedback;
 pub mod gpu;
 pub mod hotkey_panel;
 pub mod identity;
+pub mod install_counts;
 pub mod job;
 pub mod jobs;
 pub mod l10n;

@@ -3,6 +3,7 @@ package com.mpointer.whimbrel.mobile.ui
 import android.content.Context
 import android.content.SharedPreferences
 import android.text.format.DateFormat as AndroidDateFormat
+import android.text.format.DateUtils
 import java.util.Date
 import java.util.TimeZone
 import androidx.compose.foundation.layout.size
@@ -74,6 +75,7 @@ import com.mpointer.whimbrel.mobile.read.ReadLogic
 import com.mpointer.whimbrel.mobile.read.ResourceReadStrings
 import com.mpointer.whimbrel.mobile.sync.SyncModel
 import com.mpointer.whimbrel.mobile.theme.ThemeStore
+import com.mpointer.whimbrel.mobile.sync.EnrollmentStatus
 import com.mpointer.whimbrel.mobile.update.UpdateModel
 import com.mpointer.whimbrel.mobile.update.UpdateStatus
 import com.mpointer.whimbrel.mobile.update.UpdateStatusStrings
@@ -137,6 +139,7 @@ fun SettingsSheet(
             }
                     Heading(stringResource(R.string.reminders_section))
             WCard { RemindersSection(reminders) }
+            DeleteAccountSection(enrollment)
             Heading(stringResource(R.string.settings_theme))
             WCard {
                 installed.forEach { theme ->
@@ -147,8 +150,35 @@ fun SettingsSheet(
                 stringResource(R.string.version_label, BuildConfig.VERSION_NAME), style = WTokens.TypeScale.secondary.style(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = WTokens.Space.sm),
             )
-            UpdateStatusLines(updates)
+            if (!BuildConfig.PLAY_STORE) UpdateStatusLines(updates)
         }
+    }
+}
+
+/** "Delete my sync account…": a confirmation first, and the reason under the button when it fails. */
+@Composable
+private fun DeleteAccountSection(enrollment: EnrollmentModel) {
+    val status by enrollment.status.collectAsState()
+    if (status != EnrollmentStatus.Approved) return
+    val error by enrollment.deleteError.collectAsState()
+    val context = LocalContext.current
+    var asking by remember { mutableStateOf(false) }
+    WCard {
+        WButton(stringResource(R.string.delete_account), { asking = true }, kind = WButtonKind.Quiet)
+        error?.let { Note(it.localized { id, args -> context.getString(id, *args) }) }
+    }
+    if (asking) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(stringResource(R.string.delete_account_title)) },
+            text = { Text(stringResource(R.string.delete_account_message)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton({ asking = false; enrollment.requestAccountDeletion() }) {
+                    Text(stringResource(R.string.delete_account_confirm), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ asking = false }) { Text(stringResource(R.string.delete_account_cancel)) } },
+        )
     }
 }
 
@@ -342,6 +372,14 @@ private fun DevicesContent(enrollment: EnrollmentModel, onBack: () -> Unit) {
                 Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
                     Text(row.device.name?.takeIf { it.isNotBlank() } ?: row.device.platform ?: stringResource(R.string.devices_unnamed), style = WTokens.TypeScale.subtitle.style())
                     Text(deviceStatus(row.device.status), style = WTokens.TypeScale.secondary.style(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val seen = row.device.lastSeenUnixMs
+                    if (row.device.status == "approved" && seen != null) {
+                        val whenText = DateUtils.formatDateTime(
+                            context, seen,
+                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME,
+                        )
+                        Text(stringResource(R.string.devices_last_synced, whenText), style = WTokens.TypeScale.secondary.style(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (row.isPending && DeviceApproval.enabled) {
                     val code = row.code

@@ -994,6 +994,12 @@ final class AppState: ObservableObject {
         // A user write (starting a recording above all) must wait out a background write rather than
         // fail after SQLite's default 5 s. Set before any of the four is used.
         let lanes = (main: coreStore, slow: slowStore, background: backgroundStore, model: backgroundModelStore)
+        // Each connection belongs to one serial queue from here on; debug builds stop at a call
+        // from any other thread (`CoreMemoryStore.bindOwner`).
+        lanes.main?.bindOwner(CoreMemoryStore.accessQueue)
+        lanes.slow?.bindOwner(CoreMemoryStore.slowLaneQueue)
+        lanes.background?.bindOwner(CoreMemoryStore.backgroundQueue)
+        lanes.model?.bindOwner(CoreMemoryStore.backgroundModelQueue)
         CoreMemoryStore.accessQueue.sync { _ = lanes.main?.setBusyTimeout() }
         CoreMemoryStore.slowLaneQueue.sync { _ = lanes.slow?.setBusyTimeout() }
         CoreMemoryStore.backgroundQueue.sync { _ = lanes.background?.setBusyTimeout() }
@@ -3711,6 +3717,7 @@ final class AppState: ObservableObject {
         guard activeMeetingId == nil, !isStartingMeeting, hasRoomToRecord() else { return }
         // The first thing Whimbrel may need to warn about, so this is when it asks. No-op once answered.
         permissions.request(.notifications)
+        InstallCounts.markRecorded(.standard)
         // Set immediately (synchronously, before the async insertMeeting round-trip
         // below) so this guard still blocks a rapid second call during that gap —
         // `activeMeetingId` itself isn't set until the round-trip completes.

@@ -48,6 +48,8 @@ struct SpeakerMenu: View {
                     .controlSize(.small)
                 }
             }
+        } else if shown.label == "Others" && !shown.guess {
+            label.help(String(localized: "Call audio that couldn't be split into separate voices, so it can't be named.", comment: "Hover text on a transcript line labeled Others."))
         } else {
             label
         }

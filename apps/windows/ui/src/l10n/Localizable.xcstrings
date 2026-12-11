@@ -8075,6 +8075,40 @@
         }
       }
     },
+    "Call audio that couldn't be split into separate voices, so it can't be named." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anrufaudio, das sich nicht in einzelne Stimmen trennen ließ und deshalb keinen Namen erhalten kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Audio de la llamada que no se pudo separar en voces distintas, por lo que no se puede nombrar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Audio de l’appel qui n’a pas pu être séparé en voix distinctes ; il ne peut donc pas être nommé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Audio de l’appel qui n’a pas pu être séparé en voix distinctes ; il ne peut donc pas être nommé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Áudio da chamada que não pôde ser separado em vozes distintas, por isso não pode receber um nome."
+          }
+        }
+      }
+    },
     "Can read: {scopes} · Write · made {date}" : {
       "localizations" : {
         "de" : {
@@ -10948,6 +10982,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Limpar busca"
+          }
+        }
+      }
+    },
+    "Click a speaker's name to confirm or fix it. Whimbrel learns their voice for next time." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Klicken Sie auf den Namen eines Sprechers, um ihn zu bestätigen oder zu korrigieren. Whimbrel lernt die Stimme für das nächste Mal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Haz clic en el nombre de un interlocutor para confirmarlo o corregirlo. Whimbrel aprende su voz para la próxima vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cliquez sur le nom d’un intervenant pour le confirmer ou le corriger. Whimbrel apprend sa voix pour la prochaine fois."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cliquez sur le nom d’un intervenant pour le confirmer ou le corriger. Whimbrel apprend sa voix pour la prochaine fois."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clique no nome de um participante para confirmá-lo ou corrigi-lo. O Whimbrel aprende a voz dele para a próxima vez."
           }
         }
       }
@@ -21840,6 +21908,40 @@
         }
       }
     },
+    "Events" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Termine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eventos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Événements"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Événements"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eventos"
+          }
+        }
+      }
+    },
     "Every day" : {
       "localizations" : {
         "de" : {
@@ -23071,6 +23173,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Pasta"
+          }
+        }
+      }
+    },
+    "For example: Mike, Mikey, MP" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zum Beispiel: Mike, Mikey, MP"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Por ejemplo: Mike, Mikey, MP"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Par exemple : Mike, Mikey, MP"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Par exemple : Mike, Mikey, MP"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Por exemplo: Mike, Mikey, MP"
           }
         }
       }
@@ -29023,6 +29159,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Última sincronização falhou: {error}"
+          }
+        }
+      }
+    },
+    "Last synced {time}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zuletzt synchronisiert: {time}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última sincronización: {time}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière synchronisation : {time}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dernière synchronisation : {time}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última sincronização: {time}"
           }
         }
       }
@@ -36232,36 +36402,36 @@
         }
       }
     },
-    "No remembered voices yet." : {
+    "No remembered voices yet. To teach Whimbrel a voice, open a meeting's transcript, click a speaker's name, and confirm or fix it." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Noch keine gespeicherten Stimmen."
+            "value" : "Noch keine gespeicherten Stimmen. Um Whimbrel eine Stimme beizubringen, öffnen Sie das Transkript eines Meetings, klicken Sie auf den Namen eines Sprechers und bestätigen oder korrigieren Sie ihn."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Aún no hay voces recordadas."
+            "value" : "Aún no hay voces recordadas. Para enseñarle una voz a Whimbrel, abre la transcripción de una reunión, haz clic en el nombre de un interlocutor y confírmalo o corrígelo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Aucune voix mémorisée pour l’instant."
+            "value" : "Aucune voix mémorisée pour l’instant. Pour apprendre une voix à Whimbrel, ouvrez la transcription d’une réunion, cliquez sur le nom d’un intervenant et confirmez-le ou corrigez-le."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Aucune voix mémorisée pour le moment."
+            "value" : "Aucune voix mémorisée pour le moment. Pour apprendre une voix à Whimbrel, ouvrez la transcription d’une réunion, cliquez sur le nom d’un intervenant et confirmez-le ou corrigez-le."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Nenhuma voz memorizada ainda."
+            "value" : "Nenhuma voz memorizada ainda. Para ensinar uma voz ao Whimbrel, abra a transcrição de uma reunião, clique no nome de um participante e confirme-o ou corrija-o."
           }
         }
       }
@@ -50974,6 +51144,111 @@
         }
       }
     },
+    "Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel." : {
+      "comment" : "Automations, when the routine scheduler has no database.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geplante Routinen können nicht laufen, weil die Datenbank von Whimbrel nicht geöffnet wurde. Beenden Sie Whimbrel und öffnen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las rutinas programadas no pueden ejecutarse porque la base de datos de Whimbrel no se abrió. Cierra y vuelve a abrir Whimbrel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées ne peuvent pas s'exécuter, car la base de données de Whimbrel ne s'est pas ouverte. Quittez et rouvrez Whimbrel."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées ne peuvent pas s'exécuter, car la base de données de Whimbrel ne s'est pas ouverte. Quittez et rouvrez Whimbrel."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As rotinas agendadas não podem ser executadas porque o banco de dados do Whimbrel não abriu. Feche e abra o Whimbrel de novo."
+          }
+        }
+      }
+    },
+    "Scheduled routines haven't run since {time}. Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel." : {
+      "comment" : "Automations, while a client delete or expiry pauses background work. {time} is when the pause began.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geplante Routinen sind seit {time} nicht gelaufen. Routinen sind pausiert, während die Einträge eines Kunden gelöscht werden. Wenn das anhält, beenden Sie Whimbrel und öffnen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las rutinas programadas no se ejecutan desde {time}. Las rutinas están en pausa mientras se eliminan los elementos de un cliente. Si continúa, cierra y vuelve a abrir Whimbrel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées n'ont pas été exécutées depuis {time}. Les routines sont en pause pendant la suppression des éléments d'un client. Si cela dure, quittez et rouvrez Whimbrel."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées n'ont pas été exécutées depuis {time}. Les routines sont en pause pendant la suppression des éléments d'un client. Si cela dure, quittez et rouvrez Whimbrel."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As rotinas agendadas não são executadas desde {time}. As rotinas estão pausadas enquanto os itens de um cliente são excluídos. Se continuar, feche e abra o Whimbrel de novo."
+          }
+        }
+      }
+    },
+    "Scheduled routines haven't run since {time}. Whimbrel couldn't check which routines are due. It tries again every minute." : {
+      "comment" : "Automations, while the routine check returns an error. {time} is when it began.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geplante Routinen sind seit {time} nicht gelaufen. Whimbrel konnte nicht prüfen, welche Routinen fällig sind. Es versucht es jede Minute erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las rutinas programadas no se ejecutan desde {time}. Whimbrel no pudo comprobar qué rutinas tocan. Lo vuelve a intentar cada minuto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées n'ont pas été exécutées depuis {time}. Whimbrel n'a pas pu vérifier quelles routines sont dues. Il réessaie chaque minute."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées n'ont pas été exécutées depuis {time}. Whimbrel n'a pas pu vérifier quelles routines sont dues. Il réessaie chaque minute."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As rotinas agendadas não são executadas desde {time}. O Whimbrel não conseguiu verificar quais rotinas estão pendentes. Ele tenta de novo a cada minuto."
+          }
+        }
+      }
+    },
     "Screen" : {
       "localizations" : {
         "de" : {
@@ -52017,6 +52292,40 @@
         }
       }
     },
+    "Send anonymous install counts" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonyme Installationszahlen senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enviar recuentos anónimos de instalación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoyer des statistiques d’installation anonymes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoyer des statistiques d’installation anonymes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enviar contagens anônimas de instalação"
+          }
+        }
+      }
+    },
     "Send Feedback…" : {
       "localizations" : {
         "de" : {
@@ -52583,6 +52892,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enviado com o Whimbrel"
+          }
+        }
+      }
+    },
+    "Separate names with commas. Live question alerts use these to notice when someone asks you something." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trennen Sie die Namen mit Kommas. Die Live-Fragehinweise nutzen sie, um zu erkennen, wenn Ihnen jemand eine Frage stellt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Separa los nombres con comas. Las alertas de preguntas en directo los usan para detectar cuándo alguien te pregunta algo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Séparez les noms par des virgules. Les alertes de questions en direct s’en servent pour repérer quand quelqu’un vous pose une question."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Séparez les noms par des virgules. Les alertes de questions en direct s’en servent pour repérer quand quelqu’un vous pose une question."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Separe os nomes com vírgulas. Os alertas de perguntas ao vivo usam esses nomes para perceber quando alguém pergunta algo a você."
           }
         }
       }
@@ -63638,6 +63981,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "A cópia não criptografada do banco de dados de memória mantida da atualização de criptografia também foi removida."
+          }
+        }
+      }
+    },
+    "The update check also says which week you installed Whimbrel, roughly how long ago, and whether you have recorded a meeting, so we can tell whether new people get started. It sends nothing about the meeting. You can turn this off in Settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Update-Prüfung übermittelt außerdem, in welcher Woche Sie Whimbrel installiert haben, wie lange das ungefähr her ist und ob Sie schon ein Meeting aufgenommen haben, damit wir erkennen, ob neue Nutzer loslegen. Über das Meeting selbst wird nichts gesendet. Sie können dies in den Einstellungen ausschalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La comprobación de actualizaciones también indica en qué semana instalaste Whimbrel, cuánto tiempo hace aproximadamente y si has grabado alguna reunión, para saber si las personas nuevas empiezan a usarlo. No envía nada sobre la reunión. Puedes desactivarlo en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La vérification des mises à jour indique aussi la semaine où vous avez installé Whimbrel, depuis combien de temps environ et si vous avez enregistré une réunion, pour que nous sachions si les nouvelles personnes se lancent. Elle n’envoie rien sur la réunion. Vous pouvez désactiver cette option dans les Paramètres."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La vérification des mises à jour indique aussi la semaine où vous avez installé Whimbrel, depuis combien de temps environ et si vous avez enregistré une réunion, pour que nous sachions si les nouvelles personnes démarrent. Elle n’envoie rien au sujet de la réunion. Vous pouvez désactiver cette option dans les Réglages."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A verificação de atualizações também informa em que semana você instalou o Whimbrel, há quanto tempo aproximadamente e se você já gravou uma reunião, para sabermos se as pessoas novas começam a usar. Nada sobre a reunião é enviado. Você pode desativar isso em Configurações."
           }
         }
       }

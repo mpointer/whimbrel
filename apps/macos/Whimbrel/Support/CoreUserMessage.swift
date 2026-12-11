@@ -20,6 +20,7 @@ struct CoreUserMessage: Decodable, Equatable {
         }
         switch code {
         case "device_revoked": return String(localized: "This device's access was revoked. Sign in again from Settings to request access.")
+        case "account_deleted": return String(localized: "Your sync account was deleted from another device.")
         case "device_not_approved": return String(localized: "This device isn't approved on this account yet.")
         case "approve_on_other_device_unnamed": return String(localized: "Approve this computer on your other device; it was active in the last week.")
         case "approve_on_other_device":

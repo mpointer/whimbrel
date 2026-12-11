@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { InviteeView, TranscriptTurn } from "../generated/types";
 import { useL10n } from "../l10n";
 import { speakerLabel } from "./sentinels";
+import { isOthersLine } from "./speakerTip";
 
 /** What the speaker menu lists, in order (the Mac's `speakerMenuItems`). */
 export type SpeakerMenuItem =
@@ -45,7 +46,13 @@ export function SpeakerMenu({
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState<string | null>(null);
   const className = turn.guess ? "transcript-speaker transcript-speaker--guess" : "transcript-speaker";
-  if (!offered) return <span className={className}>{shownSpeaker(turn)}</span>;
+  if (!offered) {
+    return (
+      <span className={className} title={isOthersLine(turn) ? t("Call audio that couldn't be split into separate voices, so it can't be named.") : undefined}>
+        {shownSpeaker(turn)}
+      </span>
+    );
+  }
 
   const saveTyped = () => {
     const name = (typed ?? "").trim();

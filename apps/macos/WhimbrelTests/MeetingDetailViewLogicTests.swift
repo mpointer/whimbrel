@@ -198,6 +198,14 @@ final class MeetingDetailViewLogicTests: XCTestCase {
         XCTAssertFalse(MeetingDetailLogic.speakerMenuOffered(rawLabel: "Others", partCount: 1))
     }
 
+    func testSpeakerTipShowsOnlyWithANameableSpeakerAndUntilTheFirstIsConfirmed() {
+        XCTAssertTrue(MeetingDetailLogic.speakerTipShown(rawLabels: ["Me", "Speaker 1"], partCount: 1, done: false))
+        XCTAssertFalse(MeetingDetailLogic.speakerTipShown(rawLabels: ["Me", "Speaker 1"], partCount: 1, done: true))
+        XCTAssertFalse(MeetingDetailLogic.speakerTipShown(rawLabels: ["Me", "Others"], partCount: 1, done: false))
+        XCTAssertFalse(MeetingDetailLogic.speakerTipShown(rawLabels: ["Speaker 1"], partCount: 2, done: false))
+        XCTAssertFalse(MeetingDetailLogic.speakerTipShown(rawLabels: [], partCount: 1, done: false))
+    }
+
     func testMenuListsInviteesPlusSomeoneElse() {
         let ana = CoreAttendee(name: "Ana", email: "ana@x.com"), bo = CoreAttendee(name: "Bo", email: nil)
         let items = MeetingDetailLogic.speakerMenuItems(shown: CoreDisplayLabel(label: "Speaker 1", guess: false), invitees: [ana, bo])

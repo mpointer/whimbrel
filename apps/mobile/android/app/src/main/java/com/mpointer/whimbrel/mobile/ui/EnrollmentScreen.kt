@@ -126,6 +126,7 @@ fun enrollmentContent(status: EnrollmentStatus, swapRequested: Boolean): Enrollm
         actions = status.holders.map { EnrollmentAction.UseThisPhoneInstead(it) } + EnrollmentAction.JoinWaitlist,
     )
     EnrollmentStatus.Approved -> EnrollmentContent() // MainActivity shows the signed-in app instead
+    EnrollmentStatus.AccountDeleted -> EnrollmentContent(bodyRes = R.string.core_msg_account_deleted, actions = listOf(EnrollmentAction.SignIn))
     EnrollmentStatus.Removed -> EnrollmentContent(bodyRes = R.string.enroll_removed, actions = listOf(EnrollmentAction.SignIn))
     is EnrollmentStatus.Error -> EnrollmentContent(body = EnrollmentText.Core(status.message), actions = listOf(EnrollmentAction.SignIn))
 }

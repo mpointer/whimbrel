@@ -1566,6 +1566,45 @@ button.link.transcript-speaker {
   overflow: hidden;
 }
 
+.run-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.run-chevron {
+  color: var(--color-text-secondary);
+  transition: transform 120ms ease;
+}
+
+.run-chevron--open {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-chevron {
+    transition: none;
+  }
+}
+
+/* An open history row's full result (issue 1184). */
+.run-detail {
+  user-select: text;
+}
+
+.run-detail__label {
+  margin: var(--space-sm) 0 var(--space-xs);
+  font-size: var(--text-secondary);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.run-detail__list {
+  margin: 0;
+  padding-left: var(--space-md);
+  overflow-wrap: anywhere;
+}
+
 /* Approvals (automations/AutomationsView.tsx) and the badge on the Automations tab. */
 .approval-list {
   display: grid;

@@ -191,8 +191,10 @@ pub fn sync_window_end(now_unix_ms: i64) -> i64 {
 const SYNCED_LOOKAHEAD_MS: i64 = 48 * 60 * 60 * 1000;
 
 /// Calendar events other devices sent through sync (core's `synced_additions`, #792) that are not
-/// over at `now_unix_ms`, qualify by the same rule as this PC's own, and that `local_all` does not
-/// already hold. `local_all` is this PC's whole list, unfiltered, so a synced twin never brings
+/// over at `now_unix_ms` and that `local_all` does not already hold. They are not qualified again
+/// here: the sender stores only meetings that qualified there, and a synced row has lost what that
+/// test read (no conference link, and a Mac lists only the other attendees, so a one-to-one meeting
+/// arrives with one name and failed this PC's `qualifies`). `local_all` is this PC's whole list, unfiltered, so a synced twin never brings
 /// back a meeting the PC left out. Display and Meeting Prep only: the meeting trigger never reads
 /// these, so a meeting that exists only on another device can't prompt or record here.
 pub fn synced_meetings(s: &memory::Store, local_all: &[QualifyingMeeting], now_unix_ms: i64) -> Vec<QualifyingMeeting> {
@@ -202,7 +204,7 @@ pub fn synced_meetings(s: &memory::Store, local_all: &[QualifyingMeeting], now_u
     match s.synced_calendar_events(&own, from, now_unix_ms + SYNCED_LOOKAHEAD_MS) {
         Ok(rows) => calendar::synced_additions(local_all, &rows)
             .into_iter()
-            .filter(|m| qualifies(m) && m.end_unix_ms > now_unix_ms)
+            .filter(|m| m.end_unix_ms > now_unix_ms)
             .collect(),
         Err(e) => {
             tracing::warn!(error = %e, "could not read the calendar events synced from other devices");
@@ -612,18 +614,31 @@ mod tests {
     }
 
     #[test]
-    fn own_rows_finished_meetings_and_solo_blocks_are_left_out() {
+    fn own_rows_and_finished_meetings_are_left_out() {
         let now = 1_800_000_000_000;
         let soon = now + DAY / 4;
         let store = synced_store(&[
             ("pc", "google_calendar", &ext("mine", soon), soon, "My own row", &["Ana", "Ben"]),
             ("mac", "apple_calendar", &ext("over", now - 31 * 60_000), now - 31 * 60_000, "Over", &["Ana", "Ben"]),
             ("mac", "apple_calendar", &ext("on", now - 10 * 60_000), now - 10 * 60_000, "Still on", &["Ana", "Ben"]),
-            ("mac", "apple_calendar", &ext("solo", soon), soon, "Focus time", &["Ana"]),
             ("mac", "apple_calendar", &ext("far", now + 10 * DAY), now + 10 * DAY, "Too far", &["Ana", "Ben"]),
         ]);
         let titles: Vec<String> = synced_meetings(&store, &[], now).into_iter().map(|m| m.title).collect();
-        assert_eq!(titles, ["Still on"], "a synced meeting runs 30 minutes and must qualify like a local one");
+        assert_eq!(titles, ["Still on"], "a synced meeting runs 30 minutes");
+    }
+
+    #[test]
+    fn a_one_to_one_or_link_only_meeting_from_a_mac_is_shown() {
+        // A Mac sends only meetings that qualified there, lists only the other attendees, and sends no
+        // conference link: a one-to-one arrives with one name, a link-only meeting with none.
+        let now = 1_800_000_000_000;
+        let (one_to_one, link_only) = (now + DAY / 4, now + DAY / 3);
+        let store = synced_store(&[
+            ("mac", "apple_calendar", &ext("1on1", one_to_one), one_to_one, "Ana and Mike", &["Ana"]),
+            ("mac", "apple_calendar", &ext("link", link_only), link_only, "Office hours", &[]),
+        ]);
+        let titles: Vec<String> = synced_meetings(&store, &[], now).into_iter().map(|m| m.title).collect();
+        assert_eq!(titles, ["Ana and Mike", "Office hours"]);
     }
 
     #[test]

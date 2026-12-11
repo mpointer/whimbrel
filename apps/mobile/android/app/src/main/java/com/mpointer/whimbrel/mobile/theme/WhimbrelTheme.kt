@@ -75,10 +75,20 @@ fun WhimbrelTheme(store: ThemeStore, content: @Composable () -> Unit) {
         accentSecondary = palette.color(ThemeToken.accentSecondary), accentHighlight = palette.color(ThemeToken.accentHighlight),
     )
     // The design-system components read these: light or dark with the system's contrast setting, and
-    // their own words from resources (English for the ones no rebuilt screen shows yet).
+    // their own words from resources (the recording words stay English until the phones record).
     val context = LocalContext.current
     val highContrast = Build.VERSION.SDK_INT >= 34 && (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).contrast > 0.5f
-    val words = WStrings(now = stringResource(R.string.read_now), done = stringResource(R.string.done))
+    val whimbrelWrote = stringResource(R.string.w_whimbrel_wrote)
+    val sourceNumber = stringResource(R.string.w_source_number)
+    val words = WStrings(
+        now = stringResource(R.string.read_now), done = stringResource(R.string.done),
+        problem = stringResource(R.string.w_problem), notDone = stringResource(R.string.w_not_done),
+        searchPlaceholder = stringResource(R.string.w_search_placeholder), memory = stringResource(R.string.w_memory),
+        transcriptMoment = stringResource(R.string.w_transcript_moment), seenOnScreen = stringResource(R.string.w_seen_on_screen),
+        open = stringResource(R.string.w_open), listening = stringResource(R.string.w_listening), cited = stringResource(R.string.w_cited),
+        loading = stringResource(R.string.w_loading), tryAgain = stringResource(R.string.w_try_again), offline = stringResource(R.string.w_offline),
+        whimbrelWrote = { whimbrelWrote.format(it) }, sourceNumber = { sourceNumber.format(it) },
+    )
     CompositionLocalProvider(LocalThemePalette provides extras, LocalWAppearance provides WAppearance(dark, highContrast), LocalWStrings provides words) {
         MaterialTheme(colorScheme = palette.toColorScheme(dark), content = content)
     }

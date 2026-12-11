@@ -62,6 +62,8 @@ sealed interface EnrollmentStatus {
 
     /** The account revoked this phone: its keys, Google sign-in and local store are gone. */
     data object Removed : EnrollmentStatus
+    /** The sync account was deleted from another device; wiped like [Removed]. */
+    data object AccountDeleted : EnrollmentStatus
 }
 
 /** The device-limit screen's sentence: [resId] takes the holder's name, or the default when [holderName] is null. */
@@ -177,6 +179,14 @@ class EnrollmentModel(
     /** A failed approval, for the Devices screen. */
     val approvalError: StateFlow<ActionError?> = _approvalError.asStateFlow()
 
+    private val _deleteError = MutableStateFlow<ActionError?>(null)
+
+    /** A failed "Delete my sync account", for Settings. */
+    val deleteError: StateFlow<ActionError?> = _deleteError.asStateFlow()
+
+    /** While true, no re-check runs: signing in again for an account being deleted only yields errors. */
+    private var deleteInFlight = false
+
     /** Called once per wipe, after the secrets are cleared: clears synced prefs and keys, the store and the sync model. */
     var onWipe: (() -> Unit)? = null
 
@@ -233,7 +243,7 @@ class EnrollmentModel(
             if (succeeded) basePollSeconds else minOf(current * 2, maxPollSeconds)
 
         /** The Worker's permanent "device revoked" answer (403), and only that one. */
-        fun isRevoked(e: Throwable) = e is SyncApiError.Http && e.status == 403 && "device revoked" in e.body
+        fun isRevoked(e: Throwable) = e is SyncApiError.Http && e.status == 403 && ("device revoked" in e.body || "account_deleted" in e.body)
 
         /** The Worker refused to enrol a phone on an account with no desktop: nothing was enrolled. */
         private fun isDesktopRequired(e: Throwable) = e is SyncApiError.Http && e.status == 409 && "desktop_required" in e.body
@@ -267,7 +277,7 @@ class EnrollmentModel(
         } catch (e: Exception) {
             when {
                 e is GoogleSignInError.Cancelled -> _status.value = EnrollmentStatus.SignedOut
-                isRevoked(e) && requestKey != null -> wipeRevoked(requestKey)
+                isRevoked(e) && requestKey != null -> wipeRevoked(requestKey, e)
                 // The request's keypair was wiped meanwhile: land nothing.
                 requestKey != null && currentPublicKey() != requestKey -> return
                 isDesktopRequired(e) -> _status.value = EnrollmentStatus.NeedsDesktopFirst
@@ -309,7 +319,7 @@ class EnrollmentModel(
             // Debug builds add the HTTP status and the core's error code, which say why the Worker refused. Never the body.
             log("renewal failed: ${e.javaClass.simpleName}${(e as? GoogleSignInError.Failed)?.let { " (${it.reason})" } ?: ""}${(e as? SyncApiError.Http)?.takeIf { BuildConfig.DEBUG }?.let { " status=${it.status} code=${coreMessageFor(it)?.code}" } ?: ""}")
             when {
-                isRevoked(e) -> wipeRevoked(publicKey)
+                isRevoked(e) -> wipeRevoked(publicKey, e)
                 // The keypair was wiped meanwhile: land nothing.
                 currentPublicKey() != publicKey -> return
                 // Android: silent renewal auto-selected a Google account with no desktop. Keep the keys
@@ -338,7 +348,7 @@ class EnrollmentModel(
 
     /** Re-authenticate before the Turso token expires, or after a failed pull. [force] (Sync now) skips the retry floor. */
     override suspend fun renewIfDue(afterFailure: Boolean, force: Boolean) {
-        if (_status.value != EnrollmentStatus.Approved) return
+        if (_status.value != EnrollmentStatus.Approved || deleteInFlight) return
         resumeJob?.let { return it.await() }
         val lastAttempt = if (force) null else lastRenewAttemptAtMs
         if (!SyncTiming.renewalDue(clock(), lastAuthAtMs, lastAttempt, afterFailure)) return
@@ -363,12 +373,17 @@ class EnrollmentModel(
      * Status flips first, so a second revoked answer is a no-op. [forPublicKey] is the keypair the answer was
      * for: an answer for an older keypair must not wipe the current one.
      */
-    fun wipeRevoked(forPublicKey: String) {
+    fun wipeRevoked(forPublicKey: String, error: Throwable? = null) {
         // Fail toward wiping: skip only when a key was read and it is a different one.
         val current = runCatching { currentPublicKey() }.getOrNull()
         if (current != null && current != forPublicKey) return
-        if (_status.value == EnrollmentStatus.Removed) return
-        _status.value = EnrollmentStatus.Removed
+        if (_status.value == EnrollmentStatus.Removed || _status.value == EnrollmentStatus.AccountDeleted) return
+        val deleted = error is SyncApiError.Http && "account_deleted" in error.body
+        wipe(if (deleted) EnrollmentStatus.AccountDeleted else EnrollmentStatus.Removed)
+    }
+
+    private fun wipe(endingIn: EnrollmentStatus) {
+        _status.value = endingIn
         cancelPoll()
         saveTurso(null)
         owedSelfRevoke = null
@@ -502,6 +517,60 @@ class EnrollmentModel(
         } catch (e: Exception) {
             noteActionError(e, publicKey)
         }
+    }
+
+    /**
+     * "Delete my sync account": the Worker deletes the sync database and every device's access, then this phone
+     * wipes its synced data. A refusal changes nothing. A lost reply is checked before anything is wiped.
+     */
+    suspend fun deleteSyncAccount() {
+        val backend = backend ?: return
+        if (_status.value != EnrollmentStatus.Approved || deleteInFlight) return
+        val publicKey = currentPublicKey() ?: return
+        _deleteError.value = null
+        deleteInFlight = true
+        try {
+            try {
+                backend.deleteAccount(backend.idToken(), publicKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!mayHaveDeleted(e)) {
+                    _deleteError.value = ActionError(coreMessageFor(e))
+                    return
+                }
+                try {
+                    backend.listDevices(backend.idToken(), publicKey)
+                    _deleteError.value = ActionError(null, R.string.delete_account_not_deleted)
+                    return
+                } catch (probe: CancellationException) {
+                    throw probe
+                } catch (probe: Exception) {
+                    if (!isAccountGone(probe)) {
+                        _deleteError.value = ActionError(null, R.string.delete_account_unconfirmed)
+                        return
+                    }
+                }
+            }
+            if (currentPublicKey() == publicKey) wipe(EnrollmentStatus.SignedOut)
+        } finally {
+            deleteInFlight = false
+        }
+    }
+
+    /** From the UI: runs in the model's scope, so closing Settings cannot cancel a deletion mid-way. */
+    fun requestAccountDeletion() {
+        scope.launch { deleteSyncAccount() }
+    }
+
+    /** The Worker's answer for an account (or device) that no longer exists. */
+    private fun isAccountGone(e: Exception) = e is SyncApiError.Http && e.status == 403 && e.body.contains("device not approved")
+
+    /** A lost reply or a server error after which the account may be gone; `account_deleting` is a definite refusal. */
+    private fun mayHaveDeleted(e: Exception) = isAccountGone(e) || when (e) {
+        is SyncApiError.Network, SyncApiError.MalformedResponse -> true
+        is SyncApiError.Http -> e.status in 500..599 && !e.body.contains("account_deleting")
+        else -> false
     }
 
     /** True when the Worker took the request. */
@@ -667,7 +736,7 @@ class EnrollmentModel(
                     // Cancelled meanwhile (backgrounded): the error is stale, don't act on it.
                     if (!isActive) break
                     if (isRevoked(e)) {
-                        wipeRevoked(publicKey)
+                        wipeRevoked(publicKey, e)
                         break
                     }
                     if (isPermanent(e)) {

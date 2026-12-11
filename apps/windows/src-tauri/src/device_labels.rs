@@ -85,6 +85,7 @@ mod tests {
             status: "approved".into(),
             enrolled_at_unix_ms: 0,
             revoked_at_unix_ms: None,
+            last_seen_unix_ms: None,
         };
         let names = DeviceLabeler::names_from_records(&[record("A", Some("Mac")), record("B", None)]);
         assert_eq!(names, HashMap::from([("A".to_string(), "Mac".to_string())]));

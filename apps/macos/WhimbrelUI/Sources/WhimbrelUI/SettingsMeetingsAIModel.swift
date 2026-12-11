@@ -353,20 +353,22 @@ public struct WProviderModel: Identifiable, Equatable, Sendable {
     public var keyNote: String?
     public var costLine: String?
     public var termsLine: String?
-    /// "This month: $12.40 of $25.00 (50%)"; nil until the usage figures load.
+    /// "Since December 1: $12.40 of $25.00 (50%)"; nil until the usage figures load.
     public var monthText: String?
     public var monthFraction: Double?
     public var monthOver: Bool
     public var budgetDollars: Double?
     public var syncOn: Bool
     public var models: WModelListStatus?
+    /// The model this provider answers with, chosen from its loaded list; nil while there is no key or no list.
+    public var modelChoice: WDefaultModelControl?
     /// Google only: the billing confirmation switch.
     public var billingConfirmed: Bool?
 
     public init(
         id: String, name: String, links: [WProviderLink] = [], key: WKeyRowModel, keyNote: String? = nil, costLine: String? = nil,
         termsLine: String? = nil, monthText: String? = nil, monthFraction: Double? = nil, monthOver: Bool = false, budgetDollars: Double? = nil,
-        syncOn: Bool, models: WModelListStatus? = nil, billingConfirmed: Bool? = nil
+        syncOn: Bool, models: WModelListStatus? = nil, modelChoice: WDefaultModelControl? = nil, billingConfirmed: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -381,6 +383,7 @@ public struct WProviderModel: Identifiable, Equatable, Sendable {
         self.budgetDollars = budgetDollars
         self.syncOn = syncOn
         self.models = models
+        self.modelChoice = modelChoice
         self.billingConfirmed = billingConfirmed
     }
 }
@@ -577,6 +580,8 @@ public struct WAIActions {
     public var setBudget: (_ providerID: String, WNumberCommit) -> Void
     public var setGoogleBilling: (Bool) -> Void
     public var setOpenRouterModel: (String) -> Void
+    /// Chooses the model a provider answers with: the provider's id, then the model.
+    public var setProviderModel: (String, String) -> Void
     public var buyCredit: (_ packID: String) -> Void
     public var setUseLocalModel: (Bool) -> Void
     public var setRemoteGoogleData: (Bool) -> Void
@@ -603,6 +608,7 @@ public struct WAIActions {
         keyHint: @escaping (String, String) -> String? = { _, _ in nil }, setSync: @escaping (String, Bool) -> Void = { _, _ in },
         refreshModels: @escaping (String) -> Void = { _ in }, setBudget: @escaping (String, WNumberCommit) -> Void = { _, _ in },
         setGoogleBilling: @escaping (Bool) -> Void = { _ in }, setOpenRouterModel: @escaping (String) -> Void = { _ in },
+        setProviderModel: @escaping (String, String) -> Void = { _, _ in },
         buyCredit: @escaping (String) -> Void = { _ in }, setUseLocalModel: @escaping (Bool) -> Void = { _ in },
         setRemoteGoogleData: @escaping (Bool) -> Void = { _ in }, setCheapFirst: @escaping (Bool) -> Void = { _ in },
         setRankEmail: @escaping (Bool) -> Void = { _ in }, setSortTopics: @escaping (Bool) -> Void = { _ in },
@@ -623,6 +629,7 @@ public struct WAIActions {
         self.setBudget = setBudget
         self.setGoogleBilling = setGoogleBilling
         self.setOpenRouterModel = setOpenRouterModel
+        self.setProviderModel = setProviderModel
         self.buyCredit = buyCredit
         self.setUseLocalModel = setUseLocalModel
         self.setRemoteGoogleData = setRemoteGoogleData

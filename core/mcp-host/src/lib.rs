@@ -87,7 +87,13 @@ fn runtime() -> &'static Runtime {
 pub struct McpHost {
     connectors: Mutex<HashMap<ConnectorId, RunningService<RoleClient, ()>>>,
     next_id: AtomicU64,
+    on_spawn: Option<SpawnHook>,
 }
+
+/// Called with each connector child's process id as soon as it is spawned, before the handshake.
+/// The Windows app puts the child in a kill-on-close job here, so a connector can't outlive the
+/// app that started it, even when the app crashes or is killed.
+pub type SpawnHook = Box<dyn Fn(u32) + Send + Sync>;
 
 impl Default for McpHost {
     fn default() -> Self {
@@ -147,6 +153,18 @@ impl McpHost {
         McpHost {
             connectors: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
+            on_spawn: None,
+        }
+    }
+
+    /// A host that calls `hook` with each child's process id right after spawning it.
+    pub fn with_spawn_hook(hook: SpawnHook) -> Self {
+        McpHost { on_spawn: Some(hook), ..Self::new() }
+    }
+
+    fn spawned(&self, transport: &TokioChildProcess) {
+        if let (Some(hook), Some(pid)) = (&self.on_spawn, transport.id()) {
+            hook(pid);
         }
     }
 
@@ -168,6 +186,7 @@ impl McpHost {
             hide_console(&mut cmd);
             let transport =
                 TokioChildProcess::new(cmd).map_err(|e| McpHostError::Spawn(e.to_string()))?;
+            self.spawned(&transport);
             let service =
                 ().serve(transport)
                     .await
@@ -248,6 +267,7 @@ impl McpHost {
                 hide_console(&mut cmd);
                 let transport =
                     TokioChildProcess::new(cmd).map_err(|e| McpHostError::Spawn(e.to_string()))?;
+                self.spawned(&transport);
                 let service =
                     ().serve(transport)
                         .await

@@ -17,14 +17,16 @@ import {
   routineSetModelPref,
   routineSetSchedule,
   routinesList,
+  routinesTickProblem,
   routinesCloud,
   routineSetCloud,
   routineSetReadyBy,
 } from "../api";
 import { describeError, isCommandError } from "../errors";
-import type { ApprovalView, CustomRoutine, HostView, ModelOptionView, RoutineView, RoutingSettings, RunView } from "../generated/types";
+import type { ApprovalView, CustomRoutine, HostView, ModelOptionView, RoutineView, RoutingSettings, RunView, TickProblemView } from "../generated/types";
 import { useL10n } from "../l10n";
-import { WButton, WDialog, WLoadingState, WNoticeBox, WStatusChip, type WStatusTone } from "../system";
+import { WButton, WDialog, WIcon, WLoadingState, WNoticeBox, WStatusChip, type WStatusTone } from "../system";
+import { detailText, eventLine } from "./runDetailModel";
 import { CustomRoutineDialog } from "./CustomRoutineDialog";
 import { customWhen, draftText, hostedNote, limitNote, readLine, runNowMessage, type CustomRoutineInput } from "./customRoutineModel";
 import {
@@ -56,6 +58,7 @@ import {
   scheduleChanged,
   starterRoutines,
   starterWhen,
+  tickProblemText,
   unavailableNote,
 } from "./automationsModel";
 import {
@@ -109,6 +112,8 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
   const [editing, setEditing] = useState<"new" | { routine: RoutineView; custom: CustomRoutine } | null>(null);
   const [deleting, setDeleting] = useState<RoutineView | null>(null);
   const [routing, setRouting] = useState<RoutingSettings | null>(null);
+  // Why scheduled routines haven't run (issue 1274); null while they run.
+  const [tickProblem, setTickProblem] = useState<TickProblemView | null>(null);
 
   const showApprovals = useCallback(
     (list: ApprovalView[]) => {
@@ -130,6 +135,7 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
       (e: unknown) => setError(message(e)),
     );
     routinesCloud().then(setCloud, () => {});
+    routinesTickProblem().then(setTickProblem, () => {});
     aiSettings().then((ai) => setRouting(ai.routing), () => {});
     routineRuns(200).then(setCloudRuns, () => {});
   }, [showApprovals]);
@@ -340,6 +346,7 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
         <p className="muted small">
           {routinesIntro(host)}
         </p>
+        {tickProblem && <WNoticeBox tone="warning">{tickProblemText(tickProblem, locale)}</WNoticeBox>}
         {host && (
           <div className="stack-sm">
             <label className="field">
@@ -402,9 +409,11 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
                   <span>{runHeading(run, locale)}</span>
                   <span className={`run-outcome run-outcome--${run.outcome}`}>
                     <WStatusChip tone={outcomeTone(run.outcome)}>{outcomeLabel(run.outcome)}</WStatusChip>
+                    <WIcon name="chevronRight" size={14} className={open === run.id ? "run-chevron run-chevron--open" : "run-chevron"} />
                   </span>
                 </button>
                 <p className={open === run.id ? "run-summary" : "run-summary run-summary--clamped"}>{run.summary}</p>
+                {open === run.id && <RunDetailView run={run} />}
                 {readLine(run.sources, locale) && <p className="muted small">{readLine(run.sources, locale)}</p>}
               </li>
             ))}
@@ -435,6 +444,40 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
 }
 
 /** A custom routine's email draft: To, subject and the whole body, opened in Gmail by the person. Never sent from here. */
+/** An open history row's full result (issue 1184): the whole text when it says more than the summary,
+ *  then the open loops and today's events. Selectable, so a line can be copied. */
+function RunDetailView(props: { run: RunView }) {
+  const { t, locale } = useL10n();
+  const { detail, summary } = props.run;
+  if (!detail) return null;
+  const text = detailText(detail, summary);
+  return (
+    <div className="run-detail">
+      {text && <p className="run-summary">{text}</p>}
+      {detail.openLoops.length > 0 && (
+        <>
+          <h3 className="run-detail__label">{t("Open loops")}</h3>
+          <ul className="run-detail__list">
+            {detail.openLoops.map((loop, i) => (
+              <li key={i}>{loop}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {detail.events.length > 0 && (
+        <>
+          <h3 className="run-detail__label">{t("Events")}</h3>
+          <ul className="run-detail__list">
+            {detail.events.map((event, i) => (
+              <li key={i}>{eventLine(event, locale)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 function EmailDraftRow(props: { approval: ApprovalView; busy: boolean; onOpen: () => void; onCopy: () => void; onDismiss: () => void }) {
   const { approval } = props;
   const { t } = useL10n();

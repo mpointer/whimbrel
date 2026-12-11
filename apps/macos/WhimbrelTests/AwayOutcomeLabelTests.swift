@@ -12,6 +12,8 @@ final class AwayOutcomeLabelTests: XCTestCase {
             (.passcodeRequired, "Couldn't get in: needed a passcode"),
             (.signInRequired, "Couldn't get in: needed a sign-in"),
             (.notMuted, "Left: couldn't confirm mic and camera were off"),
+            (.cameraOn, "Left: your camera was on"),
+            (.micNotMuted, "Left: couldn't confirm your mic was muted"),
             (.screenLocked, "Couldn't get in: this Mac was locked"),
             (.appFailed, "Couldn't get in: Zoom didn't open"),
             (.missedOverlap, "Missed: another meeting was on at the same time"),

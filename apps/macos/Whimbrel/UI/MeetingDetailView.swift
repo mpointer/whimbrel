@@ -256,6 +256,8 @@ struct MeetingDetailContentView: View {
     @State var speakerNames: [String: CoreDisplayLabel] = [:]
     @State var invitees: [CoreAttendee] = []
     @State var namesChanged = false
+    /// Set once the user has confirmed or fixed a speaker; the first-time tip then never shows again (per device).
+    @AppStorage(MeetingDetailLogic.speakerTipDoneKey) var speakerTipDone = false
     @State var parts: [CoreMeetingPart] = []
     /// Until the parts load, a continued meeting can't be told apart: no speaker menu yet.
     @State var partsLoaded = false
@@ -619,6 +621,7 @@ struct MeetingDetailContentView: View {
                 regenerateError = nil
                 appState.clearSummaryFailure(meetingId: meetingId)
                 namesChanged = true
+                speakerTipDone = true
             }
         }
     }
@@ -636,6 +639,7 @@ struct MeetingDetailContentView: View {
                 regenerateError = nil
                 appState.clearSummaryFailure(meetingId: meetingId)
                 namesChanged = true
+                speakerTipDone = true
             }
         }
     }
@@ -1646,6 +1650,15 @@ enum MeetingDetailLogic {
     static func speakerId(rawLabel: String) -> Int? {
         guard rawLabel.hasPrefix("Speaker "), let n = Int(rawLabel.dropFirst("Speaker ".count)), n >= 1 else { return nil }
         return n - 1
+    }
+
+    /// UserDefaults key: the user has confirmed or fixed a speaker, so the first-time tip is retired.
+    static let speakerTipDoneKey = "speakerNamingTipDone"
+
+    /// The first-time tip above the transcript: shown while no speaker was ever confirmed or fixed on this
+    /// device and at least one line carries a nameable "Speaker N" label.
+    static func speakerTipShown(rawLabels: [String], partCount: Int, done: Bool) -> Bool {
+        !done && rawLabels.contains { speakerMenuOffered(rawLabel: $0, partCount: partCount) }
     }
 
     /// Only a diarized speaker of a single-part meeting can be named (parts diarize apart).

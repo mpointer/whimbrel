@@ -28,6 +28,18 @@ to that directory, which stays outside the repo, and the public SHA-1 to `releas
 paste it into the Android OAuth client). Back the keystore directory up with the other release secrets.
 If it is lost, every phone must uninstall and reinstall, because updates must be signed with the same key.
 
+## Google Play build
+
+```bash
+export WHIMBREL_KEYSTORE_DIR=~/.config/whimbrel-android-release
+./gradlew -PplayStore=true :app:bundleRelease   # app/build/outputs/bundle/release/app-release.aab
+```
+
+`-PplayStore=true` turns off the in-app update check. Never upload a bundle built without it, and never
+publish an APK built with it. When creating the app in Play Console, choose to **use your own app signing
+key** and give it this keystore. If Google generates a new one, phones with the direct APK cannot upgrade to
+the Play version, and the new key's SHA-1 must also be added to the Android OAuth client for sign-in.
+
 ## Build and install a release
 
 Requirements: JDK 17, the Android SDK and NDK (`source ~/.config/whimbrel-android-env.sh`), Rust with `cargo-ndk`,

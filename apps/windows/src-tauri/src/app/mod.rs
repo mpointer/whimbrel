@@ -96,7 +96,10 @@ pub fn run() {
             // X4 two-phase start (Task 11c, brief 2.7). Phase 1: THE settings file, the UI
             // language, and the launch, which decides and opens the database (core's launch
             // rules) on its own thread. `AppState` does not exist until it opened.
+            // Asked before anything writes either file: a PC that had Whimbrel is never counted.
+            let existing_install = paths.db.is_file() || paths.settings.is_file();
             let settings = Arc::new(Mutex::new(SettingsFile::load(&paths.settings)));
+            crate::install_counts::establish(&mut settings.lock().unwrap_or_else(|p| p.into_inner()), existing_install, chrono::Utc::now());
             // Before anything renders text: the launch screens, the tray, the jobs and every window read it.
             let language = crate::l10n::apply_ui_language(&settings.lock().unwrap_or_else(|p| p.into_inner()).app_language());
             tracing::info!(language, "UI language");
@@ -415,6 +418,7 @@ pub fn run() {
             commands::routines::routine_custom_save,
             commands::routines::routine_custom_delete,
             commands::routines::routine_run_now,
+            commands::routines::routines_tick_problem,
             commands::routines::routine_set_model_pref,
             commands::routines::routine_model_options,
             commands::routines::routines_host,
@@ -494,6 +498,8 @@ pub fn run() {
             crate::tray::popup_close,
             commands::general::general_settings,
             commands::general::set_autostart,
+            commands::general::set_install_counts,
+            commands::general::ack_install_counts_notice,
             commands::language::language_settings,
             commands::language::set_language,
             commands::language::set_write_in,

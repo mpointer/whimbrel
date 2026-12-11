@@ -80,6 +80,24 @@ final class SettingsRedesignSyncConnectorsTests: XCTestCase {
         XCTAssertNil(rows[0].lastRan)
     }
 
+    func testAnApprovedDeviceShowsWhenItLastSyncedAndAnUnknownTimeShowsNothing() {
+        func device(_ id: String, status: String, seen: Int64?) -> SyncDeviceRecord {
+            SyncDeviceRecord(id: id, accountId: "a", publicKey: "k\(id)", name: "Mac", platform: "macos", status: status, enrolledAtUnixMs: 0, revokedAtUnixMs: nil, lastSeenUnixMs: seen)
+        }
+        let rows = SyncDevicesAdapter.rows(
+            devices: [device("1", status: "approved", seen: 5_000), device("2", status: "approved", seen: nil), device("3", status: "pending", seen: 5_000)],
+            thisDeviceKey: "k0", runnerLastRanMs: nil, code: { _ in nil }, lastRan: { _ in "" }, lastSynced: { "synced \($0)" })
+        XCTAssertEqual(rows[0].lastRan, "synced 5000")
+        XCTAssertNil(rows[1].lastRan)
+        XCTAssertNil(rows[2].lastRan)
+    }
+
+    func testTheDeviceListDecodesWithAndWithoutLastSeen() throws {
+        let json = #"[{"id":"1","accountId":"a","publicKey":"k","status":"approved","enrolledAtUnixMs":1,"lastSeenUnixMs":9},{"id":"2","accountId":"a","publicKey":"k2","status":"approved","enrolledAtUnixMs":1,"lastSeenUnixMs":null},{"id":"3","accountId":"a","publicKey":"k3","status":"approved","enrolledAtUnixMs":1}]"#
+        let devices = try JSONDecoder().decode([SyncDeviceRecord].self, from: Data(json.utf8))
+        XCTAssertEqual(devices.map(\.lastSeenUnixMs), [9, nil, nil])
+    }
+
     func testAnUnnamedAndroidDeviceKeepsItsClassicName() {
         let rows = SyncDevicesAdapter.rows(devices: [record("1", key: "k", status: "approved", platform: "android")], thisDeviceKey: nil, runnerLastRanMs: nil, code: { _ in nil }, lastRan: { _ in "" })
         XCTAssertEqual(rows[0].name, String(localized: "Android phone"))

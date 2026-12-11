@@ -146,11 +146,14 @@ class AskWireTest {
 
     @Test
     fun outputLanguageIsEnglishWithAKnownRegion() {
-        assertEquals("en-US keeps the prompt as it was before localization", "", AskLanguage.outputTag("US"))
-        assertEquals("en-GB", AskLanguage.outputTag("gb"))
-        assertEquals("en-AU", AskLanguage.outputTag("AU"))
-        assertEquals("an Italian phone gets the English app, so en-US", "", AskLanguage.outputTag("IT"))
-        assertEquals("", AskLanguage.outputTag(null))
+        assertEquals("en-US keeps the prompt as it was before localization", "", AskLanguage.outputTag("en", "US"))
+        assertEquals("en-GB", AskLanguage.outputTag("en", "gb"))
+        assertEquals("en-AU", AskLanguage.outputTag("en", "AU"))
+        assertEquals("an Italian phone gets the English app, so en-US", "", AskLanguage.outputTag("en", "IT"))
+        assertEquals("es-MX", AskLanguage.outputTag("es", "mx"))
+        assertEquals("fr-CA", AskLanguage.outputTag("fr", "CA"))
+        assertEquals("es", AskLanguage.outputTag("es", ""))
+        assertEquals("", AskLanguage.outputTag("en", null))
     }
 
     @Test

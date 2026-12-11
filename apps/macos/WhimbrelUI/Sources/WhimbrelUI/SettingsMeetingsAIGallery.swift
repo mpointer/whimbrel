@@ -65,8 +65,11 @@ extension WSettingsWindowGallery {
             keyNote: id == "openrouter" ? "One key for any model on OpenRouter's catalogue, free ones included. Pick the model below; until you do, OpenRouter is left out of every chain, because their catalogue changes weekly and there is no fallback model to substitute." : nil,
             costLine: "Small tasks use example-small. Most people spend under a dollar a month at this setting.",
             termsLine: id == "google" ? "The free tier may use prompts to improve Google products. The paid tier does not. (Checked 2026-11-01.)" : nil,
-            monthText: month ? "This month: $12.40 of $25.00 (50%)" : nil, monthFraction: month ? 0.5 : nil, budgetDollars: budget,
-            syncOn: false, models: refused ? nil : models, billingConfirmed: billing)
+            monthText: month ? (budget == nil ? "Since December 1: $2.65" : "Since December 1: $12.40 of $25.00 (50%)") : nil,
+            monthFraction: month && budget != nil ? 0.5 : nil, budgetDollars: budget,
+            syncOn: false, models: refused ? nil : models,
+            modelChoice: refused || models == nil || id == "openrouter" ? nil : .picker(options: ["example-large", "example-small"], selection: "example-large"),
+            billingConfirmed: billing)
     }
 
     static func ai(
@@ -88,7 +91,7 @@ extension WSettingsWindowGallery {
             providers: [
                 provider("anthropic", "Anthropic", "Anthropic API Key", anchor: "ai.anthropicKey", saved: has("anthropic"), status: keyStatus["anthropic"], month: has("anthropic"), budget: has("anthropic") ? 25 : nil, models: has("anthropic") ? listed : nil),
                 provider("openai", "OpenAI", "OpenAI API Key", anchor: "ai.openaiKey", saved: has("openai"), status: keyStatus["openai"], models: has("openai") ? listed : nil),
-                provider("google", "Google", "Google API Key", anchor: "ai.googleKey", saved: has("google"), status: keyStatus["google"], models: has("google") ? listed : nil, billing: false),
+                provider("google", "Google", "Google API Key", anchor: "ai.googleKey", saved: has("google"), status: keyStatus["google"], month: has("google"), models: has("google") ? listed : nil, billing: false),
                 provider("openrouter", "OpenRouter", "OpenRouter API Key", anchor: "ai.openrouterKey", saved: has("openrouter"), status: keyStatus["openrouter"], models: has("openrouter") ? listed : nil),
             ],
             includesOtherComputers: !usageEmpty,
@@ -243,6 +246,7 @@ extension WSettingsWindowGallery {
         add("settings-ai-no-keys-light", .light, height: 4200, window("ai", pane: aiPane(ai(onRamp: true, signedIn: false, usageEmpty: true))))
         add("settings-ai-key-saved-light", .light, height: 4200, window("ai", pane: aiPane(ai(keys: ["anthropic"], keyStatus: ["anthropic": .info("Saved. Checking the key\u{2026}")]))))
         add("settings-ai-key-saved-dark", .dark, height: 4200, window("ai", pane: aiPane(ai(keys: ["anthropic"], keyStatus: ["anthropic": .info("12 models available. The key works.")]))))
+        add("settings-ai-google-no-budget-light", .light, height: 4300, window("ai", pane: aiPane(ai(keys: ["google"]))))
         add("settings-ai-key-error-light", .light, height: 4200, window("ai", pane: aiPane(ai(keys: ["openai"], keyStatus: ["openai": .problem("That key was refused by the provider. Check it and try again.")]))))
         add("settings-ai-local-only-light", .light, height: 4200, window("ai", pane: aiPane(ai(localOnly: true, localModel: .installed))))
         add("settings-ai-local-only-dark", .dark, height: 4200, window("ai", pane: aiPane(ai(localOnly: true))))

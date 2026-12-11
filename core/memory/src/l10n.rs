@@ -61,6 +61,7 @@ pub mod keys {
         "Couldn't reach {provider}. The key is saved; models will load when you're online.";
     pub const DEVICE_REVOKED: &str =
         "This device's access was revoked. Sign in again from Settings to request access.";
+    pub const ACCOUNT_DELETED: &str = "Your sync account was deleted from another device.";
     pub const DEVICE_NOT_APPROVED: &str = "This device isn't approved on this account yet.";
     pub const APPROVE_ON_OTHER_DEVICE_UNNAMED: &str =
         "Approve this computer on your other device; it was active in the last week.";
@@ -129,6 +130,7 @@ pub const KEYS: &[&str] = {
         KEY_UNREACHABLE,
         DEVICE_REVOKED,
         DEVICE_NOT_APPROVED,
+        ACCOUNT_DELETED,
         APPROVE_ON_OTHER_DEVICE_UNNAMED,
         APPROVE_ON_OTHER_DEVICE,
         RESET_REQUIRES_COMPUTER,

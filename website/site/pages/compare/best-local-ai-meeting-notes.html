@@ -1,0 +1,89 @@
+<!--
+{
+  "title": "Best Open-Source and Local AI Meeting Note Apps (2026)",
+  "description": "Open-source and local AI meeting note apps compared: Whimbrel, Meetily, anarlog, AutoDoc, LokalBot, Screenpipe, Pandecho. Platforms, licenses, sync.",
+  "priority": 0.7,
+  "ogType": "article",
+  "crumbs": [{ "name": "Compare", "path": "/compare/" }, { "name": "Local and open-source apps", "path": "/compare/best-local-ai-meeting-notes/" }],
+  "faq": [
+    { "q": "Which meeting note apps are open source and run locally?", "a": "As of December 10, 2026: Whimbrel (Apache 2.0), Meetily (MIT), anarlog, the open-source app that began as Hyprnote (MIT for the community app), AutoDoc (AGPL-3.0) and LokalBot (free and open source). Screenpipe publishes its source but under a commercial license, so it is source-available rather than open source. Pandecho runs locally but is a paid app that does not say it is open source." },
+    { "q": "Which of these work on both Mac and Windows?", "a": "Whimbrel, Meetily, AutoDoc, Pandecho and Screenpipe list Mac and Windows. anarlog lists Windows as beta, and LokalBot lists Windows as alpha. Platform support changes quickly, so check each project before you commit." },
+    { "q": "Is local AI as good as a hosted model for meeting notes?", "a": "Often not for long or complex meetings. Local models are smaller, and the notes can be less polished. In exchange, nothing about the meeting has to leave your computer. Several of these apps let you choose per task." },
+    { "q": "Do these apps send a bot into my meeting?", "a": "None of the apps listed here does. They record your microphone and the audio your computer plays. You are still responsible for telling participants and getting consent where the law requires it." },
+    { "q": "Is Whimbrel the best one?", "a": "It depends on what you need. Whimbrel's strengths are Mac and Windows with one shared timeline, end-to-end encrypted sync, screen memory and routines. It does not have team workspaces yet, and its Windows app is in early access. The list below says who each app fits." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Comparison</p>
+    <h1>Open-source and local AI meeting note apps, compared</h1>
+    <p class="lede">As of December 10, 2026. Several apps now record meetings without a bot and transcribe them on your own computer. They differ in platforms, license, how much runs locally, and whether they sync. Whimbrel is one of them, and this page is meant to help you pick the one that fits.</p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="table-wrap">
+      <table class="compare">
+        <caption class="sr-only">Comparison of open-source and local AI meeting note apps</caption>
+        <thead><tr><th scope="col">App</th><th scope="col">Platforms</th><th scope="col">License</th><th scope="col">Local transcription</th><th scope="col">Local LLM</th><th scope="col">Meeting capture</th><th scope="col">Sync</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Whimbrel</th><td>Mac (Apple silicon), Windows 11 (early access)</td><td>Apache 2.0, open source</td><td>Yes, Whisper</td><td>Yes, Ollama or a small downloadable model</td><td>Microphone and system audio, no bot</td><td>Optional, end-to-end encrypted; self-host the relay</td></tr>
+          <tr><th scope="row">Meetily</th><td>Mac (Apple silicon), Windows; Linux installer or build from source<sup><a href="#src-1">1</a></sup></td><td>MIT for the free edition; paid Pro edition<sup><a href="#src-1">1</a></sup></td><td>Yes, Whisper or Parakeet<sup><a href="#src-1">1</a></sup></td><td>Yes, Ollama; cloud providers optional<sup><a href="#src-1">1</a></sup></td><td>Microphone and system audio, no bot<sup><a href="#src-1">1</a></sup></td><td>None described</td></tr>
+          <tr><th scope="row">anarlog (began as Hyprnote)</th><td>macOS 15+ stable; Windows and Linux beta<sup><a href="#src-2">2</a></sup></td><td>MIT for the community app; enterprise parts are commercial<sup><a href="#src-2">2</a></sup></td><td>Built in on Apple silicon Macs; elsewhere you supply a transcription server or provider<sup><a href="#src-2">2</a></sup></td><td>Yes, Ollama, LM Studio or any OpenAI-compatible local server<sup><a href="#src-2">2</a></sup></td><td>Device audio, no bot<sup><a href="#src-2">2</a></sup></td><td>Local by default; cloud sync is part of the Pro plan<sup><a href="#src-2">2</a></sup></td></tr>
+          <tr><th scope="row">AutoDoc</th><td>Mac (Apple silicon, macOS 14+), Windows 10+ (x64)<sup><a href="#src-3">3</a></sup></td><td>AGPL-3.0<sup><a href="#src-3">3</a></sup></td><td>Yes, Whisper-based on Mac, Parakeet on Windows<sup><a href="#src-3">3</a></sup></td><td>Yes, through Ollama<sup><a href="#src-3">3</a></sup></td><td>Screen, microphone and system audio as separate streams, no bot<sup><a href="#src-3">3</a></sup></td><td>None described</td></tr>
+          <tr><th scope="row">LokalBot</th><td>Mac (Apple silicon, macOS 15+); Windows and Linux alpha; iPhone and Android companions<sup><a href="#src-4">4</a></sup></td><td>Free and open source; the site does not name the app's license<sup><a href="#src-4">4</a></sup></td><td>Yes, its own speech model<sup><a href="#src-4">4</a></sup></td><td>Yes: a bundled model, Ollama or an OpenAI-compatible server<sup><a href="#src-4">4</a></sup></td><td>Microphone and meeting audio on separate tracks, no bot<sup><a href="#src-4">4</a></sup></td><td>Phone pairing, end-to-end encrypted, off until you turn it on<sup><a href="#src-4">4</a></sup></td></tr>
+          <tr><th scope="row">Screenpipe</th><td>Mac, Windows, Linux<sup><a href="#src-5">5</a></sup></td><td>Source-available under a commercial license; free for personal use<sup><a href="#src-5">5</a></sup></td><td>Yes, Whisper (cloud option available)<sup><a href="#src-5">5</a></sup></td><td>Yes, Ollama or any OpenAI-compatible server<sup><a href="#src-5">5</a></sup></td><td>Always-on screen, microphone and system audio; not meeting-specific<sup><a href="#src-5">5</a></sup></td><td>Optional, end-to-end encrypted; on the Business plan<sup><a href="#src-5">5</a></sup></td></tr>
+          <tr><th scope="row">Pandecho</th><td>Mac (Apple silicon, macOS 14+), Windows 10 and 11<sup><a href="#src-6">6</a></sup></td><td>Paid app ($10 a month or a one-time license); does not say it is open source<sup><a href="#src-6">6</a></sup></td><td>Yes<sup><a href="#src-6">6</a></sup></td><td>Yes; an optional mode uses your ChatGPT account<sup><a href="#src-6">6</a></sup></td><td>Microphone and system audio, no bot<sup><a href="#src-6">6</a></sup></td><td>None described; notes are plain files on your disk<sup><a href="#src-6">6</a></sup></td></tr>
+          <tr><th scope="row">Granola (not local, for reference)</th><td>Mac, Windows, iPhone, Android<sup><a href="#src-7">7</a></sup></td><td>Not described as open source<sup><a href="#src-7">7</a></sup></td><td>Not stated on its home page; see <a href="/compare/granola-alternative/">our Granola comparison</a></td><td>No local model option stated</td><td>Computer audio, no bot<sup><a href="#src-7">7</a></sup></td><td>Cloud-hosted</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="fine muted table-note">Checked December 10, 2026, from each project's own website or repository, listed under Sources. "None described" means we did not find it stated. Whimbrel's row is from its own repository and <a href="/features/local-ai/">local AI page</a>. These products change often; check each before you choose.</p>
+  </div>
+</section>
+
+<section>
+  <div class="container narrow">
+    <h2 class="center">Which one fits whom</h2>
+    <ul class="checklist">
+      <li><strong>Whimbrel</strong>, if you work on both a Mac and a Windows PC and want one encrypted timeline, plus screen memory and routines. Look elsewhere if you need team workspaces today, or a polished Windows app: ours is in early access.</li>
+      <li><strong>Meetily</strong>, if you want a focused open-source meeting recorder with a permissive license and a paid edition for extras such as speaker identification.</li>
+      <li><strong>anarlog</strong>, if you are on a Mac and want a local-first notepad in the style of Granola, with notes stored on your computer.</li>
+      <li><strong>AutoDoc</strong>, if you want everything local on both Mac and Windows and are comfortable with a copyleft (AGPL) license.</li>
+      <li><strong>LokalBot</strong>, if you are on a recent Mac and want a free app with phone companions and local dictation.</li>
+      <li><strong>Screenpipe</strong>, if you want a record of everything on your screen that other AI tools can query, and the license suits your use.</li>
+      <li><strong>Pandecho</strong>, if you would rather pay once for a finished local app than use an open-source project.</li>
+      <li><strong>Granola</strong>, if team sharing and phone apps matter more to you than keeping everything on your own computer. See <a href="/compare/">our three-way comparison</a>.</li>
+    </ul>
+    <p class="fine muted">Not included: Platypus Notes, which we could not find a site or repository for, and note apps that do not record meetings. The Char product from the Hyprnote team is now a separate AI to-do notepad, per the anarlog repository.</p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Common questions</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2 class="center">Sources</h2>
+    <p class="fine muted">All read on December 10, 2026.</p>
+    <ol class="fine muted">
+      <li id="src-1"><a href="https://github.com/Zackriya-Solutions/meeting-minutes" rel="noopener">https://github.com/Zackriya-Solutions/meeting-minutes</a> (Meetily)</li>
+      <li id="src-2"><a href="https://github.com/fastrepl/anarlog" rel="noopener">https://github.com/fastrepl/anarlog</a> (README)</li>
+      <li id="src-3"><a href="https://github.com/DuetDisplay/AutoDoc" rel="noopener">https://github.com/DuetDisplay/AutoDoc</a></li>
+      <li id="src-4"><a href="https://lokalbot.com" rel="noopener">https://lokalbot.com</a></li>
+      <li id="src-5"><a href="https://github.com/screenpipe/screenpipe" rel="noopener">https://github.com/screenpipe/screenpipe</a></li>
+      <li id="src-6"><a href="https://pandecho.com" rel="noopener">https://pandecho.com</a></li>
+      <li id="src-7"><a href="https://www.granola.ai/" rel="noopener">https://www.granola.ai/</a></li>
+    </ol>
+  </div>
+</section>
+{{> cta}}

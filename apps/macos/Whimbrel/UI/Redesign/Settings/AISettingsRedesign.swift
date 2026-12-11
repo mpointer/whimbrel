@@ -66,6 +66,13 @@ enum AIAdapter {
         return .picker(options: options, selection: selection)
     }
 
+    /// The model a hosted provider answers with, in its own card: a menu of its loaded models with the current choice kept
+    /// in it (a provider's list can leave out an alias such as `gemini-flash-latest`). Nothing without a key or a list.
+    static func providerModelControl(hasKey: Bool, keyRefused: Bool, models: [String], selection: String) -> WDefaultModelControl? {
+        guard hasKey, !keyRefused, !models.isEmpty else { return nil }
+        return .picker(options: RoutingSettings.including(selection, in: models), selection: selection)
+    }
+
     /// The OpenRouter model: typed while no list is loaded, else chosen with "Not picked" first.
     static func openRouterControl(options: [String], selection: String) -> WDefaultModelControl {
         options.isEmpty ? .text(value: selection) : .picker(options: options, selection: selection)
@@ -124,6 +131,7 @@ enum AIAdapter {
         l.googleBilling = String(localized: "My Google AI Studio project has billing on")
         l.googleBillingNote = String(localized: "Gmail and Calendar text goes to Gemini only when its project has billing on, because Google may train on the free tier.")
         l.openRouterModel = String(localized: "OpenRouter model", comment: "Label of the Settings row that picks the OpenRouter model.")
+        l.providerModel = String(localized: "Model")
         l.openRouterPlaceholder = String(localized: "vendor/model or vendor/model:free")
         l.notPicked = String(localized: "Not picked")
         l.noModelsLoaded = String(localized: "No models loaded. Save a key above, then choose Refresh Models.", comment: "Shown on the Default model row when no model list has loaded.")
@@ -445,7 +453,22 @@ private struct AISettingsRedesignBody: View {
             termsLine: info?.dataTerms.map { String(localized: "\($0.localizedText) (Checked \($0.checked).)") },
             monthText: month?.text, monthFraction: month?.fraction, monthOver: month?.over ?? false, budgetDollars: WBudgetRule.dollars(cents: budget),
             syncOn: syncEnabled(provider), models: AIAdapter.modelStatus(hasKey: state.has, isLoading: state.loading, models: state.models, error: state.error, keyRefused: runtime.statuses[id]?.refused ?? false),
+            // OpenRouter keeps its own picker, with "Not picked" first.
+            modelChoice: provider == .openrouter ? nil : AIAdapter.providerModelControl(
+                hasKey: state.has, keyRefused: runtime.statuses[id]?.refused ?? false, models: state.models, selection: providerSelection(provider)),
             billingConfirmed: provider == .google ? routing.googleAiBillingConfirmed : nil)
+    }
+
+    /// The model a hosted provider answers with now.
+    private func providerSelection(_ p: RoutingSettings.Provider) -> String {
+        switch p {
+        case .anthropic: return routing.anthropicDefaultModel
+        case .openai: return routing.openaiDefaultModel
+        case .google: return routing.googleDefaultModel
+        case .openrouter: return routing.openrouterDefaultModel
+        case .ollama: return routing.ollamaDefaultModel
+        case .whimbrel: return routing.whimbrelDefaultModel
+        }
     }
 
     private func modelState(_ p: RoutingSettings.Provider) -> (has: Bool, loading: Bool, models: [String], error: String?) {
@@ -586,6 +609,14 @@ private struct AISettingsRedesignBody: View {
             setBudget: { id, commit in routing.setBudget(id, cents: RoutingSettings.budgetCents(dollars: WBudgetRule.dollars(for: commit))) },
             setGoogleBilling: { routing.googleAiBillingConfirmed = $0 },
             setOpenRouterModel: { routing.openrouterDefaultModel = $0.trimmingCharacters(in: .whitespacesAndNewlines) },
+            setProviderModel: { id, value in
+                switch id {
+                case "anthropic": routing.anthropicDefaultModel = value
+                case "openai": routing.openaiDefaultModel = value
+                case "google": routing.googleDefaultModel = value
+                default: break
+                }
+            },
             buyCredit: { pack in Task { await appState.syncState.buyAICredit(pack: pack) } },
             setUseLocalModel: { routing.useLocalModel = $0 }, setRemoteGoogleData: { routing.remoteOllamaGoogleData = $0 },
             setCheapFirst: { routing.cheapFirst = $0 },

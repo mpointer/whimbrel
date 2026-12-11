@@ -38,6 +38,7 @@ SKIP_FILES = {
     "website/site/pages/es/index.html",  # the FAQ on the old name, translated
     "website/site/pages/fr/index.html",  # the FAQ on the old name, translated
     "website/site/pages/de/index.html",  # the FAQ on the old name, translated
+    "website/site/static/llms.txt",      # says "Formerly called Kestrel." for AI search
     "docs/sync-compaction-rollout.md",   # real relay database names (kestrel-sync-*)
     "scripts/sync-row-entity-tag.sql",   # real relay database names (kestrel-sync-*)
     "scripts/sync-sweep-items.py",       # real relay database names (kestrel-sync-*)

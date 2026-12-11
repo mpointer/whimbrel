@@ -154,6 +154,10 @@ struct WhimbrelShellView: View {
             FirstRunRedesignView {
                 FirstRun.markDone(.standard)
                 showFirstRun = false
+                // The screen showed the switch: count from now, with a check at once so a person
+                // who quits today is still counted.
+                InstallCounts.markNoticeSeen(.standard)
+                if InstallCounts.isCounted(.standard) { Task { await appState.updateChecker.checkNow() } }
             }
             .environmentObject(appState.permissions)
         }

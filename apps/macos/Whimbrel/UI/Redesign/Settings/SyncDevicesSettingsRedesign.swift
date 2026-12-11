@@ -78,7 +78,8 @@ enum SyncDevicesAdapter {
     /// One row per device, with the same rules the classic list applies. `code` is the comparison code for a public key
     /// (core's `deviceComparisonCode`); `runnerLastRanMs` is the cloud runner's last run.
     static func rows(
-        devices: [SyncDeviceRecord], thisDeviceKey: String?, runnerLastRanMs: Int64?, code: (String) -> String?, lastRan: (Int64) -> String
+        devices: [SyncDeviceRecord], thisDeviceKey: String?, runnerLastRanMs: Int64?, code: (String) -> String?, lastRan: (Int64) -> String,
+        lastSynced: (Int64) -> String = { _ in "" }
     ) -> [WDeviceRow] {
         let codes: [String: String?] = Dictionary(devices.map { ($0.id, code($0.publicKey)) }, uniquingKeysWith: { first, _ in first })
         let collisions = collidingPendingDeviceIDs(devices.map { ($0.id, $0.status, codes[$0.id] ?? nil) })
@@ -91,7 +92,9 @@ enum SyncDevicesAdapter {
                 id: device.id, name: name, status: device.status, statusText: device.status == "resetting" ? "Resetting…" : device.status.capitalized,
                 isRunner: isRunner, keyDiffersFromThisDevice: thisDeviceKey.map { device.publicKey != $0 } ?? false, code: codes[device.id] ?? nil,
                 collides: collisions.contains(device.id), canRemoveRunner: CloudRoutineCopy.canRemoveRunner(device),
-                lastRan: isRunner && device.status == "approved" ? runnerLastRanMs.map(lastRan) : nil)
+                lastRan: isRunner && device.status == "approved"
+                    ? runnerLastRanMs.map(lastRan)
+                    : (device.status == "approved" ? device.lastSeenUnixMs.map(lastSynced) : nil))
         }
     }
 
@@ -324,7 +327,8 @@ private struct SyncDevicesSettingsRedesignBody: View {
         let rows = SyncDevicesAdapter.rows(
             devices: devices, thisDeviceKey: syncState.currentDevicePublicKeyBase64, runnerLastRanMs: cloud.runnerLastRunMs,
             code: { CoreMemoryStore.deviceComparisonCode(publicKeyBase64: $0) },
-            lastRan: { String(localized: "Last ran \(Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened))") })
+            lastRan: { String(localized: "Last ran \(Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened))") },
+            lastSynced: { String(localized: "Last synced \(Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened))") })
         let planModel = PlanSettingsAdapter.model(
             status: syncState.status, plan: syncState.plan, planReadFailed: syncState.planReadFailed, balance: syncState.aiBalance,
             billingError: syncState.billingError, isWorking: working)

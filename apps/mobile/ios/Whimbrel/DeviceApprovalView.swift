@@ -11,6 +11,11 @@ final class DeviceApprovalModel: ObservableObject {
         /// Another pending device shows the same code.
         let collides: Bool
         var statusLine: String { device.status == "resetting" ? String(localized: "Resetting…") : device.status.capitalized }
+        /// "Last synced ..." for an approved device the relay has seen; nil when unknown.
+        var syncedLine: String? {
+            guard device.status == "approved", let ms = device.lastSeenUnixMs else { return nil }
+            return String(localized: "Last synced \(Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened))")
+        }
         var codeLine: String? {
             guard device.status == "pending" else { return nil }
             return code.map { String(localized: "Check this matches the code on the new device: \($0)") } ?? String(localized: "Can't verify this device")
@@ -127,6 +132,11 @@ struct DeviceApprovalView: View {
                 Text(row.statusLine)
                     .wType(WTokens.TypeScale.secondary)
                     .foregroundStyle(Color.theme(.textSecondary))
+                if let synced = row.syncedLine {
+                    Text(synced)
+                        .wType(WTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.theme(.textSecondary))
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)

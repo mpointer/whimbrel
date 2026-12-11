@@ -8,6 +8,7 @@ import {
   accountsToDelete,
   accountsToWarn,
   backfillLastSeen,
+  pruneDeletedDevices,
   claimInactiveForDeletion,
   clearResetNotice,
   deleteAccountRows,
@@ -150,6 +151,7 @@ export async function runInactivity(
   fetcher: typeof fetch,
 ): Promise<{ warned: number; deleted: number; expiredSwaps: number }> {
   await backfillLastSeen(db, now);
+  await pruneDeletedDevices(db, now).catch((err) => console.error("inactivity: deleted device prune failed", err));
 
   // A reset that crashed mid-way hands its claim back so the device can retry.
   const resetCutoff = now - STUCK_RESET_MS;

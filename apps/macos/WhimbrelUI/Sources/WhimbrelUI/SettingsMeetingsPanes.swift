@@ -166,7 +166,8 @@ public struct WMeetingsSettingsView: View {
                 WSettingsRow(label: l.alsoEmail, isOn: model.liveQuestionEmail, onChange: actions.setLiveQuestionEmail)
             }
             WSettingsTextFieldRow(
-                label: l.otherNames, text: Binding(get: { model.otherNames }, set: actions.setOtherNames))
+                label: l.otherNames, description: l.otherNamesNote, text: Binding(get: { model.otherNames }, set: actions.setOtherNames),
+                placeholder: l.otherNamesPlaceholder)
         }
     }
 

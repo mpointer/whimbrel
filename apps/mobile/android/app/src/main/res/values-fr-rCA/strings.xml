@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the strings where Canadian French differs (from the iPhone catalog); the rest come from values-fr. Not yet reviewed. -->
+<resources>
+    <string name="core_msg_device_revoked">L’accès de cet appareil a été révoqué. Reconnectez-vous depuis les Réglages pour demander l’accès.</string>
+    <string name="core_msg_approve_on_other_device_unnamed">Approuvez cet ordinateur sur votre autre appareil ; il a été actif au cours de la dernière semaine.</string>
+    <string name="core_msg_approve_on_other_device">Approuvez cet ordinateur sur %1$s ; il a été actif au cours de la dernière semaine.</string>
+    <string name="core_msg_reset_requires_computer">Il faut repartir à neuf à partir d’un ordinateur.</string>
+    <string name="core_msg_device_limit">Votre forfait de synchronisation gratuit comprend un ordinateur et un téléphone, et ils sont déjà utilisés.</string>
+    <string name="core_msg_reset_confirm_required">Confirmez que vous voulez repartir à zéro pour continuer.</string>
+    <string name="limit_message">La synchronisation gratuite de Whimbrel comprend un ordinateur et un téléphone. %1$s est votre téléphone synchronisé.</string>
+    <string name="waitlist_more_devices">Autres appareils</string>
+    <string name="waitlist_routines_while_closed">Routines qui s’exécutent pendant que mon ordinateur est fermé</string>
+    <string name="action_error_generic">Un problème est survenu. Réessayez.</string>
+    <string name="enroll_reapprove_detail">Ce téléphone a été approuvé, mais la clé de chiffrement n’est pas arrivée à temps. Approuvez-le de nouveau dans Réglages de Whimbrel → Appareils sur votre Mac. Vérifiez que ce code correspond à celui sur votre Mac avant d’approuver.</string>
+    <string name="enroll_needs_desktop">Configurez d’abord Whimbrel sur votre Mac, puis revenez ici pour vous connecter.</string>
+    <string name="enroll_error_generic">Un problème est survenu. Réessayez.</string>
+    <string name="enroll_waitlist_prompt">Envie de plus ? Dites-nous ce qu\'il vous faut :</string>
+    <string name="enroll_join_waitlist">Joindre la liste d\'attente</string>
+    <string name="enroll_waitlist_joined">Vous êtes sur la liste d\'attente. Merci de nous avoir dit ce dont vous avez besoin.</string>
+    <string name="today_no_brief">Aucun brief aujourd\'hui</string>
+    <string name="today_no_meetings">Pas encore de réunions</string>
+    <string name="meetings_all">Tous</string>
+    <string name="meetings_none">Pas encore de réunions</string>
+    <string name="detail_action_items">Tâches à faire</string>
+    <string name="routines_none">Aucune Routine exécutée</string>
+    <string name="settings_sync_now">Sync. maintenant</string>
+    <string name="reminders_digest_toggle">Étapes pour aujourd’hui</string>
+    <string name="sync_error_failed">Synchronisation impossible. Nouvel essai automatique.</string>
+    <string name="devices_check_code">Vérifiez que ce code correspond à celui du nouvel appareil : %1$s</string>
+    <string name="ask_you_asked">Vous avez demandé : %1$s</string>
+    <string name="ask_thinking">Réflexion</string>
+    <string name="ask_dictation_unavailable">La dictée nécessite la reconnaissance vocale sur l\'appareil, que ce téléphone n\'offre pas pour votre langue.</string>
+    <string name="ask_read_answer_aloud">Lire la réponse tout haut</string>
+    <string name="topic_nothing_you_owe">Vous ne devez rien pour le moment.</string>
+    <string name="topic_nothing_owed">Personne ne vous doit rien pour le moment.</string>
+    <string name="topic_nothing_yet">Rien pour le moment.</string>
+    <string name="topic_due">pour le %1$s</string>
+</resources>

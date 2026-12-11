@@ -9,7 +9,7 @@ struct FirstRunRedesignView: View {
     @State private var requested: Set<PermissionKind> = []
 
     var body: some View {
-        WFirstRunView(model: model)
+        WFirstRunView(model: model, extra: InstallCounts.isCounted(.standard) ? AnyView(InstallCountsToggle()) : AnyView(EmptyView()))
             .redesignThemed()
             .frame(width: 680, height: 660)
     }

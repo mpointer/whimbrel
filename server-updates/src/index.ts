@@ -27,6 +27,16 @@ const ROUTES: { path: RegExp; contentType: string }[] = [
 
 const MANIFESTS = new Set(["/version.json", "/windows/latest.json"]);
 
+/** A new install's three facts (week installed, rough age, recorded a meeting), as blobs 4 to 6.
+ * All three exactly as the apps send them, or none. */
+function installFacts(request: Request): string[] {
+  const week = request.headers.get("X-Whimbrel-Install-Week") ?? "";
+  const age = request.headers.get("X-Whimbrel-Install-Age") ?? "";
+  const recorded = request.headers.get("X-Whimbrel-Recorded") ?? "";
+  if (!/^20\d\d-W(0[1-9]|[1-4]\d|5[0-3])$/.test(week) || !/^(0-6|7-13|14\+)$/.test(age) || !/^(yes|no)$/.test(recorded)) return [];
+  return [week, age, recorded];
+}
+
 /** Counts one manifest poll from a current build. Old builds send no headers and
  * a bad header is ignored, so neither is counted; analytics never touches the response. */
 function countClient(request: Request, env: Env): void {
@@ -36,7 +46,7 @@ function countClient(request: Request, env: Env): void {
   if (!client || !platform || !version) return;
   if (!/^[0-9a-f]{32}$/.test(client) || !/^(mac|windows)$/.test(platform) || !/^\d+\.\d+\.\d+$/.test(version)) return;
   try {
-    env.CLIENTS.writeDataPoint({ blobs: [client, platform, version], indexes: [client] });
+    env.CLIENTS.writeDataPoint({ blobs: [client, platform, version, ...installFacts(request)], indexes: [client] });
   } catch {
     // Analytics is best-effort.
   }

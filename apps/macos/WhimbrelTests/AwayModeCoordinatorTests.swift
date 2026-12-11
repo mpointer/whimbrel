@@ -127,17 +127,32 @@ final class AwayModeCoordinatorTests: XCTestCase {
     func test_leaves_when_not_muted() async {
         let env = FakeAwayEnvironment(states: [.notOpen, .inMeeting(micMuted: false, videoOff: true)])
         let outcome = await coordinator(env).run(for: meeting())
+        XCTAssertEqual(outcome, .finished(.micNotMuted))
+        XCTAssertEqual(env.fakeLeaver.leaves, 1)
+        assertMissed(env, .micNotMuted)
+    }
+
+    func test_camera_on_leaves_and_says_so() async {
+        let env = FakeAwayEnvironment(states: [.inMeeting(micMuted: true, videoOff: false)])
+        let outcome = await coordinator(env).run(for: meeting())
+        XCTAssertEqual(outcome, .finished(.cameraOn))
+        XCTAssertEqual(env.fakeLeaver.leaves, 1)
+        assertMissed(env, .cameraOn)
+    }
+
+    func test_mic_and_camera_both_unconfirmed_is_the_general_outcome() async {
+        let env = FakeAwayEnvironment(states: [.inMeeting(micMuted: false, videoOff: false)])
+        let outcome = await coordinator(env).run(for: meeting())
         XCTAssertEqual(outcome, .finished(.notMuted))
         XCTAssertEqual(env.fakeLeaver.leaves, 1)
         assertMissed(env, .notMuted)
     }
 
-    func test_camera_on_is_not_muted() async {
-        let env = FakeAwayEnvironment(states: [.inMeeting(micMuted: true, videoOff: false)])
-        let outcome = await coordinator(env).run(for: meeting())
-        XCTAssertEqual(outcome, .finished(.notMuted))
-        XCTAssertEqual(env.fakeLeaver.leaves, 1)
-        assertMissed(env, .notMuted)
+    func test_unconfirmed_names_only_a_known_single_failure() {
+        XCTAssertEqual(AwayModeCoordinator.unconfirmed(.inMeeting(micMuted: true, videoOff: false)), .cameraOn)
+        XCTAssertEqual(AwayModeCoordinator.unconfirmed(.inMeeting(micMuted: false, videoOff: true)), .micNotMuted)
+        XCTAssertEqual(AwayModeCoordinator.unconfirmed(.inMeeting(micMuted: false, videoOff: false)), .notMuted)
+        XCTAssertEqual(AwayModeCoordinator.unconfirmed(.notOpen), .notMuted)
     }
 
     func test_passcode_prompt_is_failure() async {

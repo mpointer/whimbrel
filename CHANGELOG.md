@@ -4,6 +4,38 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.96] - 2026-12-10
+
+### Mac and Windows
+- If you delete your sync account on one device, your other computers now sign out of sync instead of starting a new account. Your meetings and notes stay on them.
+- Settings → Sync & Devices shows when each device last synced, so old entries are easy to spot and remove.
+- Settings and meeting transcripts explain how to teach Whimbrel voices and how to enter several names.
+- New installs now tell us, on the daily update check, which week Whimbrel was installed, roughly how long ago, and whether a meeting has been recorded. It sends nothing about the meeting. The first run says so, and "Send anonymous install counts" in Settings turns it off. Computers that already had Whimbrel send none of this.
+- Windows now sends the same random identifier on its update check as the Mac, which changes every week, so installs can be counted.
+
+### Mac
+- Away Mode: when it joins a Zoom meeting, the app now logs what Zoom's mic, camera, audio and leave controls show, and whether leaving worked, so a failed join can be explained. The log holds those control labels only, never meeting titles, names or chat.
+- Away Mode: when it leaves a Zoom meeting because it couldn't confirm you were muted with the camera off, the meeting now says which: "Left: your camera was on" or "Left: couldn't confirm your mic was muted".
+- Settings, AI: each provider with a saved key now has a Model menu that lists its models, so you can choose the model it uses. Before, only the default provider's model could be chosen.
+- Settings, AI: a provider with no monthly budget shows this month's spending as a figure. It no longer shows a moving bar that looked like something was still loading.
+- Settings, AI: a provider's spending this month now names the day it counts from ("Since December 1"), so it is not mistaken for the last 30 days shown above it.
+- Clicking a speaker's name in a meeting transcript opens the naming menu again, so you can confirm or fix names and Whimbrel can learn voices.
+- When scheduled routines can't run, Automations and the Routines inbox now say why and since when, instead of skipping without a word. The note goes away once routines run again.
+
+### Windows
+- The installer now shows the Whimbrel icon and artwork.
+- Updating no longer stops near the end with "Error opening file for writing" for node.exe.
+- In Automations, opening a routine's result in History now shows all of it: the whole text, its open loops and, for the Daily Brief, today's events. You can select and copy any of it.
+- When scheduled routines can't run, Automations now says why and since when, instead of skipping without a word. The note goes away once routines run again.
+- One-to-one meetings from your Mac's calendar now show on Today and Upcoming.
+
+### Phones
+- A phone says when your sync account was deleted from another device.
+- The Android app is now in Spanish and French, including Canadian French. Ask answers and reads aloud in the same language.
+- You can delete your sync account from Settings on iPhone and Android.
+- Settings → Devices shows when each device last synced, so old entries are easy to spot and remove.
+- Android now targets Android 16, which Google Play requires.
+
 ## [0.9.95] - 2026-12-08
 
 ### Mac and Windows

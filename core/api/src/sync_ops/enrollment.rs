@@ -145,6 +145,11 @@ pub fn is_permanent_failure(error: &WorkerError) -> bool {
     matches!(error, WorkerError::Http { status: 401 | 403, .. })
 }
 
+/// The sync account was deleted from another device: the shell signs out of sync and drops the key.
+pub fn is_account_deleted(error: &WorkerError) -> bool {
+    matches!(error, WorkerError::Http { status: 403, body } if body.contains("account_deleted"))
+}
+
 /// The user-facing message for a Worker failure (the OAuth/Keychain messages stay in
 /// the shell, whose error types they describe).
 pub fn user_message(error: &WorkerError) -> String {
@@ -190,6 +195,7 @@ impl WorkerError {
             WorkerError::Http { status: 403, body } if body.contains("device revoked") => {
                 ("device_revoked", keys::DEVICE_REVOKED, none)
             }
+            WorkerError::Http { status: 403, .. } if is_account_deleted(self) => ("account_deleted", keys::ACCOUNT_DELETED, none),
             WorkerError::Http { status: 403, body } if body.contains("device not approved") => {
                 ("device_not_approved", keys::DEVICE_NOT_APPROVED, none)
             }
@@ -334,6 +340,9 @@ pub struct DeviceRecord {
     pub enrolled_at_unix_ms: i64,
     #[serde(default)]
     pub revoked_at_unix_ms: Option<i64>,
+    /// When the device last made an authenticated call; absent from an older relay.
+    #[serde(default)]
+    pub last_seen_unix_ms: Option<i64>,
 }
 
 /// Typed client for the sync auth Worker's routes (`POST /v1/auth/google`,
@@ -370,9 +379,22 @@ impl WorkerClient {
     /// `platform` is `"mac"` or `"windows"`; the iPhone passes `None` (the Worker infers it
     /// from the Google audience).
     pub fn authenticate_google(&self, id_token: &str, device_public_key: &str, platform: Option<&str>) -> Result<GoogleAuthResult, WorkerError> {
+        self.auth_google(id_token, device_public_key, platform, false)
+    }
+
+    /// The user turned sync on by hand: a computer that belonged to a deleted account may make a new one.
+    /// Never for a silent renewal or a poll.
+    pub fn authenticate_google_start_fresh(&self, id_token: &str, device_public_key: &str, platform: Option<&str>) -> Result<GoogleAuthResult, WorkerError> {
+        self.auth_google(id_token, device_public_key, platform, true)
+    }
+
+    fn auth_google(&self, id_token: &str, device_public_key: &str, platform: Option<&str>, start_fresh: bool) -> Result<GoogleAuthResult, WorkerError> {
         let mut request = serde_json::json!({ "idToken": id_token, "devicePublicKey": device_public_key });
         if let Some(platform) = platform {
             request["platform"] = platform.into();
+        }
+        if start_fresh {
+            request["startFresh"] = true.into();
         }
         let body = match self.post("v1/auth/google", request) {
             Err(WorkerError::Http { status: 409, body }) if body.contains("device_limit") => {
@@ -610,7 +632,12 @@ mod tests {
         let devices = WorkerClient::new(&url).list_devices("id", "pk").unwrap();
         assert_eq!(devices.len(), 1);
         assert_eq!((devices[0].id.as_str(), devices[0].status.as_str(), devices[0].enrolled_at_unix_ms), ("d1", "approved", 5));
+        assert_eq!(devices[0].last_seen_unix_ms, None, "an older relay sends no lastSeenUnixMs");
         assert!(rx.recv().unwrap().starts_with("POST /v1/devices "));
+
+        let (url, _rx) = worker(200, r#"{"devices":[{"id":"d1","accountId":"a","publicKey":"pk1","status":"approved","enrolledAtUnixMs":5,"lastSeenUnixMs":9},{"id":"d2","accountId":"a","publicKey":"pk2","status":"approved","enrolledAtUnixMs":6,"lastSeenUnixMs":null}]}"#);
+        let devices = WorkerClient::new(&url).list_devices("id", "pk").unwrap();
+        assert_eq!((devices[0].last_seen_unix_ms, devices[1].last_seen_unix_ms), (Some(9), None));
 
         let (url, rx) = worker(200, "{}");
         WorkerClient::new(&format!("{url}/")).approve_device("id", "pk", "d1", "wrapped").unwrap();
@@ -842,6 +869,26 @@ mod tests {
         assert_eq!(user_message(&WorkerClient::new(&url).swap_device("id", "pk", None, "gone").unwrap_err()), "That device is no longer on this account.");
         let other_404 = WorkerError::Http { status: 404, body: "Not Found".into() };
         assert_eq!(user_message(&other_404), "Sync is temporarily unavailable (server error 404).");
+    }
+
+    #[test]
+    fn only_a_by_hand_sign_in_asks_to_start_fresh() {
+        let ok = r#"{"status":"pending"}"#;
+        let (url, rx) = worker(200, ok);
+        WorkerClient::new(&url).authenticate_google("id", "pk", Some("mac")).unwrap();
+        assert!(!rx.recv().unwrap().contains("startFresh"));
+        let (url, rx) = worker(200, ok);
+        WorkerClient::new(&url).authenticate_google_start_fresh("id", "pk", Some("mac")).unwrap();
+        assert!(rx.recv().unwrap().contains(r#""startFresh":true"#));
+    }
+
+    #[test]
+    fn a_deleted_account_has_its_own_message() {
+        let err = WorkerError::Http { status: 403, body: r#"{"error":"account_deleted"}"#.into() };
+        assert!(is_account_deleted(&err) && is_permanent_failure(&err));
+        assert_eq!(err.user_code().0, "account_deleted");
+        assert_eq!(user_message(&err), "Your sync account was deleted from another device.");
+        assert!(!is_account_deleted(&WorkerError::Http { status: 503, body: "account_deleting".into() }));
     }
 
     #[test]

@@ -174,7 +174,7 @@ class WhimbrelApplication : Application() {
             prefs = PhoneRoutingPrefs(prefs),
             keys = keys::key,
             scope = appScope,
-            outputLanguage = { AskLanguage.outputTag(java.util.Locale.getDefault().country) },
+            outputLanguage = { AskLanguage.outputTag(getString(R.string.ui_language), java.util.Locale.getDefault().country) },
         )
     }
 
@@ -233,8 +233,13 @@ class WhimbrelApplication : Application() {
             ),
         )
         // Every phone checks for a newer app, with or without the core.
-        UpdateCheckWorker.ensureChannel(this)
-        UpdateCheckWorker.enqueuePeriodic(this)
+        // The Play build never checks; a schedule left by a direct install it replaced is cancelled.
+        if (BuildConfig.PLAY_STORE) {
+            UpdateCheckWorker.cancel(this)
+        } else {
+            UpdateCheckWorker.ensureChannel(this)
+            UpdateCheckWorker.enqueuePeriodic(this)
+        }
         coreSupported = CpuFeatures.hasFp16(runCatching { File("/proc/cpuinfo").readText() }.getOrDefault(""))
         if (!coreSupported) return
         ReminderReceiver.ensureChannel(this)

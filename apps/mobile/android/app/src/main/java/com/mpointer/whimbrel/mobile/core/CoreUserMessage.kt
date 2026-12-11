@@ -19,6 +19,7 @@ data class CoreUserMessage(val code: String? = null, val params: Map<String, Jso
         fun text(id: Int, vararg args: Any) = context(id, arrayOf(*args))
         fun param(key: String) = (params?.get(key) as? JsonPrimitive)?.contentOrNull
         return when (code) {
+            "account_deleted" -> text(R.string.core_msg_account_deleted)
             "device_revoked" -> text(R.string.core_msg_device_revoked)
             "device_not_approved" -> text(R.string.core_msg_device_not_approved)
             "approve_on_other_device_unnamed" -> text(R.string.core_msg_approve_on_other_device_unnamed)

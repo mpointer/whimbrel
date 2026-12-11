@@ -729,6 +729,16 @@ struct CoreCustomRoutine: Codable, Equatable {
     }
 }
 
+/// What one scheduled routine check did (`whimbrel_routines_tick`, `whimbrel_routines_tick_cloud`).
+enum CoreTickOutcome: Equatable {
+    /// The check ran; these runs completed (usually none).
+    case ran([CoreRoutineRun])
+    /// Routines are paused while a client's items are deleted or expire (`whimbrel_client_job_begin`).
+    case paused
+    /// The call was malformed or core returned no answer (a database error); nothing ran.
+    case failed
+}
+
 /// What Run now did (`whimbrel_routine_run_now`).
 enum CoreRunNowOutcome: Equatable {
     /// The runs it made; none when the spend cap, a budget or the providers stopped it.
@@ -2023,6 +2033,8 @@ enum AwayOutcome: String, Codable {
     case passcodeRequired = "passcode_required"
     case signInRequired = "sign_in_required"
     case notMuted = "not_muted"
+    case cameraOn = "camera_on"
+    case micNotMuted = "mic_not_muted"
     case screenLocked = "screen_locked"
     case appFailed = "app_failed"
     case missedOverlap = "missed_overlap"
@@ -2561,7 +2573,34 @@ final class CoreMemoryStore {
     /// seconds later instead of waiting for the next minute. Set once on the main thread at launch.
     nonisolated(unsafe) static var afterLocalWrite: (() -> Void)?
 
-    private let handle: OpaquePointer
+    /// The connection. Read it only through `handle`, which checks the queue in debug builds.
+    private let rawHandle: OpaquePointer
+
+    /// The serial queue this connection belongs to, once `bindOwner(_:)` has run: `accessQueue`
+    /// for `AppState.coreStore`, `slowLaneQueue`, `backgroundQueue` or `backgroundModelQueue` for
+    /// the other three. Nil for a store nobody bound (tests, short-lived connections), which
+    /// skips the check. Set once at launch, before the store is shared.
+    private(set) var ownerQueue: DispatchQueue?
+
+    /// Records the queue every later call must run on. In debug builds a call from anywhere
+    /// else stops at `dispatchPrecondition`, at the call site, instead of a rusqlite
+    /// "already borrowed" panic that aborts the app later (#1185, #1187). Release builds
+    /// only store the queue.
+    func bindOwner(_ queue: DispatchQueue) {
+        ownerQueue = queue
+    }
+
+    /// The connection for an FFI call. Every method reads the handle through here, so this
+    /// is the one place the owning-queue rule is checked.
+    private var handle: OpaquePointer {
+        #if DEBUG
+        if let ownerQueue {
+            dispatchPrecondition(condition: .onQueue(ownerQueue))
+        }
+        #endif
+        return rawHandle
+    }
+
     /// The database key this store was opened with (`openKeyed`), nil for a plain store.
     /// The slow lane opens with it too.
     let dbKey: Data?
@@ -2574,7 +2613,7 @@ final class CoreMemoryStore {
 
     /// Adopts a handle `whimbrel_memory_open_keyed` returned.
     init(adopting handle: OpaquePointer, dbKey: Data?) {
-        self.handle = handle
+        self.rawHandle = handle
         self.dbKey = dbKey
     }
 
@@ -2592,7 +2631,7 @@ final class CoreMemoryStore {
         guard let handle else {
             return nil
         }
-        self.handle = handle
+        self.rawHandle = handle
     }
 
     /// The slow lane (docs/adr/0001, M3.3 Decision 2): calls that hold a store across an
@@ -2642,7 +2681,7 @@ final class CoreMemoryStore {
         guard let handle = opened else {
             return nil
         }
-        self.handle = handle
+        self.rawHandle = handle
         dbKey = primary.dbKey
     }
 
@@ -2653,7 +2692,8 @@ final class CoreMemoryStore {
     }
 
     deinit {
-        whimbrel_memory_close(handle)
+        // Not `handle`: the last reference can go on any thread.
+        whimbrel_memory_close(rawHandle)
     }
 
     /// The library `kv` the backup scheduler keeps. Keys start with `backup:`; core refuses any other. Call on
@@ -3303,19 +3343,19 @@ final class CoreMemoryStore {
 
     /// FR-RTN-1..4: called once per `RoutineScheduler` tick (Task 6). `model` is a local
     /// Ollama model name, only actually used if some routine is due this call. Returns
-    /// the routines that ran and completed THIS call (usually empty). Returns `nil` only
-    /// on genuinely invalid usage (null handle, malformed args); a well-formed empty
-    /// result is `[]`, not `nil`.
+    /// the routines that ran and completed THIS call (usually empty) as `.ran`; `.paused` while a
+    /// client delete or expiry holds the pause; `.failed` on invalid usage or a database error
+    /// (core returns no reason for those yet).
     func routinesTick(
         nowUnixMs: Int64, ollamaModel: String, routing: CoreRoutingConfig, todayEvents: [CoreCalendarEventSummary],
         gmailConnected: Bool, recipientEmail: String?, gate: RoutineGate
-    ) -> [CoreRoutineRun]? {
+    ) -> CoreTickOutcome {
         guard let routingJSON = try? JSONEncoder().encode(routing),
-              let routingString = String(data: routingJSON, encoding: .utf8) else { return nil }
+              let routingString = String(data: routingJSON, encoding: .utf8) else { return .failed }
         guard let eventsJSON = try? JSONEncoder().encode(todayEvents),
-              let eventsString = String(data: eventsJSON, encoding: .utf8) else { return nil }
+              let eventsString = String(data: eventsJSON, encoding: .utf8) else { return .failed }
         // Paused while a client delete runs: nothing ran this tick.
-        guard whimbrel_client_job_begin() else { return [] }
+        guard whimbrel_client_job_begin() else { return .paused }
         defer { whimbrel_client_job_end() }
         guard let json = ollamaModel.withCString({ m in
             routingString.withCString { r in
@@ -3328,11 +3368,11 @@ final class CoreMemoryStore {
                     return whimbrel_routines_tick(handle, nowUnixMs, m, r, e, gmailConnected, nil, gate.rawValue)
                 }
             }
-        }) else { return nil }
+        }) else { return .failed }
         defer { whimbrel_core_free_string(json) }
         Self.afterGovernedCall?()
-        guard let envelope: CoreLLMEnvelope<[CoreRoutineRun]> = decode(json), envelope.ok else { return nil }
-        return envelope.data ?? []
+        guard let envelope: CoreLLMEnvelope<[CoreRoutineRun]> = decode(json), envelope.ok else { return .failed }
+        return .ran(envelope.data ?? [])
     }
 
     /// `routinesTick` for an account with the cloud runner (`whimbrel_routines_tick_cloud`, the device role): a routine
@@ -3343,14 +3383,14 @@ final class CoreMemoryStore {
         nowUnixMs: Int64, ollamaModel: String, routing: CoreRoutingConfig, todayEvents: [CoreCalendarEventSummary],
         gmailConnected: Bool, recipientEmail: String?, gate: RoutineGate, cloudTemplates: [String], runnerFresh: Bool,
         readyBy: [String: String] = [:]
-    ) -> [CoreRoutineRun]? {
+    ) -> CoreTickOutcome {
         guard let routingJSON = try? JSONEncoder().encode(routing),
               let routingString = String(data: routingJSON, encoding: .utf8),
               let eventsJSON = try? JSONEncoder().encode(todayEvents),
               let eventsString = String(data: eventsJSON, encoding: .utf8),
-              let cloudString = Self.cloudPolicyJSON(templates: cloudTemplates, readyBy: readyBy) else { return nil }
+              let cloudString = Self.cloudPolicyJSON(templates: cloudTemplates, readyBy: readyBy) else { return .failed }
         // Paused while a client delete runs: nothing ran this tick.
-        guard whimbrel_client_job_begin() else { return [] }
+        guard whimbrel_client_job_begin() else { return .paused }
         defer { whimbrel_client_job_end() }
         guard let json = ollamaModel.withCString({ m in
             routingString.withCString { r in
@@ -3365,11 +3405,11 @@ final class CoreMemoryStore {
                     }
                 }
             }
-        }) else { return nil }
+        }) else { return .failed }
         defer { whimbrel_core_free_string(json) }
         Self.afterGovernedCall?()
-        guard let envelope: CoreLLMEnvelope<[CoreRoutineRun]> = decode(json), envelope.ok else { return nil }
-        return envelope.data ?? []
+        guard let envelope: CoreLLMEnvelope<[CoreRoutineRun]> = decode(json), envelope.ok else { return .failed }
+        return .ran(envelope.data ?? [])
     }
 
     /// Whether `template` may run in the cloud and what its grant reads (`whimbrel_routines_cloud_info`).

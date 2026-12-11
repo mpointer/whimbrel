@@ -29,6 +29,8 @@ struct SyncDeviceRecord: Decodable, Identifiable, Equatable {
     let status: String
     let enrolledAtUnixMs: Int64
     let revokedAtUnixMs: Int64?
+    /// When the device last synced; nil from an older relay (decoded as optional, so a missing key is fine).
+    var lastSeenUnixMs: Int64? = nil
 }
 
 /// What the runner's host needs from registering Whimbrel Cloud (`RUNNER_PROVISION`, `RUNNER_APPROVER_PUBLIC_KEY`).
@@ -46,6 +48,8 @@ struct RunnerProvision: Decodable, Equatable {
 /// The Worker calls `SyncState` makes: `SyncClient` in the app, a fake in tests.
 protocol SyncWorker: AnyObject {
     func authenticateGoogle(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult
+    /// Enable Sync: may make a new account after this device's one was deleted. Never for a renewal or poll.
+    func authenticateGoogleStartFresh(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult
     func listDevices(idToken: String, devicePublicKey: String) async throws -> [SyncDeviceRecord]
     func approveDevice(idToken: String, devicePublicKey: String, targetDeviceId: String, wrappedGroupKey: String) async throws
     func revoke(idToken: String, devicePublicKey: String, targetDeviceId: String) async throws
@@ -61,6 +65,10 @@ protocol SyncWorker: AnyObject {
 }
 
 extension SyncWorker {
+    func authenticateGoogleStartFresh(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult {
+        try await authenticateGoogle(idToken: idToken, devicePublicKey: devicePublicKey)
+    }
+
     func registerRunner(idToken: String, deviceSecretKey: String, runnerPublicKey: String, name: String, groupKey: String) async throws -> RunnerProvision {
         throw SyncAPIError.malformedResponse
     }
@@ -93,6 +101,15 @@ final class SyncClient: SyncWorker {
         let platform = platform
         let outcome = await Task.detached(priority: .userInitiated) {
             CoreMemoryStore.syncWorkerAuthenticateGoogle(baseURL: base, idToken: idToken, devicePublicKey: devicePublicKey, platform: platform)
+        }.value
+        return try outcome.get()
+    }
+
+    func authenticateGoogleStartFresh(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult {
+        let base = baseURL.absoluteString
+        let platform = platform
+        let outcome = await Task.detached(priority: .userInitiated) {
+            CoreMemoryStore.syncWorkerAuthenticateGoogle(baseURL: base, idToken: idToken, devicePublicKey: devicePublicKey, platform: platform, startFresh: true)
         }.value
         return try outcome.get()
     }

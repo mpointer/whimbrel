@@ -247,7 +247,7 @@ export const answers = (now: number): Record<string, unknown> => {
     update_check_status: { state: "upToDate", version: "0.9.80" },
     running_emulated: false,
     launch_library_missing: false,
-    general_settings: { autostart: true, autostartAvailable: true },
+    general_settings: { autostart: true, autostartAvailable: true, installCounts: true, installCountsNotice: false },
     take_pending_open_topic: null,
     take_pending_open_meeting: null,
     model_status: { dir: "C:\\Users\\alex\\AppData\\Local\\Whimbrel\\models", installed: true, loaded: true },

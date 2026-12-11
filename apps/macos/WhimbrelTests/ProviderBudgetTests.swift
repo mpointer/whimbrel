@@ -25,25 +25,40 @@ final class ProviderBudgetTests: XCTestCase {
     }
 
     func testThisMonthLineFormats() {
-        let none = AIProvidersSettingsPane.thisMonthLine(spentCents: 1240, budgetCents: nil)
-        XCTAssertEqual(none.text, "This month: $12.40")
+        // 2026-12-10 14:00 UTC: the month started December 1.
+        let now = Date(timeIntervalSince1970: 1_796_911_200)
+        let since = AIProvidersSettingsPane.monthStartText(now: now)
+        let none = AIProvidersSettingsPane.thisMonthLine(spentCents: 1240, budgetCents: nil, now: now)
+        XCTAssertEqual(none.text, "Since \(since): $12.40")
         XCTAssertNil(none.fraction)
         XCTAssertFalse(none.over)
-        XCTAssertEqual(AIProvidersSettingsPane.thisMonthLine(spentCents: 1240, budgetCents: 0).text, "This month: $12.40", "0 is no budget")
+        XCTAssertEqual(AIProvidersSettingsPane.thisMonthLine(spentCents: 1240, budgetCents: 0, now: now).text, "Since \(since): $12.40", "0 is no budget")
 
         // 49.6% rounds to 50%.
-        let half = AIProvidersSettingsPane.thisMonthLine(spentCents: 1240, budgetCents: 2500)
-        XCTAssertEqual(half.text, "This month: $12.40 of $25.00 (50%)")
+        let half = AIProvidersSettingsPane.thisMonthLine(spentCents: 1240, budgetCents: 2500, now: now)
+        XCTAssertEqual(half.text, "Since \(since): $12.40 of $25.00 (50%)")
         XCTAssertEqual(half.fraction ?? 0, 0.496, accuracy: 0.0001)
         XCTAssertFalse(half.over)
 
-        let spent = AIProvidersSettingsPane.thisMonthLine(spentCents: 2500, budgetCents: 2500)
-        XCTAssertEqual(spent.text, "This month: $25.00 of $25.00 (100%)")
+        let spent = AIProvidersSettingsPane.thisMonthLine(spentCents: 2500, budgetCents: 2500, now: now)
+        XCTAssertEqual(spent.text, "Since \(since): $25.00 of $25.00 (100%)")
         XCTAssertTrue(spent.over, "spend at the budget is spent")
 
-        let almost = AIProvidersSettingsPane.thisMonthLine(spentCents: 2490, budgetCents: 2500)
-        XCTAssertEqual(almost.text, "This month: $24.90 of $25.00 (100%)")
+        let almost = AIProvidersSettingsPane.thisMonthLine(spentCents: 2490, budgetCents: 2500, now: now)
+        XCTAssertEqual(almost.text, "Since \(since): $24.90 of $25.00 (100%)")
         XCTAssertFalse(almost.over, "red only once spend reaches the budget, not when the percent rounds to 100")
+    }
+
+    /// The month is core's UTC month, so its first day is named in UTC: the evening of November 30 in New York is already
+    /// December's spending.
+    func testTheMonthIsNamedByItsUTCFirstDay() {
+        let newYorkEvening = Date(timeIntervalSince1970: 1_796_086_800) // 2026-12-01 01:00 UTC, 2026-11-30 20:00 in New York
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let december1 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1))!
+        var style = Date.FormatStyle.dateTime.month(.wide).day()
+        style.timeZone = calendar.timeZone
+        XCTAssertEqual(AIProvidersSettingsPane.monthStartText(now: newYorkEvening), december1.formatted(style))
     }
 
     @MainActor

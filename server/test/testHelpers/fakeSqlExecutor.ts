@@ -198,7 +198,7 @@ export class FakeSqlExecutor implements SqlExecutor {
     // string prefix of this one's ("...WHERE account_id = ? AND public_key = ?").
     if (
       q.startsWith(
-        "SELECT id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id FROM device WHERE account_id = ? AND public_key = ?",
+        "SELECT id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id, last_seen_unix_ms FROM device WHERE account_id = ? AND public_key = ?",
       )
     ) {
       const [accountId, publicKey] = params as [string, string];
@@ -209,7 +209,7 @@ export class FakeSqlExecutor implements SqlExecutor {
     }
     if (
       q.startsWith(
-        "SELECT id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id FROM device WHERE id = ?",
+        "SELECT id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id, last_seen_unix_ms FROM device WHERE id = ?",
       )
     ) {
       const [deviceId] = params as [string];
@@ -218,7 +218,7 @@ export class FakeSqlExecutor implements SqlExecutor {
     }
     if (
       q.startsWith(
-        "SELECT id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id FROM device WHERE account_id = ?",
+        "SELECT id, account_id, public_key, name, platform, status, enrolled_at_unix_ms, revoked_at_unix_ms, replaces_device_id, last_seen_unix_ms FROM device WHERE account_id = ?",
       )
     ) {
       // Map iteration is insertion order, which stands in for ORDER BY rowid.
@@ -919,6 +919,7 @@ export class FakeSqlExecutor implements SqlExecutor {
       if (q.startsWith("INSERT INTO backup_purge")) this.backupPurges.push({ sql: q, params });
       return [];
     }
+    if (/\bdeleted_device\b/.test(q)) return []; // exercised against real SQLite in deletedDevice.realsql.test.ts
     throw new Error(`FakeSqlExecutor: unrecognized query: ${q}`);
   }
 }

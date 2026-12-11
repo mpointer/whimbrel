@@ -42,12 +42,19 @@ export function deviceNotes(d: DeviceView, opts: { collides: boolean }): { text:
   return notes;
 }
 
-/** The muted lines under a device's name: the start of its key, and when Whimbrel Cloud last ran. */
+/** The muted lines under a device's name: the start of its key, when Whimbrel Cloud last ran, and when any other approved device last synced. */
 export function deviceLines(d: DeviceView, opts: { runnerLastRun: number | null; locale: string }): string[] {
   const lines: string[] = [`${d.publicKey.slice(0, 12)}…`];
   if (isRunner(d) && d.status === "approved" && opts.runnerLastRun !== null) lines.push(lastRanLine(opts.runnerLastRun, opts.locale));
+  else if (!isRunner(d) && d.status === "approved" && d.lastSeenUnixMs != null) lines.push(lastSyncedLine(d.lastSeenUnixMs, opts.locale));
   return lines;
 }
+
+/** "Last synced <day and time>" for a device the relay has seen; the same date style as "Last ran". */
+export const lastSyncedLine = (unixMs: number, locale: string): string =>
+  t("Last synced {time}", {
+    time: new Date(unixMs).toLocaleString(locale, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }),
+  });
 
 /** The accessible name of a device's button: the action and which device, so a list of "Revoke…" is not a list of the same name. */
 export const deviceActionName = (action: string, d: DeviceView): string => `${action}, ${deviceTitle(d)}`;

@@ -81,6 +81,40 @@ final class RoutineSyncFieldsTests: XCTestCase {
         XCTAssertEqual(CoreMemoryStore.customEnvelope(#"{"ok":false,"error":{"kind":"limit_reached"}}"#), .failure(CoreCustomRoutineError(code: "limit_reached")))
     }
 
+    func testScheduledCheckThatCannotRunSaysWhy() {
+        XCTAssertEqual(RoutineTickProblem.kind(tick: .paused, prepFailed: false), .paused)
+        XCTAssertEqual(RoutineTickProblem.kind(tick: .failed, prepFailed: false), .failed)
+        XCTAssertNil(RoutineTickProblem.kind(tick: .ran([]), prepFailed: false))
+        XCTAssertEqual(RoutineTickProblem.kind(tick: .ran([]), prepFailed: true), .failed, "Meeting Prep's check failing counts")
+        XCTAssertNil(RoutineTickProblem.kind(tick: nil, prepFailed: false), "waiting for the person's own model request is not a problem")
+
+        let start = Date(timeIntervalSince1970: 1_765_300_000)
+        let first = RoutineTickProblem.next(current: nil, kind: .paused, now: start)
+        XCTAssertEqual(first, RoutineTickProblem(kind: .paused, since: start))
+        XCTAssertEqual(first?.isShown, false, "one paused check shows nothing")
+        let second = RoutineTickProblem.next(current: first, kind: .paused, now: start.addingTimeInterval(60))
+        XCTAssertEqual(second?.isShown, true, "two paused checks in a row show the note")
+        XCTAssertEqual(second?.since, start, "since the first missed check")
+        XCTAssertEqual(RoutineTickProblem.next(current: second, kind: .paused, now: start.addingTimeInterval(120)), second, "more of the same changes nothing")
+        XCTAssertNil(RoutineTickProblem.next(current: first, kind: nil, now: start.addingTimeInterval(60)), "paused then a check that ran clears it")
+        let afterSuccess = RoutineTickProblem.next(current: nil, kind: .paused, now: start.addingTimeInterval(120))
+        XCTAssertEqual(afterSuccess?.isShown, false, "a check that ran resets the count")
+        let failed = RoutineTickProblem.next(current: first, kind: .failed, now: start.addingTimeInterval(60))
+        XCTAssertEqual(failed?.since, start.addingTimeInterval(60), "a new problem restarts")
+        XCTAssertEqual(failed?.isShown, true, "couldn't check shows at once")
+        XCTAssertEqual(RoutineTickProblem.next(current: nil, kind: .noStore, now: start)?.isShown, true, "no database shows at once")
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let paused = CustomRoutineAdapter.tickProblemText(RoutineTickProblem(kind: .paused, since: start), now: start, calendar: calendar)
+        XCTAssertTrue(paused.hasPrefix("Scheduled routines haven't run since "))
+        XCTAssertTrue(paused.hasSuffix("Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel."))
+        XCTAssertTrue(CustomRoutineAdapter.tickProblemText(RoutineTickProblem(kind: .failed, since: start), now: start, calendar: calendar)
+            .hasSuffix("Whimbrel couldn't check which routines are due. It tries again every minute."))
+        XCTAssertEqual(CustomRoutineAdapter.tickProblemText(RoutineTickProblem(kind: .noStore, since: start), now: start, calendar: calendar),
+                       "Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.")
+    }
+
     func testKeysAreStable() {
         XCTAssertEqual(RoutineSyncFields.key(template: "daily_brief", field: .enabled), "routine.daily_brief.enabled")
         XCTAssertEqual(RoutineSyncFields.key(template: "reply_priorities", field: .schedule), "routine.reply_priorities.schedule")

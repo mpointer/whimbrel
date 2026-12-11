@@ -25,6 +25,8 @@ enum EnrollmentStatus: Equatable {
     case error(String)
     /// The account revoked this phone: its keys, Google sign-in and local store are gone.
     case removed
+    /// The sync account was deleted from another device; wiped like `removed`.
+    case accountDeleted
 }
 
 /// The network/Google seam, faked in tests. `LiveEnrollmentBackend` is the real one.
@@ -43,6 +45,8 @@ protocol EnrollmentBackend: AnyObject {
     func approve(idToken: String, devicePublicKey: String, targetDeviceId: String, wrappedGroupKey: String) async throws
     /// "Use this phone instead": this phone becomes a pending swap for `replaceDeviceId`.
     func swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String) async throws
+    /// Deletes the sync account (approved devices only).
+    func deleteAccount(idToken: String, devicePublicKey: String) async throws
     func joinWaitlist(idToken: String, devicePublicKey: String, wants: [String]) async throws
     /// `POST /v1/account/plan`: Cloud or free. Reminders are a Cloud feature.
     func accountPlan(idToken: String, devicePublicKey: String) async throws -> AccountPlan
@@ -69,6 +73,10 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
     /// Called once per wipe, after the Keychain is cleared: closes and deletes the local store
     /// (wired by the app to `SyncModel.reset`).
     var onWipe: (() -> Void)?
+    /// A failed "Delete my sync account", for Settings.
+    @Published private(set) var deleteError: String?
+    /// While true, no re-check runs: signing in again for an account being deleted only yields errors.
+    private var deleteInFlight = false
 
     /// Same cadence as the Mac's waiting poll (SyncState.waitingPoll*).
     static let basePollSeconds: UInt64 = 3
@@ -140,7 +148,7 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
         } catch GoogleSignInError.cancelled {
             status = .signedOut
         } catch where Self.isRevoked(error) && requestKey != nil {
-            wipeRevoked(for: requestKey ?? "")
+            wipeRevoked(for: requestKey ?? "", after: error)
         } catch SyncAPIError.httpError(status: 409, body: let body) where body.contains("desktop_required") {
             // The Worker refused to make a phone the account's first device: nothing was enrolled.
             status = .needsDesktopFirst
@@ -176,7 +184,7 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
     }
 
     private func resumeOnce() async {
-        guard let backend else { return }
+        guard let backend, !deleteInFlight else { return }
         guard let publicKey = try? loadDevicePublicKey() else { return }
         lastRenewAttemptAt = Date()
         do {
@@ -187,7 +195,7 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
             // Offline or a passing failure: the user keeps what they see (approved stays
             // approved; otherwise the sign-in screen).
             log.log("resume failed: \(String(describing: type(of: error)), privacy: .public)")
-            if Self.isRevoked(error) { return wipeRevoked(for: publicKey) }
+            if Self.isRevoked(error) { return wipeRevoked(for: publicKey, after: error) }
             // Refused outright (revoked, signed out of Google): say so rather than show
             // "approved" while every pull fails. SyncState.silentResumeIfPossible does the same.
             if status == .approved, Self.isPermanent(error) {
@@ -329,7 +337,7 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
                     // Cancelled meanwhile (backgrounded): the error is stale, don't act on it.
                     guard !Task.isCancelled else { break }
                     if Self.isRevoked(error) {
-                        self.wipeRevoked(for: publicKey)
+                        self.wipeRevoked(for: publicKey, after: error)
                         break
                     }
                     if Self.isPermanent(error) {
@@ -345,9 +353,9 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
         }
     }
 
-    /// The Worker's permanent "device revoked" answer (403), and only that one.
+    /// The Worker's permanent "device revoked" or "account_deleted" answer (403), and only those.
     static func isRevoked(_ error: Error) -> Bool {
-        if case let SyncAPIError.httpError(status: 403, body: body) = error { return body.contains("device revoked") }
+        if case let SyncAPIError.httpError(status: 403, body: body) = error { return body.contains("device revoked") || body.contains("account_deleted") }
         return false
     }
 
@@ -356,11 +364,17 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
     /// first, so a second revoked answer (or one racing the poll) is a no-op.
     /// `publicKey` is the keypair the revoked answer was for: an answer for an older keypair
     /// (a request in flight across a wipe and a new Sign in) must not wipe the new one.
-    func wipeRevoked(for publicKey: String) {
+    func wipeRevoked(for publicKey: String, after error: Error? = nil) {
         // Fail toward wiping: skip only when a key was read and it is a different one.
         if let current = try? loadDevicePublicKey(), current != publicKey { return }
-        guard status != .removed else { return }
-        status = .removed
+        guard status != .removed, status != .accountDeleted else { return }
+        var deleted = false
+        if case let SyncAPIError.httpError(status: 403, body: body)? = error { deleted = body.contains("account_deleted") }
+        wipe(endingIn: deleted ? .accountDeleted : .removed)
+    }
+
+    private func wipe(endingIn ending: EnrollmentStatus) {
+        status = ending
         pollTask?.cancel()
         pollTask = nil
         turso = nil
@@ -371,6 +385,51 @@ final class EnrollmentModel: ObservableObject, SyncCredentialSource {
         PhoneSettingsSync.wipeLocal()
         backend?.signOut()
         onWipe?()
+    }
+
+    /// "Delete my sync account": the Worker deletes the sync database and every device's access, then this
+    /// phone wipes its synced data. A refusal changes nothing. A lost reply is checked before anything is wiped.
+    func deleteSyncAccount() async {
+        guard let backend, status == .approved, !deleteInFlight, let publicKey = (try? loadDevicePublicKey()) ?? nil else { return }
+        deleteError = nil
+        deleteInFlight = true
+        defer { deleteInFlight = false }
+        do {
+            try await backend.deleteAccount(idToken: try await backend.idToken(), devicePublicKey: publicKey)
+        } catch {
+            guard Self.mayHaveDeleted(error) else {
+                deleteError = Self.userMessage(for: error)
+                return
+            }
+            do {
+                _ = try await backend.listDevices(idToken: try await backend.idToken(), devicePublicKey: publicKey)
+                deleteError = String(localized: "Your sync account wasn't deleted. Try again.")
+                return
+            } catch let probe {
+                guard Self.isAccountGone(probe) else {
+                    deleteError = String(localized: "Whimbrel couldn't confirm that your sync account was deleted. Check your connection and try again.")
+                    return
+                }
+            }
+        }
+        if let current = try? loadDevicePublicKey(), current != publicKey { return }
+        wipe(endingIn: .signedOut)
+    }
+
+    /// The Worker's answer for an account (or device) that no longer exists.
+    private static func isAccountGone(_ error: Error) -> Bool {
+        if case let SyncAPIError.httpError(status: 403, body: body) = error { return body.contains("device not approved") }
+        return false
+    }
+
+    /// A lost reply or a server error after which the account may be gone; `account_deleting` is a definite refusal.
+    private static func mayHaveDeleted(_ error: Error) -> Bool {
+        if isAccountGone(error) { return true }
+        switch error as? SyncAPIError {
+        case .networkError, .malformedResponse: return true
+        case let .httpError(status, body): return (500...599).contains(status) && !body.contains("account_deleting")
+        case nil: return false
+        }
     }
 
     /// Retrying won't help: the Worker refused this device/account (401/403), or Google
@@ -570,6 +629,9 @@ final class LiveEnrollmentBackend: EnrollmentBackend {
     }
     func accountPlan(idToken: String, devicePublicKey: String) async throws -> AccountPlan {
         try await billing.accountPlan(idToken: idToken, devicePublicKey: devicePublicKey)
+    }
+    func deleteAccount(idToken: String, devicePublicKey: String) async throws {
+        try await client.deleteAccount(idToken: idToken, devicePublicKey: devicePublicKey)
     }
     func signOut() { googleSignIn.signOut() }
 }

@@ -186,7 +186,8 @@ private struct AutomationsSettingsRedesignBody: View {
             runsOn: WRunsOnModel(
                 options: AutomationsAdapter.runsOnOptions(devices: devices, label: { appState.deviceLabel(for: $0) }), selection: choice,
                 chosenLine: chosenLine, note: note),
-            routines: rows)
+            routines: rows,
+            scheduleNote: appState.routineScheduler.shownTickProblem.map { CustomRoutineAdapter.tickProblemText($0, now: now, calendar: calendar) })
     }
 
     private func routineRow(_ routine: CoreRoutine, devices: [SyncDeviceRecord], now: Date, calendar: Calendar, customLabels: WCustomRoutineLabels) -> WRoutineRow {

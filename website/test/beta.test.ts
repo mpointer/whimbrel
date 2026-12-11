@@ -182,6 +182,28 @@ describe("/beta/review", () => {
     expect(email.text).toContain("https://example.com/apk");
   });
 
+  it("with PLAY_TEST_URL, Android testers get the Google Play steps instead of the APK", async () => {
+    const { approve } = await signUp();
+    const env = { PLAY_TEST_URL: "https://play.google.com/apps/testing/com.mpointer.whimbrel.mobile" };
+    const page = await (await call(new Request(approve), { env })).text();
+    expect(page).toContain("add ada@example.com to the Whimbrel beta Google Group");
+    const f = fakeFetch();
+    await call(review(approve), { fetch: f, env });
+    const [email] = f.emails();
+    expect(email.text).toContain("https://play.google.com/apps/testing/com.mpointer.whimbrel.mobile");
+    expect(email.text).toContain("Tap Become a tester, then tap Download it on Google Play.");
+    expect(email.text).toContain("Use the same Google account on your phone as the one you signed up with");
+    expect(email.text).toContain("On Android, Google Play installs new versions for you.");
+    expect(email.text).not.toContain("releases/latest");
+    expect(email.text).not.toContain(".apk");
+  });
+
+  it("without PLAY_TEST_URL the review page has no Google Group note", async () => {
+    const { approve } = await signUp();
+    const page = await (await call(new Request(approve))).text();
+    expect(page).not.toContain("Google Group");
+  });
+
   it("approve for iPhone without TESTFLIGHT_PUBLIC_URL says the link follows and leaves the request unsent", async () => {
     const { approve } = await signUp({ ...valid, phones: "iphone" });
     const f = fakeFetch();

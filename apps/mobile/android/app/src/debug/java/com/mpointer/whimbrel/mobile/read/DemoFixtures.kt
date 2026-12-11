@@ -206,6 +206,7 @@ class DemoSyncedBackend(
     /** The demo approves nothing and reaches no server. */
     override suspend fun approve(idToken: String, devicePublicKey: String, targetDeviceId: String, wrappedGroupKey: String) {}
     override suspend fun swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String) {}
+    override suspend fun deleteAccount(idToken: String, devicePublicKey: String) {}
     override suspend fun joinWaitlist(idToken: String, devicePublicKey: String, wants: List<String>) {}
     override suspend fun accountPlan(idToken: String, devicePublicKey: String) = AccountPlan("free")
     override fun signOut() {}
@@ -278,6 +279,7 @@ class DemoLimitBackend : EnrollmentBackend {
     override suspend fun setDeviceName(idToken: String, devicePublicKey: String, name: String) {}
     override suspend fun approve(idToken: String, devicePublicKey: String, targetDeviceId: String, wrappedGroupKey: String) {}
     override suspend fun swapDevice(idToken: String, devicePublicKey: String, replaceDeviceId: String) {}
+    override suspend fun deleteAccount(idToken: String, devicePublicKey: String) {}
     override suspend fun joinWaitlist(idToken: String, devicePublicKey: String, wants: List<String>) {}
     override suspend fun accountPlan(idToken: String, devicePublicKey: String) = AccountPlan("free")
     override fun signOut() {}

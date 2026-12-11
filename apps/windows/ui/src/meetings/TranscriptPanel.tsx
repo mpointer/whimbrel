@@ -4,6 +4,7 @@ import { describeError, isCommandError } from "../errors";
 import type { TranscriptView } from "../generated/types";
 import { useL10n } from "../l10n";
 import { SpeakerMenu } from "./SpeakerMenu";
+import { speakerTipShown, useSpeakerTipDone } from "./speakerTip";
 
 function message(e: unknown): string {
   return isCommandError(e) ? describeError(e) : String(e);
@@ -30,6 +31,7 @@ export function TranscriptPanel({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { t } = useL10n();
+  const [tipDone, markTipDone] = useSpeakerTipDone();
 
   const show = () => {
     setOpen(true);
@@ -52,6 +54,7 @@ export function TranscriptPanel({
     change
       .then((next) => {
         setView(next);
+        markTipDone();
         onNamesChanged?.();
       })
       .catch((e: unknown) => setError(message(e)));
@@ -73,6 +76,9 @@ export function TranscriptPanel({
       )}
       {open && view && view.turns.length > 0 && (
         <>
+          {speakerTipShown(view.turns, view.canName, tipDone) && (
+            <p className="muted small">{t("Click a speaker's name to confirm or fix it. Whimbrel learns their voice for next time.")}</p>
+          )}
           <ol className="transcript">
             {view.turns.map((turn, i) => {
               const speakerId = turn.speakerId;

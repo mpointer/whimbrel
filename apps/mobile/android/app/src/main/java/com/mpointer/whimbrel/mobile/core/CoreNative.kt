@@ -24,6 +24,7 @@ interface CoreNative {
     fun syncWorkerRevokeDevice(baseUrl: String, idToken: String, devicePublicKey: String, targetDeviceId: String): String?
     fun syncWorkerSetDeviceName(baseUrl: String, idToken: String, devicePublicKey: String, name: String): String?
     fun syncWorkerSwapDevice(baseUrl: String, idToken: String, devicePublicKey: String, platform: String?, replaceDeviceId: String): String?
+    fun syncWorkerDeleteAccount(baseUrl: String, idToken: String, devicePublicKey: String): String?
     fun syncWorkerJoinWaitlist(baseUrl: String, idToken: String, devicePublicKey: String, wantsJson: String, platform: String?): String?
     fun syncWorkerAccountPlan(baseUrl: String, idToken: String, devicePublicKey: String): String?
     fun syncWorkerErrorIsPermanent(errorJson: String): Boolean

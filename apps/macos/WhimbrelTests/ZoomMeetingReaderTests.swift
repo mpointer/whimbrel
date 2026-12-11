@@ -48,6 +48,28 @@ final class ZoomMeetingReaderTests: XCTestCase {
         XCTAssertEqual(ZoomMeetingReader.state(from: [window]), .inMeeting(micMuted: false, videoOff: false))
     }
 
+
+    // MARK: - Log lines (#1290)
+
+    func test_observation_names_the_controls_it_matched() throws {
+        let line = ZoomMeetingReader.observation(from: try fixture("in-meeting-muted-video-off"))
+        XCTAssertTrue(line.hasPrefix("state=inMeeting(micMuted: true, videoOff: true)"), line)
+        XCTAssertTrue(line.contains("controls=[Start video, Unmute, Unmute me]"), line)
+        XCTAssertFalse(line.contains("buttons=0"), line)
+    }
+
+    func test_observation_never_carries_names_or_titles() throws {
+        for name in ["in-meeting-muted-video-off", "in-meeting-unmuted", "chat-panel-open", "waiting-room"] {
+            let line = ZoomMeetingReader.observation(from: try fixture(name))
+            XCTAssertFalse(line.contains("Person"), "\(name): \(line)")
+            XCTAssertFalse(line.lowercased().contains("zoom meeting"), "\(name): \(line)")
+        }
+    }
+
+    func test_menu_labels_keep_only_mic_camera_audio_and_leave() {
+        let kept = ZoomMeetingReader.keptLabels(["Meeting", "Unmute Audio", "Start Video", "Person A's Zoom Meeting", "Leave Meeting", "Unmute Audio"])
+        XCTAssertEqual(kept, ["Leave Meeting", "Start Video", "Unmute Audio"])
+    }
 }
 
 /// Screen text capture reads other apps' windows. Each accessibility request is time-limited, so an app
