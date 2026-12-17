@@ -1,0 +1,82 @@
+# Weekly: copies the blog's articles from Soro (where they are written) into
+# website/site/data/blog.json with scripts/fetch-blog.mjs. Nothing reaches the live site
+# from here: when the articles changed, the job builds and tests the site with them, pushes
+# the snapshot to the blog-sync branch and opens (or comments on) an issue linking the
+# pull request to make. Merging that pull request publishes the posts.
+# It does not open the pull request itself: this repository does not let Actions create
+# pull requests, and a pull request opened with GITHUB_TOKEN would not run CI.
+name: blog-sync
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: blog-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'mpointer/kestrel'
+    runs-on: [self-hosted, Linux, X64, whimbrel-linux]
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # sitemap lastmod comes from git history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      # npm 10 crashes resolving vitest's optional peers; npm 11 doesn't.
+      - run: npx --yes npm@11 ci
+      - name: Fetch the articles from Soro
+        run: node scripts/fetch-blog.mjs
+      - name: Anything new?
+        id: diff
+        run: |
+          if git diff --quiet -- site/data/blog.json; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Build and test the site with the new articles
+        if: steps.diff.outputs.changed == 'true'
+        run: npm test
+      - name: Push the snapshot to blog-sync
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B blog-sync
+          git add site/data/blog.json
+          git commit -m "website: blog posts from Soro ($(date -u +%Y-%m-%d))"
+          git push --force origin blog-sync
+      - name: Open or update the issue
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = "Blog: new or changed articles from Soro";
+            const compare = `https://github.com/${context.repo.owner}/${context.repo.repo}/compare/main...blog-sync?expand=1`;
+            const body = `Soro has new or changed blog articles. The site built and its tests passed with them.\n\nOpen the pull request: ${compare}\n\nRun: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });
+      - name: Report a failed sync
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = "Blog sync failed";
+            const body = `The weekly copy of the blog articles from Soro failed: Soro was unreachable, or an article breaks the site build (title or description length, a duplicate title, a link to a page that does not exist).\n\nRun: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });

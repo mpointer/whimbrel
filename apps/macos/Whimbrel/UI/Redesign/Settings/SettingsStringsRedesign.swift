@@ -53,6 +53,7 @@ enum SettingsStringsRedesign {
         s.expanded = String(localized: "Expanded")
         s.collapsed = String(localized: "Collapsed")
         s.opensInBrowser = String(localized: "Opens in your browser", comment: "Spoken hint of a link that opens a web page.")
+        s.backTo = { String(localized: "Back to \($0)", comment: "Spoken name of the back link at the top of a Settings page. The placeholder is the section's name, for example Meetings.") }
         s.listBlank = String(localized: "Enter something to add.", comment: "Tooltip on a disabled Add button in Settings: the field is empty.")
         s.secretNewValue = String(localized: "Paste the new value", comment: "Placeholder and tooltip on a secret field in Settings that is empty.")
         s.stepperOffBecause = { String(localized: "Turn off \($0) to change the number.", comment: "Shown beside a number stepper in Settings that is off because its checkbox is on. The placeholder is the checkbox's name, for example Keep forever.") }

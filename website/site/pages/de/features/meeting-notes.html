@@ -1,7 +1,7 @@
 <!--
 {
-  "title": "KI-Meeting-Notizen ohne Bot: Zoom, Teams, Meet",
-  "description": "Whimbrel transkribiert Zoom, Teams, Google Meet und Slack Huddles auf Ihrem Computer, ohne Meeting-Bot, und schreibt Notizen, Beschlüsse und Aufgaben.",
+  "title": "KI-Meeting-Notizen ohne Bot für Zoom, Teams & Meet",
+  "description": "Whimbrel transkribiert Zoom, Teams, Google Meet und Slack-Huddles ohne Meeting-Bot auf Ihrem Rechner und erstellt Notizen, Beschlüsse und Aufgaben.",
   "schema": [
     "software"
   ],
@@ -19,23 +19,23 @@
   ],
   "faq": [
     {
-      "q": "Wie kann Whimbrel einen Anruf transkribieren, ohne daran teilzunehmen?",
-      "a": "Es nimmt zwei Audiospuren auf Ihrem eigenen Computer auf: Ihr Mikrofon und den Systemton, den Ihre Meeting-App abspielt. Da nichts dem Anruf beitritt, funktioniert es in jeder Meeting-App und auch bei Treffen vor Ort."
+      "q": "Wie kann Whimbrel ein Gespräch transkribieren, ohne daran teilzunehmen?",
+      "a": "Whimbrel zeichnet auf Ihrem eigenen Rechner zwei Audiospuren auf: Ihr Mikrofon und den Systemton, den Ihre Meeting-App wiedergibt. Da niemand dem Gespräch beitritt, funktioniert es mit jeder Meeting-App und auch bei Treffen vor Ort."
     },
     {
-      "q": "Wird in der Cloud transkribiert?",
-      "a": "Nein. Whimbrel transkribiert auf Ihrem Computer mit einem Whisper-Sprachmodell direkt auf dem Gerät, sodass das Meeting-Audio Ihren Rechner nicht verlassen muss. Zusammenfassungen nutzen das Modell, das Sie wählen: lokal über Ollama oder bei einem externen Anbieter mit Ihrem eigenen Schlüssel."
+      "q": "Läuft die Transkription in der Cloud?",
+      "a": "Nein. Whimbrel transkribiert auf Ihrem Rechner mit einem Whisper-Sprachmodell direkt auf dem Gerät, sodass Meeting-Audio Ihren Rechner nicht verlassen muss. Zusammenfassungen nutzen das Modell Ihrer Wahl: lokal über Ollama oder bei einem gehosteten Anbieter mit Ihrem eigenen Schlüssel."
     },
     {
-      "q": "Weiß es, wer was gesagt hat?",
-      "a": "Ja. Whimbrel trennt Sie von der Gegenseite des Anrufs und kennzeichnet verschiedene Sprecher im Transkript."
+      "q": "Erkennt Whimbrel, wer was gesagt hat?",
+      "a": "Ja. Whimbrel trennt Sie von der Gegenseite des Gesprächs und kennzeichnet verschiedene Sprecher im Transkript."
     },
     {
-      "q": "Zeichnet es Meetings auf, die ich nicht aufzeichnen möchte?",
-      "a": "Sie entscheiden. Die Aufnahme kann über Kalendertermine oder die Erkennung von Meeting-Audio starten, und Sie können jedes Meeting beenden, pausieren oder überspringen. Beachten Sie stets die Regeln zur Einwilligung in Aufnahmen, die für Sie gelten."
+      "q": "Nimmt Whimbrel auch Meetings auf, die ich nicht aufzeichnen möchte?",
+      "a": "Sie entscheiden. Die Aufnahme kann über Kalendertermine oder durch die Erkennung von Meeting-Audio starten, und Sie können jedes Meeting stoppen, pausieren oder überspringen. Beachten Sie stets die für Sie geltenden Regeln zur Einwilligung in Aufnahmen."
     }
   ],
-  "sourceHash": "a05728df40f9"
+  "sourceHash": "f3d0edb4f6c2"
 }
 -->
 {{{crumbs}}}
@@ -43,8 +43,8 @@
   <div class="container split">
     <div>
       <p class="eyebrow">Meeting-Notizen</p>
-      <h1>KI-Meeting-Notizen, ohne Bot im Anruf.</h1>
-      <p class="lede">Whimbrel hört direkt auf Ihrem Computer mit, sodass niemand die Meldung „KI-Notizassistent ist beigetreten“ sieht. Sie bekommen das Transkript, die Notizen und die Folgeaufgaben.</p>
+      <h1>KI-Meeting-Notizen, ganz ohne Bot im Gespräch.</h1>
+      <p class="lede">Whimbrel hört auf Ihrem eigenen Rechner mit, sodass niemand die Meldung „KI-Notetaker ist beigetreten“ sieht. Sie erhalten Transkript, Notizen und Folgeaufgaben.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="/download/#register">Whimbrel kostenlos holen</a>
       </div>
@@ -57,17 +57,19 @@
   <div class="container">
     <div class="section-head">
       <h2>Jedes Meeting, auf dieselbe Weise erfasst.</h2>
-      <p class="lede">Zoom, Microsoft Teams, Google Meet, Slack Huddles, ein Telefonat auf Lautsprecher, ein Gespräch am Schreibtisch. Was Ihr Computer hören kann, kann Whimbrel mitschreiben.</p>
+      <p class="lede">Zoom, Microsoft Teams, Google Meet, Slack-Huddles, ein Anruf auf Lautsprecher, ein Gespräch am Schreibtisch. Wenn Ihr Rechner es hören kann, kann Whimbrel es mitschreiben.</p>
     </div>
     <div class="feature-grid">
-      <article class="card feature"><h3>Startet von selbst</h3><p>Die Aufnahme beginnt über Ihren Google- oder Outlook-Kalender oder wenn Whimbrel Meeting-Audio erkennt, etwa bei einem Anruf, der nicht im Kalender stand.</p></article>
-      <article class="card feature"><h3>Transkription auf dem Gerät</h3><p>Ein Whisper-Sprachmodell läuft lokal. Zum Transkribieren verlässt kein Audio Ihren Computer.</p></article>
-      <article class="card feature"><h3>Ihre Notizen, verbessert</h3><p>Tippen Sie während des Anrufs kurze Notizen. Whimbrel verbindet sie mit dem Transkript zu sauberen Notizen mit Beschlüssen und Aufgaben.</p></article>
-      <article class="card feature"><h3>Vorbereitet, bevor Sie beitreten</h3><p>Die Meeting-Vorbereitung fasst Ihre letzten Gespräche und offenen Fragen mit denselben Personen in einem Überblick zusammen, bevor das Meeting beginnt.</p></article>
-      <article class="card feature"><h3>Fragen zu jedem Meeting</h3><p>„Was haben sie zum Zeitplan gesagt?“ Die Antworten nennen die genaue Stelle im Transkript.</p></article>
-      <article class="card feature"><h3>Folgemails als Entwurf</h3><p>Whimbrel kann die Folgemail in Gmail entwerfen, damit Sie sie nur noch prüfen und abschicken.</p></article>
+      <article class="card feature"><h3>Startet von selbst</h3><p>Die Aufnahme beginnt über Ihren Google- oder Outlook-Kalender oder sobald Whimbrel Meeting-Audio bei einem Gespräch erkennt, das nicht im Kalender stand.</p></article>
+      <article class="card feature"><h3>Transkription auf dem Gerät</h3><p>Ein Whisper-Sprachmodell läuft lokal. Zum Transkribieren verlässt kein Audio Ihren Rechner.</p></article>
+      <article class="card feature"><h3>Ihre Notizen, verbessert</h3><p>Tippen Sie während des Gesprächs kurze Notizen. Whimbrel verbindet sie mit dem Transkript zu sauberen Notizen mit Beschlüssen und Aufgaben.</p></article>
+      <article class="card feature"><h3>Vorbereitet in den Termin</h3><p>Die Meeting-Vorbereitung fasst Ihre letzten Gespräche und offene Fragen mit denselben Personen vor Beginn in einem Überblick zusammen.</p></article>
+      <article class="card feature"><h3>Fragen zu jedem Meeting</h3><p>„Was wurde zum Zeitplan gesagt?“ Die Antworten verweisen auf die genaue Stelle im Transkript.</p></article>
+      <article class="card feature"><h3>Follow-ups als Entwurf</h3><p>Whimbrel kann die Follow-up-E-Mail in Gmail vorformulieren, damit Sie sie prüfen und senden.</p></article>
     </div>
-    <p class="center">Sollen die Notizen von einem Modell kommen, das Ihren Computer nie verlässt? Siehe <a href="/features/local-ai/">Meeting-Notizen mit lokaler KI</a> oder <a href="/compare/best-local-ai-meeting-notes/">vergleichen Sie lokale und Open-Source-Apps für Meeting-Notizen</a>.</p>
+    <p class="center">Sollen die Notizen von einem Modell geschrieben werden, das Ihren Rechner nie verlässt? Lesen Sie mehr zu <a href="/features/local-ai/">lokalen KI-Meeting-Notizen</a> oder <a href="/compare/best-local-ai-meeting-notes/">vergleichen Sie Open-Source- und lokale Notiz-Apps für Meetings</a>.</p>
+    <p class="center">Nach App: <a href="/meeting-notes/microsoft-teams/">Microsoft Teams</a>, <a href="/meeting-notes/google-meet/">Google Meet</a>, <a href="/meeting-notes/slack-huddles/">Slack-Huddles</a> und <a href="/blog/record-zoom-meetings-without-bot/">Zoom</a>.</p>
+    <p class="center">Mitten im Meeting etwas gefragt worden? <a href="/features/question-alerts/">Frage-Hinweise</a> melden es Ihnen samt Antwortentwurf. Sie können an einem Zoom-Meeting nicht teilnehmen? Auf dem Mac tritt <a href="/features/away-mode/">Away Mode</a> bei und zeichnet es für Sie auf.</p>
   </div>
 </section>
 

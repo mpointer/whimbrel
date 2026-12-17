@@ -307,6 +307,17 @@ impl AppState {
                 matches!(store.call_blocking(|s| s.set_sync_push_cursor(0).map_err(|e| e.to_string())), Ok(Ok(())))
             }));
         }
+        if let Some(store) = self.io_lane() {
+            // Another computer started the sync copy fresh: send this library again and pull every peer from the
+            // start (Mac: `rejoinNewSyncCopy`).
+            let store = store.clone();
+            controller.set_rejoin(Box::new(move || {
+                let done = store.call_blocking(|s| {
+                    s.begin_start_fresh_repush().and_then(|()| s.republish_own_rows()).and_then(|_| s.reset_sync_pull_cursors()).map_err(|e| e.to_string())
+                });
+                matches!(done, Ok(Ok(())))
+            }));
+        }
         controller.start();
         // The I/O lane: a round holds its connection for seconds (the push lookup, the pull's apply).
         if let Some(store) = self.io_lane() {
@@ -400,7 +411,7 @@ impl AppState {
             crate::routines::start(lane, self.settings.clone(), self.secrets.clone(), self.calendar.clone(), connectors, own_device_id, self.approved_devices());
         } else {
             // No database: routines can't run, and Automations says so (#1274).
-            crate::routines::note_tick(Some(crate::routines::TickProblemKind::NoStore));
+            crate::routines::note_tick(Some(crate::routines::TickProblemKind::NoStore), None);
         }
     }
 

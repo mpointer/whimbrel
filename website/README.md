@@ -48,6 +48,8 @@ Lead routing: set `LEAD_WEBHOOK_URL` and every registration is also POSTed there
 
 `/changelog/` is built from the repository's `CHANGELOG.md`, the plain-language notes each release adds (`## [x.y.z] - date`, `### Mac`/`### Windows`/… sections, `- ` items; `## [Unreleased]`, the unreleased `changelog.d/` fragments (folded into `CHANGELOG.md` by `release-prepare.sh`) and `### iPhone` stay off the page, and `(#123)` references are dropped). Releases older than `CHANGELOG.md` come from the GitHub release notes: `scripts/fetch-releases.mjs` snapshots them into `site/data/releases.json`, and the build shows their user-facing PR titles only, dropping internal prefixes (`ci:`, `docs:`, `server:`, `mobile:`, …) and milestone work. A change to `CHANGELOG.md` on `main` redeploys the site.
 
+`/blog/` and each article page, `/blog/<slug>/`, are built from `site/data/blog.json`, a snapshot of the articles written in Soro. Refresh it with `node scripts/fetch-blog.mjs` (it keeps only plain article markup and makes whimbrelapp.com links relative, so the build checks them). The weekly `blog-sync` workflow does this, pushes the result to the `blog-sync` branch and opens an issue with the pull request to make; a post goes live when that pull request merges. Old `/blog/?post=<slug>` links redirect to the article page (`src/app.ts`).
+
 ## Develop
 
 Use npm 11. npm 10 crashes resolving vitest's optional peer dependencies (`Cannot read properties of null (reading 'edgesOut')`).

@@ -82,6 +82,63 @@ pub async fn import_transcripts(app: AppHandle, state: State<'_, AppState>) -> R
     Ok(Some(view_of(&outcome)))
 }
 
+/// "Import → Recordings…": audio files from elsewhere (a phone's voice memo) become finished
+/// meetings, then go through the normal pipeline one at a time. `None` when cancelled. A file
+/// that can't be read is named in `failed` and the rest still import.
+#[tauri::command]
+pub async fn import_recordings(app: AppHandle, state: State<'_, AppState>) -> Result<Option<ImportView>, CommandError> {
+    use crate::meetings::{compress::MediaFoundation, import_audio};
+
+    let device_id = device_id(&state)?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        super::parented_dialog(&app, &tr("Choose audio recordings (.m4a, .mp3, .wav)", &[]))
+            .add_filter("Recordings", &import_audio::PICKER_EXTENSIONS)
+            .blocking_pick_files()
+    })
+    .await
+    .map_err(picker_failed)?;
+    let Some(picked) = picked else { return Ok(None) };
+    let paths = picked.into_iter().map(on_this_pc).collect::<Result<Vec<_>, _>>()?;
+    let dir = state.paths.recordings.clone();
+    let mut ids = Vec::new();
+    let mut failed = Vec::new();
+    for path in paths {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (src, folder) = (path.clone(), dir.clone());
+        // Copying or decoding a long file takes a while; not on the async threads.
+        let placed = tauri::async_runtime::spawn_blocking(move || {
+            let free = crate::storage::volume_free_bytes(&folder);
+            import_audio::place(&MediaFoundation, &src, &folder, chrono::Utc::now(), free)
+        })
+        .await
+        .map_err(picker_failed)?;
+        let placed = match placed {
+            Ok(placed) => placed,
+            Err(e) => {
+                tracing::warn!(file = %name, error = %e, "an audio file could not be imported");
+                failed.push(name);
+                continue;
+            }
+        };
+        let (id_of, src, meeting) = (device_id.clone(), path.clone(), placed.clone());
+        let made = state.store()?.call(move |s| import_audio::record_meeting(s, &id_of, &src, &meeting)).await?;
+        match made {
+            Ok(id) => {
+                ids.push(id);
+                if let Some(pipeline) = &state.pipeline {
+                    pipeline.run_in_background(id, placed.files, Default::default());
+                }
+            }
+            Err(e) => {
+                tracing::error!(file = %name, error = %e, "the imported recording's meeting could not be saved");
+                let _ = std::fs::remove_file(&placed.audio);
+                failed.push(name);
+            }
+        }
+    }
+    Ok(Some(ImportView { meetings: ids.len(), notes: 0, skipped: 0, overlapping: 0, failed, summary_limit: IMPORT_SUMMARY_LIMIT }))
+}
+
 /// "Import → Markdown Folder…": each note as searchable items. `None` when cancelled.
 #[tauri::command]
 pub async fn import_markdown_folder(app: AppHandle, state: State<'_, AppState>) -> Result<Option<ImportView>, CommandError> {

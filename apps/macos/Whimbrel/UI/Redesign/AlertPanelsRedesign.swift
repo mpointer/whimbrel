@@ -145,6 +145,8 @@ enum AlertPanelAdapter {
         var hasBrief: Bool
         /// The provider's name when the meeting has a link that can be joined.
         var joinProvider: String?
+        /// The Away Mode skip item's label (the skip or its undo). Nil hides it.
+        var awaySkipTitle: String? = nil
     }
 
     struct MeetingCallbacks {
@@ -153,6 +155,7 @@ enum AlertPanelAdapter {
         var dismiss: () -> Void
         var openBrief: () -> Void
         var join: () -> Void
+        var toggleAwaySkip: () -> Void = {}
     }
 
     static func meetingTitle(_ input: MeetingInput) -> String {
@@ -175,6 +178,10 @@ enum AlertPanelAdapter {
         if input.hasBrief { others.append(WAlertAction(id: "brief", title: String(localized: "Open brief"), run: cb.openBrief)) }
         if let provider = input.joinProvider {
             others.append(WAlertAction(id: "join", title: String(localized: "Join"), spokenName: String(localized: "Join on \(provider)"), run: cb.join))
+        }
+        if let title = input.awaySkipTitle {
+            // Like Join, it leaves the alert open: the label turns to its undo.
+            others.append(WAlertAction(id: "away-skip", title: title, run: cb.toggleAwaySkip))
         }
         if input.secondsRemaining != nil {
             others.append(WAlertAction(
@@ -250,11 +257,13 @@ struct MeetingAlertRedesignView: View {
             let input = AlertPanelAdapter.MeetingInput(
                 title: meeting.title, isDetected: meeting.source == .detected, earlierTitle: controller.earlierTitle,
                 secondsRemaining: controller.secondsRemaining, hasBrief: controller.prepKey != nil,
-                joinProvider: controller.joinTarget?.provider.displayName)
+                joinProvider: controller.joinTarget?.provider.displayName,
+                awaySkipTitle: controller.awaySkipped.map { AwayDevice.skipTitle(skipped: $0) })
             WAlertPanel(
                 model: AlertPanelAdapter.meeting(input, AlertPanelAdapter.MeetingCallbacks(
                     accept: { controller.acceptTapped() }, acceptAndOpen: { controller.acceptAndOpenTimelineTapped() },
-                    dismiss: { controller.dismissTapped() }, openBrief: { controller.openPrepTapped() }, join: { controller.joinTapped() })),
+                    dismiss: { controller.dismissTapped() }, openBrief: { controller.openPrepTapped() }, join: { controller.joinTapped() },
+                    toggleAwaySkip: { controller.awaySkipTapped() })),
                 width: 440, mark: Image(nsImage: NSApp.applicationIconImage), subjectIcon: Self.appIcon(for: meeting))
                 // Room for the card's shadow inside the panel.
                 .padding(14)

@@ -29,20 +29,25 @@ public struct WSyncDevicesSettingsView: View {
     @State private var addingRunner = false
     @State private var deleting = false
     @State private var wants: Set<String> = []
+    @State private var page: String?
     let model: WSyncModel
     let actions: WSyncActions
     let highlighted: String?
+    /// A search hit to show: its page opens first.
+    let revealing: String?
     /// The waiting screen is the app's own view (`WSyncWaitingView`); the app puts it here.
     let waiting: AnyView?
 
     public init(
-        model: WSyncModel, actions: WSyncActions, highlighted: String? = nil, waiting: AnyView? = nil, initiallyRevoking: WDeviceRow? = nil,
-        initiallyAddingRunner: Bool = false, initiallyDeleting: Bool = false
+        model: WSyncModel, actions: WSyncActions, highlighted: String? = nil, revealing: String? = nil, waiting: AnyView? = nil,
+        initiallyRevoking: WDeviceRow? = nil, initiallyAddingRunner: Bool = false, initiallyDeleting: Bool = false, initialPage: String? = nil
     ) {
         self.model = model
         self.actions = actions
         self.highlighted = highlighted
+        self.revealing = revealing
         self.waiting = waiting
+        _page = State(initialValue: initialPage ?? WSettingsSubpage.page(for: revealing ?? highlighted, in: Self.pages(model)))
         _revoking = State(initialValue: initiallyRevoking)
         _addingRunner = State(initialValue: initiallyAddingRunner)
         _deleting = State(initialValue: initiallyDeleting)
@@ -50,21 +55,59 @@ public struct WSyncDevicesSettingsView: View {
 
     private func on(_ id: String) -> Bool { highlighted == id }
 
+    /// The pages after the first, which keeps the devices (approvals, codes, the removed state) and Sync now (#1338).
+    /// The phone has a page only for the beta card: a connected phone is one line on the first page, and while the device
+    /// list loads there is nothing to show. Backups and Tell a friend are listed only when the section has them. The Backups row's summary is the card's own status
+    /// line, so a backup that needs attention says so on the first page.
+    public static func pages(
+        labels l: WSyncLabels, anchors a: WSyncAnchors, phoneBeta: Bool, backups: WBackupsCardModel?, tellAFriend: Bool
+    ) -> [WSettingsSubpage] {
+        var pages: [WSettingsSubpage] = []
+        if phoneBeta { pages.append(WSettingsSubpage(id: "devices.page.phone", title: l.phonePage, summary: l.phonePageSummary, anchors: [a.phone])) }
+        if let backups {
+            pages.append(WSettingsSubpage(
+                id: "devices.page.backups", title: backups.heading, summary: backups.line, anchors: [a.backups],
+                summaryIsProblem: backups.lineIsError || backups.tone == .problem))
+        }
+        if tellAFriend { pages.append(WSettingsSubpage(id: "devices.page.friend", title: l.tellAFriendPage, summary: l.tellAFriendPageSummary, anchors: [a.tellAFriend])) }
+        return pages
+    }
+
+    static func pages(_ model: WSyncModel) -> [WSettingsSubpage] {
+        if case .beta = model.phone {
+            return pages(labels: model.labels, anchors: model.anchors, phoneBeta: true, backups: model.backups, tellAFriend: model.tellAFriend != nil)
+        }
+        return pages(labels: model.labels, anchors: model.anchors, phoneBeta: false, backups: model.backups, tellAFriend: model.tellAFriend != nil)
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: theme.space(16)) {
-            phoneCard
+        WSettingsSubpageStack(sectionTitle: model.labels.sectionTitle, pages: Self.pages(model), open: $page) {
+            if case .connected = model.phone { phoneCard }
             devicesCard
             syncCard
-            if let backups = model.backups {
-                WBackupsCard(model: backups, action: actions.backupsAction)
-                    .wSettingsAnchored(model.anchors.backups, highlighted: highlighted)
-                    .wAnchor(model.anchors.backups)
+        } page: { id in
+            VStack(alignment: .leading, spacing: theme.space(16)) {
+                switch id {
+                case "devices.page.backups":
+                    if let backups = model.backups {
+                        WBackupsCard(model: backups, action: actions.backupsAction)
+                            .wSettingsAnchored(model.anchors.backups, highlighted: highlighted)
+                            .wAnchor(model.anchors.backups)
+                    }
+                case "devices.page.friend":
+                    if let labels = model.tellAFriend {
+                        WTellAFriendCard(labels: labels, copy: actions.tellAFriend)
+                            .wSettingsAnchored(model.anchors.tellAFriend, highlighted: highlighted)
+                            .wAnchor(model.anchors.tellAFriend)
+                    }
+                default: phoneCard
+                }
             }
-            if let labels = model.tellAFriend {
-                WTellAFriendCard(labels: labels, copy: actions.tellAFriend)
-                    .wSettingsAnchored(model.anchors.tellAFriend, highlighted: highlighted)
-                    .wAnchor(model.anchors.tellAFriend)
-            }
+        }
+        // A hit on this section opens its page, or goes back to the first page for a row kept there.
+        .onChange(of: revealing) { _, target in
+            let pages = Self.pages(model)
+            if let target, model.anchors.all.contains(target) || pages.contains(where: { $0.id == target }) { page = WSettingsSubpage.page(for: target, in: pages) }
         }
         .onChange(of: model.phase) { _, phase in
             AccessibilityNotification.Announcement(WSyncStatusRule.announcement(phase, labels: model.labels)).post()
@@ -145,6 +188,9 @@ public struct WSyncDevicesSettingsView: View {
                 if let limit = model.limit { limitRows(limit) }
             case .failed(let message):
                 WSettingsRowFrame(label: "", detail: nil, controlSpeaksLabel: false, errorText: message) { EmptyView() }
+            case .removed(let failure):
+                WSettingsRowFrame(label: "", detail: nil, controlSpeaksLabel: false, errorText: l.removedNote) { EmptyView() }
+                if let failure { WSettingsRowFrame(label: "", detail: nil, controlSpeaksLabel: false, errorText: failure) { EmptyView() } }
             }
         }
         .wSettingsAnchored(model.anchors.overview, highlighted: highlighted)
@@ -161,6 +207,7 @@ public struct WSyncDevicesSettingsView: View {
                 switch model.phase {
                 case .signedOut: WButton(l.enableSync, kind: .primary, action: actions.enableSync)
                 case .failed: WButton(l.tryAgain, kind: .secondary, action: actions.enableSync)
+                case .removed: WButton(l.askToJoinAgain, kind: .primary, action: actions.requestAgain)
                 default: EmptyView()
                 }
             }
@@ -202,7 +249,7 @@ public struct WSyncDevicesSettingsView: View {
     @ViewBuilder
     private func deviceRows(_ d: WDeviceRow) -> some View {
         let l = model.labels
-        let detail = [d.statusText, d.lastRan].compactMap { $0 }.joined(separator: "\u{000A}")
+        let detail = [d.isThisDevice ? l.thisDevice : nil, d.statusText, d.lastRan].compactMap { $0 }.joined(separator: "\u{000A}")
         WSettingsRow(label: d.name, description: detail) {
             WFlowLayout(spacing: theme.space(8), lineSpacing: theme.space(8)) {
                 if d.canApprove {

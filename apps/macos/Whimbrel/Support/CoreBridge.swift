@@ -177,6 +177,21 @@ struct CoreMcpClientTokenInfo: Codable, Identifiable {
     }
 }
 
+/// An approved cloud app (MCP relay, task 11): one row of `whimbrel_mcp_list_remote_clients`. Revoked ones are not listed.
+struct CoreRemoteMcpClient: Codable, Identifiable, Equatable {
+    let id: Int64
+    let name: String
+    let scopes: [String]
+    let createdAtUnixMs: Int64
+    let approvedAtUnixMs: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, scopes
+        case createdAtUnixMs = "created_at_unix_ms"
+        case approvedAtUnixMs = "approved_at_unix_ms"
+    }
+}
+
 /// JSON shape matching core/llm's `ContextItemRef` — a citation tagged with which table
 /// (capture item, transcript segment, routine run, episode, or thread) the id belongs to.
 struct CoreContextItemRef: Codable, Equatable {
@@ -729,20 +744,108 @@ struct CoreCustomRoutine: Codable, Equatable {
     }
 }
 
+/// Why a check skipped a due routine (#1273): core's `"skipped"` entries. The design's own waits are never listed.
+enum CoreSkipReason: Equatable {
+    /// Today's spending limit is reached; it resets at `resetAt` (the next UTC midnight).
+    case spendCap(resetAt: Date)
+    /// The monthly budget of `provider` (a core id such as "openai") is used up.
+    case budgetSpent(provider: String)
+    /// Every model failed; the first failure core could explain, nil when none could be.
+    case noModelAnswered(CoreLLMError.ProviderFailureReason?)
+    /// The routine's last run could not be read; `detail` is the database's error, in English.
+    case lastRunUnreadable(detail: String)
+    /// The model answered but the run could not be saved; `detail` is the database's error, in English.
+    case notSaved(detail: String)
+    /// A reason this app does not know yet.
+    case other
+}
+
+/// One due routine a check skipped, and why.
+struct CoreRoutineSkip: Equatable, Decodable {
+    let routineId: Int64
+    let reason: CoreSkipReason
+
+    private enum CodingKeys: String, CodingKey {
+        case routineId = "routine_id"
+        case reason, provider, failures, detail
+        case resetAtUnixMs = "reset_at_unix_ms"
+    }
+
+    /// One failure in `failures`: a kind without its own message decodes as nil.
+    private struct Failure: Decodable {
+        let reason: CoreLLMError.ProviderFailureReason?
+        init(from decoder: Decoder) throws { reason = try? CoreLLMError.ProviderFailureReason(from: decoder) }
+    }
+
+    init(routineId: Int64, reason: CoreSkipReason) {
+        self.routineId = routineId
+        self.reason = reason
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        routineId = try c.decode(Int64.self, forKey: .routineId)
+        let detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+        switch try c.decode(String.self, forKey: .reason) {
+        case "spend_cap":
+            let ms = try c.decode(Int64.self, forKey: .resetAtUnixMs)
+            reason = .spendCap(resetAt: Date(timeIntervalSince1970: Double(ms) / 1000))
+        case "budget_spent": reason = .budgetSpent(provider: try c.decode(String.self, forKey: .provider))
+        case "no_model_answered":
+            let failures = (try? c.decode([Failure].self, forKey: .failures)) ?? []
+            reason = .noModelAnswered(failures.lazy.compactMap(\.reason).first)
+        case "last_run_unreadable": reason = .lastRunUnreadable(detail: detail)
+        case "not_saved": reason = .notSaved(detail: detail)
+        default: reason = .other
+        }
+    }
+
+    /// A `"skipped"` list; an entry that does not read is left out rather than losing the rest.
+    static func list(_ entries: [Lenient]?) -> [CoreRoutineSkip] { (entries ?? []).compactMap(\.skip) }
+
+    struct Lenient: Decodable {
+        let skip: CoreRoutineSkip?
+        init(from decoder: Decoder) throws { skip = try? CoreRoutineSkip(from: decoder) }
+    }
+}
+
 /// What one scheduled routine check did (`whimbrel_routines_tick`, `whimbrel_routines_tick_cloud`).
 enum CoreTickOutcome: Equatable {
-    /// The check ran; these runs completed (usually none).
-    case ran([CoreRoutineRun])
+    /// The check ran; these runs completed (usually none), and these due routines were skipped.
+    case ran([CoreRoutineRun], skipped: [CoreRoutineSkip])
     /// Routines are paused while a client's items are deleted or expire (`whimbrel_client_job_begin`).
     case paused
-    /// The call was malformed or core returned no answer (a database error); nothing ran.
-    case failed
+    /// The check could not run; nothing ran. `kind` is core's (`bad_input`, `db`, `internal`), or empty when core gave
+    /// no answer or the reply did not read; `detail` is core's one line, in English.
+    case failed(kind: String, detail: String)
+
+    static let noAnswer = CoreTickOutcome.failed(kind: "", detail: "")
+
+    /// Core's reply to a check, read directly so an error keeps its kind and detail.
+    static func parse(_ text: String) -> CoreTickOutcome {
+        struct Failure: Decodable {
+            let kind: String
+            let detail: String?
+        }
+        struct Reply: Decodable {
+            let ok: Bool
+            let data: [CoreRoutineRun]?
+            let skipped: [CoreRoutineSkip.Lenient]?
+            let error: Failure?
+        }
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(text.utf8)) else { return .noAnswer }
+        guard reply.ok else {
+            guard let error = reply.error else { return .noAnswer }
+            return .failed(kind: error.kind, detail: error.detail ?? "")
+        }
+        return .ran(reply.data ?? [], skipped: CoreRoutineSkip.list(reply.skipped))
+    }
 }
 
 /// What Run now did (`whimbrel_routine_run_now`).
 enum CoreRunNowOutcome: Equatable {
-    /// The runs it made; none when the spend cap, a budget or the providers stopped it.
-    case ran([CoreRoutineRun])
+    /// The runs it made; none when the spend cap, a budget or the providers stopped it, and then `skipped` says why.
+    case ran([CoreRoutineRun], skipped: [CoreRoutineSkip])
     /// A meeting is recording; routines wait until it ends.
     case recording
     /// Meeting Prep and the Away follow-up are not run on demand.
@@ -2027,6 +2130,7 @@ enum CoreMeetingTrigger: String, Codable {
 /// JSON shape matching core/memory's `AwayOutcome`: how an Away Mode meeting went.
 enum AwayOutcome: String, Codable {
     case attended
+    /// Older builds only: stayed although the chat notice wasn't posted. Read for saved meetings, no longer written.
     case chatNotPosted = "chat_not_posted"
     case removed
     case waitingRoom = "waiting_room"
@@ -2038,6 +2142,16 @@ enum AwayOutcome: String, Codable {
     case screenLocked = "screen_locked"
     case appFailed = "app_failed"
     case missedOverlap = "missed_overlap"
+    /// Left because the user joined on another device; the recording was kept.
+    case userJoinedElsewhere = "user_joined_elsewhere"
+    /// Couldn't get in: the Accessibility permission was off, so nothing opened.
+    case accessibilityNeeded = "accessibility_needed"
+    /// Left early: the meeting audio couldn't be recorded. Away records no microphone to fall back to.
+    case audioFailed = "audio_failed"
+    /// Left: the recording notice couldn't be posted in the chat. The recording was deleted before any transcript.
+    case chatNotPostedLeft = "chat_not_posted_left"
+    /// Left early: the recording stopped before the meeting ended. What was recorded is kept (#1324).
+    case recordingEndedEarly = "recording_ended_early"
 }
 
 /// JSON shape matching core/memory's `MeetingStatus`.
@@ -3343,17 +3457,17 @@ final class CoreMemoryStore {
 
     /// FR-RTN-1..4: called once per `RoutineScheduler` tick (Task 6). `model` is a local
     /// Ollama model name, only actually used if some routine is due this call. Returns
-    /// the routines that ran and completed THIS call (usually empty) as `.ran`; `.paused` while a
-    /// client delete or expiry holds the pause; `.failed` on invalid usage or a database error
-    /// (core returns no reason for those yet).
+    /// the routines that ran and completed THIS call (usually empty), and the due ones it skipped with why, as `.ran`;
+    /// `.paused` while a client delete or expiry holds the pause; `.failed` with core's kind and detail when the check
+    /// could not run.
     func routinesTick(
         nowUnixMs: Int64, ollamaModel: String, routing: CoreRoutingConfig, todayEvents: [CoreCalendarEventSummary],
         gmailConnected: Bool, recipientEmail: String?, gate: RoutineGate
     ) -> CoreTickOutcome {
         guard let routingJSON = try? JSONEncoder().encode(routing),
-              let routingString = String(data: routingJSON, encoding: .utf8) else { return .failed }
+              let routingString = String(data: routingJSON, encoding: .utf8) else { return .noAnswer }
         guard let eventsJSON = try? JSONEncoder().encode(todayEvents),
-              let eventsString = String(data: eventsJSON, encoding: .utf8) else { return .failed }
+              let eventsString = String(data: eventsJSON, encoding: .utf8) else { return .noAnswer }
         // Paused while a client delete runs: nothing ran this tick.
         guard whimbrel_client_job_begin() else { return .paused }
         defer { whimbrel_client_job_end() }
@@ -3368,11 +3482,10 @@ final class CoreMemoryStore {
                     return whimbrel_routines_tick(handle, nowUnixMs, m, r, e, gmailConnected, nil, gate.rawValue)
                 }
             }
-        }) else { return .failed }
+        }) else { return .noAnswer }
         defer { whimbrel_core_free_string(json) }
         Self.afterGovernedCall?()
-        guard let envelope: CoreLLMEnvelope<[CoreRoutineRun]> = decode(json), envelope.ok else { return .failed }
-        return .ran(envelope.data ?? [])
+        return CoreTickOutcome.parse(String(cString: json))
     }
 
     /// `routinesTick` for an account with the cloud runner (`whimbrel_routines_tick_cloud`, the device role): a routine
@@ -3388,7 +3501,7 @@ final class CoreMemoryStore {
               let routingString = String(data: routingJSON, encoding: .utf8),
               let eventsJSON = try? JSONEncoder().encode(todayEvents),
               let eventsString = String(data: eventsJSON, encoding: .utf8),
-              let cloudString = Self.cloudPolicyJSON(templates: cloudTemplates, readyBy: readyBy) else { return .failed }
+              let cloudString = Self.cloudPolicyJSON(templates: cloudTemplates, readyBy: readyBy) else { return .noAnswer }
         // Paused while a client delete runs: nothing ran this tick.
         guard whimbrel_client_job_begin() else { return .paused }
         defer { whimbrel_client_job_end() }
@@ -3405,11 +3518,10 @@ final class CoreMemoryStore {
                     }
                 }
             }
-        }) else { return .failed }
+        }) else { return .noAnswer }
         defer { whimbrel_core_free_string(json) }
         Self.afterGovernedCall?()
-        guard let envelope: CoreLLMEnvelope<[CoreRoutineRun]> = decode(json), envelope.ok else { return .failed }
-        return .ran(envelope.data ?? [])
+        return CoreTickOutcome.parse(String(cString: json))
     }
 
     /// Whether `template` may run in the cloud and what its grant reads (`whimbrel_routines_cloud_info`).
@@ -3674,6 +3786,7 @@ final class CoreMemoryStore {
         struct Data_: Decodable {
             let outcome: String
             let runs: [CoreRoutineRun]
+            let skipped: [CoreRoutineSkip.Lenient]?
         }
         guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(text.utf8)) else { return .unreadable }
         guard reply.ok, let data = reply.data else {
@@ -3681,7 +3794,7 @@ final class CoreMemoryStore {
             return .failed(kind: error.kind, detail: error.detail ?? "")
         }
         switch data.outcome {
-        case "ran": return .ran(data.runs)
+        case "ran": return .ran(data.runs, skipped: CoreRoutineSkip.list(data.skipped))
         case "recording": return .recording
         case "not_runnable": return .notRunnable
         case "not_found": return .notFound
@@ -5369,6 +5482,28 @@ final class CoreMemoryStore {
         whimbrel_sync_reset_push_cursor(handle)
     }
 
+    /// Start fresh with this library, first step (`backup::start_fresh`): the push cursor goes to 0, the scan offers every
+    /// author's rows and the topic backfills run again. Call on `accessQueue`.
+    @discardableResult
+    func beginStartFreshRepush() -> Bool { whimbrel_backup_begin_start_fresh(handle) }
+
+    /// Start fresh, second step: queues every row this computer made for the new sync copy. The number queued, or nil on
+    /// a failed write. Call on `accessQueue`.
+    func republishOwnRows() -> Int? {
+        let n = whimbrel_backup_republish_own_rows(handle)
+        return n < 0 ? nil : Int(n)
+    }
+
+    /// After a sync round, on the round's own queue: ends the Start fresh re-push once everything has gone up. True when it
+    /// ended or none was running.
+    @discardableResult
+    func endStartFreshIfPushed() -> Bool { whimbrel_backup_end_start_fresh_if_pushed(handle) }
+
+    /// A computer that joins a new sync copy made by another computer's Start fresh: every peer is pulled again from the
+    /// start. Deletes nothing. Call on `accessQueue`.
+    @discardableResult
+    func resetSyncPullCursors() -> Bool { whimbrel_sync_reset_pull_cursors(handle) }
+
     /// Skins Task 16: queues the user skin as `skinsRoot` now holds it (a missing folder sends a deletion).
     /// Call on `accessQueue` with `UserSkinStore.writing` held; see `SkinSync`.
     @discardableResult
@@ -6042,6 +6177,13 @@ extension CoreMemoryStore {
         return decode(json)
     }
 
+    /// The cloud apps approved through the relay and not revoked. Revoke them with `revokeMcpClientToken(id:)`.
+    func listRemoteMcpClients() -> [CoreRemoteMcpClient]? {
+        guard let json = whimbrel_mcp_list_remote_clients(handle) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        return decode(json)
+    }
+
     /// Revokes a client and, with `deleteItems`, deletes everything it added, in one
     /// transaction (all or nothing). Phase 3's revoke dialog passes the user's choice.
     @discardableResult
@@ -6530,7 +6672,7 @@ extension CoreMemoryStore {
         return j.withCString { whimbrel_live_alert_set_draft(handle, id, $0) }
     }
 
-    /// "sent", "failed:<reason>", "off" or "present" (not emailed: the user was at the Mac); local to this device.
+    /// "sent", "failed:<reason>", "off", "local_only" (Local-only mode was on) or "present" (not emailed: the user was at the Mac); local to this device.
     @discardableResult
     func setLiveAlertEmailStatus(id: Int64, status: String) -> Bool {
         status.withCString { whimbrel_live_alert_set_email_status(handle, id, $0) }

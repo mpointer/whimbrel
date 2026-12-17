@@ -27,7 +27,24 @@ const { DevicesSection } = await import("./DevicesSection");
 const { ConnectorsSection } = await import("./ConnectorsSection");
 const { McpTokenHost } = await import("./connectors/McpTokenHost");
 const { mcpToken } = await import("./connectors/mcpTokenStore");
-const props = { onSection: () => {}, onRetentionSaved: () => {}, onOpenAutomations: () => {} };
+const props = { onSection: () => {}, onRetentionSaved: () => {}, onOpenAutomations: () => {}, page: null, onPage: () => {} };
+// The sections have pages (issue 1338). These draw the pages that hold the cards under test, side by side.
+/** Sync & Devices: the first page, the phone beta page and Tell a friend. */
+const DevicesAll = () => (
+  <>
+    {[null, "devices.page.phone", "devices.page.friend"].map((page) => (
+      <DevicesSection key={String(page)} {...props} page={page} />
+    ))}
+  </>
+);
+/** Connectors: every page after the first (Google Calendar, Gmail with Advanced, AI assistants). */
+const ConnectorsAll = () => (
+  <>
+    {["connectors.page.calendar", "connectors.page.gmail", "connectors.page.mcp"].map((page) => (
+      <ConnectorsSection key={page} {...props} page={page} />
+    ))}
+  </>
+);
 
 const ME = { id: "d-me", publicKey: "PUBKEY-ME-0000000", name: "Studio PC", status: "approved", thisDevice: true, platform: "windows", enrolledAtUnixMs: 1, comparisonCode: null };
 const LAPTOP = { id: "d-lap", publicKey: "PUBKEY-LAP-000000", name: "Laptop", status: "approved", thisDevice: false, platform: "windows", enrolledAtUnixMs: 2, comparisonCode: null };
@@ -78,7 +95,7 @@ const dialog = (tree: Tree) => tree.all((n) => n.props.role === "alertdialog")[0
 
 describe("anchors", () => {
   it("every search anchor of Sync & Devices is on the page once, with sync on", async () => {
-    const tree = await show(() => <DevicesSection {...props} />);
+    const tree = await show(() => <DevicesAll />);
     for (const id of ["devices.sync", "devices.list", "devices.phone"]) expect(ids(tree, id), id).toHaveLength(1);
   });
 
@@ -93,7 +110,7 @@ describe("anchors", () => {
   it("with sync off there is the sync card and the phone card, and no device list (as the old tab)", async () => {
     h.answers.sync_status = { ...READY, state: "notSignedIn" };
     h.answers.sync_refresh_plan = { ...READY, state: "notSignedIn" };
-    const tree = await show(() => <DevicesSection {...props} />);
+    const tree = await show(() => <DevicesAll />);
     expect(ids(tree, "devices.sync")).toHaveLength(1);
     expect(ids(tree, "devices.phone")).toHaveLength(1);
     expect(ids(tree, "devices.list")).toHaveLength(0);
@@ -102,12 +119,12 @@ describe("anchors", () => {
   });
 
   it("every search anchor of Connectors is on the page once", async () => {
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     for (const id of ["connectors.accounts", "connectors.gmail", "connectors.ownClient", "connectors.mcp"]) expect(ids(tree, id), id).toHaveLength(1);
   });
 
   it("the own-client block sits inside a disclosure titled Advanced", async () => {
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     const disc = tree.one((n) => n.props.className === "w-disc");
     expect(text(disc)).toContain("Advanced");
     expect(tree.all((n) => n.props.id === "connectors.ownClient" && n.parent !== undefined)).toHaveLength(1);
@@ -115,6 +132,103 @@ describe("anchors", () => {
     let p: TNode | undefined = owner;
     while (p && p !== disc) p = p.parent;
     expect(p).toBe(disc);
+  });
+});
+
+/** A backups card with something to say: backed up this morning, 0.4 GB stored. */
+const BACKUP = {
+  nowMs: Date.UTC(2026, 11, 6, 12),
+  status: {
+    available: true, eligible: true, access: "full", reason: null, message: null, bytesStored: 0.4 * 2 ** 30, softCapBytes: 5 * 2 ** 30,
+    hardCapBytes: 10 * 2 ** 30, softCapReached: false, hardCapReached: false, restorableUntil: null, recoveryKeyExists: true, reconfirmNeeded: false,
+  },
+  statusFailureCode: null, enabled: true, keyConfirmed: true, groupKeyPresent: true, lastVerifiedMs: Date.UTC(2026, 11, 6, 3, 12), failuresInRow: 0,
+  lastFailureCode: null, lastFailureMessage: null, health: "healthy", run: { kind: "idle" }, wait: null, busyElsewhere: false, testRestore: { kind: "notRun" },
+};
+const row = (tree: Tree, id: string) => tree.all((n) => n.props.id === `settings-page-row-${id}`)[0];
+
+describe("Sync & Devices pages (issue 1338)", () => {
+  it("the first page keeps sync and the devices, and lists the phone beta and Tell a friend", async () => {
+    const tree = await show(() => <DevicesSection {...props} />);
+    for (const id of ["devices.sync", "devices.list"]) expect(ids(tree, id), id).toHaveLength(1);
+    for (const id of ["devices.phone", "devices.tellAFriend"]) expect(ids(tree, id), id).toHaveLength(0);
+    expect(row(tree, "devices.page.phone")).toBeDefined();
+    expect(row(tree, "devices.page.friend")).toBeDefined();
+    // No backups card to show, so no Backups row.
+    expect(row(tree, "devices.page.backups")).toBeUndefined();
+  });
+
+  it("a connected phone stays on the first page, with no phone page, and its page shows the first page", async () => {
+    h.answers.sync_devices = [ME, { ...LAPTOP, platform: "android" }];
+    const tree = await show(() => <DevicesSection {...props} />);
+    expect(tree.has("Phone: connected")).toBe(true);
+    expect(row(tree, "devices.page.phone")).toBeUndefined();
+    const onPage = vi.fn();
+    const page = await show(() => <DevicesSection {...props} page="devices.page.phone" onPage={onPage} />);
+    expect(onPage).toHaveBeenCalledWith(null);
+    expect(ids(page, "devices.sync")).toHaveLength(1);
+  });
+
+  it("lists Backups with the card's own status line, and draws the card on its page", async () => {
+    h.answers.backup_card = BACKUP;
+    const tree = await show(() => <DevicesSection {...props} />);
+    expect(text(row(tree, "devices.page.backups"))).toMatch(/Last backup .* stored/);
+    const page = await show(() => <DevicesSection {...props} page="devices.page.backups" />);
+    expect(ids(page, "devices.backups").length + page.all((n) => n.tag === "h3" && text(n) === "Backups").length).toBeGreaterThan(0);
+    expect(ids(page, "devices.sync")).toHaveLength(0);
+  });
+
+  it("its page, with no backups card to show, goes back to the first page", async () => {
+    h.answers.backup_card = { ...BACKUP, status: null };
+    const onPage = vi.fn();
+    await show(() => <DevicesSection {...props} page="devices.page.backups" onPage={onPage} />);
+    expect(onPage).toHaveBeenCalledWith(null);
+  });
+
+  it("its page, with a card, stays", async () => {
+    h.answers.backup_card = BACKUP;
+    const onPage = vi.fn();
+    await show(() => <DevicesSection {...props} page="devices.page.backups" onPage={onPage} />);
+    expect(onPage).not.toHaveBeenCalled();
+  });
+
+  it("a backups read that fails is listed with its reason, not hidden", async () => {
+    h.answers.backup_card = () => {
+      throw new Error("server unreachable");
+    };
+    const tree = await show(() => <DevicesSection {...props} />);
+    expect(text(row(tree, "devices.page.backups"))).toContain("server unreachable");
+  });
+});
+
+describe("Connectors pages (issue 1338)", () => {
+  it("the first page lists each service with its state, and no cards", async () => {
+    const tree = await show(() => <ConnectorsSection {...props} />);
+    for (const id of ["connectors.accounts", "connectors.gmail", "connectors.ownClient", "connectors.mcp"]) expect(ids(tree, id), id).toHaveLength(0);
+    expect(text(row(tree, "connectors.page.calendar"))).toContain("a@example.test");
+    expect(text(row(tree, "connectors.page.gmail"))).toContain("g@example.test");
+    // Whether assistants can reach Whimbrel, as the MCP card says it.
+    expect(text(row(tree, "connectors.page.mcp"))).toContain("Running at 127.0.0.1:4777");
+  });
+
+  it("says Not connected, or who needs reconnecting", async () => {
+    h.answers.calendar_accounts = { accessIssues: [], blocked: null, emails: [], signInExpired: [], upcoming: 0 };
+    h.answers.gmail_accounts = { accounts: [{ email: "g@example.test", needsReconnect: true, sendOnly: false, signInExpired: false }], blocked: null };
+    const tree = await show(() => <ConnectorsSection {...props} />);
+    expect(text(row(tree, "connectors.page.calendar"))).toContain("Not connected.");
+    expect(text(row(tree, "connectors.page.gmail"))).toContain("Reconnect needed: g@example.test");
+  });
+
+  it("each page draws its own cards: Calendar alone, Gmail with Advanced, the assistants alone", async () => {
+    const calendar = await show(() => <ConnectorsSection {...props} page="connectors.page.calendar" />);
+    const gmail = await show(() => <ConnectorsSection {...props} page="connectors.page.gmail" />);
+    const mcp = await show(() => <ConnectorsSection {...props} page="connectors.page.mcp" />);
+    expect(ids(calendar, "connectors.accounts")).toHaveLength(1);
+    expect(ids(calendar, "connectors.gmail")).toHaveLength(0);
+    expect(ids(gmail, "connectors.gmail")).toHaveLength(1);
+    expect(ids(gmail, "connectors.ownClient")).toHaveLength(1);
+    expect(ids(mcp, "connectors.mcp")).toHaveLength(1);
+    expect(ids(mcp, "connectors.accounts")).toHaveLength(0);
   });
 });
 
@@ -218,7 +332,7 @@ describe("devices", () => {
 
   it("the phone card opens the same page with the same command", async () => {
     h.answers.sync_devices = [ME];
-    const tree = await show(() => <DevicesSection {...props} />);
+    const tree = await show(() => <DevicesAll />);
     expect(tree.all((n) => n.tag === "img" && n.props.alt === "QR code for the phone beta page")).toHaveLength(1);
     const link = tree.one((n) => n.tag === "a" && String(n.props.href).startsWith("https://whimbrelapp.com/mobile-beta"));
     (link.props.onClick as (e: unknown) => void)({ preventDefault() {} });
@@ -228,7 +342,7 @@ describe("devices", () => {
 
 describe("Connectors accounts", () => {
   it("disconnecting a calendar asks first and waits for the check of what removal does", async () => {
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     click(named(tree, "Disconnect, a@example.test"));
     tree.render();
     expect(dialog(tree)).toBeDefined();
@@ -242,7 +356,7 @@ describe("Connectors accounts", () => {
   });
 
   it("disconnecting sends the same command after the confirmation", async () => {
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     click(named(tree, "Disconnect, a@example.test"));
     await settleAll(tree);
     click(tree.button("Remove"));
@@ -250,7 +364,7 @@ describe("Connectors accounts", () => {
   });
 
   it("deleting stored Gmail mail asks, and offers delete, delete and disconnect, or cancel", async () => {
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     click(named(tree, "Delete stored mail…, g@example.test"));
     tree.render();
     expect(commands()).not.toContain("gmail_delete_stored_mail");
@@ -262,7 +376,7 @@ describe("Connectors accounts", () => {
 
   it("a blocked connect says why in words and is off", async () => {
     h.answers.gmail_accounts = { accounts: [], blocked: "No Google client is set up." };
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     expect(tree.has("No Google client is set up.")).toBe(true);
     expect(tree.button("Connect Gmail").props.disabled).toBe(true);
   });
@@ -277,7 +391,7 @@ describe("your own Google Cloud project", () => {
 
   it("saves the pair with the old command, and the secret is nowhere on the page afterwards", async () => {
     h.answers.google_client_save = { clientId: "abc.apps.example.test" };
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     // Nothing can be saved without the Client ID, and the row says why.
     expect(tree.has("Enter the Client ID first")).toBe(true);
     typeInto(tree, tree.field("Client ID"), "abc.apps.example.test");
@@ -299,7 +413,7 @@ describe("your own Google Cloud project", () => {
   it("a saved client never draws its secret, and Remove clears with the old command", async () => {
     h.answers.google_client_status = { clientId: "abc.apps.example.test" };
     h.answers.google_client_clear = { clientId: null };
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     expect(tree.all((n) => n.tag === "input" && n.props.type === "password")).toHaveLength(0);
     expect(tree.has("Saved")).toBe(true);
     click(tree.button("Remove"));
@@ -312,10 +426,10 @@ describe("your own Google Cloud project", () => {
   });
 
   it("is open when a client is saved and closed when none is", async () => {
-    const closed = await show(() => <ConnectorsSection {...props} />);
+    const closed = await show(() => <ConnectorsAll />);
     expect(closed.one((n) => n.props.className === "w-disc").children.some((c) => typeof c !== "string" && c.tag === "button" && c.props["aria-expanded"] === false)).toBe(true);
     h.answers.google_client_status = { clientId: "abc.apps.example.test" };
-    const open = await show(() => <ConnectorsSection {...props} />);
+    const open = await show(() => <ConnectorsAll />);
     expect(open.one((n) => n.props.className === "w-disc").children.some((c) => typeof c !== "string" && c.tag === "button" && c.props["aria-expanded"] === true)).toBe(true);
   });
 });
@@ -326,7 +440,7 @@ describe("a standing notice and an action's error are both shown", () => {
     h.answers.calendar_sync_now = () => {
       throw { kind: "network", message: "Sync could not reach Google." };
     };
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     click(tree.button("Sync now"));
     await settleAll(tree);
     expect(tree.has("Google sign-in is not set up in this build.")).toBe(true);
@@ -338,7 +452,7 @@ const TOKEN = "wmcp_one-time-token-0123456789";
 /** The Connectors section as the frame draws it: the section, and beside it the token host that lives above the section switch. */
 const WithHost = () => (
   <>
-    <ConnectorsSection {...props} />
+    <ConnectorsAll />
     <McpTokenHost />
   </>
 );
@@ -357,7 +471,7 @@ describe("AI assistants (MCP)", () => {
 
   it("Create token is off with a reason until there is a name and a permission", async () => {
     h.answers.mcp_create_client = { id: 7, token: TOKEN };
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     expect(tree.button("Create token").props.disabled).toBe(true);
     expect(tree.has("Give the assistant a name.")).toBe(true);
   });
@@ -448,7 +562,7 @@ describe("AI assistants (MCP)", () => {
   it("revoking an assistant asks first, then sends the same command", async () => {
     h.answers.mcp_clients = [{ id: 3, name: "Claude Desktop", scopes: ["memory"], createdUnixMs: 1_700_000_000_000, revokedUnixMs: null }];
     h.answers.mcp_revoke_client = [{ id: 3, name: "Claude Desktop", scopes: ["memory"], createdUnixMs: 1_700_000_000_000, revokedUnixMs: 1_700_000_100_000 }];
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     click(named(tree, "Revoke…, Claude Desktop"));
     tree.render();
     expect(commands()).not.toContain("mcp_revoke_client");
@@ -459,7 +573,7 @@ describe("AI assistants (MCP)", () => {
 
   it("the switch sends the same command", async () => {
     h.answers.mcp_set_enabled = { enabled: false, status: "stopped", address: "", error: null };
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     const sw = tree.one((n) => n.props.role === "switch");
     click(sw);
     expect(sent("mcp_set_enabled")).toEqual([{ enabled: false }]);
@@ -467,7 +581,7 @@ describe("AI assistants (MCP)", () => {
 
   it("a server that failed is said in words, with the reason", async () => {
     h.answers.mcp_server_state = { enabled: true, status: "failed", address: "", error: "port in use" };
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     expect(tree.has("Not running: port in use")).toBe(true);
   });
 });
@@ -480,12 +594,12 @@ describe("redesigned wording", () => {
     h.answers.google_client_status = { clientId: "abc.apps.example.test" };
     h.answers.mcp_clients = [{ id: 3, name: "Claude Desktop", scopes: ["memory", "meetings", "write"], createdUnixMs: 1_700_000_000_000, revokedUnixMs: null }];
     h.answers.gmail_accounts = { accounts: [{ email: "g@example.test", needsReconnect: true, sendOnly: true, signInExpired: false, readError: null }], blocked: null };
-    const sections = [await show(() => <DevicesSection {...props} />), await show(() => <ConnectorsSection {...props} />)];
+    const sections = [await show(() => <DevicesAll />), await show(() => <ConnectorsAll />), await show(() => <ConnectorsSection {...props} />)];
     for (const tree of sections) for (const re of BANNED) expect(tree.text()).not.toMatch(re);
   });
 
   it("uses no em or en dash in anything it writes itself", async () => {
-    const tree = await show(() => <ConnectorsSection {...props} />);
+    const tree = await show(() => <ConnectorsAll />);
     // The one sentence kept from the old Sync card ("don't approve it") has a dash in its existing key; it is checked by its own test.
     expect(tree.text()).not.toMatch(/[\u2013\u2014]/);
   });
@@ -498,7 +612,7 @@ describe("the new token outlives a change of section", () => {
     const state = { section: "connectors" };
     const Frame = () => (
       <>
-        {state.section === "connectors" ? <ConnectorsSection {...props} /> : <p>Another section</p>}
+        {state.section === "connectors" ? <ConnectorsAll /> : <p>Another section</p>}
         <McpTokenHost />
       </>
     );

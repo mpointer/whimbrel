@@ -32,6 +32,8 @@ pub fn sync_status(state: State<'_, AppState>) -> SyncView {
         Some(c) => c.view(),
         None => SyncView {
             state: SyncState::NotConfigured,
+            removed: false,
+            join_error: None,
             message: Some(tr("Sync isn't available because this PC's device identity didn't load (see About).", &[])),
             device_id: String::new(),
             content_last_synced_ms: None,
@@ -162,6 +164,14 @@ pub async fn sync_sign_in(state: State<'_, AppState>) -> Result<SyncView, Comman
     let c = controller(&state)?;
     let signing_in = c.clone();
     blocking(move || signing_in.sign_in()).await?;
+    Ok(c.view())
+}
+
+#[tauri::command]
+pub async fn sync_request_join_again(state: State<'_, AppState>) -> Result<SyncView, CommandError> {
+    let c = controller(&state)?;
+    let asking = c.clone();
+    blocking(move || asking.request_join_again()).await?;
     Ok(c.view())
 }
 

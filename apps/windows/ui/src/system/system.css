@@ -1601,7 +1601,10 @@
   height: 8px;
   overflow: hidden;
   border-radius: var(--w-radius-pill);
-  background: var(--color-border);
+  /* Outlined and empty inside: some themes make the border colour black or white, and a track filled with it reads
+     as a full bar (issue 1354). */
+  border: 1px solid var(--color-border);
+  background: transparent;
 }
 .w-progress-fill {
   height: 100%;

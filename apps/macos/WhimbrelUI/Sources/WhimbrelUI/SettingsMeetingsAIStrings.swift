@@ -3,6 +3,14 @@ import Foundation
 /// The words of the Meetings section. English defaults, which the gallery shows; the app fills every field from its
 /// string catalog. Text that depends on a number or a name is a closure, so a translation can put the words in its own order.
 public struct WMeetingsLabels {
+    // Pages (#1338): the section's name is the back link; the recording notice stays on the first page.
+    public var sectionTitle = "Meetings"
+    public var recordingPage = "Recording"
+    public var recordingPageSummary = "Auto-start, meeting detection, the still-recording check and Away Mode"
+    public var alertsPage = "Alerts and voices"
+    public var alertsPageSummary = "Question alerts, remembered voices and calendars that always count as meetings"
+    public var transcriptionPage = "Transcription"
+    public var transcriptionPageSummary = "The transcription model and telling speakers apart"
     // Recording notice and consent
     public var noticeHeading = "Recording notice"
     /// The label of the line that shows a model file's path under the row that names the file.
@@ -19,13 +27,17 @@ public struct WMeetingsLabels {
     public var leadTime = "Prompt lead time"
     public var minutes: @Sendable (Int) -> String = { "\($0) min" }
     public var heuristic = "Detect meetings with no calendar entry"
-    public var heuristicNote = "Prompts when a known meeting app (Zoom, Teams, Slack, Webex, FaceTime) is running with the mic and system audio both active, for ad-hoc calls with nothing on your calendar. Uses the Auto-start setting above too. Doesn't cover a meeting joined from a browser tab (such as Meet) yet."
+    public var heuristicNote = "Prompts when a known meeting app (Zoom, Teams, Slack, Webex, FaceTime) is running with the mic and system audio both active, for ad-hoc calls with nothing on your calendar. Uses the Auto-start setting above too. Also covers Google Meet, Teams and Zoom in Safari, Chrome, Edge, Arc or Brave while the meeting tab is in front. Firefox isn't covered."
     public var checkIn = "Ask if I'm still recording after"
     public var checkInNote = "Shows a \"Still recording?\" prompt. With no answer in 5 minutes, the recording stops and is saved. Recordings always stop at 6 hours or when less than 2 GB is free. Applies from the next recording."
     public var awayMode = "Away Mode"
     public var awayNote = "While this is on, Whimbrel joins your Zoom meetings for you, muted with the camera off, records them, and posts a short note in the meeting chat. Keep this Mac unlocked and signed in to Zoom."
     public var awayZoomSetup = "In Zoom > Settings > Audio, turn on \"Automatically join audio by computer\" and \"Always mute my microphone when joining\". In Zoom > Settings > Video, turn on \"Turn off my video when joining\" and turn off \"Always show video preview dialog\"."
     public var awayConsent = "Some places require everyone's consent before a meeting is recorded. The chat note tells people, but it isn't consent. Check the rules where you and the people you meet are."
+    /// The line under the Away Mode switch when another Mac runs it.
+    public var awayRunsOn: @Sendable (String) -> String = { "Away Mode runs on \($0)." }
+    /// Under the Away Mode switch on a Mac that was removed from sync on another device.
+    public var awayRemovedFromSync = "This Mac was removed from sync on another device, so Away Mode is paused here. To use it, ask to join sync again in Sync & Devices."
     public var awayComingSoonNote = "Whimbrel will join the Zoom meetings you can't make, record them and post a short note in the chat."
     public var betaComingSoon = "Beta coming soon"
     public var liveTranscript = "Live transcript during meetings"
@@ -33,6 +45,8 @@ public struct WMeetingsLabels {
     public var snapshots = "Save slides and shared screens"
     public var snapshotsNote = "Saves one image per slide shown in recorded meetings to the media folder (set in Retention). Needs Screen Recording permission."
     public var screenRecordingOff = "Screen Recording permission is off."
+    public var awayAccessibilityOff = "Away Mode can't join meetings until you allow Whimbrel in System Settings, Privacy & Security, Accessibility."
+    public var openAccessibilitySettings = "Open Accessibility settings"
     public var readingSize = "Transcript and summary reading size"
     public var points: @Sendable (Int) -> String = { "\($0) pt" }
 
@@ -42,6 +56,8 @@ public struct WMeetingsLabels {
     public var liveQuestion = "Alert me when someone asks me something"
     public var addYourNameFirst = "Add your name in Settings, Profile first."
     public var alsoEmail = "Also email me"
+    public var alertsThroughFocus = "To get alerts during a Focus, allow Time Sensitive Notifications for Whimbrel in System Settings, Notifications."
+    public var alsoEmailLocalOnly = "Off while Local-only mode is on. Alerts still show on this Mac."
     public var otherNames = "Other names people call you"
 
     // Voices
@@ -59,7 +75,7 @@ public struct WMeetingsLabels {
 
     // Always treat as meetings
     public var calendarsHeading = "Always treat as meetings"
-    public var calendarsNote = "Some work Exchange/CalDAV accounts don't sync a conferencing link or attendee list at all, so those events never qualify above. Opt a calendar in here and every non-all-day event on it counts as a meeting."
+    public var calendarsNote = "Some work Exchange/CalDAV accounts don't sync a conferencing link or attendee list at all, so those events never qualify for auto-start. Opt a calendar in here and every non-all-day event on it counts as a meeting."
     public var noCalendars = "No calendars found. Grant Calendar access first."
 
     // Transcription
@@ -82,11 +98,19 @@ public struct WMeetingsLabels {
 
 /// The words of the AI section.
 public struct WAILabels {
+    // Pages (#1338): the section's name is the back link; Local-only mode stays on the first page.
+    public var sectionTitle = "AI"
+    public var providersPage = "Providers"
+    public var providersPageSummary = "Whimbrel AI, your own API keys and Ollama"
+    public var tasksPage = "Tasks"
+    public var tasksPageSummary = "Small tasks, image search, reply priorities, defaults and limits"
+    public var usagePage = "Usage and prompts"
+    public var usagePageSummary = "Model usage and your prompts"
     // Local-only first
     public var heading = "AI"
     public var intro = "Configure hosted LLM providers for Ask/Digest. Keys are stored in the macOS Keychain, never in a plaintext file."
     public var localOnly = "Local-only mode"
-    public var localOnlyNote = "When on, every conversation uses Ollama only, regardless of the provider picked in Ask or Digest. Hosted providers are never called."
+    public var localOnlyNote = "AI requests go only to Ollama on this computer, and question alerts are not emailed. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve."
     public var smallLocalModel = "Small local model"
     public var removeLocalModel = "Remove the Small Local Model"
 
@@ -95,7 +119,7 @@ public struct WAILabels {
     public var onRampIntro = "Whimbrel works without any AI model: capture, transcripts and search still work. Chat, summaries and routines need one."
     public var installOllama = "Install Ollama"
     public var freeGeminiKey = "Get a free Gemini key"
-    public var onRampNote = "Ollama is free and runs on this Mac, so nothing leaves it unless you point Whimbrel at another computer. Gemini's free tier is free, and Google may use prompts to improve its products. Or paste any Anthropic, OpenAI or Google key below."
+    public var onRampNote = "Ollama is free and runs on this Mac, so nothing leaves it unless you point Whimbrel at another computer. Gemini's free tier is free, and Google may use prompts to improve its products. Or paste any Anthropic, OpenAI or Google key on the Providers page."
 
     // Whimbrel AI
     public var whimbrelAI = "Whimbrel AI"
@@ -117,7 +141,7 @@ public struct WAILabels {
     public var providerModel = "Model"
     public var openRouterPlaceholder = "vendor/model or vendor/model:free"
     public var notPicked = "Not picked"
-    public var noModelsLoaded = "No models loaded. Save a key above, then choose Refresh Models."
+    public var noModelsLoaded = "No models loaded. Save a key on the Providers page, then choose Refresh Models."
     public var includesOtherComputers = "Includes your other computers."
     public var remove = "Remove"
     public var removeKeyTitle: @Sendable (String) -> String = { "Remove your \($0) key?" }

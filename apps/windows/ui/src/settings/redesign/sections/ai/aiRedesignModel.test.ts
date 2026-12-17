@@ -48,7 +48,7 @@ describe("a monthly budget", () => {
 describe("the old lines this section still uses", () => {
   const routing = { localOnly: true, preferredProvider: "openai", openrouterModel: "" } as RoutingSettings;
   it("says why hosted providers will not be used", () => {
-    expect(hostedNotice(routing, [])).toBe("Local-only mode is on: every request goes to Ollama on this PC.");
+    expect(hostedNotice(routing, [])).toBe("Local-only mode is on: every AI request goes to Ollama on this PC.");
     expect(hostedNotice({ ...routing, localOnly: false }, [{ provider: "openai", masked: null, syncEnabled: false }])).toBe("OpenAI has no API key, so requests fall back to Ollama.");
   });
   it("reports a refused key as a problem and a good one as plain", () => {

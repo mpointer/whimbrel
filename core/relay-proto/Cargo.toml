@@ -1,0 +1,15 @@
+[package]
+name = "relay-proto"
+# Own version, not the app's: relay/Cargo.lock records it, and release bumps should not touch it.
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Wire format shared by the MCP relay and the app: signed tunnel tickets and the control-channel lines"
+
+# No async runtime and no TLS here: the relay (relay/) and the app's tunnel client both reuse it.
+[dependencies]
+ed25519-dalek = "2"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

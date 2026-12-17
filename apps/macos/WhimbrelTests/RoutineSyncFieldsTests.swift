@@ -59,7 +59,7 @@ final class RoutineSyncFieldsTests: XCTestCase {
 
     func testRunNowAndSaveRepliesDecode() {
         XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"recording","runs":[]}}"#), .recording)
-        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"ran","runs":[]}}"#), .ran([]))
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"ran","runs":[]}}"#), .ran([], skipped: []))
         XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"not_runnable","runs":[]}}"#), .notRunnable)
         XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":false,"error":{"kind":"db","detail":"database is locked"}}"#),
                        .failed(kind: "db", detail: "database is locked"))
@@ -83,9 +83,9 @@ final class RoutineSyncFieldsTests: XCTestCase {
 
     func testScheduledCheckThatCannotRunSaysWhy() {
         XCTAssertEqual(RoutineTickProblem.kind(tick: .paused, prepFailed: false), .paused)
-        XCTAssertEqual(RoutineTickProblem.kind(tick: .failed, prepFailed: false), .failed)
-        XCTAssertNil(RoutineTickProblem.kind(tick: .ran([]), prepFailed: false))
-        XCTAssertEqual(RoutineTickProblem.kind(tick: .ran([]), prepFailed: true), .failed, "Meeting Prep's check failing counts")
+        XCTAssertEqual(RoutineTickProblem.kind(tick: .noAnswer, prepFailed: false), .failed)
+        XCTAssertNil(RoutineTickProblem.kind(tick: .ran([], skipped: []), prepFailed: false))
+        XCTAssertEqual(RoutineTickProblem.kind(tick: .ran([], skipped: []), prepFailed: true), .failed, "Meeting Prep's check failing counts")
         XCTAssertNil(RoutineTickProblem.kind(tick: nil, prepFailed: false), "waiting for the person's own model request is not a problem")
 
         let start = Date(timeIntervalSince1970: 1_765_300_000)
@@ -113,6 +113,96 @@ final class RoutineSyncFieldsTests: XCTestCase {
             .hasSuffix("Whimbrel couldn't check which routines are due. It tries again every minute."))
         XCTAssertEqual(CustomRoutineAdapter.tickProblemText(RoutineTickProblem(kind: .noStore, since: start), now: start, calendar: calendar),
                        "Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.")
+    }
+
+    // MARK: Why a routine was skipped (#1273)
+
+    func testATickReplyReadsItsSkipsAndItsError() {
+        let reply = #"""
+        {"ok":true,"data":[],"skipped":[
+          {"routine_id":1,"reason":"spend_cap","reset_at_unix_ms":1765411200000},
+          {"routine_id":2,"reason":"budget_spent","provider":"openai"},
+          {"routine_id":3,"reason":"no_model_answered","failures":[{"kind":"network","provider":"openai"},{"kind":"ollama_not_running"}]},
+          {"routine_id":4,"reason":"last_run_unreadable","detail":"database is locked"},
+          {"routine_id":5,"reason":"not_saved","detail":"disk I/O error"},
+          {"routine_id":6,"reason":"a_later_reason"},
+          {"reason":"spend_cap"}
+        ]}
+        """#
+        XCTAssertEqual(CoreTickOutcome.parse(reply), .ran([], skipped: [
+            CoreRoutineSkip(routineId: 1, reason: .spendCap(resetAt: Date(timeIntervalSince1970: 1_765_411_200))),
+            CoreRoutineSkip(routineId: 2, reason: .budgetSpent(provider: "openai")),
+            CoreRoutineSkip(routineId: 3, reason: .noModelAnswered(.ollamaNotRunning)),
+            CoreRoutineSkip(routineId: 4, reason: .lastRunUnreadable(detail: "database is locked")),
+            CoreRoutineSkip(routineId: 5, reason: .notSaved(detail: "disk I/O error")),
+            CoreRoutineSkip(routineId: 6, reason: .other),
+        ]), "an entry that does not read is left out, not the whole list")
+        XCTAssertEqual(CoreTickOutcome.parse(#"{"ok":true,"data":[]}"#), .ran([], skipped: []), "an older core has no list")
+        XCTAssertEqual(CoreTickOutcome.parse(#"{"ok":false,"error":{"kind":"db","detail":"database is locked"}}"#),
+                       .failed(kind: "db", detail: "database is locked"))
+        XCTAssertEqual(CoreTickOutcome.parse("not json"), .noAnswer)
+        XCTAssertEqual(CoreMemoryStore.runNowOutcome(#"{"ok":true,"data":{"outcome":"ran","runs":[],"skipped":[{"routine_id":2,"reason":"budget_spent","provider":"openai"}]}}"#),
+                       .ran([], skipped: [CoreRoutineSkip(routineId: 2, reason: .budgetSpent(provider: "openai"))]))
+    }
+
+    func testEachReasonSaysWhyInItsApprovedWords() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let now = Date(timeIntervalSince1970: 1_765_380_000) // Dec 10, 2025, 10:20 AM in New York
+        let reset = Date(timeIntervalSince1970: 1_765_411_200) // the next UTC midnight, 7:00 PM in New York
+        let spend = CustomRoutineAdapter.skipReasonText(.spendCap(resetAt: reset), now: now, calendar: calendar)
+        XCTAssertEqual(spend, "Today's AI spending limit is reached. It resets at \(reset.formatted(date: .omitted, time: .shortened)).")
+        XCTAssertEqual(CustomRoutineAdapter.skipReasonText(.budgetSpent(provider: "openai")), "Your monthly OpenAI budget is used up.")
+        XCTAssertEqual(CustomRoutineAdapter.skipReasonText(.noModelAnswered(.ollamaNotRunning)),
+                       CoreLLMError.providerFailureBecause(.ollamaNotRunning).userFacingMessage)
+        XCTAssertEqual(CustomRoutineAdapter.skipReasonText(.noModelAnswered(nil)), CoreLLMError.providerFailure.userFacingMessage)
+        XCTAssertEqual(CustomRoutineAdapter.skipReasonText(.lastRunUnreadable(detail: "database is locked")),
+                       "Whimbrel couldn't read this routine's last run. The database said: database is locked")
+        XCTAssertEqual(CustomRoutineAdapter.skipReasonText(.notSaved(detail: "disk I/O error")),
+                       "The answer couldn't be saved. The database said: disk I/O error")
+        XCTAssertNil(CustomRoutineAdapter.skipReasonText(.other))
+
+        let note = RoutineSkipNote(reason: .budgetSpent(provider: "openai"), since: now)
+        XCTAssertEqual(CustomRoutineAdapter.skipNoteText(note, now: now, calendar: calendar),
+                       "Didn't run at \(now.formatted(date: .omitted, time: .shortened)). Your monthly OpenAI budget is used up.")
+        XCTAssertNil(CustomRoutineAdapter.skipNoteText(RoutineSkipNote(reason: .other, since: now), now: now, calendar: calendar))
+
+        XCTAssertEqual(CustomRoutineAdapter.runNowText(.ran([], skipped: [CoreRoutineSkip(routineId: 2, reason: .budgetSpent(provider: "openai"))]), name: "EOD Recap"),
+                       "EOD Recap didn't run. Your monthly OpenAI budget is used up.")
+        XCTAssertEqual(CustomRoutineAdapter.runNowText(.ran([], skipped: []), name: "EOD Recap"),
+                       "EOD Recap didn't run. The spend cap or a budget stopped it.", "no reason given keeps the old line")
+    }
+
+    func testSkipsLastUntilACheckNoLongerSkipsTheRoutine() {
+        let start = Date(timeIntervalSince1970: 1_765_380_000)
+        let later = start.addingTimeInterval(60)
+        let spend = CoreSkipReason.spendCap(resetAt: start.addingTimeInterval(3600))
+        let first = RoutineSkipNote.next(current: [:], tick: .ran([], skipped: [CoreRoutineSkip(routineId: 1, reason: spend)]), now: start)
+        XCTAssertEqual(first, [1: RoutineSkipNote(reason: spend, since: start)])
+        let budget = CoreSkipReason.budgetSpent(provider: "openai")
+        let second = RoutineSkipNote.next(current: first, tick: .ran([], skipped: [CoreRoutineSkip(routineId: 1, reason: budget)]), now: later)
+        XCTAssertEqual(second, [1: RoutineSkipNote(reason: budget, since: start)], "the latest reason, since the first skip")
+        XCTAssertEqual(RoutineSkipNote.next(current: second, tick: .paused, now: later), second, "a paused check says nothing new")
+        XCTAssertEqual(RoutineSkipNote.next(current: second, tick: .noAnswer, now: later), second, "nor does a failed one")
+        XCTAssertEqual(RoutineSkipNote.next(current: second, tick: nil, now: later), second, "nor one that waited")
+        XCTAssertEqual(RoutineSkipNote.next(current: second, tick: .ran([], skipped: []), now: later), [:], "a check that no longer skips it clears it")
+    }
+
+    func testAFailedCheckSaysWhatTheDatabaseSaid() {
+        XCTAssertEqual(RoutineTickProblem.databaseDetail(tick: .failed(kind: "db", detail: "database is locked")), "database is locked")
+        XCTAssertNil(RoutineTickProblem.databaseDetail(tick: .failed(kind: "bad_input", detail: "x")), "only the database's own words")
+        XCTAssertNil(RoutineTickProblem.databaseDetail(tick: .failed(kind: "db", detail: " ")))
+        XCTAssertNil(RoutineTickProblem.databaseDetail(tick: .ran([], skipped: [])))
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let start = Date(timeIntervalSince1970: 1_765_300_000)
+        let first = RoutineTickProblem.next(current: nil, kind: .failed, detail: "database is locked.", now: start)
+        XCTAssertTrue(CustomRoutineAdapter.tickProblemText(first!, now: start, calendar: calendar)
+            .hasSuffix("Whimbrel couldn't check which routines are due. The database said: database is locked. It tries again every minute."))
+        let next = RoutineTickProblem.next(current: first, kind: .failed, detail: "disk I/O error", now: start.addingTimeInterval(60))
+        XCTAssertEqual(next?.since, start, "a new detail does not restart the problem")
+        XCTAssertEqual(next?.databaseDetail, "disk I/O error", "it shows the latest")
     }
 
     func testKeysAreStable() {

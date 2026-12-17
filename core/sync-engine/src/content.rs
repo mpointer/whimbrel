@@ -1195,12 +1195,7 @@ pub(crate) async fn insert_with_tag_fallback(
 }
 
 fn row_local_seq(row: &SyncableRow) -> i64 {
-    match row {
-        SyncableRow::CaptureItem { local_seq, .. }
-        | SyncableRow::Meeting { local_seq, .. }
-        | SyncableRow::TranscriptSegment { local_seq, .. }
-        | SyncableRow::Item { local_seq, .. } => *local_seq,
-    }
+    row.local_seq()
 }
 
 /// The own meeting a pushed row belongs to: the meeting itself, or a transcript line of it.
@@ -1222,10 +1217,52 @@ fn row_meeting_id(row: &SyncableRow) -> Option<i64> {
 /// This pass's rows: oldest `local_seq` first, at most `cap`. Ascending order is what
 /// makes saving the cursor after each chunk safe: every row at or below the saved
 /// value has been sent.
-fn plan_push_pass(mut rows: Vec<SyncableRow>, cap: usize) -> Vec<SyncableRow> {
-    rows.sort_by_key(row_local_seq);
+/// Each row comes with its author. Also returns the number of the first row left for a later pass.
+fn plan_push_pass(mut rows: Vec<(String, SyncableRow)>, cap: usize) -> (Vec<(String, SyncableRow)>, Option<i64>) {
+    rows.sort_by_key(|(_, row)| row_local_seq(row));
+    let next = rows.get(cap).map(|(_, row)| row_local_seq(row));
     rows.truncate(cap);
-    rows
+    (rows, next)
+}
+
+/// How a row sent under another id than this computer's is named.
+struct AuthorName {
+    /// The library the author's tags are made with; `None` when it isn't known, and the row goes untagged.
+    epoch: Option<String>,
+    /// The author's id for the meeting isn't known: the row goes without one, and its number names it.
+    unnamed: bool,
+}
+
+/// A row sent under another id than this computer's names its meeting as that author does. `None`: not the author's to send.
+fn name_for_author(store: &Store, author: &str, row: &mut SyncableRow) -> Result<Option<AuthorName>, SyncEngineError> {
+    let Some(id) = row_meeting_id(row) else {
+        let here = store.is_former_device(author).map_err(query_err)?;
+        let epoch = if here { store.sync_entity_epoch().ok() } else { None };
+        return Ok(Some(AuthorName { epoch, unnamed: false }));
+    };
+    let meeting_seq = match row {
+        SyncableRow::Meeting { local_seq, .. } => Some(local_seq),
+        SyncableRow::TranscriptSegment { meeting_local_seq, .. } => Some(meeting_local_seq),
+        SyncableRow::Item { meeting_local_seq, .. } => meeting_local_seq.as_mut(),
+        SyncableRow::CaptureItem { .. } => None,
+    };
+    if let Some(seq) = meeting_seq {
+        match store.author_meeting_seq(author, id, *seq).map_err(query_err)? {
+            Some(theirs) => *seq = theirs,
+            None => return Ok(None),
+        }
+    }
+    let (source, epoch) = store.meeting_name_for_author(author, id).map_err(query_err)?;
+    match row {
+        SyncableRow::Meeting { source_meeting_id, origin_epoch, .. } => {
+            *source_meeting_id = source.unwrap_or(id);
+            *origin_epoch = epoch.clone();
+        }
+        SyncableRow::TranscriptSegment { source_meeting_id, .. } => *source_meeting_id = source.unwrap_or(id),
+        SyncableRow::Item { source_meeting_id, .. } => *source_meeting_id = source,
+        SyncableRow::CaptureItem { .. } => {}
+    }
+    Ok(Some(AuthorName { epoch, unnamed: source.is_none() }))
 }
 
 /// Pushes this device's unpushed rows (per `store.get_sync_push_cursor()`), at most
@@ -1305,28 +1342,38 @@ pub async fn push_content(
             // what no outbox operation covers (captures and calendar events, and any meeting or line
             // written before the outbox or by a writer that does not enqueue). Until then the scan keeps
             // sending everything, as an older peer reads only what it sends.
-            let mut rows = if cutover_ready {
-                s.unpushed_meeting_rows_unowned(device_id, last_pushed)?
-            } else {
-                s.unpushed_meeting_rows(device_id, last_pushed)?
-            };
-            if cutover_ready {
-                rows.extend(s.unpushed_item_rows_unowned(device_id, last_pushed)?);
-            } else {
-                // Pre-cutover: push capture_item/transcript_segment in the old format instead
-                // of items. unpushed_rows() also re-selects meeting rows, so drop those here
-                // to avoid double-pushing what unpushed_meeting_rows already added above.
-                let legacy_rows = s.unpushed_rows(device_id, last_pushed)?;
-                rows.extend(
-                    legacy_rows
-                        .into_iter()
-                        .filter(|r| !matches!(r, SyncableRow::Meeting { .. })),
-                );
+            //
+            // One scan per author: this computer, an id it had before, and during a Start fresh everyone.
+            let mut all = Vec::new();
+            for author in s.push_authors(device_id)? {
+                let mut rows = if cutover_ready {
+                    s.unpushed_meeting_rows_unowned(&author, last_pushed)?
+                } else {
+                    s.unpushed_meeting_rows(&author, last_pushed)?
+                };
+                if cutover_ready {
+                    rows.extend(s.unpushed_item_rows_unowned(&author, last_pushed)?);
+                } else {
+                    // Pre-cutover: push capture_item/transcript_segment in the old format instead
+                    // of items. unpushed_rows() also re-selects meeting rows, so drop those here
+                    // to avoid double-pushing what unpushed_meeting_rows already added above.
+                    let legacy_rows = s.unpushed_rows(&author, last_pushed)?;
+                    rows.extend(
+                        legacy_rows
+                            .into_iter()
+                            .filter(|r| !matches!(r, SyncableRow::Meeting { .. })),
+                    );
+                }
+                all.extend(rows.into_iter().map(|row| (author.clone(), row)));
             }
-            Ok(rows)
+            Ok(all)
         })
         .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-    let rows = plan_push_pass(rows, MAX_ROWS_PER_PUSH_PASS);
+    let (mut rows, after_pass) = plan_push_pass(rows, MAX_ROWS_PER_PUSH_PASS);
+    // The number of the row after each chunk: two authors can share one, and the cursor must not pass the second.
+    let after_chunk: Vec<Option<i64>> = (1..=rows.len().div_ceil(PUSH_CHUNK_ROWS))
+        .map(|n| rows.get(n * PUSH_CHUNK_ROWS).map(|(_, row)| row_local_seq(row)).or(after_pass))
+        .collect();
     let mut highest = last_pushed;
     // Known missing (ensure_content_schema ran this round and could not confirm it): push
     // untagged rather than send a tagged INSERT that is bound to fail.
@@ -1344,81 +1391,113 @@ pub async fn push_content(
     let mut slice_on = SLICE_TAG_COLUMN_SEEN.get();
     let mut compaction = CompactionBudget::default();
     let compress = !rows.is_empty() && compression_allowed(conn, device_id).await;
-    for chunk in rows.chunks(PUSH_CHUNK_ROWS) {
+    let mut announced = std::collections::HashSet::new();
+    for (chunk, next_seq) in rows.chunks_mut(PUSH_CHUNK_ROWS).zip(after_chunk) {
         let now = now_unix_ms();
-        let mut encoded = Vec::with_capacity(chunk.len());
-        let mut tags: Vec<String> = Vec::new();
+        // One author at a time: the INSERT and the compaction name the device. Stable, so numbers stay in order.
+        chunk.sort_by(|(a, _), (b, _)| a.cmp(b));
         let mut chunk_highest = highest;
-        let mut meeting_rows: Vec<(i64, i64, &str)> = Vec::new();
-        for row in chunk {
-            let (local_seq, row_type, payload_json) = encode_row(row)?;
-            if let Some(meeting_id) = row_meeting_id(row) {
-                meeting_rows.push((meeting_id, local_seq, row_type));
+        for part in chunk.chunk_by_mut(|(a, _), (b, _)| a == b) {
+            let author = part[0].0.clone();
+            let author = author.as_str();
+            // Rows make the author a peer to every other computer, and rows of newer kinds wait until every peer has said it
+            // reads them. An author that never signs in again would hold them back for good, so it is said here.
+            if author != device_id && announced.insert(author.to_string()) {
+                push_items_capability_marker(conn, group_key, author).await?;
             }
-            let aad = content_row_aad(device_id, local_seq, row_type);
-            let ciphertext = seal_row(group_key, payload_json.as_bytes(), &aad, compress);
-            let tag = epoch
-                .as_deref()
-                .zip(entity_identity(row))
-                .map(|(epoch, id)| tag_for(group_key, device_id, epoch, &id));
-            if let Some(t) = &tag {
-                if !tags.contains(t) {
-                    tags.push(t.clone());
+            let mut encoded = Vec::with_capacity(part.len());
+            let mut tags: Vec<String> = Vec::new();
+            let mut meeting_rows: Vec<(i64, i64, &str)> = Vec::new();
+            for (_, row) in part.iter_mut() {
+                let local_meeting_id = row_meeting_id(row);
+                // The cursor follows the number the row has here, which is not always the one it goes up under.
+                chunk_highest = chunk_highest.max(row_local_seq(row));
+                let mut name = AuthorName { epoch: epoch.clone(), unnamed: false };
+                if author != device_id {
+                    match name_for_author(store, author, row)? {
+                        Some(theirs) => name = AuthorName { epoch: epoch.as_ref().and(theirs.epoch), ..theirs },
+                        None => continue,
+                    }
                 }
+                let row = &*row;
+                let (local_seq, row_type, mut payload_json) = encode_row(row)?;
+                if name.unnamed {
+                    let mut v: serde_json::Value = serde_json::from_str(&payload_json).map_err(|_| SyncEngineError::Crypto)?;
+                    v.as_object_mut().map(|o| o.remove("source_meeting_id"));
+                    payload_json = v.to_string();
+                }
+                if let Some(meeting_id) = local_meeting_id {
+                    meeting_rows.push((meeting_id, local_seq, row_type));
+                }
+                let aad = content_row_aad(author, local_seq, row_type);
+                let ciphertext = seal_row(group_key, payload_json.as_bytes(), &aad, compress);
+                let tag = name
+                    .epoch
+                    .as_deref()
+                    .zip(entity_identity(row))
+                    .map(|(epoch, id)| tag_for(group_key, author, epoch, &id));
+                if let Some(t) = &tag {
+                    if !tags.contains(t) {
+                        tags.push(t.clone());
+                    }
+                }
+                let kind = kind_on.then(|| kind_tag_for(group_key, row)).flatten();
+                let slice = slice_on.then(|| slice_tag_for(group_key, row)).flatten();
+                encoded.push((
+                    local_seq,
+                    row_type,
+                    STANDARD.encode(&ciphertext),
+                    tag,
+                    kind,
+                    slice,
+                ));
             }
-            let kind = kind_on.then(|| kind_tag_for(group_key, row)).flatten();
-            let slice = slice_on.then(|| slice_tag_for(group_key, row)).flatten();
-            encoded.push((
-                local_seq,
-                row_type,
-                STANDARD.encode(&ciphertext),
-                tag,
-                kind,
-                slice,
-            ));
-            chunk_highest = chunk_highest.max(local_seq);
-        }
-        let mut with_entity = !tags.is_empty();
-        let mut with_kind = kind_on && encoded.iter().any(|r| r.4.is_some());
-        let mut with_slice = slice_on && encoded.iter().any(|r| r.5.is_some());
-        let (asked_entity, asked_kind, asked_slice) = (with_entity, with_kind, with_slice);
-        let inserted = insert_with_tag_fallback(
-            conn,
-            device_id,
-            now,
-            &encoded,
-            &mut with_entity,
-            &mut with_kind,
-            &mut with_slice,
-        )
-        .await;
-        if asked_entity && !with_entity {
-            // A relay that predates `entity_tag`: compact nothing, and stop tagging for the
-            // rest of this call (as the outbox does).
-            tags.clear();
-            epoch = None;
-        }
-        if asked_kind && !with_kind {
-            kind_on = false;
-        }
-        if asked_slice && !with_slice {
-            slice_on = false;
-        }
-        inserted.map_err(|e| SyncEngineError::Query(e.to_string()))?;
-        // So forgetting the meeting can delete these rows (deletion sync).
-        store
-            .record_pushed_meeting_rows(&meeting_rows)
-            .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-        // Before the cursor save (spec D8.1): a pass cut short here re-sends the chunk
-        // (a no-op INSERT) and the DELETE runs then. Rows stay tagged without the index;
-        // only the DELETE waits for it.
-        compaction.compact(conn, device_id, &tags).await;
-        // Save progress per chunk: a pass cut short by SYNC_TIMEOUT keeps what it sent.
-        if chunk_highest > highest {
+            if encoded.is_empty() {
+                continue;
+            }
+            let mut with_entity = !tags.is_empty();
+            let mut with_kind = kind_on && encoded.iter().any(|r| r.4.is_some());
+            let mut with_slice = slice_on && encoded.iter().any(|r| r.5.is_some());
+            let (asked_entity, asked_kind, asked_slice) = (with_entity, with_kind, with_slice);
+            let inserted = insert_with_tag_fallback(
+                conn,
+                author,
+                now,
+                &encoded,
+                &mut with_entity,
+                &mut with_kind,
+                &mut with_slice,
+            )
+            .await;
+            if asked_entity && !with_entity {
+                // A relay that predates `entity_tag`: compact nothing, and stop tagging for the
+                // rest of this call (as the outbox does).
+                tags.clear();
+                epoch = None;
+            }
+            if asked_kind && !with_kind {
+                kind_on = false;
+            }
+            if asked_slice && !with_slice {
+                slice_on = false;
+            }
+            inserted.map_err(|e| SyncEngineError::Query(e.to_string()))?;
+            // So forgetting the meeting can delete these rows (deletion sync).
             store
-                .set_sync_push_cursor(chunk_highest)
+                .record_pushed_meeting_rows_as(author, &meeting_rows)
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-            highest = chunk_highest;
+            // Before the cursor save (spec D8.1): a pass cut short here re-sends the chunk
+            // (a no-op INSERT) and the DELETE runs then. Rows stay tagged without the index;
+            // only the DELETE waits for it.
+            compaction.compact(conn, author, &tags).await;
+        }
+        // Save progress per chunk: a pass cut short by SYNC_TIMEOUT keeps what it sent.
+        let done = if next_seq == Some(chunk_highest) { chunk_highest - 1 } else { chunk_highest };
+        if done > highest {
+            store
+                .set_sync_push_cursor(done)
+                .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+            highest = done;
         }
     }
     Ok(())
@@ -2409,6 +2488,31 @@ fn apply_parent_row(
                         .map_err(|e| SyncEngineError::Query(e.to_string()))?,
                 },
             };
+            // Not mapped, but here: this library wrote it under an id the computer no longer has (`held_rows`). The
+            // version held wins over an equal or older one, and a newer one updates it in place.
+            let existing_local_id = match (payload.source_meeting_id, existing_local_id) {
+                (Some(source_id), None) => {
+                    let epoch = payload.origin_epoch.as_deref();
+                    match store.held_meeting_seq(peer_device_id, epoch, source_id).map_err(query_err)? {
+                        Some(held_seq) => {
+                            store
+                                .record_sync_meeting_map_with_epoch(peer_device_id, source_id, source_id, epoch)
+                                .map_err(query_err)?;
+                            store
+                                .record_sync_version(peer_device_id, ROW_TYPE_MEETING, source_id, epoch, held_seq)
+                                .map_err(query_err)?;
+                            if held_seq >= local_seq {
+                                return store
+                                    .record_sync_row_map(peer_device_id, local_seq, row_type, source_id)
+                                    .map_err(query_err);
+                            }
+                            Some(source_id)
+                        }
+                        None => None,
+                    }
+                }
+                (_, known) => known,
+            };
             // A phone pulls newest first (#572), so an older snapshot can follow a newer one:
             // it never overwrites it. Its seq is still stamped against the meeting, so a legacy
             // line naming that snapshot by `meeting_local_seq` resolves.
@@ -2501,6 +2605,12 @@ fn apply_parent_row(
                     local_seq,
                 )
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?
+            {
+                return Ok(());
+            }
+            if store
+                .holds_own_run(peer_device_id, &run)
+                .map_err(query_err)?
             {
                 return Ok(());
             }
@@ -2624,7 +2734,11 @@ fn apply_parent_row(
                     local_seq,
                 )
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-            if newer_applied {
+            if newer_applied
+                || store
+                    .holds_own_alert(epoch.as_deref(), alert.source_id, alert.created_at_unix_ms)
+                    .map_err(query_err)?
+            {
                 return Ok(());
             }
             if store
@@ -2989,8 +3103,8 @@ const FORGOTTEN_MEETING_TAG_DELETE_SQL: &str =
 
 /// The recorder's cleanup: deletes this device's own server rows of meetings it deleted for a tombstone (its
 /// own forget, or a peer's naming its meeting): by primary key from `pushed_meeting_row`, then the `meeting`
-/// row by entity tag once the ops index exists. Only `device_id = own` rows, so another device's rows are never
-/// touched. Best effort: a failure or timeout is logged, what is left stays recorded, and the next round retries.
+/// row by entity tag once the ops index exists. Only rows this computer sent, so another device's are never touched; each
+/// is deleted under the id it was sent with. Best effort: a failure or timeout is logged, what is left stays recorded, and the next round retries.
 pub(crate) async fn delete_forgotten_meeting_rows(
     conn: &Connection,
     group_key: &GroupKey,
@@ -3001,17 +3115,23 @@ pub(crate) async fn delete_forgotten_meeting_rows(
         let rows = store
             .forgotten_pushed_meeting_rows(FORGOTTEN_ROWS_PER_ROUND)
             .map_err(|e| e.to_string())?;
-        let mut groups: std::collections::BTreeMap<(i64, &str, i64), Vec<i64>> = Default::default();
-        for (meeting_id, local_seq, row_type, not_before) in &rows {
+        // Each row by the id it was sent under: this one, one the computer had before, or the author it was sent for.
+        let mut groups: std::collections::BTreeMap<(i64, &str, i64, &str), Vec<i64>> = Default::default();
+        for (meeting_id, local_seq, row_type, not_before, device) in &rows {
             groups
-                .entry((*meeting_id, row_type.as_str(), *not_before))
+                .entry((*meeting_id, row_type.as_str(), *not_before, device.as_str()))
                 .or_default()
                 .push(*local_seq);
         }
-        for ((meeting_id, row_type, not_before), seqs) in groups {
+        // The id the meeting was sent under: this one, or one the computer had before (`memory::held_rows`).
+        let sent_as = |meeting_id: i64| -> Result<String, String> {
+            let recorded = store.server_cleanup_device(meeting_id).map_err(|e| e.to_string())?;
+            Ok(recorded.unwrap_or_else(|| own_device_id.to_string()))
+        };
+        for ((meeting_id, row_type, not_before, device), seqs) in groups {
             for chunk in seqs.chunks(PENDING_LOOKUP_CHUNK) {
                 let mut values = vec![
-                    Value::Text(own_device_id.to_string()),
+                    Value::Text(device.to_string()),
                     Value::Text(row_type.to_string()),
                     Value::Integer(not_before),
                 ];
@@ -3042,15 +3162,16 @@ pub(crate) async fn delete_forgotten_meeting_rows(
         }
         let epoch = store.sync_entity_epoch().map_err(|e| e.to_string())?;
         for meeting_id in pending_tags {
+            let device = sent_as(meeting_id)?;
             let tag = tag_for(
                 group_key,
-                own_device_id,
+                &device,
                 &epoch,
                 &format!("{ROW_TYPE_MEETING}:{meeting_id}"),
             );
             conn.execute(
                 FORGOTTEN_MEETING_TAG_DELETE_SQL,
-                params![own_device_id, tag],
+                params![device.as_str(), tag],
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -4262,10 +4383,21 @@ async fn pull_round_mode(
     // bandwidth on the phone matters.
     let filter = RowFilter::new(options, skip_skins, now_unix_ms(), group_key);
     restore_own_provider_spend(conn, group_key, store, own_device_id).await?;
+    // Never fails the round. Until it works those ids are left out: read from 0, what was deleted here would come back.
+    let former_ready = match store.start_former_devices_at_own_seq() {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("former ids of this computer wait for the next round, no start position: {e}");
+            false
+        }
+    };
     let peers = distinct_peer_device_ids(conn, own_device_id).await?;
     let first_stats = all_stats.len();
     for peer in &peers {
         let peer = peer.as_str();
+        if !former_ready && store.is_former_device(peer).unwrap_or(true) {
+            continue;
+        }
         // This peer's forward budget: its own, cut to what's left of the round's.
         let budget = pace.round_budget.map_or(pace.peer_budget, |round| {
             pace.peer_budget
@@ -4804,6 +4936,15 @@ async fn apply_page(
                 stats.undecodable += 1;
                 continue;
             };
+            if let Some(source_id) = decoded.source_meeting_id {
+                if store
+                    .holds_transcript_line(peer, origin_epoch.as_deref(), source_id, decoded.segment.start_cs, &decoded.segment.text)
+                    .map_err(query_err)?
+                {
+                    stats.already_applied += 1;
+                    continue;
+                }
+            }
             stats.deferred += 1;
             segments.push((
                 env.clone(),
@@ -4821,9 +4962,10 @@ async fn apply_page(
                 .resolve_sync_row_map(peer, env.local_seq, &env.row_type)
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?
                 .is_some()
+                || store.holds_item(peer, env.local_seq).map_err(query_err)?
             {
                 stats.already_applied += 1;
-                continue; // already applied in a prior cycle
+                continue; // already applied in a prior cycle, or written by this library
             }
             let Some((decoded, origin_epoch)) = decrypt_row(group_key, peer, env).and_then(|p| {
                 serde_json::from_slice::<ItemPayload>(&p)
@@ -4859,6 +5001,15 @@ async fn apply_page(
                 continue;
             }
             if decoded.item.kind == "transcript" {
+                if let Some(source_id) = decoded.source_meeting_id {
+                    if store
+                        .holds_transcript_item(peer, origin_epoch.as_deref(), source_id, &decoded.item)
+                        .map_err(query_err)?
+                    {
+                        stats.already_applied += 1;
+                        continue;
+                    }
+                }
                 stats.deferred += 1;
                 // Never apply here: apply_synced_item would stamp a NULL thread_id,
                 // permanently orphaning the row. Defer to the resolution pass below.
@@ -4900,10 +5051,11 @@ async fn apply_page(
         // so this lookup would always miss for them anyway. capture_item is
         // unaffected by this bug and keeps its existing skip-guard.
         if env.row_type == ROW_TYPE_CAPTURE_ITEM
-            && store
+            && (store
                 .resolve_sync_row_map(peer, env.local_seq, &env.row_type)
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?
                 .is_some()
+                || store.holds_item(peer, env.local_seq).map_err(query_err)?)
         {
             stats.already_applied += 1;
             continue; // already applied in a prior cycle

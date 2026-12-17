@@ -138,7 +138,9 @@ enum WhimbrelUIStrings {
                 expanded: String(localized: "Expanded", comment: "Spoken state of a row on Today that is open."),
                 collapsed: String(localized: "Collapsed", comment: "Spoken state of a row on Today that is closed."),
                 showEarlier: String(localized: "Show earlier", comment: "Button under Today's time line that shows the earlier meetings and memory blocks of the day, which are hidden after the newest two."),
-                showLess: String(localized: "Show less")
+                showLess: String(localized: "Show less"),
+                awaySkip: String(localized: "Don't join this one for me", comment: "Item in the menu of an upcoming meeting on Today, and button on the meeting alert, when Away Mode is used on one of the person's Macs. It makes Away Mode stand aside for this one meeting on every Mac."),
+                awayUnskip: String(localized: "Let Away Mode join this one", comment: "The undo of Don't join this one for me: Away Mode may join this meeting again.")
             ),
             live: WLiveStrings(
                 recordingPaused: String(localized: "Recording paused", comment: "State of a paused recording, as written in the menu bar menu and as spoken once when a recording is paused."),

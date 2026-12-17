@@ -1073,6 +1073,7 @@ impl crate::Store {
             "UPDATE mcp_client_token SET revoked_at_unix_ms = coalesce(revoked_at_unix_ms, ?1) WHERE id = ?2",
             rusqlite::params![crate::now_unix_ms(), token_id],
         )?;
+        crate::mcp_oauth::delete_oauth_rows_in(&tx, token_id)?;
         let n = if delete_items { delete_token_items_in(&tx, token_id)? } else { 0 };
         #[cfg(test)]
         if FAIL_DELETE_BEFORE_COMMIT.with(|f| f.get()) {

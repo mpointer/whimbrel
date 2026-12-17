@@ -300,6 +300,16 @@ export class FakeSqlExecutor implements SqlExecutor {
       this.devices.set(deviceId, { ...device, status: "approved" });
       return [{ id: deviceId }];
     }
+    if (
+      q ===
+      "UPDATE device SET status = 'revoked', revoked_at_unix_ms = ? WHERE id = ? AND status = 'approved' AND COALESCE(last_seen_unix_ms, enrolled_at_unix_ms) < ? RETURNING id"
+    ) {
+      const [now, deviceId, since] = params as [number, string, number];
+      const d = this.devices.get(deviceId);
+      if (!d || d.status !== "approved" || Number(d.last_seen_unix_ms ?? d.enrolled_at_unix_ms) >= since) return [];
+      this.devices.set(deviceId, { ...d, status: "revoked", revoked_at_unix_ms: now });
+      return [{ id: deviceId }];
+    }
     if (q.startsWith("UPDATE device SET status = 'revoked', revoked_at_unix_ms = ? WHERE id = ?")) {
       const [revokedAtUnixMs, deviceId] = params as [number, string];
       const device = this.devices.get(deviceId);
@@ -919,6 +929,8 @@ export class FakeSqlExecutor implements SqlExecutor {
       if (q.startsWith("INSERT INTO backup_purge")) this.backupPurges.push({ sql: q, params });
       return [];
     }
+    if (/\bmcp_relay_label\b/.test(q)) return []; // exercised against real SQLite in mcpRelay.realsql.test.ts
+    if (/\bstart_fresh_claim\b/.test(q)) return []; // exercised against real SQLite in startFresh.realsql.test.ts
     if (/\bdeleted_device\b/.test(q)) return []; // exercised against real SQLite in deletedDevice.realsql.test.ts
     throw new Error(`FakeSqlExecutor: unrecognized query: ${q}`);
   }

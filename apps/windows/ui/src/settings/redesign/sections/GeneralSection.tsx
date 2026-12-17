@@ -14,7 +14,7 @@ export function GeneralSection({ onSection }: SectionProps) {
       <LanguageCard />
       <AppearanceCard />
       <SkinGalleryCard turnRunning={turnRunning} />
-      <MakeSkinCard onRunning={setTurnRunning} onSetUp={() => onSection("ai")} />
+      <MakeSkinCard onRunning={setTurnRunning} onSetUp={() => onSection("ai", "ai.keys")} />
       <AboutThisPcCard />
     </>
   );

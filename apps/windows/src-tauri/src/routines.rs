@@ -5,7 +5,7 @@
 //!
 //! Plan: docs/superpowers/plans/2026-10-07-m3.4-automations-windows.md.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -257,6 +257,9 @@ pub fn finished_check_problem(prep_failed: bool) -> Option<TickProblemKind> {
 
 /// The scheduler's latest problem; the Automations tab reads it (`routines_tick_problem`).
 static TICK_PROBLEM: Mutex<Option<TickProblem>> = Mutex::new(None);
+/// The database's own error from the latest failed check, one line (#1273). Kept apart from
+/// [`TickProblem`] so a new detail does not restart the problem's time.
+static TICK_DETAIL: Mutex<Option<String>> = Mutex::new(None);
 
 /// Moves `slot` on by one check. True when the kind changed (started, changed or cleared), which
 /// is when the scheduler logs.
@@ -268,8 +271,10 @@ fn advance(slot: &mut Option<TickProblem>, kind: Option<TickProblemKind>, now_un
 }
 
 /// Records one check's problem, or clears it after a check that ran. Logs only when the problem
-/// starts, changes or ends, so a long pause does not write a line a minute.
-pub fn note_tick(kind: Option<TickProblemKind>) {
+/// starts, changes or ends, so a long pause does not write a line a minute. `detail` is the
+/// database's error when the routine check itself failed on it; kept only with [`TickProblemKind::Failed`].
+pub fn note_tick(kind: Option<TickProblemKind>, detail: Option<String>) {
+    *TICK_DETAIL.lock().unwrap_or_else(|e| e.into_inner()) = detail.filter(|_| kind == Some(TickProblemKind::Failed));
     let now_unix_ms = chrono::Utc::now().timestamp_millis();
     let mut slot = TICK_PROBLEM.lock().unwrap_or_else(|e| e.into_inner());
     if advance(&mut slot, kind, now_unix_ms) {
@@ -285,6 +290,67 @@ pub fn note_tick(kind: Option<TickProblemKind>) {
 /// The problem Automations shows now, if any ([`TickProblem::is_shown`]).
 pub fn shown_tick_problem() -> Option<TickProblem> {
     TICK_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()).filter(TickProblem::is_shown)
+}
+
+/// The database's error from the latest failed check, if that is the problem now.
+pub fn tick_detail() -> Option<String> {
+    TICK_DETAIL.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// One line of an error, at most 300 characters, as core's C functions give it.
+pub fn one_line(error: &str) -> Option<String> {
+    let line = error.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.chars().take(300).collect())
+}
+
+// --- why a due routine was skipped (#1273) ----------------------------------------------------
+
+/// Why scheduled checks skipped one due routine, from the first check in a row that skipped it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkipNote {
+    /// The latest check's reason.
+    pub reason: api::routine_runs::SkipReason,
+    /// The first check in a row that skipped it.
+    pub since_unix_ms: i64,
+}
+
+/// The skips after one more check. A check that ran (`Some`) keeps exactly the routines it skipped,
+/// each with its first time; one that waited, failed or paused (`None`) says nothing new.
+pub fn next_skips(current: &BTreeMap<i64, SkipNote>, skipped: Option<&[api::routine_runs::Skip]>, now_unix_ms: i64) -> BTreeMap<i64, SkipNote> {
+    let Some(skipped) = skipped else { return current.clone() };
+    skipped
+        .iter()
+        .map(|s| {
+            let since_unix_ms = current.get(&s.routine_id).map_or(now_unix_ms, |c| c.since_unix_ms);
+            (s.routine_id, SkipNote { reason: s.reason.clone(), since_unix_ms })
+        })
+        .collect()
+}
+
+/// The routines scheduled checks skip now; Automations shows each on its row.
+static SKIPS: Mutex<BTreeMap<i64, SkipNote>> = Mutex::new(BTreeMap::new());
+
+/// Records which due routines one check skipped. Logs a routine only when its reason starts or changes.
+pub fn note_skips(skipped: Option<&[api::routine_runs::Skip]>) {
+    let now_unix_ms = chrono::Utc::now().timestamp_millis();
+    let mut slot = SKIPS.lock().unwrap_or_else(|e| e.into_inner());
+    let next = next_skips(&slot, skipped, now_unix_ms);
+    for (id, note) in &next {
+        if slot.get(id).map(|c| &c.reason) != Some(&note.reason) {
+            tracing::warn!(routine_id = *id, reason = ?note.reason, "scheduled routine skipped");
+        }
+    }
+    *slot = next;
+}
+
+/// Why scheduled checks skip this routine now, if they do.
+pub fn skip_for(routine_id: i64) -> Option<SkipNote> {
+    SKIPS.lock().unwrap_or_else(|e| e.into_inner()).get(&routine_id).cloned()
+}
+
+/// Run now made a run of this routine, so its skip no longer holds.
+pub fn clear_skip(routine_id: i64) {
+    SKIPS.lock().unwrap_or_else(|e| e.into_inner()).remove(&routine_id);
 }
 
 pub fn start(
@@ -309,7 +375,7 @@ pub fn start(
             // Skipped while a client delete runs (`api::client_controls`); held for the whole turn.
             let Some(_ticket) = api::client_controls::job_ticket() else {
                 // Not silent (#1274): Automations says routines are paused, from the second check in a row.
-                note_tick(Some(TickProblemKind::Paused));
+                note_tick(Some(TickProblemKind::Paused), None);
                 continue;
             };
             // One short lock; nothing below holds it.
@@ -341,14 +407,15 @@ pub fn start(
                 // They also wait while the user has a model call in flight and a local model could serve them
                 // (it serves one request at a time; PR 874). The tick repeats every minute.
                 let waited = crate::meeting_load::background_paused() || hold_for_user;
-                let ran = if waited {
-                    Vec::new()
+                // The report carries the due routines it skipped and why (#1273); none when it only waited.
+                let report = if waited {
+                    None
                 } else if cloud.cloud_templates.is_empty() {
-                    api::routine_runs::tick(s, now_ms, &ollama_model, &config, &events, gmail_connected, recipient.as_deref(), run_gate).map_err(|e| e.to_string())?
+                    Some(api::routine_runs::tick_report(s, now_ms, &ollama_model, &config, &events, gmail_connected, recipient.as_deref(), run_gate).map_err(|e| e.to_string())?)
                 } else {
                     // A routine set to run in the cloud is left to Whimbrel Cloud, and runs here after the grace
                     // only if no run is dated today; the others run as above.
-                    api::routine_runs::tick_cloud(
+                    Some(api::routine_runs::tick_cloud_report(
                         s,
                         now_ms,
                         &ollama_model,
@@ -359,8 +426,9 @@ pub fn start(
                         run_gate,
                         &cloud,
                         RunnerRole::Device,
+                        None,
                     )
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?)
                 };
                 // Meeting Prep is event-driven, so it is asked every tick, after the routines have seeded.
                 let upcoming = crate::connectors::calendar::shown_meetings(prep_calendar.as_deref(), s, now_ms);
@@ -370,26 +438,28 @@ pub fn start(
                     prep_failed = true;
                     Vec::new()
                 });
-                Ok::<_, String>((ran, prepared.len(), prep_failed, waited))
+                Ok::<_, String>((report, prepared.len(), prep_failed, waited))
             });
             match outcome {
-                Ok(Ok((runs, prepared, prep_failed, waited))) => {
+                Ok(Ok((report, prepared, prep_failed, waited))) => {
+                    note_skips(report.as_ref().map(|r| r.skipped.as_slice()));
+                    let runs = report.map(|r| r.runs).unwrap_or_default();
                     if !runs.is_empty() || prepared > 0 {
                         tracing::info!(runs = runs.len(), briefs = prepared, "routines: ran what was due")
                     }
                     let problem = finished_check_problem(prep_failed);
                     // A check that only waited leaves the note as it is; the next one decides.
                     if !waited || problem.is_some() {
-                        note_tick(problem);
+                        note_tick(problem, None);
                     }
                 }
                 Ok(Err(e)) => {
                     tracing::warn!(error = %e, "routines: the tick could not read the routine table");
-                    note_tick(Some(TickProblemKind::Failed));
+                    note_tick(Some(TickProblemKind::Failed), one_line(&e));
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "routines: the store is gone; stopping");
-                    note_tick(Some(TickProblemKind::NoStore));
+                    note_tick(Some(TickProblemKind::NoStore), None);
                     break;
                 }
             }
@@ -813,6 +883,32 @@ mod tests {
         assert!(check(&mut slot, Some(TickProblemKind::Paused), 61_000));
         assert_eq!(slot.unwrap().since_unix_ms, 61_000);
         assert!(!slot.unwrap().is_shown());
+    }
+
+    // --- #1273: why a due routine was skipped ---------------------------------------------------
+
+    fn skip(id: i64, reason: api::routine_runs::SkipReason) -> api::routine_runs::Skip {
+        api::routine_runs::Skip { routine_id: id, reason }
+    }
+
+    #[test]
+    fn skips_last_until_a_check_no_longer_skips_the_routine() {
+        use api::routine_runs::SkipReason;
+        let spend = SkipReason::SpendCap { reset_at_unix_ms: 9_000 };
+        let first = next_skips(&BTreeMap::new(), Some(&[skip(1, spend.clone())][..]), 1_000);
+        assert_eq!(first.get(&1), Some(&SkipNote { reason: spend, since_unix_ms: 1_000 }));
+        let budget = SkipReason::BudgetSpent { provider: "openai".into() };
+        let second = next_skips(&first, Some(&[skip(1, budget.clone())][..]), 61_000);
+        assert_eq!(second.get(&1), Some(&SkipNote { reason: budget, since_unix_ms: 1_000 }), "the latest reason, since the first skip");
+        assert_eq!(next_skips(&second, None, 121_000), second, "a check that waited, failed or paused says nothing new");
+        assert!(next_skips(&second, Some(&[][..]), 121_000).is_empty(), "a check that no longer skips it clears it");
+    }
+
+    #[test]
+    fn an_error_becomes_one_short_line() {
+        assert_eq!(one_line("database is locked\nmore").as_deref(), Some("database is locked"));
+        assert_eq!(one_line("  \n").as_deref(), None);
+        assert_eq!(one_line(&"x".repeat(400)).map(|l| l.chars().count()), Some(300));
     }
 
     #[test]

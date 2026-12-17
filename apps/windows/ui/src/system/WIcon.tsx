@@ -98,6 +98,7 @@ const GLYPHS = {
   check: <path d="M4 10.5l4 4 8-9" />,
   chevron: <path d="M5 7.5l5 5 5-5" />,
   chevronRight: <path d="M7.5 5l5 5-5 5" />,
+  chevronLeft: <path d="M12.5 5l-5 5 5 5" />,
   close: <path d="M5 5l10 10M15 5L5 15" />,
   spark: <path d="M10 2.5c.6 3.6 2.4 5.9 7.5 7.5-5.1 1.6-6.9 3.9-7.5 7.5-.6-3.6-2.4-5.9-7.5-7.5C7.6 8.4 9.4 6.1 10 2.5z" />,
   document: (

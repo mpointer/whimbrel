@@ -130,6 +130,33 @@ pub fn list_client_tokens(store: &memory::Store) -> rusqlite::Result<Vec<ClientT
         .collect())
 }
 
+/// An approved cloud app (MCP relay): what the Mac's cloud apps card shows. Never the redirect URIs,
+/// the client secret's hash or the token salt.
+#[derive(Debug, Clone, Serialize)]
+pub struct RemoteClientSummary {
+    pub id: i64,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub created_at_unix_ms: i64,
+    pub approved_at_unix_ms: Option<i64>,
+}
+
+/// The remote clients approved through a pairing window and not revoked, newest first.
+pub fn list_remote_clients(store: &memory::Store) -> rusqlite::Result<Vec<RemoteClientSummary>> {
+    Ok(store
+        .list_remote_clients(true)?
+        .into_iter()
+        .filter(|c| c.revoked_at_unix_ms.is_none())
+        .map(|c| RemoteClientSummary {
+            id: c.id,
+            name: c.name,
+            scopes: c.scopes,
+            created_at_unix_ms: c.created_at_unix_ms,
+            approved_at_unix_ms: c.approved_at_unix_ms,
+        })
+        .collect())
+}
+
 // ---- What Settings needs for a client that adds (bridge phase 3 builds the UI on these) ----------
 
 /// A client's sources, in label order: count, last write, cursor, whether blocked. Holds no item text.

@@ -38,4 +38,18 @@ describe("redesigned Settings frame", () => {
     expect(host).toBeGreaterThan(-1);
     expect(host).toBeLessThan(frameSource.indexOf("<SectionBody"));
   });
+  it("opens a page at its top: the Back link scrolls into view, not the title under it (issue 1338)", () => {
+    expect(frameSource).toContain('querySelector<HTMLElement>(".w-sback")');
+    expect(frameSource).not.toMatch(/if \(page !== null\) heading\.current\?\.scrollIntoView/);
+  });
+  it("waits a short while for a card that draws late: Back finds the Backups row, and a page reaches its top (issue 1338)", () => {
+    // Found on a PC: the Backups row is drawn once its command answers, after Back had already looked for it.
+    expect(frameSource).toContain("new MutationObserver(() => {");
+    expect(frameSource).toMatch(/if \(document\.activeElement !== heading\.current\) return stop\(\)/);
+    // A search jump or a hand-off ends the wait at once, or the next card to load would scroll away from its row.
+    expect(frameSource).toMatch(/if \(!jump\) return;\s+stopWait\.current\?\.\(\);/);
+    expect(frameSource).toMatch(/const timer = setTimeout\(stop, FIND_MS\)/);
+    // The wait ends as soon as the person does anything, so it never takes focus or scroll back from them.
+    expect(frameSource).toMatch(/USER_MOVES = \["wheel", "touchmove", "keydown", "pointerdown"\]/);
+  });
 });

@@ -6,6 +6,23 @@ import WhimbrelUI
 /// section models, the budget and cap rules the app applies, and the naming rules. Nothing here opens a window, reads
 /// the app's defaults or depends on the machine's language, time zone or date.
 final class SettingsRedesignMeetingsAITests: XCTestCase {
+    /// #1338: every search entry of the section is on its first page or on exactly one page, with the real ids and the
+    /// app's own words, so a hit always has a page to open.
+    private func assertPages(_ pages: [WSettingsSubpage], section: SettingsSection, firstPage: [String], file: StaticString = #filePath, line: UInt = #line) {
+        let registry = Set(SettingsSearch.entries.filter { $0.section == section }.map(\.id))
+        let onPages = pages.flatMap(\.anchors)
+        XCTAssertEqual(onPages.count, Set(onPages).count, "an id is on two pages", file: file, line: line)
+        XCTAssertTrue(Set(onPages).isDisjoint(with: firstPage), file: file, line: line)
+        XCTAssertEqual(Set(onPages).union(firstPage), registry, file: file, line: line)
+        XCTAssertTrue(pages.allSatisfy { !$0.title.isEmpty && !$0.summary.isEmpty && !registry.contains($0.id) }, file: file, line: line)
+    }
+
+    func test_every_meetings_and_ai_search_hit_has_one_page_and_privacy_stays_first() {
+        assertPages(WMeetingsSettingsView.pages(labels: MeetingsAdapter.labels(), anchors: SettingsAnchorID.meetings), section: .meetings,
+                    firstPage: [SettingsAnchorID.meetingsRecordingNotice.rawValue])
+        assertPages(WAISettingsView.pages(labels: AIAdapter.labels(), anchors: SettingsAnchorID.ai), section: .ai,
+                    firstPage: [SettingsAnchorID.aiLocalOnly.rawValue])
+    }
     // MARK: Anchors
 
     func testEachSectionDeclaresExactlyItsRegistryIds() {
@@ -17,7 +34,7 @@ final class SettingsRedesignMeetingsAITests: XCTestCase {
             XCTAssertFalse(SettingsRedesign.hostsClassicPanes(section))
         }
         XCTAssertEqual(SettingsAnchorID.meetings.all.count, 8)
-        XCTAssertEqual(SettingsAnchorID.ai.all.count, 14)
+        XCTAssertEqual(SettingsAnchorID.ai.all.count, 15)
         XCTAssertEqual(SettingsAnchorID.topics.all.count, 3)
     }
 

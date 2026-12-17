@@ -19,6 +19,10 @@ pub trait WorkerApi: Send + Sync {
     fn authenticate_google_start_fresh(&self, id_token: &str, device_public_key: &str) -> Result<GoogleAuthResult, WorkerError> {
         self.authenticate_google(id_token, device_public_key)
     }
+    /// "Ask to Join Again" on a PC removed from sync (#1341): the Worker enrols its key again, pending approval.
+    fn authenticate_google_request_again(&self, id_token: &str, device_public_key: &str) -> Result<GoogleAuthResult, WorkerError> {
+        self.authenticate_google_start_fresh(id_token, device_public_key)
+    }
     fn list_devices(&self, id_token: &str, device_public_key: &str) -> Result<Vec<DeviceRecord>, WorkerError>;
     fn approve_device(&self, id_token: &str, device_public_key: &str, target_device_id: &str, wrapped_group_key: &str) -> Result<(), WorkerError>;
     fn revoke_device(&self, id_token: &str, device_public_key: &str, target_device_id: &str) -> Result<(), WorkerError>;
@@ -58,6 +62,9 @@ impl WorkerApi for en::WorkerClient {
     }
     fn authenticate_google_start_fresh(&self, id_token: &str, pk: &str) -> Result<GoogleAuthResult, WorkerError> {
         en::WorkerClient::authenticate_google_start_fresh(self, id_token, pk, Some("windows"))
+    }
+    fn authenticate_google_request_again(&self, id_token: &str, pk: &str) -> Result<GoogleAuthResult, WorkerError> {
+        en::WorkerClient::authenticate_google_request_again(self, id_token, pk, Some("windows"))
     }
     fn list_devices(&self, id_token: &str, pk: &str) -> Result<Vec<DeviceRecord>, WorkerError> {
         en::WorkerClient::list_devices(self, id_token, pk)
@@ -103,10 +110,25 @@ pub fn is_other_approved(device: &DeviceRecord, my_public_key: &str) -> bool {
     device.public_key != my_public_key && device.status == "approved" && device.platform.as_deref() != Some("cloud")
 }
 
+/// What a sign-in asks of the Worker beyond authenticating.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// A renewal or a poll.
+    Renew,
+    /// Enable Sync: may make a new account after this one's was deleted.
+    StartFresh,
+    /// "Ask to Join Again": only ever the first request after that button.
+    JoinAgain,
+}
+
 /// One `POST /v1/auth/google`; when approved, also obtains the group key. The result is
 /// the event to fold into the status with `en::next_status`.
-pub fn authenticate(worker: &dyn WorkerApi, id_token: &str, me: &DeviceIdentity, secrets: &dyn SecretStore, start_fresh: bool) -> Result<EnrollmentEvent, WorkerError> {
-    let result = if start_fresh { worker.authenticate_google_start_fresh(id_token, &me.device_id) } else { worker.authenticate_google(id_token, &me.device_id) };
+pub fn authenticate(worker: &dyn WorkerApi, id_token: &str, me: &DeviceIdentity, secrets: &dyn SecretStore, ask: Ask) -> Result<EnrollmentEvent, WorkerError> {
+    let result = match ask {
+        Ask::Renew => worker.authenticate_google(id_token, &me.device_id),
+        Ask::StartFresh => worker.authenticate_google_start_fresh(id_token, &me.device_id),
+        Ask::JoinAgain => worker.authenticate_google_request_again(id_token, &me.device_id),
+    };
     match result? {
         GoogleAuthResult::Pending => Ok(EnrollmentEvent::AuthPending),
         GoogleAuthResult::DeviceLimit { kind, devices } => Ok(EnrollmentEvent::AuthDeviceLimit { kind, holders: devices }),
@@ -204,6 +226,8 @@ pub(crate) mod tests {
         pub auth_calls: Arc<Mutex<u32>>,
         /// How many of those asked to start fresh.
         pub fresh_calls: Arc<Mutex<u32>>,
+        /// How many asked to join again (#1341).
+        pub join_calls: Arc<Mutex<u32>>,
         /// What registering Whimbrel Cloud answers, and the runner keys it was asked to register.
         pub runner: Arc<Mutex<Result<Vec<u8>, WorkerError>>>,
         pub runner_keys: Arc<Mutex<Vec<Vec<u8>>>>,
@@ -229,6 +253,7 @@ pub(crate) mod tests {
                 devices_error_once: Arc::new(Mutex::new(None)),
                 auth_calls: Arc::new(Mutex::new(0)),
                 fresh_calls: Arc::new(Mutex::new(0)),
+                join_calls: Arc::new(Mutex::new(0)),
                 runner: Arc::new(Mutex::new(Ok(vec![1, 2, 3]))),
                 runner_keys: Arc::new(Mutex::new(Vec::new())),
             }
@@ -238,6 +263,10 @@ pub(crate) mod tests {
     impl WorkerApi for FakeWorker {
         fn authenticate_google_start_fresh(&self, token: &str, pk: &str) -> Result<GoogleAuthResult, WorkerError> {
             *self.fresh_calls.lock().unwrap() += 1;
+            self.authenticate_google(token, pk)
+        }
+        fn authenticate_google_request_again(&self, token: &str, pk: &str) -> Result<GoogleAuthResult, WorkerError> {
+            *self.join_calls.lock().unwrap() += 1;
             self.authenticate_google(token, pk)
         }
         fn authenticate_google(&self, _: &str, _: &str) -> Result<GoogleAuthResult, WorkerError> {
@@ -326,7 +355,7 @@ pub(crate) mod tests {
     fn pending_waits_for_approval() {
         let secrets = MemorySecrets::default();
         let worker = FakeWorker::new(Ok(GoogleAuthResult::Pending), vec![]);
-        assert_eq!(authenticate(&worker, "id", &me(&secrets), &secrets, false).unwrap(), EnrollmentEvent::AuthPending);
+        assert_eq!(authenticate(&worker, "id", &me(&secrets), &secrets, Ask::Renew).unwrap(), EnrollmentEvent::AuthPending);
     }
 
     #[test]
@@ -334,7 +363,7 @@ pub(crate) mod tests {
         let secrets = MemorySecrets::default();
         let pc = me(&secrets);
         let worker = FakeWorker::new(approved(None), vec![device(&pc.device_id, "approved")]);
-        let event = authenticate(&worker, "id", &pc, &secrets, false).unwrap();
+        let event = authenticate(&worker, "id", &pc, &secrets, Ask::Renew).unwrap();
         assert!(held(&event), "{event:?}");
         assert!(keys::load_group_key(&secrets).unwrap().is_some());
         assert_eq!(en::next_status(&en::SyncStatus::SigningIn, &event), en::SyncStatus::Ready { turso_token: "tok".into(), turso_database_url: "libsql://db".into() });
@@ -350,7 +379,7 @@ pub(crate) mod tests {
         let wrapped = keys::wrap_for(&mac, &pc.device_id, &account_key).unwrap();
         let worker = FakeWorker::new(approved(Some(wrapped)), vec![device(&mac_pk, "approved"), device(&pc.device_id, "approved")]);
 
-        assert!(held(&authenticate(&worker, "id", &pc, &secrets, false).unwrap()));
+        assert!(held(&authenticate(&worker, "id", &pc, &secrets, Ask::Renew).unwrap()));
         assert_eq!(keys::load_group_key(&secrets).unwrap().unwrap().to_bytes(), account_key.to_bytes());
     }
 
@@ -359,7 +388,7 @@ pub(crate) mod tests {
         let secrets = MemorySecrets::default();
         let pc = me(&secrets);
         let worker = FakeWorker::new(approved(None), vec![device("MacPublicKey", "approved"), device(&pc.device_id, "approved")]);
-        let event = authenticate(&worker, "id", &pc, &secrets, false).unwrap();
+        let event = authenticate(&worker, "id", &pc, &secrets, Ask::Renew).unwrap();
         assert!(!held(&event));
         assert!(keys::load_group_key(&secrets).unwrap().is_none(), "nothing stored");
         assert_eq!(en::next_status(&en::SyncStatus::WaitingForApproval, &event), en::SyncStatus::WaitingForGroupKey);
@@ -371,7 +400,7 @@ pub(crate) mod tests {
         let pc = me(&secrets);
         keys::save_group_key(&secrets, &sync::GroupKey::generate()).unwrap();
         let worker = FakeWorker::new(approved(None), vec![]);
-        assert!(held(&authenticate(&worker, "id", &pc, &secrets, false).unwrap()));
+        assert!(held(&authenticate(&worker, "id", &pc, &secrets, Ask::Renew).unwrap()));
         assert_eq!(*worker.list_calls.lock().unwrap(), 0);
     }
 
@@ -391,7 +420,7 @@ pub(crate) mod tests {
         let secrets = MemorySecrets::default();
         let pc = me(&secrets);
         let worker = FakeWorker::new(approved(None), vec![runner, device(&pc.device_id, "approved")]);
-        assert!(held(&authenticate(&worker, "id", &pc, &secrets, false).unwrap()));
+        assert!(held(&authenticate(&worker, "id", &pc, &secrets, Ask::Renew).unwrap()));
         assert!(keys::load_group_key(&secrets).unwrap().is_some());
     }
 
@@ -399,7 +428,7 @@ pub(crate) mod tests {
     fn worker_errors_propagate() {
         let secrets = MemorySecrets::default();
         let worker = FakeWorker::new(Err(WorkerError::Http { status: 403, body: "device revoked".into() }), vec![]);
-        let err = authenticate(&worker, "id", &me(&secrets), &secrets, false).unwrap_err();
+        let err = authenticate(&worker, "id", &me(&secrets), &secrets, Ask::Renew).unwrap_err();
         assert!(en::is_permanent_failure(&err));
     }
 

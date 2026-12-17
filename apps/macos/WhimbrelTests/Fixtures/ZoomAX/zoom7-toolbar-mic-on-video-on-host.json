@@ -1,0 +1,928 @@
+[
+ {
+  "children": [
+   {
+    "children": [
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     }
+    ],
+    "description": "<text>",
+    "role": "AXTabGroup"
+   },
+   {
+    "children": [],
+    "description": "Mute my audio",
+    "identifier": "audio",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Audio options",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Stop video",
+    "identifier": "video",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "End",
+    "identifier": "leave",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "identifier": "hosttools",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "identifier": "participant",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Open chat panel ",
+    "identifier": "chat",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Share",
+    "identifier": "share",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Share options",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "identifier": "settings",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "React",
+    "identifier": "react",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "More meeting controls, collapsed",
+    "identifier": "more",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "identifier": "MeetingTopBarInfoButton",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Open Notes pop-up; My Notes is off",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Open Zoom AI pop-up; Zoom AI is on",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Open meeting security popup",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Upgrade to Zoom Pro",
+    "identifier": "upgrade button",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXCloseButton"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXMinimizeButton"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXFullScreenButton"
+   }
+  ],
+  "identifier": "zm.meeting.window.main",
+  "role": "AXWindow",
+  "subrole": "AXStandardWindow",
+  "title": "Zoom Meeting"
+ },
+ {
+  "children": [
+   {
+    "children": [],
+    "description": "",
+    "role": ""
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton",
+    "title": ""
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "History",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Create new",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Upgrade",
+    "role": "AXButton",
+    "title": "Upgrade"
+   },
+   {
+    "children": [
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     }
+    ],
+    "description": "<text>",
+    "role": "AXGroup"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "title": "Settings"
+   },
+   {
+    "children": [],
+    "role": "AXStaticText",
+    "value": "Settings"
+   },
+   {
+    "children": [],
+    "description": "SPECIAL OFFER",
+    "role": "AXUnknown"
+   },
+   {
+    "children": [
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXTextArea"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXLink"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXLink"
+     }
+    ],
+    "description": "<text>",
+    "role": "AXUnknown",
+    "value": "<text>"
+   },
+   {
+    "children": [],
+    "description": "Close",
+    "role": "AXButton"
+   },
+   {
+    "children": [
+     {
+      "children": [
+       {
+        "children": [],
+        "role": "AXStaticText",
+        "value": "<text>"
+       },
+       {
+        "children": [],
+        "role": "AXStaticText",
+        "value": "<text>"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "description": "Back to meeting",
+          "identifier": "CC62B6EB-65B5-4B57-A3FD-657D82C9D91A",
+          "role": "AXButton",
+          "title": ""
+         }
+        ],
+        "role": "AXGroup"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "description": "Join meeting",
+          "identifier": "BEAFABC2-3FEF-4436-B2D2-A2212CA3AF57",
+          "role": "AXButton",
+          "title": ""
+         }
+        ],
+        "role": "AXGroup"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "description": "Schedule meeting",
+          "identifier": "7DC0FE40-F7F9-4F0D-86B3-9C2C62F04FCE",
+          "role": "AXButton",
+          "title": ""
+         }
+        ],
+        "role": "AXGroup"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "description": "Share screen",
+          "identifier": "30DD368A-3F28-4AD6-B1E2-4E5E3C03D246",
+          "role": "AXButton",
+          "title": ""
+         }
+        ],
+        "role": "AXGroup"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "description": "My Notes",
+          "identifier": "E9630C3B-B594-4346-BA7D-706C7E9C855E",
+          "role": "AXButton",
+          "title": ""
+         }
+        ],
+        "role": "AXGroup"
+       },
+       {
+        "children": [
+         {
+          "children": [
+           {
+            "children": [
+             {
+              "children": [
+               {
+                "children": [],
+                "description": "<text>",
+                "role": "AXButton",
+                "title": "<text>",
+                "value": ""
+               },
+               {
+                "children": [
+                 {
+                  "children": [],
+                  "description": "<text>",
+                  "role": "AXPopUpButton",
+                  "title": "<text>",
+                  "value": ""
+                 }
+                ],
+                "description": "",
+                "role": "AXGroup",
+                "title": "",
+                "value": ""
+               },
+               {
+                "children": [],
+                "description": "Today",
+                "role": "AXButton",
+                "title": "Today",
+                "value": ""
+               },
+               {
+                "children": [],
+                "description": "Previous",
+                "role": "AXButton",
+                "title": "Previous",
+                "value": ""
+               },
+               {
+                "children": [],
+                "description": "Next",
+                "role": "AXButton",
+                "title": "Next",
+                "value": ""
+               },
+               {
+                "children": [
+                 {
+                  "children": [
+                   {
+                    "children": [],
+                    "description": "<text>",
+                    "role": "AXPopUpButton",
+                    "title": "<text>",
+                    "value": ""
+                   }
+                  ],
+                  "description": "",
+                  "role": "AXGroup",
+                  "title": "",
+                  "value": ""
+                 }
+                ],
+                "description": "",
+                "role": "AXGroup",
+                "subrole": "AXApplicationGroup",
+                "title": "",
+                "value": ""
+               },
+               {
+                "children": [
+                 {
+                  "children": [
+                   {
+                    "children": [
+                     {
+                      "children": [
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "<text>",
+                          "role": "AXPopUpButton",
+                          "title": "<text>",
+                          "value": ""
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       }
+                      ],
+                      "description": "<text>",
+                      "role": "AXGroup",
+                      "title": "<text>",
+                      "value": ""
+                     },
+                     {
+                      "children": [
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXImage",
+                          "title": "",
+                          "value": ""
+                         }
+                        ],
+                        "description": "<text>",
+                        "role": "AXGroup",
+                        "subrole": "AXApplicationGroup",
+                        "title": "<text>",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "<text>",
+                          "role": "AXPopUpButton",
+                          "title": "<text>",
+                          "value": ""
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       }
+                      ],
+                      "description": "<text>",
+                      "role": "AXGroup",
+                      "title": "<text>",
+                      "value": ""
+                     },
+                     {
+                      "children": [
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [],
+                        "description": "<text>",
+                        "role": "AXGroup",
+                        "subrole": "AXEmptyGroup",
+                        "title": "<text>",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "<text>",
+                          "role": "AXPopUpButton",
+                          "title": "<text>",
+                          "value": ""
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       }
+                      ],
+                      "description": "<text>",
+                      "role": "AXGroup",
+                      "title": "<text>",
+                      "value": ""
+                     },
+                     {
+                      "children": [
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXImage",
+                          "title": "",
+                          "value": ""
+                         }
+                        ],
+                        "description": "<text>",
+                        "role": "AXGroup",
+                        "subrole": "AXApplicationGroup",
+                        "title": "<text>",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [],
+                        "description": "<text>",
+                        "role": "AXButton",
+                        "title": "<text>",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "<text>",
+                          "role": "AXPopUpButton",
+                          "title": "<text>",
+                          "value": ""
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       }
+                      ],
+                      "description": "<text>",
+                      "role": "AXGroup",
+                      "title": "<text>",
+                      "value": ""
+                     },
+                     {
+                      "children": [
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [],
+                        "description": "",
+                        "role": "AXStaticText",
+                        "title": "",
+                        "value": "<text>"
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXImage",
+                          "title": "",
+                          "value": ""
+                         }
+                        ],
+                        "description": "<text>",
+                        "role": "AXGroup",
+                        "subrole": "AXApplicationGroup",
+                        "title": "<text>",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "",
+                          "role": "AXStaticText",
+                          "title": "",
+                          "value": "<text>"
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       },
+                       {
+                        "children": [
+                         {
+                          "children": [],
+                          "description": "<text>",
+                          "role": "AXPopUpButton",
+                          "title": "<text>",
+                          "value": ""
+                         }
+                        ],
+                        "description": "",
+                        "role": "AXGroup",
+                        "title": "",
+                        "value": ""
+                       }
+                      ],
+                      "description": "<text>",
+                      "role": "AXGroup",
+                      "title": "<text>",
+                      "value": ""
+                     }
+                    ],
+                    "description": "",
+                    "role": "AXList",
+                    "subrole": "AXContentList",
+                    "title": "",
+                    "value": ""
+                   }
+                  ],
+                  "description": "",
+                  "role": "AXGroup",
+                  "title": "",
+                  "value": ""
+                 }
+                ],
+                "description": "<text>",
+                "role": "AXGroup",
+                "subrole": "AXWebApplication",
+                "title": "<text>",
+                "value": ""
+               },
+               {
+                "children": [],
+                "description": "<text>",
+                "role": "AXButton",
+                "title": "<text>",
+                "value": ""
+               }
+              ],
+              "description": "<text>",
+              "role": "AXWebArea",
+              "title": "",
+              "value": ""
+             }
+            ],
+            "description": "",
+            "role": "AXScrollArea",
+            "title": "",
+            "value": ""
+           }
+          ],
+          "role": "AXGroup"
+         }
+        ],
+        "role": "AXGroup"
+       },
+       {
+        "children": [],
+        "description": "<text>",
+        "role": "AXButton"
+       }
+      ],
+      "role": "AXGroup"
+     },
+     {
+      "children": [],
+      "role": "AXSplitter"
+     }
+    ],
+    "role": "AXSplitGroup"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXCloseButton"
+   },
+   {
+    "children": [
+     {
+      "children": [],
+      "role": "AXGroup"
+     }
+    ],
+    "role": "AXButton",
+    "subrole": "AXFullScreenButton"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXMinimizeButton"
+   }
+  ],
+  "role": "AXWindow",
+  "subrole": "AXStandardWindow",
+  "title": "Zoom Workplace"
+ }
+]

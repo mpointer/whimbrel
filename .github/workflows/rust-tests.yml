@@ -44,6 +44,7 @@ jobs:
     outputs:
       version_only: ${{ steps.filter.outputs.version_only }}
       run_core: ${{ steps.filter.outputs.run_core }}
+      run_relay: ${{ steps.filter.outputs.run_relay }}
       run_windows: ${{ steps.filter.outputs.run_windows }}
       run_windows_app: ${{ steps.filter.outputs.run_windows_app }}
       run_ios: ${{ steps.filter.outputs.run_ios }}
@@ -82,17 +83,25 @@ jobs:
           echo "version_only=$version_only" >> "$GITHUB_OUTPUT"
           # Every job below tests core/, so a diff that doesn't touch core/ (or these
           # workflows) skips them: docs, apps/macos, apps/windows, scripts. An empty
-          # or failed diff (a new branch, a force push) runs everything.
-          if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE '^(core/|\.github/workflows/rust-tests\.yml$)' <<<"$changed"; }; then
+          # or failed diff (a new branch, a force push) runs everything. relay/ is here too:
+          # core/mcp-relay-client's tests start the relay in-process (a path dev-dependency).
+          if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE '^(core/|relay/|\.github/workflows/rust-tests\.yml$)' <<<"$changed"; }; then
             echo "run_core=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_core=false" >> "$GITHUB_OUTPUT"
           fi
+          # The MCP relay (relay/) is its own Cargo workspace; it will path-depend on core/relay-proto/.
+          # Only those two folders and this file run its job. An empty or failed diff runs it.
+          if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE '^(relay/|core/relay-proto/|\.github/workflows/rust-tests\.yml$)' <<<"$changed"; }; then
+            echo "run_relay=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_relay=false" >> "$GITHUB_OUTPUT"
+          fi
           # The two Windows jobs share one PC, so they run only for what Windows builds or reads.
           # A change to another workflow file (release-integrity.yml, website.yml) no longer
           # runs them; only this file does. Mac, iOS, Android, website and docs changes skip them.
-          # windows (core/): core/skins' tests read skins/ and themes/.
-          if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE '^(core/|skins/|themes/|\.github/workflows/rust-tests\.yml$)' <<<"$changed"; }; then
+          # windows (core/): core/skins' tests read skins/ and themes/; core/mcp-relay-client's read relay/.
+          if [ "$version_only" = false ] && { [ -z "$changed" ] || grep -qE '^(core/|relay/|skins/|themes/|\.github/workflows/rust-tests\.yml$)' <<<"$changed"; }; then
             echo "run_windows=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_windows=false" >> "$GITHUB_OUTPUT"
@@ -268,6 +277,35 @@ jobs:
         working-directory: core
         run: cargo test -p sync-engine -p cloud-runner
 
+  # The MCP relay: tests and a licence check for relay/, a separate Cargo workspace from core/.
+  # Linux only; it is small, so it runs on every pull request and push that touches relay/ or
+  # core/relay-proto/.
+  relay:
+    needs: changes
+    if: needs.changes.outputs.run_relay == 'true' && github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ github.repository == 'mpointer/kestrel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","X64","whimbrel-linux"]') || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: Clear the build folder when the disk is nearly full
+        run: |
+          free_gb=$(df --output=avail -BG . | tail -1 | tr -dc '0-9')
+          if [ "$free_gb" -lt 15 ]; then rm -rf relay/target; fi
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test the relay
+        run: cargo test --manifest-path relay/Cargo.toml
+      - name: Check the relay's licenses
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: relay/Cargo.toml
+          command: check licenses
+
   # Self-hosted jobs run only in the upstream repository and never for a pull request
   # from a fork: a fork's own CI has no such runner, and a public repository must not
   # execute untrusted PR code on the maintainer's machines.
@@ -282,8 +320,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run_core == 'true' && github.event_name != 'pull_request' && github.event_name != 'schedule' && github.repository == 'mpointer/kestrel'
     runs-on: ${{ fromJSON(vars.MAC_BIG_CI == 'on' && '["self-hosted","mac-pool"]' || '["self-hosted","macOS"]') }}
-    # 45, not 30, since the SQLCipher step was added (X4 Task 13; not yet measured).
-    timeout-minutes: 45
+    # 75: on 2026-12-14 cargo test took 12-14 min and the real-model tests 27 min, so 45 cut
+    # the job off before the retrieval eval (runs 49155429074 and 49344278494).
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       # Self-hosted runners use their preinstalled, isolated toolchain (CARGO_HOME and

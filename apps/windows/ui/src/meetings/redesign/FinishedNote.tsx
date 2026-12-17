@@ -46,7 +46,7 @@ export interface FinishedNoteProps {
   onBack?: () => void;
   /** The meeting changed or went (forgotten): the list behind reloads. */
   onChanged: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (anchor?: string) => void;
   /** Told the meeting's phase each time the page reads it, so the pane that holds this page need not poll for it as well. */
   onPhase?: (phase: string | null, readOnly: boolean) => void;
 }
@@ -569,7 +569,7 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
               setFeedbackJustAnswered(false);
               data.askThenRegenerate();
             }}
-            onChooseModel={() => onOpenSettings?.()}
+            onChooseModel={() => onOpenSettings?.("ai.provider")}
             onEmail={() => {
               if (feedbackMail) recapOpenMail(feedbackMail).catch(() => {});
               setFeedbackJustAnswered(false);

@@ -402,6 +402,8 @@ final class ContentSyncCoordinator: ObservableObject {
                     deviceId: deviceId
                 )
                 MeetingLifecycle.deleteFilesOfMeetingsForgottenElsewhere(CoreMemoryStore.takeForgottenMeetingFiles())
+                // A Start fresh re-push ends once everything has gone up (a cheap check; nothing when none is running).
+                if result { roundStore.endStartFreshIfPushed() }
                 continuation.resume(returning: (result, roundStore.outboxBacklog(), roundStore.kindBackfillPercent()))
             }
         }

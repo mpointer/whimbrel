@@ -22,7 +22,7 @@ use crate::device_labels::DeviceLabeler;
 use crate::identity::DeviceIdentity;
 use crate::secrets::{accounts, SecretStore, GOOGLE_OAUTH_SERVICE};
 use crate::syncing::config::SyncConfig;
-use crate::syncing::enrollment::{self, WorkerApi, POLL_BASE};
+use crate::syncing::enrollment::{self, Ask, WorkerApi, POLL_BASE};
 use crate::syncing::keys;
 use crate::l10n::tr;
 
@@ -55,6 +55,12 @@ pub enum SyncState {
 pub struct SyncView {
     pub state: SyncState,
     pub message: Option<String>,
+    /// This PC was removed from sync on another device: Settings offers "Ask to Join Again".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+    /// Why the last "Ask to Join Again" did not go through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join_error: Option<String>,
     pub device_id: String,
     /// When content last synced successfully (Task 6), if it has this session.
     pub content_last_synced_ms: Option<i64>,
@@ -338,6 +344,8 @@ pub struct SyncController {
     last_devices: Mutex<Option<Instant>>,
     /// When the upkeep tick last tried a stopped sync again.
     last_retry: Mutex<Option<Instant>>,
+    /// Why the last "Ask to Join Again" did not go through.
+    join_error: Mutex<Option<String>>,
     content: Mutex<ContentStatus>,
     settings: Mutex<ContentStatus>,
     kind_backfill_percent: Mutex<Option<u8>>,
@@ -355,6 +363,8 @@ pub struct SyncController {
     /// Sets the database's sync push cursor back to 0 after the account is deleted, so a later
     /// account gets everything (the cursor lives in the database, which this doesn't hold).
     cursor_reset: Mutex<Option<CursorReset>>,
+    /// See [`SyncController::set_rejoin`].
+    rejoin: Mutex<Option<CursorReset>>,
     /// The Mac's `deleteInFlight`: set by [`SyncController::delete_account`] for the length of
     /// its call and cleared only by it. While set, no auth path probes or authenticates: a probe
     /// that read "exists" before the delete landed would clear the pending flag, and an
@@ -376,6 +386,14 @@ impl Drop for DeleteInFlight<'_> {
 
 /// See [`SyncController::set_cursor_reset`].
 pub type CursorReset = Box<dyn Fn() -> bool + Send + Sync>;
+
+/// A version 4 UUID from 16 random bytes (the server takes no other shape for a request id).
+fn uuid_v4(mut b: [u8; 16]) -> String {
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}
 
 /// What a probe after a lost delete reply found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -438,6 +456,7 @@ impl SyncController {
             last_auth: Mutex::new(None),
             last_devices: Mutex::new(None),
             last_retry: Mutex::new(None),
+            join_error: Mutex::new(None),
             content: Mutex::new(ContentStatus::default()),
             settings: Mutex::new(ContentStatus::default()),
             kind_backfill_percent: Mutex::new(None),
@@ -449,6 +468,7 @@ impl SyncController {
             ai_balance: Mutex::new(None),
             ai_poll: AtomicU64::new(0),
             cursor_reset: Mutex::new(None),
+            rejoin: Mutex::new(None),
             delete_in_flight: AtomicBool::new(false),
             delete_wait: Duration::from_secs(60),
         }
@@ -470,6 +490,83 @@ impl SyncController {
         let me = self.identity().device_id.clone();
         let me = &me;
         self.devices.lock().unwrap().iter().any(|d| crate::syncing::enrollment::is_other_approved(d, me))
+    }
+
+    /// Makes the library ready for a sync copy another computer's "Start fresh" made: it re-sends its own rows and
+    /// pulls every peer again. Deletes nothing. `false` if the write failed (the sign-in then tries again).
+    pub fn set_rejoin(&self, rejoin: CursorReset) {
+        *self.rejoin.lock().unwrap() = Some(rejoin);
+    }
+
+    fn stored(&self, account: &str) -> Option<String> {
+        self.secrets.get_string(crate::secrets::SYNC_SERVICE, account).ok().flatten()
+    }
+
+    /// Records `url` as the database this library is ready for.
+    pub fn record_sync_database(&self, url: &str) -> Result<(), String> {
+        self.secrets.set_string(crate::secrets::SYNC_SERVICE, accounts::SYNC_DATABASE_URL, url).map_err(|e| e.to_string())
+    }
+
+    /// A restore learned the account's database from the enrolment. Kept only when nothing is recorded, so a
+    /// "Start fresh" elsewhere is still noticed even if this computer never signed in to the old copy with this code.
+    pub fn note_sync_database_if_unknown(&self, url: &str) {
+        if self.stored(accounts::SYNC_DATABASE_URL).is_none() {
+            if let Err(e) = self.record_sync_database(url) {
+                tracing::warn!(error = %e, "could not record the sync database");
+            }
+        }
+    }
+
+    /// Runs the rejoin step when `url` is not the database recorded, then records it. `false`: not ready yet.
+    fn rejoin_if_new_database(&self, url: &str) -> bool {
+        let last = self.stored(accounts::SYNC_DATABASE_URL);
+        if last.as_deref() == Some(url) {
+            return true;
+        }
+        if last.is_some() && self.rejoin.lock().unwrap().as_ref().map(|r| r()) == Some(false) {
+            return false;
+        }
+        match self.record_sync_database(url) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not record the sync database");
+                false
+            }
+        }
+    }
+
+    /// After "Start fresh": the server made a new database and this computer keeps its key, so sync goes on against it
+    /// with the credentials just given (Mac: `adoptFreshDatabase`). A sign-in still under way for the old copy is
+    /// dropped. Sync rounds stay paused until the restored library is kept.
+    pub fn adopt_fresh_database(&self, url: &str, token: &str) -> Result<(), String> {
+        self.record_sync_database(url)?;
+        let mut status = self.status.lock().unwrap();
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *status = SyncStatus::Ready { turso_token: token.to_string(), turso_database_url: url.to_string() };
+        drop(status);
+        *self.last_auth.lock().unwrap() = Some(Instant::now());
+        Ok(())
+    }
+
+    /// The id of the "Start fresh" attempt in hand, made and kept on the first ask.
+    pub fn start_fresh_request_id(&self) -> Option<String> {
+        if let Some(id) = self.stored(accounts::SYNC_START_FRESH_REQUEST) {
+            return Some(id);
+        }
+        let id = uuid_v4(rand::random());
+        match self.secrets.set_string(crate::secrets::SYNC_SERVICE, accounts::SYNC_START_FRESH_REQUEST, &id) {
+            Ok(()) => Some(id),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not keep the start fresh request id");
+                None
+            }
+        }
+    }
+
+    pub fn forget_start_fresh_request(&self) {
+        if let Err(e) = self.secrets.delete(crate::secrets::SYNC_SERVICE, accounts::SYNC_START_FRESH_REQUEST) {
+            tracing::warn!(error = %e, "could not drop the start fresh request id");
+        }
     }
 
     fn flag(&self, account: &str) -> bool {
@@ -648,6 +745,11 @@ impl SyncController {
     /// Sync's fresh sign-in) keeps that sign-in and the status, so enrolment carries on.
     fn clear_after_deletion(&self, keep_sign_in: bool) {
         self.clear_recovery_markers();
+        self.forget_start_fresh_request();
+        if let Err(e) = self.secrets.delete(crate::secrets::SYNC_SERVICE, accounts::SYNC_DATABASE_URL) {
+            tracing::warn!(error = %e, "could not forget the sync database after the account delete");
+        }
+        self.clear_removed();
         // The account is gone, so is any earlier identity a restore over a library kept.
         if let Err(e) = crate::identity::forget_previous(&*self.secrets) {
             tracing::warn!(error = %e, "could not forget the earlier device identity after the account delete");
@@ -679,7 +781,13 @@ impl SyncController {
     }
 
     pub fn view(&self) -> SyncView {
-        let (state, message) = view_of(self.config.as_ref().err().map(String::as_str), &self.status.lock().unwrap());
+        let (state, mut message) = view_of(self.config.as_ref().err().map(String::as_str), &self.status.lock().unwrap());
+        // A sign-in under way, a wait or the device limit speaks for itself.
+        let removed = self.flag(accounts::SYNC_REMOVED)
+            && matches!(*self.status.lock().unwrap(), SyncStatus::NotSignedIn | SyncStatus::Error { .. });
+        if removed {
+            message = Some(tr("This PC was removed from sync on another device. Ask to join again, then approve this PC on one of your other devices.", &[]));
+        }
         let content = self.content.lock().unwrap().clone();
         let settings = self.settings.lock().unwrap().clone();
         let device_limit = matches!(*self.status.lock().unwrap(), SyncStatus::DeviceLimit { .. });
@@ -691,6 +799,8 @@ impl SyncController {
             plan_unknown,
             state,
             message,
+            removed,
+            join_error: self.join_error.lock().unwrap().clone(),
             device_id: self.identity().device_id.clone(),
             content_last_synced_ms: content.last_synced_ms,
             content_error: content.last_error,
@@ -763,6 +873,16 @@ impl SyncController {
         Ok(BackupCredentials { id_token, device_public_key: self.identity().device_id.clone() })
     }
 
+    /// The server took this PC back (approved, or waiting for approval), or the account is gone.
+    fn clear_removed(&self) {
+        if self.flag(accounts::SYNC_REMOVED) {
+            if let Err(e) = self.set_flag(accounts::SYNC_REMOVED, false) {
+                tracing::warn!(error = %e, "could not clear the removed-from-sync marker");
+            }
+        }
+        *self.join_error.lock().unwrap() = None;
+    }
+
     fn apply(&self, event: &EnrollmentEvent) -> SyncStatus {
         let mut status = self.status.lock().unwrap();
         transition(&mut status, event)
@@ -820,10 +940,10 @@ impl SyncController {
         tokens.id_token.ok_or_else(|| StepError::Token(tr("Google didn't return an ID token.", &[])))
     }
 
-    fn auth_once(&self, start_fresh: bool) -> Result<EnrollmentEvent, StepError> {
+    fn auth_once(&self, ask: Ask) -> Result<EnrollmentEvent, StepError> {
         let id_token = self.fresh_id_token_step()?;
         let worker = self.worker().map_err(StepError::Token)?;
-        enrollment::authenticate(worker, &id_token, &self.identity(), &*self.secrets, start_fresh).map_err(StepError::Worker)
+        enrollment::authenticate(worker, &id_token, &self.identity(), &*self.secrets, ask).map_err(StepError::Worker)
     }
 
     /// Sleeps up to `d`, returning early (false) if a cancel bumped the generation or the sync
@@ -849,6 +969,15 @@ impl SyncController {
     /// pending delete turns out to have gone through, and carries on enrolling (the Mac's
     /// `keepSignIn: true`). Returns at once while a delete is in flight, and never clears that.
     fn auth_loop_with(&self, generation: u64, fresh_sign_in: bool) {
+        self.run_auth(generation, fresh_sign_in, false)
+    }
+
+    /// The loop after "Ask to Join Again": a fresh sign-in whose first request asks to join.
+    fn auth_loop_join(&self, generation: u64) {
+        self.run_auth(generation, true, true)
+    }
+
+    fn run_auth(&self, generation: u64, fresh_sign_in: bool, join: bool) {
         if self.delete_in_flight.load(Ordering::SeqCst) {
             return;
         }
@@ -879,25 +1008,45 @@ impl SyncController {
             }
         }
         let mut delay = self.poll_base;
-        // Only Enable Sync's first request may start a new account; polling never does.
-        let mut start_fresh = fresh_sign_in;
+        // Only a sign-in's first request may start a new account or ask to join; polling never does.
+        let mut ask = if join {
+            Ask::JoinAgain
+        } else if fresh_sign_in {
+            Ask::StartFresh
+        } else {
+            Ask::Renew
+        };
+        // A PC waiting for approval names itself once, so approving it can remove
+        // the entry an earlier install of it left behind (#1279).
+        let mut named_while_pending = false;
         loop {
             if self.generation.load(Ordering::SeqCst) != generation || self.delete_in_flight.load(Ordering::SeqCst) {
                 break;
             }
             // A cancel can land while the Worker call is in flight, so every result is
             // applied only if this loop's generation is still current.
-            match self.auth_once(std::mem::take(&mut start_fresh)) {
+            match self.auth_once(std::mem::replace(&mut ask, Ask::Renew)) {
                 Ok(EnrollmentEvent::AuthPending) => {
                     if self.apply_current(generation, &EnrollmentEvent::AuthPending).is_none() {
                         break;
                     }
+                    self.clear_removed();
+                    if !std::mem::replace(&mut named_while_pending, true) {
+                        self.name_while_pending();
+                    }
                     delay = self.poll_base;
+                }
+                // Another computer replaced the sync copy, and this library could not be made ready for the new one:
+                // not Ready yet, so nothing syncs, and the next pass tries again.
+                Ok(EnrollmentEvent::AuthApproved { ref turso_database_url, group_key_held: true, .. }) if !self.rejoin_if_new_database(turso_database_url) => {
+                    tracing::warn!("could not ready this library for the new sync copy; retrying");
+                    delay = (delay * 2).clamp(self.poll_base, self.poll_base * 10);
                 }
                 Ok(event) => {
                     let Some(status) = self.apply_current(generation, &event) else { break };
                     *self.last_auth.lock().unwrap() = Some(Instant::now());
                     if matches!(status, SyncStatus::Ready { .. }) {
+                        self.clear_removed();
                         self.after_ready();
                     }
                     // At the limit, the plan decides what Settings offers (Upgrade, or nothing).
@@ -915,7 +1064,20 @@ impl SyncController {
                     break;
                 }
                 Err(StepError::Worker(e)) if en::is_permanent_failure(&e) => {
-                    self.apply_current(generation, &EnrollmentEvent::Failed { message: en::user_message_in(&e, &crate::l10n::ui_language()) });
+                    let message = en::user_message_in(&e, &crate::l10n::ui_language());
+                    if self.apply_current(generation, &EnrollmentEvent::Failed { message: message.clone() }).is_some() {
+                        let revoked = e.user_code().0 == "device_revoked";
+                        if revoked {
+                            if let Err(e) = self.set_flag(accounts::SYNC_REMOVED, true) {
+                                tracing::warn!(error = %e, "could not keep the removed-from-sync marker");
+                            }
+                        }
+                        if join {
+                            // Not the core "sign in again" text: that is what was just tried.
+                            let why = if revoked { tr("The sync server didn't take the request yet. Try again later.", &[]) } else { message };
+                            *self.join_error.lock().unwrap() = Some(why);
+                        }
+                    }
                     break;
                 }
                 Err(StepError::Worker(e)) => {
@@ -928,7 +1090,9 @@ impl SyncController {
                     delay = (delay * 2).clamp(self.poll_base, self.poll_base * 10);
                 }
                 Err(StepError::Token(message)) => {
-                    self.apply_current(generation, &EnrollmentEvent::Failed { message });
+                    if self.apply_current(generation, &EnrollmentEvent::Failed { message: message.clone() }).is_some() && join {
+                        *self.join_error.lock().unwrap() = Some(message);
+                    }
                     break;
                 }
             }
@@ -941,6 +1105,16 @@ impl SyncController {
 
     /// "Enable Sync": opens Google's consent page, then enrolls in the background.
     pub fn sign_in(self: &Arc<Self>) -> Result<(), String> {
+        self.sign_in_as(false)
+    }
+
+    /// "Ask to Join Again": the same Google sign-in, then one request to join (#1341).
+    pub fn request_join_again(self: &Arc<Self>) -> Result<(), String> {
+        self.sign_in_as(true)
+    }
+
+    fn sign_in_as(self: &Arc<Self>, join: bool) -> Result<(), String> {
+        *self.join_error.lock().unwrap() = None;
         let config = self.config.as_ref().map_err(Clone::clone)?;
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         self.apply(&EnrollmentEvent::SignInStarted);
@@ -949,6 +1123,7 @@ impl SyncController {
             Err(e) => {
                 let message = oauth_message(&e);
                 self.apply(&EnrollmentEvent::Failed { message: message.clone() });
+                *self.join_error.lock().unwrap() = join.then(|| message.clone());
                 return Err(message);
             }
         };
@@ -956,6 +1131,7 @@ impl SyncController {
         if let Err(e) = (self.open_url)(&begun.auth_url) {
             oauth::cancel(&begun.session_id);
             self.apply(&EnrollmentEvent::Failed { message: e.clone() });
+            *self.join_error.lock().unwrap() = join.then(|| e.clone());
             return Err(e);
         }
         let me = self.clone();
@@ -967,6 +1143,7 @@ impl SyncController {
             }
             match result {
                 Ok(tokens) => match me.save_tokens(&tokens) {
+                    Ok(()) if join => me.auth_loop_join(generation),
                     Ok(()) => me.auth_loop_with(generation, true),
                     Err(message) => {
                         me.apply_current(generation, &EnrollmentEvent::Failed { message });
@@ -976,7 +1153,10 @@ impl SyncController {
                     me.apply_current(generation, &EnrollmentEvent::SignInCancelled);
                 }
                 Err(e) => {
-                    me.apply_current(generation, &EnrollmentEvent::Failed { message: oauth_message(&e) });
+                    let message = oauth_message(&e);
+                    if me.apply_current(generation, &EnrollmentEvent::Failed { message: message.clone() }).is_some() && join {
+                        *me.join_error.lock().unwrap() = Some(message);
+                    }
                 }
             }
         });
@@ -1067,6 +1247,17 @@ impl SyncController {
     /// Re-authenticate now, e.g. after content sync fails in an auth-shaped way (Task 6).
     pub fn reauth_now(self: &Arc<Self>) {
         self.check_again();
+    }
+
+    /// Best effort: a failure only means the approving device shows this PC unnamed and its old
+    /// entry stays. `set_device_name` can't be used here: its device-list refresh needs approval.
+    fn name_while_pending(&self) {
+        let named = self
+            .fresh_id_token()
+            .and_then(|id_token| self.worker()?.set_device_name(&id_token, &self.identity().device_id, &computer_name()).map_err(|e| format!("{e:?}")));
+        if let Err(e) = named {
+            tracing::warn!(error = %e, "could not name this PC while it waits for approval");
+        }
     }
 
     fn after_ready(&self) {
@@ -1546,6 +1737,85 @@ mod tests {
         (c, secrets, resets)
     }
 
+    /// A rejoin step that records its calls and answers `ok`.
+    fn counting_rejoin(c: &SyncController, ok: bool) -> Arc<Mutex<u32>> {
+        let calls = Arc::new(Mutex::new(0));
+        let n = calls.clone();
+        c.set_rejoin(Box::new(move || {
+            *n.lock().unwrap() += 1;
+            ok
+        }));
+        calls
+    }
+
+    #[test]
+    fn the_first_database_seen_is_recorded_without_a_rejoin_and_a_different_one_rejoins_once() {
+        let c = controller(FakeWorker::new(approved(), vec![]), Arc::new(MemorySecrets::default()));
+        let calls = counting_rejoin(&c, true);
+        assert!(c.rejoin_if_new_database("libsql://old"));
+        assert!(c.rejoin_if_new_database("libsql://old"));
+        assert_eq!(*calls.lock().unwrap(), 0);
+        assert!(c.rejoin_if_new_database("libsql://new"));
+        assert!(c.rejoin_if_new_database("libsql://new"));
+        assert_eq!(*calls.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_rejoin_that_fails_is_not_recorded_so_it_runs_again() {
+        let c = controller(FakeWorker::new(approved(), vec![]), Arc::new(MemorySecrets::default()));
+        c.note_sync_database_if_unknown("libsql://old");
+        let calls = counting_rejoin(&c, false);
+        assert!(!c.rejoin_if_new_database("libsql://new"));
+        assert!(!c.rejoin_if_new_database("libsql://new"));
+        assert_eq!(*calls.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_restore_does_not_overwrite_a_recorded_database() {
+        let c = controller(FakeWorker::new(approved(), vec![]), Arc::new(MemorySecrets::default()));
+        c.note_sync_database_if_unknown("libsql://old");
+        c.note_sync_database_if_unknown("libsql://new");
+        let calls = counting_rejoin(&c, true);
+        assert!(c.rejoin_if_new_database("libsql://new"));
+        assert_eq!(*calls.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn adopting_the_fresh_database_replaces_the_old_credentials_without_a_rejoin() {
+        let c = controller(FakeWorker::new(approved(), vec![]), Arc::new(MemorySecrets::default()));
+        c.note_sync_database_if_unknown("libsql://old");
+        *c.status.lock().unwrap() = SyncStatus::Ready { turso_token: "old".into(), turso_database_url: "libsql://old".into() };
+        let calls = counting_rejoin(&c, true);
+        c.adopt_fresh_database("libsql://new", "new").unwrap();
+        let ready = c.ready_credentials().unwrap();
+        assert_eq!((ready.turso_database_url.as_str(), ready.turso_token.as_str()), ("libsql://new", "new"));
+        assert!(c.rejoin_if_new_database("libsql://new"));
+        assert_eq!(*calls.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_computer_that_asks_to_join_again_after_a_start_fresh_elsewhere_rejoins_before_it_is_ready() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let c = controller(FakeWorker::new(approved(), vec![]), secrets.clone());
+        keys::save_group_key(&*secrets, &sync::GroupKey::generate()).unwrap();
+        c.note_sync_database_if_unknown("libsql://old");
+        let calls = counting_rejoin(&c, true);
+        c.run_auth(c.generation.load(Ordering::SeqCst), true, true);
+        assert_eq!(*calls.lock().unwrap(), 1);
+        assert_eq!(c.ready_credentials().unwrap().turso_database_url, "libsql://db");
+    }
+
+    #[test]
+    fn a_start_fresh_request_id_is_a_uuid_kept_until_forgotten() {
+        let c = controller(FakeWorker::new(approved(), vec![]), Arc::new(MemorySecrets::default()));
+        let id = c.start_fresh_request_id().unwrap();
+        assert_eq!(id.len(), 36);
+        assert_eq!(id.as_bytes()[14], b'4');
+        assert_eq!(c.start_fresh_request_id().unwrap(), id);
+        c.forget_start_fresh_request();
+        assert_ne!(c.start_fresh_request_id().unwrap(), id);
+    }
+
     #[test]
     fn a_restore_over_a_library_rotates_the_identity_the_controller_speaks_as_and_a_refused_enrolment_rolls_it_back() {
         let secrets = Arc::new(MemorySecrets::default());
@@ -1837,6 +2107,74 @@ mod tests {
         assert_eq!(c.view().state, SyncState::Error);
     }
 
+    fn revoked() -> Result<GoogleAuthResult, WorkerError> {
+        Err(WorkerError::Http { status: 403, body: r#"{"error":"device revoked"}"#.into() })
+    }
+
+    const REMOVED: &str = "This PC was removed from sync on another device. Ask to join again, then approve this PC on one of your other devices.";
+    const REFUSED: &str = "The sync server didn't take the request yet. Try again later.";
+
+    #[test]
+    fn a_removed_pc_says_so_and_still_does_after_a_restart() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let c = controller(FakeWorker::new(revoked(), vec![]), secrets.clone());
+        c.auth_loop(c.generation.load(Ordering::SeqCst));
+        let view = c.view();
+        assert!(view.removed);
+        assert_eq!(view.message.as_deref(), Some(REMOVED));
+        assert_eq!(view.join_error, None, "nothing was asked yet");
+        assert!(controller(FakeWorker::new(revoked(), vec![]), secrets).view().removed);
+    }
+
+    #[test]
+    fn a_refused_request_to_join_says_the_server_did_not_take_it() {
+        let worker = FakeWorker::new(revoked(), vec![]);
+        let c = controller(worker.clone(), Arc::new(MemorySecrets::default()));
+        c.auth_loop_join(c.generation.load(Ordering::SeqCst));
+        assert_eq!(*worker.join_calls.lock().unwrap(), 1);
+        assert_eq!(c.view().join_error.as_deref(), Some(REFUSED));
+        assert!(c.view().removed);
+        // A retry, a renewal and Enable Sync never ask, and the refusal stays on screen.
+        c.auth_loop(c.generation.load(Ordering::SeqCst));
+        c.auth_loop_with(c.generation.load(Ordering::SeqCst), true);
+        assert_eq!(*worker.join_calls.lock().unwrap(), 1);
+        assert_eq!(c.view().join_error.as_deref(), Some(REFUSED));
+    }
+
+    #[test]
+    fn asking_to_join_is_sent_once_and_then_waits_for_approval() {
+        let worker = FakeWorker::new(revoked(), vec![]);
+        let c = Arc::new(controller(worker.clone(), Arc::new(MemorySecrets::default())));
+        c.auth_loop(c.generation.load(Ordering::SeqCst));
+        *worker.auth.lock().unwrap() = Ok(GoogleAuthResult::Pending);
+        let generation = c.generation.load(Ordering::SeqCst);
+        let looping = c.clone();
+        let poll = std::thread::spawn(move || looping.auth_loop_join(generation));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while *worker.auth_calls.lock().unwrap() < 4 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let view = c.view();
+        c.cancel_sign_in();
+        poll.join().unwrap();
+        assert_eq!(view.state, SyncState::WaitingForApproval);
+        assert!(!view.removed, "the request is in, so it is no longer only removed");
+        assert_eq!(*worker.join_calls.lock().unwrap(), 1, "polls do not ask again");
+    }
+
+    #[test]
+    fn an_approved_request_clears_the_removed_state() {
+        let worker = FakeWorker::new(revoked(), vec![]);
+        let c = controller(worker.clone(), Arc::new(MemorySecrets::default()));
+        c.auth_loop(c.generation.load(Ordering::SeqCst));
+        *worker.auth.lock().unwrap() = approved();
+        c.auth_loop_join(c.generation.load(Ordering::SeqCst));
+        let view = c.view();
+        assert_eq!(view.state, SyncState::Ready);
+        assert!(!view.removed);
+        assert_eq!(view.join_error, None);
+    }
+
     fn plan(name: &str, billing: bool) -> api::sync_ops::enrollment::AccountPlan {
         api::sync_ops::enrollment::AccountPlan { plan: name.into(), until: None, interval: None, billing, renews: None, plan_tier: None, plus_available: false }
     }
@@ -2020,6 +2358,22 @@ mod tests {
         // The Mac approves this PC; the next poll picks it up.
         *fake.auth.lock().unwrap() = approved();
         assert!(wait_for(&c, SyncState::Ready), "still {:?}", c.view());
+    }
+
+    #[test]
+    fn a_pending_pc_names_itself_once_while_it_waits() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let fake = FakeWorker::new(Ok(GoogleAuthResult::Pending), vec![]);
+        let c = Arc::new(controller(fake.clone(), secrets));
+        c.check_again();
+        assert!(wait_for(&c, SyncState::WaitingForApproval));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while fake.names.lock().unwrap().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Let a few more polls happen: the name is still sent only once.
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(*fake.names.lock().unwrap(), vec![computer_name()]);
     }
 
     #[test]

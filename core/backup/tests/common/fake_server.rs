@@ -275,6 +275,14 @@ fn handle(
             drop(s);
             json_resp(conn, 200, json!({"removed_snapshots": removed, "removed_objects": objects, "done": true}))
         }
+        ("POST", "/v1/backup/start_fresh") => {
+            if jbody.get("confirm").and_then(Value::as_bool) != Some(true) {
+                drop(s);
+                return json_resp(conn, 400, json!({"error": "reset_confirm_required"}));
+            }
+            drop(s);
+            json_resp(conn, 200, json!({"status": "approved", "tursoToken": "tok", "tursoDatabaseUrl": "libsql://fresh.example"}))
+        }
         ("POST", "/v1/backup/snapshots") => {
             let list: Vec<Value> = s.committed.iter().filter(|(id, _)| s.verified.contains(id)).map(|(id, ids)| {
                 json!({"id": id, "series": "dev-old", "kind": "daily", "created_at": 1_700_000_000_000i64, "bytes": 1, "chunks": ids.len(), "keep_until": null})

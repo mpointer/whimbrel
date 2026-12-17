@@ -92,7 +92,8 @@ public struct WVoicePerson: Identifiable, Equatable, Sendable {
 }
 
 public enum WAwayModel: Equatable, Sendable {
-    case available(enabled: Bool)
+    /// `runsOn` names another Mac that runs Away Mode; nil shows no device line.
+    case available(enabled: Bool, runsOn: String?)
     case comingSoon
 }
 
@@ -153,11 +154,17 @@ public struct WMeetingsModel {
     public var liveTranscript: Bool
     public var snapshots: Bool
     public var screenRecordingGranted: Bool
+    /// Away Mode reads Zoom's window through Accessibility; without it, it can't join.
+    public var accessibilityGranted: Bool
+    /// This Mac was removed from sync on another device, so Away Mode is paused here (#1328).
+    public var awayRemovedFromSync: Bool
     public var readingSize: Int
     // Question alerts
     public var hasNames: Bool
     public var liveQuestion: Bool
     public var liveQuestionEmail: Bool
+    /// Local-only mode keeps alert emails off and the switch shows why; the user's own choice is kept.
+    public var localOnlyMode: Bool
     public var otherNames: String
     // Voices
     public var rememberVoices: Bool
@@ -169,6 +176,12 @@ public struct WMeetingsModel {
 
     /// The Recording notice card's rows, in order: the consent sentence first, whether the reminder is on or off; then the
     /// switch; then the field for your own wording while the reminder is on.
+    /// Away Mode is on but can't join: the note and button under its switch. Not while it is off or coming soon.
+    public var awayNeedsAccessibility: Bool {
+        if case .available(enabled: true, _) = away { return !accessibilityGranted }
+        return false
+    }
+
     public var noticeRows: [WNoticeRow] {
         [.consent(labels.consentNote), .toggle] + (noticeEnabled ? [.customText] : [])
     }
@@ -176,8 +189,8 @@ public struct WMeetingsModel {
     public init(
         labels: WMeetingsLabels = WMeetingsLabels(), noticeEnabled: Bool, noticeCustomText: String, noticeDefaultText: String, autoStart: Bool,
         leadMinutes: Int, heuristic: Bool, checkInHours: Int, checkInOptions: [WChoice], away: WAwayModel, liveTranscript: Bool, snapshots: Bool,
-        screenRecordingGranted: Bool, readingSize: Int, hasNames: Bool, liveQuestion: Bool, liveQuestionEmail: Bool, otherNames: String,
-        rememberVoices: Bool, voices: [WVoicePerson] = [], calendars: [WCalendarChoice], transcription: WTranscriptionModel, anchors: WMeetingsAnchors
+        screenRecordingGranted: Bool, readingSize: Int, hasNames: Bool, liveQuestion: Bool, liveQuestionEmail: Bool, localOnlyMode: Bool = false,
+        accessibilityGranted: Bool = true, awayRemovedFromSync: Bool = false, otherNames: String, rememberVoices: Bool, voices: [WVoicePerson] = [], calendars: [WCalendarChoice], transcription: WTranscriptionModel, anchors: WMeetingsAnchors
     ) {
         self.labels = labels
         self.noticeEnabled = noticeEnabled
@@ -192,10 +205,13 @@ public struct WMeetingsModel {
         self.liveTranscript = liveTranscript
         self.snapshots = snapshots
         self.screenRecordingGranted = screenRecordingGranted
+        self.accessibilityGranted = accessibilityGranted
+        self.awayRemovedFromSync = awayRemovedFromSync
         self.readingSize = readingSize
         self.hasNames = hasNames
         self.liveQuestion = liveQuestion
         self.liveQuestionEmail = liveQuestionEmail
+        self.localOnlyMode = localOnlyMode
         self.otherNames = otherNames
         self.rememberVoices = rememberVoices
         self.voices = voices
@@ -213,6 +229,7 @@ public struct WMeetingsActions {
     public var setHeuristic: (Bool) -> Void
     public var setCheckInHours: (Int) -> Void
     public var setAway: (Bool) -> Void
+    public var openAccessibilitySettings: () -> Void
     public var setLiveTranscript: (Bool) -> Void
     public var setSnapshots: (Bool) -> Void
     public var setReadingSize: (Int) -> Void
@@ -242,8 +259,10 @@ public struct WMeetingsActions {
         voicesOpened: @escaping () -> Void = {}, forgetVoice: @escaping (String) -> Void = { _ in },
         setCalendar: @escaping (String, Bool) -> Void = { _, _ in }, setQuality: @escaping (String) -> Void = { _ in },
         retryDownload: @escaping () -> Void = {}, chooseModelFile: @escaping () -> Void = {}, setMultilingual: @escaping (Bool) -> Void = { _ in },
-        chooseSegmentation: @escaping () -> Void = {}, chooseEmbedding: @escaping () -> Void = {}
+        chooseSegmentation: @escaping () -> Void = {}, chooseEmbedding: @escaping () -> Void = {},
+        openAccessibilitySettings: @escaping () -> Void = {}
     ) {
+        self.openAccessibilitySettings = openAccessibilitySettings
         self.setNoticeEnabled = setNoticeEnabled
         self.setNoticeText = setNoticeText
         self.setAutoStart = setAutoStart
@@ -287,10 +306,12 @@ public struct WAIAnchors: Equatable, Sendable {
     public var usage: String
     public var typesafe: String
     public var prompts: String
+    /// The image search key's row (issue 1055).
+    public var imageSearch: String
 
     public init(
         localOnly: String, whimbrelAI: String, anthropicKey: String, openaiKey: String, googleKey: String, openrouterKey: String, ollama: String,
-        provider: String, model: String, dailyCap: String, spend: String, usage: String, typesafe: String, prompts: String
+        provider: String, model: String, dailyCap: String, spend: String, usage: String, typesafe: String, prompts: String, imageSearch: String
     ) {
         self.localOnly = localOnly
         self.whimbrelAI = whimbrelAI
@@ -306,10 +327,12 @@ public struct WAIAnchors: Equatable, Sendable {
         self.usage = usage
         self.typesafe = typesafe
         self.prompts = prompts
+        self.imageSearch = imageSearch
     }
 
     public var all: [String] {
-        [localOnly, whimbrelAI, anthropicKey, openaiKey, googleKey, openrouterKey, ollama, provider, model, dailyCap, spend, usage, typesafe, prompts]
+        [localOnly, whimbrelAI, anthropicKey, openaiKey, googleKey, openrouterKey, ollama, provider, model, dailyCap, spend, usage, typesafe, prompts,
+         imageSearch]
     }
 }
 

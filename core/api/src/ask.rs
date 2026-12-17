@@ -1538,7 +1538,9 @@ fn meeting_ask_prompt(
         Some(findings) => llm::meeting_ask::instructions_with_findings(&instructions, findings),
         None => instructions,
     };
-    let prompt = llm::meeting_ask::build_meeting_ask_prompt(&history, query, &context.items, &instructions, title, &summary, &notes);
+    // The invitees are calendar text too: withheld with the title.
+    let invited: &[String] = if withhold_calendar_text { &[] } else { &meeting.attendees };
+    let prompt = llm::meeting_ask::build_meeting_ask_prompt(&history, query, &context.items, &instructions, title, invited, &summary, &notes);
     Ok(MeetingAskPrompt {
         context: context.items,
         prompt,

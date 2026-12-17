@@ -4,6 +4,12 @@ import Foundation
 // are the defaults the gallery shows.
 
 public struct WSyncLabels: Sendable {
+    // Pages (#1338): the section's name is the back link; the devices and Sync now stay on the first page.
+    public var sectionTitle = "Sync & Devices"
+    public var phonePage = "Whimbrel on your phone"
+    public var phonePageSummary = "The iPhone and Android apps, in beta"
+    public var tellAFriendPage = "Tell a friend"
+    public var tellAFriendPageSummary = "A message with a link to Whimbrel, for you to copy"
     public var heading = "Devices"
     public var intro = "Sync your timeline across Macs. Sign in once per device, then approve new devices from here."
     public var statusLabel = "Sync"
@@ -13,6 +19,10 @@ public struct WSyncLabels: Sendable {
     public var stateOn = "On"
     public var stateLimit = "Device limit reached"
     public var stateFailed = "Sign-in failed"
+    public var stateRemoved = "Removed"
+    /// On a Mac removed from sync on another device (#1339).
+    public var removedNote = "This Mac was removed from sync on another device. Ask to join again, then approve this Mac on one of your other devices."
+    public var askToJoinAgain = "Ask to Join Again"
     public var signingIn = "Signing in\u{2026}"
     public var enableSync = "Enable Sync"
     public var tryAgain = "Try Again"
@@ -29,6 +39,7 @@ public struct WSyncLabels: Sendable {
     public var loadingDevices = "Loading devices\u{2026}"
     public var approve = "Approve"
     public var resendKey = "Re-send Key"
+    public var thisDevice = "This Mac"
     public var revoke = "Revoke"
     public var remove = "Remove"
     public var cancel = "Cancel"
@@ -37,7 +48,7 @@ public struct WSyncLabels: Sendable {
     public var collisionTitle = "Another pending device shows the same code"
     public var collisionText = "Do not approve either one. Revoke the one you do not recognize."
     public var revokeTitle = "Revoke this device?"
-    public var revokeMessage = "This device will lose access immediately. Every other device on this account will also need to silently reconnect. This cannot be undone from here. The device would need to sign in again and be approved again."
+    public var revokeMessage = "This device will lose access immediately. Every other device on this account will also need to silently reconnect. This cannot be undone from here. A Mac can ask to join again, and one of your devices then has to approve it."
     public var removeRunnerTitle = "Remove Whimbrel Cloud?"
     public var removeRunnerMessage = ""
     public var addRunner = "Add Whimbrel Cloud\u{2026}"
@@ -80,6 +91,12 @@ public struct WSyncLabels: Sendable {
 }
 
 public struct WConnectorsLabels: Sendable {
+    // Pages (#1338): one page per service, then MCP clients.
+    public var sectionTitle = "Connectors"
+    // A service's row says its state: its accounts, the ones that need reconnecting, or Not connected.
+    public var reconnectNeededFor: @Sendable (String) -> String = { "Reconnect needed: \($0)" }
+    public var mcpPage = "MCP Clients"
+    public var mcpPageSummary = "Local AI assistants that read your Whimbrel data with a token you can revoke"
     public var heading = "Connectors"
     public var intro = "Connect external services so Whimbrel can use them. You can connect more than one account to each."
     public var notConnected = "Not connected."

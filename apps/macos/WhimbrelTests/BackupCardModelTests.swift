@@ -107,11 +107,15 @@ final class BackupCardModelTests: XCTestCase {
         XCTAssertEqual(none.line, "Save your recovery key to turn on backups.")
     }
 
-    func testKeySetterSignedOut() {
+    /// Confirming a key is not built (issue 1383), so the server's flag shows the normal card, not a warning with no button.
+    func testKeySetterSignedOutShowsTheNormalCard() {
         let c = card(inputs(status: .fixture(reconfirm: true)))
-        XCTAssertEqual(c.statusText, "Confirm key")
-        XCTAssertEqual(c.tone, .warning)
-        XCTAssertEqual(c.line, "The computer that saved your recovery key was signed out. Confirm or replace your key.")
+        let normal = card(inputs())
+        XCTAssertEqual(c.statusText, normal.statusText)
+        XCTAssertEqual(c.tone, normal.tone)
+        XCTAssertEqual(c.line, normal.line)
+        XCTAssertEqual(c.buttons.map(\.id), normal.buttons.map(\.id))
+        XCTAssertNotEqual(c.statusText, "Confirm key")
     }
 
     func testKeyMissingOnThisComputer() {

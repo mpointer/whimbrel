@@ -1085,11 +1085,16 @@ char *whimbrel_llm_daily_digest(
  * 1 runs everything due, 2 (another device is chosen but has not produced them) runs only the
  * read-only routines (Daily Brief, Reply Priorities) that are 3 hours overdue. Any other value is 0.
  *
- * Returns a discriminated JSON envelope (LB0-5), same shape as whimbrel_llm_answer/
- * whimbrel_llm_daily_digest. A spend-cap rejection or exhausted provider chain for one
- * due routine does NOT fail the whole tick -- that routine is simply skipped, and
- * becomes due again next tick. Returns a bare NULL only on a null/invalid handle,
- * invalid arguments, or a DB error reading list_routines. */
+ * Returns {"ok":true,"data":[runs],"skipped":[...]}. A due routine that cannot run does
+ * NOT fail the whole tick: it is skipped, becomes due again next tick, and is listed in
+ * "skipped" as {"routine_id":N,"reason":code,...}: "spend_cap" with "reset_at_unix_ms" (the
+ * next UTC midnight), "budget_spent" with "provider", "no_model_answered" with "failures"
+ * (provider failure kinds in chain order), "last_run_unreadable" or "not_saved" with "detail".
+ * The design's own waits (not due, a draft waiting, the cloud runner's turn, recording) are
+ * not listed. When the check cannot run, {"ok":false,"error":{"kind","detail"}}: "bad_input"
+ * for an argument that does not parse, "db" for a database error, "internal" if the result
+ * cannot be written; detail is one line of at most 300 characters. A bare NULL only on a
+ * null handle. */
 char *whimbrel_routines_tick(
     StoreHandle *handle, int64_t now_unix_ms, const char *ollama_model, const char *routing_config_json,
     const char *today_events_json, bool gmail_connected, const char *recipient_email, uint8_t gate);
@@ -1101,8 +1106,8 @@ char *whimbrel_routines_tick(
  * runner until the failover grace (3 hours) past its ready-by time (its scheduled time when it has
  * none), then runs here if no run is dated today.
  * runner_fresh is whimbrel_cloud_runner_fresh's answer; core does not change the device's rule on it
- * today. Same envelope as whimbrel_routines_tick; NULL on a NULL handle, bad arguments (including a
- * malformed cloud_templates_json) or a database error. */
+ * today. Same envelope as whimbrel_routines_tick, with its "skipped" list and its error envelope
+ * (bad_input for a malformed cloud_templates_json too); NULL only on a NULL handle. */
 char *whimbrel_routines_tick_cloud(
     StoreHandle *handle, int64_t now_unix_ms, const char *ollama_model, const char *routing_config_json,
     const char *today_events_json, bool gmail_connected, const char *recipient_email, uint8_t gate,
@@ -1265,8 +1270,10 @@ char *whimbrel_routine_custom_delete(StoreHandle *handle, int64_t id);
 /* Runs one routine (built-in or custom) once, now, on this device: no schedule, once-a-day,
  * switch or primary-device check; the spend cap, budgets, client exclusions and Limited Use apply.
  * Arguments as whimbrel_routines_tick without gate. Returns
- * {"ok":true,"data":{"outcome":"ran"|"recording"|"not_runnable"|"not_found","runs":[...]}}; NULL on
- * a null handle, bad arguments or a DB error. */
+ * {"ok":true,"data":{"outcome":"ran"|"recording"|"not_runnable"|"not_found","runs":[...],
+ * "skipped":[...]}}: when "ran" made no runs, "skipped" holds the reason, as in
+ * whimbrel_routines_tick. {"ok":false,"error":{"kind","detail"}} for bad arguments or a DB error;
+ * NULL only on a null handle. */
 char *whimbrel_routine_run_now(StoreHandle *handle, int64_t id, int64_t now_unix_ms,
                                const char *ollama_model, const char *routing_config_json,
                                const char *today_events_json, bool gmail_connected,
@@ -2126,6 +2133,33 @@ bool whimbrel_sync_content(StoreHandle *handle, const char *turso_url, const cha
  * flag. false on a null handle or a failed write. */
 bool whimbrel_sync_reset_push_cursor(StoreHandle *handle);
 
+/* Start fresh with this library, first step: push cursor to 0, the scan offers every author's
+ * rows, and the topic, topic page and routine backfills run again. false on a null handle or a
+ * failed write. */
+bool whimbrel_backup_begin_start_fresh(StoreHandle *handle);
+
+/* Start fresh with this library: the server makes a new, empty sync database, signs every other
+ * computer out and keeps the old one 30 days. request_json: base_url, id_token, device_public_key
+ * and request_id (made once per attempt, reused on a retry). Result {"ok":true,"turso_token":..,
+ * "turso_database_url":..} or the server's code. The token is a secret: never log it. */
+char *whimbrel_backup_start_fresh(const char *request_json);
+
+/* Start fresh, second step: queues every row this computer made (briefs, alerts, people,
+ * speakers, runs, spend, tombstones) for the new sync copy. The number queued, or -1 on a null
+ * handle or a failed write. */
+int64_t whimbrel_backup_republish_own_rows(StoreHandle *handle);
+
+/* Start fresh, last step: the re-push is done, the scan goes back to this computer's own rows. */
+bool whimbrel_backup_end_start_fresh(StoreHandle *handle);
+
+/* After a sync round: ends a Start fresh re-push once everything has gone up. true when it ended
+ * or none was running; false while more is to send. */
+bool whimbrel_backup_end_start_fresh_if_pushed(StoreHandle *handle);
+
+/* A computer that joins a new sync copy made by another computer's Start fresh: every peer is
+ * pulled again from the start. Deletes nothing. */
+bool whimbrel_sync_reset_pull_cursors(StoreHandle *handle);
+
 /* Skins Task 16. Queues the user skin skin_id as the folder skins_root now holds it (a missing
  * folder sends a deletion), after a save, rename, delete, undo or import. Nothing for a built-in
  * or before the handle has a device id. false on a null handle, malformed arguments or a failure. */
@@ -2230,6 +2264,11 @@ char *whimbrel_mcp_generate_client_token(StoreHandle *handle, const char *name, 
 /* Lists all MCP client tokens (metadata only — id/name/scopes/timestamps,
  * never the secret or its hash/salt). Returns a JSON array, NULL on failure. */
 char *whimbrel_mcp_list_client_tokens(StoreHandle *handle);
+
+/* The cloud apps approved through the MCP relay and not revoked, newest first: a JSON array of
+ * {id, name, scopes, created_at_unix_ms, approved_at_unix_ms} (no redirect URIs, no secret). Revoke one with
+ * whimbrel_mcp_revoke_client_token_with_items. NULL on a null handle or a DB error. */
+char *whimbrel_mcp_list_remote_clients(StoreHandle *handle);
 
 /* Revokes one MCP client token by id. Returns whether the update succeeded. */
 bool whimbrel_mcp_revoke_client_token(StoreHandle *handle, int64_t id);
@@ -2729,6 +2768,12 @@ char *whimbrel_sync_worker_authenticate_google(const char *base_url, const char 
  */
 char *whimbrel_sync_worker_authenticate_google_start_fresh(const char *base_url, const char *id_token, const char *device_public_key, const char *platform);
 
+/**
+ * whimbrel_sync_worker_authenticate_google for "Ask to Join Again" on a device removed from sync (startFresh and
+ * requestAgain): the Worker enrols the key again as a new device, pending approval.
+ */
+char *whimbrel_sync_worker_authenticate_google_request_again(const char *base_url, const char *id_token, const char *device_public_key, const char *platform);
+
 /* POST /v1/devices: {"devices": [{"id", "accountId", "publicKey", "name", "platform",
  * "status", "enrolledAtUnixMs", "revokedAtUnixMs"}, ...]} or the {"error": ...}
  * envelope above. */
@@ -3037,6 +3082,13 @@ char *whimbrel_backup_restore_state(StoreHandle *store);
  * reconfirm_needed}}}. */
 char *whimbrel_backup_status(const char *request_json);
 
+/* "Remove from backups too" (irreversible): deletes every snapshot of the account and its objects on the
+ * server. One call, blocking (call it off the main thread). request_json: base_url, id_token,
+ * device_public_key. Result: {"ok":true,"done":bool,"removed_snapshots":n,"removed_objects":n}; call again
+ * while done is false. Errors: {"ok":false,"code":"busy"} while an upload holds the slot, "recovery_paused"
+ * (with retry_after_s when the server says) after 10 calls an hour, or the server's other codes. */
+char *whimbrel_backup_remove_all(const char *request_json);
+
 /* One hosted backup, blocking (call it off the main thread). request_json adds: library, scratch_dir,
  * device_id, device_name, app_version, created_at_unix_ms, manual ("Back up now"). group_key: 32 bytes.
  * library_key: 32 bytes when the library is encrypted, else NULL/0. cancel: NULL or a flag from
@@ -3143,5 +3195,37 @@ char *whimbrel_backup_swap_stage(const char *request_json, const uint8_t *librar
 char *whimbrel_backup_swap_resume(const char *request_json, const uint8_t *library_key, size_t library_key_len);
 char *whimbrel_backup_swap_status(const char *root);
 char *whimbrel_backup_swap_act(const char *request_json);
+
+/* ---- MCP relay (macOS and Windows builds only) ----
+ * What the app calls so a cloud MCP client can reach this computer at https://<label>.mcp.whimbrelapp.com:
+ * a label, a ticket and a certificate from the Whimbrel Worker, which the app then hands to the MCP server
+ * over its admin channel. JSON in, JSON out, blocking: call off the main thread. Every request_json has
+ * base_url, id_token, device_public_key and device_secret_key (this device's sync secret key, standard base64;
+ * it opens the Worker's device challenge in this process and is never sent). A failure is {"error":"<code>"} with one of plus_required,
+ * not_signed_in, network, acme_failed, dns_timeout, bad_request, relay_not_enabled,
+ * not_found (a Worker with no relay routes) and nothing more.
+ * The ticket and certificate results hold secrets: free them with whimbrel_core_free_secret_string. */
+
+/* {"enabled":true} or {"enabled":false}: whether this account may use the relay (the Worker's allow-list).
+ * Any {"error":...} means the answer is unknown. Makes no label. */
+char *whimbrel_mcp_relay_status(const char *request_json);
+
+/* {"label":"..."}: this device's label, made on the first call. */
+char *whimbrel_mcp_relay_label(const char *request_json);
+
+/* {"ticket":"...","exp_unix":n}, or {"error":"plus_required"} when the account is not on Plus. */
+char *whimbrel_mcp_relay_ticket(const char *request_json);
+
+/* A certificate for <label>.mcp.whimbrelapp.com from the ACME directory at directory_url (Let's Encrypt
+ * staging for development, production for real use), with a fresh P-256 key, answered by DNS-01 through the
+ * Worker. The challenge record is cleared afterwards on success, on failure and on an internal error; a
+ * failed clear is not reported (the next issuance replaces the record). Can take a few minutes. request_json
+ * adds label (exactly as whimbrel_mcp_relay_label gave it), directory_url and optionally doh_resolver_url.
+ * {"cert_chain_pem":"...","key_pem":"...","not_after_unix":n}. The key comes back this once: keep it in the
+ * keychain. */
+char *whimbrel_mcp_relay_issue_cert(const char *request_json);
+
+/* {"ok":true}: gives this device's label back. */
+char *whimbrel_mcp_relay_release(const char *request_json);
 
 #endif /* WHIMBREL_CORE_H */

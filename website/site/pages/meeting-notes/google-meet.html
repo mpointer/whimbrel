@@ -1,0 +1,83 @@
+<!--
+{
+  "title": "AI Meeting Notes for Google Meet, No Bot",
+  "description": "Whimbrel takes notes on Google Meet calls in your browser on Mac and Windows from your computer's audio. No bot joins and nobody sees an extra guest.",
+  "schema": ["software"],
+  "priority": 0.6,
+  "ogType": "article",
+  "crumbs": [{ "name": "Meeting notes", "path": "/features/meeting-notes/" }, { "name": "Google Meet", "path": "/meeting-notes/google-meet/" }],
+  "faq": [
+    { "q": "Do I need a Chrome extension?", "a": "No. Whimbrel is a desktop app for Mac and Windows. It records your computer's audio and your microphone, so nothing is added to the browser and no bot joins the call." },
+    { "q": "Which browsers work?", "a": "On a Mac, Whimbrel can notice a Meet call in Safari, Chrome, Edge, Arc and Brave. Firefox is not covered on a Mac. On Windows it can notice a call in Edge, Chrome, Firefox, Brave and Opera. In any other browser, press Start recording yourself." },
+    { "q": "Does it still record if I switch to another tab?", "a": "Yes, for a while. Recording keeps going if you switch to another window or tab. On a Mac, closing the Meet tab or leaving it for good ends a recording that started from a prompt, after a short grace period. On Windows it records the audio of the whole browser, so other tabs that play sound are on the recording too. On a Mac it records all system audio. Detection is stricter: on Windows the Meet tab has to be the active tab for Whimbrel to notice the call, and on a Mac Meet has to be in the front window." },
+    { "q": "Where are my recordings and transcripts?", "a": "They are stored on your computer, and transcription runs there with an on-device speech model. Notes come from the AI model you choose. A local model keeps those requests on your computer. A hosted model receives the text it needs for each request. If you turn on sync, an end-to-end encrypted copy is stored on the sync service." },
+    { "q": "Do I have to tell the others I am recording?", "a": "That depends on where you and they are. Some places require everyone on the call to agree. You are responsible for consent where the law requires it. This is not legal advice." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Google Meet</p>
+    <h1>AI meeting notes for Google Meet, with no bot in the call.</h1>
+    <p class="lede">Google Meet runs in a browser tab, and Whimbrel records your computer's audio and your microphone instead of joining the call. There is no extension to install, and the other guests see no extra attendee.</p>
+    <div class="hero-actions" style="justify-content:center">
+      <a class="btn btn-primary btn-lg" href="/download/#register">Get Whimbrel free</a>
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>How Whimbrel handles a call in a browser.</h2>
+      <p class="lede">A browser tab is not an app Whimbrel can ask for audio, so detection and capture work a little differently.</p>
+    </div>
+    <div class="feature-grid">
+      <article class="card feature"><h3>Noticing the call</h3><p>Whimbrel looks for a browser that has your microphone open and shows a meet.google.com address. It matches the host exactly, so a page that only mentions Meet in its address does not count.</p></article>
+      <article class="card feature"><h3>On a Mac</h3><p>It reads the front browser window's address through macOS Accessibility. Capture is the system audio, through the Screen Recording permission, plus your microphone. Safari, Chrome, Edge, Arc and Brave are covered. Firefox is not.</p></article>
+      <article class="card feature"><h3>On Windows</h3><p>It reads the address bar of the active tab. Recording covers the browser's audio only, plus your default microphone. Edge, Chrome, Firefox, Brave and Opera are covered.</p></article>
+      <article class="card feature"><h3>Calendar events</h3><p>If a connected calendar event has a Meet link, Whimbrel offers to record shortly before it starts.</p></article>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>What you do.</h2>
+    <ol>
+      <li>Install Whimbrel and give it the permissions it asks for. On a Mac that is Screen Recording and Microphone.</li>
+      <li>Join the Meet call in your browser as you normally would.</li>
+      <li>When Whimbrel's prompt says it noticed a meeting, choose Start Recording. Auto-start is off until you switch it on, and it then runs a 10 second countdown first.</li>
+      <li>When the call ends, Whimbrel stops, transcribes and writes the notes.</li>
+    </ol>
+    <p>A recording that started from a prompt can also stop by itself after about a minute of silence. You can always stop it yourself.</p>
+    <p>If no prompt comes, press Start recording on the Whimbrel home screen. A manual recording does not depend on detection.</p>
+
+    <h2>What the other guests see.</h2>
+    <p>No extra participant, no request to admit anyone, and no "notetaker" name in the grid. Whimbrel does not use Meet's own recording feature either. Whether to tell people, and whether the law requires their agreement, is your decision.</p>
+
+    <h2>Things to know about browsers.</h2>
+    <ul>
+      <li>Windows records the whole browser's audio, and a Mac records everything the system plays, so a video playing in another tab can end up in the recording. Pause it before the call.</li>
+      <li>Browser detection checks the front window on a Mac and the active tab on Windows. Once a call is recording, a short switch to another tab does not stop it. On a Mac, closing the Meet tab or leaving it for good does, after a short grace period.</li>
+      <li>Use headphones if you can. Without them your microphone can hear the other guests through your speakers.</li>
+    </ul>
+
+    <h2>Where the data goes.</h2>
+    <p>Recordings, transcripts and notes are stored on your computer, and transcription runs there. Summaries and answers come from the AI model you choose: a local model keeps the request on your computer, and a hosted model receives the text it needs. Optional sync is end-to-end encrypted. Read more under <a href="/features/local-only-mode/">local-only mode</a>.</p>
+
+    <h2>Other apps.</h2>
+    <p>See <a href="/meeting-notes/microsoft-teams/">Microsoft Teams</a> and <a href="/meeting-notes/slack-huddles/">Slack huddles</a>. For Zoom, read <a href="/blog/record-zoom-meetings-without-bot/">how to record Zoom meetings without a bot</a>. The general page is <a href="/features/meeting-notes/">meeting notes without a bot</a>.</p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Google Meet notes FAQ</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+{{> cta}}

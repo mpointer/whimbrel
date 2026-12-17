@@ -14,6 +14,8 @@ import {
   starterWhen,
   formatRange,
   formatWhen,
+  skipNoteText,
+  skipReasonText,
   tickProblemText,
   hasModelPicker,
   hasSchedule,
@@ -311,5 +313,38 @@ describe("why scheduled routines haven't run (#1274)", () => {
   });
   it("says the database didn't open, with no time", () => {
     expect(line("noStore")).toBe("Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.");
+  });
+  it("adds what the database said when it refused the check (#1273)", () => {
+    expect(tickProblemText({ kind: "failed", sinceUnixMs: since, databaseDetail: "database is locked." }, LOCALE)).toBe(
+      "Scheduled routines haven't run since Dec 9, 5:02 PM. Whimbrel couldn't check which routines are due. The database said: database is locked. It tries again every minute.",
+    );
+    expect(tickProblemText({ kind: "failed", sinceUnixMs: since, databaseDetail: " " }, LOCALE)).toBe(line("failed"));
+  });
+});
+
+describe("why a due routine was skipped (#1273)", () => {
+  const at = new Date(2026, 11, 9, 9, 0).getTime();
+  it("says each reason in the approved words", () => {
+    expect(skipReasonText({ reason: "spendCap", resetAtUnixMs: new Date(2026, 11, 9, 19, 0).getTime() }, LOCALE)).toBe(
+      "Today's AI spending limit is reached. It resets at Dec 9, 7:00 PM.",
+    );
+    expect(skipReasonText({ reason: "budgetSpent", provider: "openai" }, LOCALE)).toBe("Your monthly OpenAI budget is used up.");
+    expect(skipReasonText({ reason: "noModelAnswered", failures: [{ kind: "other", provider: "openai", status: 500 }, { kind: "no_provider_configured" }] }, LOCALE)).toBe(
+      "No AI provider is set up. Add one in Settings → AI.",
+    );
+    expect(skipReasonText({ reason: "noModelAnswered", failures: [] }, LOCALE)).toBe(
+      "No model provider could answer. Check that Ollama is running or that a hosted provider has a key in Settings.",
+    );
+    expect(skipReasonText({ reason: "lastRunUnreadable", detail: "database is locked" }, LOCALE)).toBe(
+      "Whimbrel couldn't read this routine's last run. The database said: database is locked",
+    );
+    expect(skipReasonText({ reason: "lastRunUnreadable", detail: "" }, LOCALE)).toBe("Whimbrel couldn't read this routine's last run.");
+    expect(skipReasonText({ reason: "notSaved", detail: "disk I/O error" }, LOCALE)).toBe("The answer couldn't be saved. The database said: disk I/O error");
+    expect(skipReasonText({ reason: "notSaved", detail: "" }, LOCALE)).toBe("The answer couldn't be saved.");
+  });
+  it("puts when and why on the routine's row", () => {
+    expect(skipNoteText({ sinceUnixMs: at, why: { reason: "budgetSpent", provider: "openai" } }, LOCALE)).toBe(
+      "Didn't run at Dec 9, 9:00 AM. Your monthly OpenAI budget is used up.",
+    );
   });
 });

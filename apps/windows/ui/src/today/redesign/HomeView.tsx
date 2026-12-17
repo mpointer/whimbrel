@@ -147,7 +147,7 @@ export function RedesignedHome(p: RedesignedHomeProps) {
 
   // --- the next meeting, in the line ---
   const open = (id: number | null) => id != null && p.onOpenMeeting(id);
-  // The empty states: what is happening, in one line, with its one action (Connect a calendar or Start recording).
+  // The empty states: what is happening, in one line, with its action: Connect a calendar, Start recording, or both when there is no calendar.
   const week = p.upcoming ? comingUp(p.upcoming, now) : null;
   const quietLine = (h: Hero) => {
     const q = quietOf(h, { hasHistory: days.length > 0, hasComingUp: !!week && upcomingShows(week) });
@@ -161,11 +161,12 @@ export function RedesignedHome(p: RedesignedHomeProps) {
           <WButton link={links} onClick={() => p.onOpenSection("connectors")}>
             {t("Connect a calendar")}
           </WButton>
-        ) : (
+        ) : null}
+        {q.action === "start" || q.alsoStart ? (
           <WButton link={links} disabled={!!sched.schedule?.recording || sched.starting != null} onClick={sched.startNote}>
             {t("Start recording")}
           </WButton>
-        )}
+        ) : null}
       </p>
     );
   };

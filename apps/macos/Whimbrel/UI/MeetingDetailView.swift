@@ -1671,6 +1671,25 @@ enum MeetingDetailLogic {
         names.values.contains { $0.guess && $0.personKey != nil }
     }
 
+    /// How many people the shown guesses name (two speakers guessed as one person count once).
+    static func guessedNameCount(names: [String: CoreDisplayLabel]) -> Int {
+        Set(names.values.filter(\.guess).compactMap(\.personKey)).count
+    }
+
+    /// The line above the transcript while names are guessed (#1284): how many, and what confirming does.
+    static func guessedNamesLine(count: Int) -> String {
+        count == 1
+            ? String(localized: "Whimbrel guessed 1 name in this meeting, marked with ?. Check it, then confirm, to teach Whimbrel this voice.", comment: "Above a meeting transcript while one speaker's name is a guess (shown with ?). Confirming it teaches Whimbrel that voice.")
+            : String(localized: "Whimbrel guessed \(count) names in this meeting, marked with ?. Check them, then confirm, to teach Whimbrel these voices.", comment: "Above a meeting transcript while several speakers' names are guesses (shown with ?). The number is always 2 or more.")
+    }
+
+    /// The button next to that line: confirms every guess at once.
+    static func confirmGuessesTitle(count: Int) -> String {
+        count == 1
+            ? String(localized: "Confirm name", comment: "Meeting transcript: confirms the one guessed speaker name so the voice is remembered.")
+            : String(localized: "Confirm all names", comment: "Meeting transcript: confirms every guessed speaker name at once so their voices are remembered.")
+    }
+
     enum SpeakerMenuItem: Equatable {
         case confirm(name: String, personKey: String)
         case invitee(CoreAttendee)

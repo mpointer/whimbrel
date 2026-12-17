@@ -27,3 +27,12 @@ npm test
     npx wrangler r2 object put kestrel-updates/models/defaults.json --file models/defaults.json --content-type application/json --remote
 
 The route ships with a Worker deploy (`npm run deploy`), which also needs Mike's OK.
+
+## Hosted model files
+
+`models/files/*.onnx` are model files we serve ourselves instead of from upstream, so an upstream re-upload can't break new installs (the apps check each file's SHA-256, pinned in `core/api/src/models.rs`). The first is the speaker embedding model: sherpa-onnx replaced its copy on 2026-12-07 with one whose voice embeddings differ, and voice prints sync between devices. Uploading one is a live change, so it needs Mike's OK, and the file's hash must match its pin:
+
+    shasum -a 256 wespeaker_en_voxceleb_resnet34_LM.onnx   # e9848563…c39012
+    npx wrangler r2 object put kestrel-updates/models/files/wespeaker_en_voxceleb_resnet34_LM.onnx --file wespeaker_en_voxceleb_resnet34_LM.onnx --content-type application/octet-stream --remote
+
+The weekly `model-files-check` workflow downloads every pinned file, ours and the upstream ones we watch, and opens an issue when one no longer matches.

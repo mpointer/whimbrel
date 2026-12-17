@@ -67,13 +67,16 @@ export function heroOf(input: HeroInput): Hero {
   return { kind: "none" };
 }
 
-/** What Today says when no meeting is live or next, and the one action it offers. The same four cases, in the same words, as
- *  the Mac app (`TodayLogic.quiet`). `help` is null when there is nothing more to say. */
+/** What Today says when no meeting is live or next, and its action. The same four cases, in the same words, as the Mac app
+ *  (`HomeRedesign.swift` quiet hero), except that with no calendar Windows also offers Start recording (#1400): without it a
+ *  new user with no calendar had no way to begin. `help` is null when there is nothing more to say. */
 export interface Quiet {
   title: string;
   help: string | null;
   /** "connect": Connect a calendar. "start": Start recording (a manual recording). */
   action: "connect" | "start";
+  /** Start recording beside Connect a calendar: with no calendar, Today must still offer a way to begin (#1400). */
+  alsoStart?: true;
 }
 
 export interface QuietInput {
@@ -87,7 +90,7 @@ export function quietOf(hero: Hero, input: QuietInput): Quiet | null {
   if (hero.kind === "live" || hero.kind === "next") return null;
   // Coming up is drawn right below, so the line only points at it when it has something.
   const comingUpHelp = input.hasComingUp ? t("Your next meetings are under Coming up.") : null;
-  if (hero.kind === "noCalendar") return { title: t("Nothing on today yet."), help: t("Connect a calendar to see upcoming meetings here."), action: "connect" };
+  if (hero.kind === "noCalendar") return { title: t("Nothing on today yet."), help: t("Connect a calendar to see upcoming meetings here."), action: "connect", alsoStart: true };
   if (hero.kind === "none") return { title: t("Nothing else on your calendar today."), help: comingUpHelp, action: "start" };
   // A calendar is connected and nothing is on today. Nothing recorded before and nothing coming: a new user.
   if (!input.hasHistory && !input.hasComingUp) return { title: t("Nothing on today yet."), help: t("Start a recording to begin."), action: "start" };

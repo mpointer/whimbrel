@@ -182,6 +182,30 @@ struct WHomeEarlierToggle: View {
     }
 }
 
+/// The Away Mode item in an upcoming meeting's context menu. A meeting with no `awaySkip` gets no menu.
+struct WHomeAwaySkipMenu: ViewModifier {
+    @Environment(\.wStrings) private var strings
+    let meeting: WHomeMeeting
+    let actions: WHomeActions
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let skip = meeting.awaySkip, meeting.kind != .past {
+            content.contextMenu {
+                Button(skip == .skipped ? strings.home.awayUnskip : strings.home.awaySkip) { actions.toggleAwaySkip(meeting.id) }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func wAwaySkipMenu(_ meeting: WHomeMeeting, actions: WHomeActions) -> some View {
+        modifier(WHomeAwaySkipMenu(meeting: meeting, actions: actions))
+    }
+}
+
 /// The hero's card, in the skin's choice for the next meeting.
 struct WHomeNextCard: View {
     let meeting: WHomeMeeting
@@ -189,6 +213,11 @@ struct WHomeNextCard: View {
     let actions: WHomeActions
 
     var body: some View {
+        card.wAwaySkipMenu(meeting, actions: actions)
+    }
+
+    @ViewBuilder
+    private var card: some View {
         switch style {
         case .card:
             WMeetingCard(
@@ -665,6 +694,7 @@ struct WHomeLineTimeline<Live: View>: View {
                                     if m.kind == .past { actions.openMeeting(m.id) } else { actions.startMeeting(m.id) }
                                 }
                             )
+                            .wAwaySkipMenu(m, actions: actions)
                         }
                         .accessibilityLabel(WHomeSpoken.meeting(m, strings: strings))
                     case .memory(let b):
@@ -807,6 +837,7 @@ struct WHomeRuledTimeline<Live: View>: View {
                     }
                 }
             }
+            .wAwaySkipMenu(m, actions: actions)
             .accessibilityLabel(WHomeSpoken.meeting(m, strings: strings))
         case .memory(let b):
             line(time: b.timeRange, emphasis: false) {

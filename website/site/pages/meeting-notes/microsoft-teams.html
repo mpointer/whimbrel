@@ -1,0 +1,76 @@
+<!--
+{
+  "title": "AI Meeting Notes for Microsoft Teams, No Bot",
+  "description": "Whimbrel takes notes on Microsoft Teams calls on Mac and Windows by recording your computer's audio. No bot joins, and no one sees an extra attendee.",
+  "schema": ["software"],
+  "priority": 0.6,
+  "ogType": "article",
+  "crumbs": [{ "name": "Meeting notes", "path": "/features/meeting-notes/" }, { "name": "Microsoft Teams", "path": "/meeting-notes/microsoft-teams/" }],
+  "faq": [
+    { "q": "Does a bot join my Teams meeting?", "a": "No. Whimbrel records the audio your computer plays and your microphone. Nothing joins the call, so the participant list has no extra name. Whimbrel does not use Teams' own recording feature." },
+    { "q": "Does it work with Teams in a browser?", "a": "It can notice a call in teams.microsoft.com or teams.live.com. On a Mac that works in Safari, Chrome, Edge, Arc and Brave. On Windows it works in Edge, Chrome, Firefox, Brave and Opera. If no prompt appears, press Start recording yourself." },
+    { "q": "What if Whimbrel does not notice my Teams call?", "a": "Press Start recording in Whimbrel. It then records the microphone and the system audio without waiting for detection. On the Mac the Teams app IDs in the detector have not been checked against every Teams install, so a manual start is the fallback." },
+    { "q": "Where do my Teams recordings and transcripts go?", "a": "They are stored on your computer, and transcription runs there with an on-device speech model. Notes come from the AI model you choose. A local model keeps those requests on your computer. A hosted model receives the text it needs for each request. If you turn on sync, an end-to-end encrypted copy is stored on the sync service." },
+    { "q": "Do I need to tell people I am recording?", "a": "That depends on where you and they are. Some places require everyone on the call to agree. Whimbrel shows when it is recording, but you are responsible for consent where the law requires it. This is not legal advice." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Microsoft Teams</p>
+    <h1>AI meeting notes for Microsoft Teams, with no bot in the call.</h1>
+    <p class="lede">Whimbrel takes notes on a Teams call by recording the audio your computer plays and your microphone. It runs on your Mac or Windows PC, so no one sees an "AI notetaker has joined" message and the participant list has no extra name.</p>
+    <div class="hero-actions" style="justify-content:center">
+      <a class="btn btn-primary btn-lg" href="/download/#register">Get Whimbrel free</a>
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>How it works with Teams.</h2>
+      <p class="lede">Whimbrel does not plug into Teams. It listens to your computer, the way you do.</p>
+    </div>
+    <div class="feature-grid">
+      <article class="card feature"><h3>On a Mac</h3><p>Whimbrel records the system audio through ScreenCaptureKit, which needs the Screen Recording permission, and your microphone, which needs the Microphone permission. System audio is everything the Mac plays except Whimbrel itself, so other sounds during the call are on the recording too.</p></article>
+      <article class="card feature"><h3>On Windows</h3><p>Whimbrel records only the audio of the Teams process, plus your default microphone. Other apps, such as music in another window, are not on the Teams track.</p></article>
+      <article class="card feature"><h3>Detection</h3><p>Whimbrel offers to record when Teams is running and your microphone and speakers are both in use, or when a calendar event has a Teams link. A prompt appears; recording starts when you accept.</p></article>
+      <article class="card feature"><h3>Notes afterwards</h3><p>A Whisper speech model transcribes on your computer and separates you from the other side of the call. Whimbrel then writes notes, decisions and action items.</p></article>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>What you do.</h2>
+    <ol>
+      <li>Install Whimbrel and give it the permissions it asks for. On a Mac that is Screen Recording and Microphone.</li>
+      <li>Join your Teams meeting as usual, in the Teams app or in a browser.</li>
+      <li>When Whimbrel's prompt says it noticed a meeting, choose Start Recording. If you turned on auto-start, a 10 second countdown runs first, and you can stop it. Auto-start is off until you switch it on.</li>
+      <li>Take quick notes if you like. When the call ends, Whimbrel stops, transcribes and writes the notes.</li>
+    </ol>
+    <p>A recording that started from a prompt can end on its own when the call ends: on a Mac when the Teams app quits or after about a minute of silence, on Windows when Teams drops back to its lobby. You can always stop it yourself.</p>
+    <p>If the prompt does not appear, press Start recording on the Whimbrel home screen. A manual recording does not need detection to work.</p>
+
+    <h2>What other people in the meeting see.</h2>
+    <p>Nothing changes for them. Whimbrel is not a participant, so it is not in the roster and it does not ask to be admitted from the lobby. It does not use Teams' recording feature, so it is not something Teams starts for you. Whether to tell people you are taking notes, and whether the law requires their agreement, is your call. Some places require everyone to agree.</p>
+
+    <h2>Where the data goes.</h2>
+    <p>Recordings, transcripts and notes are stored on your computer. Transcription runs there. Summaries and answers come from the AI model you choose. A local model keeps those requests on your computer, and a hosted model receives the text it needs for each request. Sync between your devices is optional and end-to-end encrypted. See <a href="/features/local-only-mode/">local-only mode</a> for the details.</p>
+
+    <h2>Other apps.</h2>
+    <p>Teams in a browser is detected too, and the browser works the same as it does for <a href="/meeting-notes/google-meet/">Google Meet</a>. For Slack, see <a href="/meeting-notes/slack-huddles/">Slack huddles</a>. For Zoom, read <a href="/blog/record-zoom-meetings-without-bot/">how to record Zoom meetings without a bot</a>. The full list is on the <a href="/features/meeting-notes/">meeting notes page</a>.</p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Teams notes FAQ</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+{{> cta}}

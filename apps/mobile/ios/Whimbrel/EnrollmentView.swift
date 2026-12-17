@@ -164,6 +164,11 @@ final class DemoSyncedBackend: EnrollmentBackend {
     }
     func listDevices(idToken: String, devicePublicKey: String) async throws -> [SyncDeviceRecord] {
         var devices = [SyncDeviceRecord(id: "mac", accountId: "demo", publicKey: mac.publicKeyBase64, name: "Mac", platform: "macos", status: "approved", enrolledAtUnixMs: 0, revokedAtUnixMs: nil)]
+        // `-WhimbrelDemoStore`: names for the two devices the store screenshots' meetings came from.
+        if DemoStoreFixtures.isOn {
+            devices.append(SyncDeviceRecord(id: "store-mac", accountId: "demo", publicKey: "demo-mac-a", name: DemoStoreFixtures.macName, platform: "macos", status: "approved", enrolledAtUnixMs: 0, revokedAtUnixMs: nil))
+            devices.append(SyncDeviceRecord(id: "store-pc", accountId: "demo", publicKey: "demo-mac-b", name: DemoStoreFixtures.pcName, platform: "windows", status: "approved", enrolledAtUnixMs: 0, revokedAtUnixMs: nil))
+        }
         // `-WhimbrelDemoDevices`: a laptop waiting for approval, and two more that show one code
         // (the same made-up key), so the "don't approve" warning can be seen.
         if ProcessInfo.processInfo.arguments.contains("-WhimbrelDemoDevices") {

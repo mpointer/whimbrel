@@ -837,12 +837,16 @@ public struct WSettingsLinkRow: View {
     let isEnabled: Bool
     let disabledReason: String?
     let highlighted: Bool
+    /// A problem the link leads to, drawn as an error line under the label instead of the grey description.
+    let errorText: String?
     let action: () -> Void
 
     public init(
         label: String, description: String? = nil, kind: WSettingsLinkKind = .external,
-        isEnabled: Bool = true, disabledReason: String? = nil, highlighted: Bool = false, action: @escaping () -> Void
+        isEnabled: Bool = true, disabledReason: String? = nil, highlighted: Bool = false, errorText: String? = nil,
+        action: @escaping () -> Void
     ) {
+        self.errorText = errorText
         self.label = label
         self.detail = description
         self.kind = kind
@@ -857,7 +861,7 @@ public struct WSettingsLinkRow: View {
         Button { if isEnabled { action() } } label: {
             WSettingsRowFrame(
                 label: label, detail: detail, isEnabled: isEnabled, disabledReason: disabledReason, highlighted: highlighted,
-                controlSpeaksLabel: false, labelColor: isEnabled ? theme.link : theme.textSecondary
+                controlSpeaksLabel: false, errorText: errorText, labelColor: isEnabled ? theme.link : theme.textSecondary
             ) {
                 WGlyph(name: kind == .external ? "arrow.up.right" : "chevron.right", size: 12, weight: .semibold).foregroundStyle(isEnabled ? theme.link : theme.textSecondary)
             }
@@ -866,7 +870,7 @@ public struct WSettingsLinkRow: View {
         .wFocusRing(radius: 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityHint([detail, kind == .external ? strings.settings.opensInBrowser : strings.settings.opensSection].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityHint([detail, errorText, kind == .external ? strings.settings.opensInBrowser : strings.settings.opensSection].compactMap { $0 }.joined(separator: ". "))
         .accessibilityAddTraits(.isLink)
     }
 }

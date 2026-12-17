@@ -18,13 +18,20 @@ const PRICING_URL = "https://whimbrelapp.com/pricing";
 
 /** Backups: the state of the hosted backup, in words beside the colour, and the buttons that fit it. Shows nothing until
  *  sync is on (the Sync card above says so) and nothing on a build with no scheduler. */
-export function BackupsCard({ onSection }: { onSection: (id: SettingsSectionId) => void }) {
+export function BackupsCard({
+  onSection,
+  onNothing,
+}: {
+  onSection: (id: SettingsSectionId, anchor?: string) => void;
+  /** Called when the status has come back and there is no card to show (its own page then has nothing on it). */
+  onNothing?: () => void;
+}) {
   const [view, setView] = useState<BackupCardView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [recovering, setRecovering] = useState(false);
-  // Restore over the library this computer has (backups phase 3, c4c). Dark in release builds: the shell closes it at once.
+  // Restore over the library this computer has (backups phase 3, c4c).
   const [restoring, setRestoring] = useState(false);
   // A restored library is in use inside its 30 days (or going back): another restore over it is not offered.
   const [windowOpen, setWindowOpen] = useState(false);
@@ -85,6 +92,12 @@ export function BackupsCard({ onSection }: { onSection: (id: SettingsSectionId) 
       .finally(() => alive.current && setBusy(false));
   }, []);
 
+  const nothing = view != null && makeBackupCard(view) == null;
+  useEffect(() => {
+    if (nothing) onNothing?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nothing]);
+
   if (!view) return error ? <WSettingsCard id="devices.backups" title={t("Backups")} headingLevel={3} error={error} /> : null;
   const card = makeBackupCard(view);
   if (!card) return null;
@@ -98,8 +111,8 @@ export function BackupsCard({ onSection }: { onSection: (id: SettingsSectionId) 
       signIn: () => act(async () => (await syncSignIn(), backupCardNow())),
       updateWhimbrel: () => void checkForUpdates().catch((e: unknown) => setError(message(e))),
       seePlus: () => void openExternal(PRICING_URL).catch((e: unknown) => setError(message(e))),
-      // Freeing space is the Storage card in Capture & Privacy.
-      freeUpSpace: () => onSection("capture"),
+      // Freeing space is the Storage card in Memory & Privacy.
+      freeUpSpace: () => onSection("capture", "capture.storage"),
       saveRecoveryKey: () => setRecovering(true),
       restore: () => setRestoring(true),
       copyDetails: () => {
@@ -141,7 +154,7 @@ export function BackupsCard({ onSection }: { onSection: (id: SettingsSectionId) 
           }}
           onOpenLibraryKey={() => {
             setRecovering(false);
-            onSection("capture");
+            onSection("capture", "capture.encryption");
           }}
         />
       )}

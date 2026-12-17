@@ -9,6 +9,7 @@ pub mod new_computer;
 pub mod new_computer_live;
 pub mod recovery_session;
 pub mod scheduler;
+pub mod start_fresh;
 pub mod restore_identity;
 pub mod restored_banner;
 pub mod swap_launch;

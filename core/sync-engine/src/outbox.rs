@@ -503,9 +503,9 @@ async fn delivered(
     }
     // So forgetting the meeting deletes this row, even when the forget came while it was
     // in flight (the recorder's cleanup finds it next round).
-    if let Some(meeting_id) = op_meeting_id(&op) {
+    if let Some(meeting_id) = op_meeting_id(&op).or_else(|| former_speaker_meeting(store, &op)) {
         store
-            .record_pushed_meeting_row(meeting_id, op.local_seq, &op.row_type)
+            .record_pushed_meeting_row_as(&op.device_id, meeting_id, op.local_seq, &op.row_type)
             .map_err(query_error)?;
     }
     match tag {
@@ -569,6 +569,21 @@ fn op_meeting_id(op: &ClaimedOutboxOperation) -> Option<i64> {
         }
         _ => None,
     }
+}
+
+/// The meeting of a speaker row that names it by an id this computer had before.
+fn former_speaker_meeting(store: &Store, op: &ClaimedOutboxOperation) -> Option<i64> {
+    if op.row_type != memory::OUTBOX_ROW_TYPE_MEETING_SPEAKER {
+        return None;
+    }
+    let v = serde_json::from_str::<serde_json::Value>(&op.payload_json).ok()?;
+    let origin = v.get("origin_device_id")?.as_str()?;
+    if !store.is_former_device(origin).ok()? {
+        return None;
+    }
+    let source = v.get("source_meeting_id")?.as_i64()?;
+    // Already deleted here: its cleanup is under the id it had, which is the one it was written with.
+    store.meeting_named(origin, source).ok()?.or(Some(source))
 }
 
 /// `items`-format rows carry the transcript of a meeting that may still be recording;

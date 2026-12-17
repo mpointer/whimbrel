@@ -51,6 +51,42 @@ final class ZoomMeetingReaderTests: XCTestCase {
 
     // MARK: - Log lines (#1290)
 
+    // Zoom 7.2.5, recorded 2026-12-11 with the Participants panel closed and the mouse idle (#1289): the
+    // toolbar is in the tree, named by identifier, and the mic says "Unmute my audio". Texts other than
+    // Zoom's own were replaced with "<text>". The recorder was the host, so Leave reads "End".
+    func test_zoom7_toolbar_muted_video_off() throws {
+        XCTAssertEqual(ZoomMeetingReader.state(from: try fixture("zoom7-toolbar-muted-video-off-host")),
+                       .inMeeting(micMuted: true, videoOff: true))
+    }
+
+    // The same meeting with the mic and camera on: "Mute my audio", "Stop video".
+    func test_zoom7_toolbar_mic_on_video_on() throws {
+        XCTAssertEqual(ZoomMeetingReader.state(from: try fixture("zoom7-toolbar-mic-on-video-on-host")),
+                       .inMeeting(micMuted: false, videoOff: false))
+    }
+
+    func test_zoom7_observation_names_the_toolbar_buttons() throws {
+        let line = ZoomMeetingReader.observation(from: try fixture("zoom7-toolbar-muted-video-off-host"))
+        XCTAssertTrue(line.contains("audio=Unmute my audio video=Start video leave=End"), line)
+        XCTAssertFalse(line.contains("<text>"), line)
+    }
+
+    func test_toolbar_mic_label() {
+        for label in ["Unmute my audio", "Unmute", "unmute me", "Join audio", "Join Audio"] {
+            XCTAssertTrue(ZoomMeetingReader.micIsOff(toolbarLabel: label), label)
+        }
+        // Live, or a label this doesn't know: Away Mode leaves rather than stay with the mic possibly on.
+        for label in ["Mute my audio", "Mute", "", "Audio"] {
+            XCTAssertFalse(ZoomMeetingReader.micIsOff(toolbarLabel: label), label)
+        }
+    }
+
+    func test_toolbar_mic_live_reads_not_muted() {
+        let button = AXNodeSnapshot(role: "AXButton", description: "Mute my audio", identifier: "audio", children: [])
+        let window = AXNodeSnapshot(role: "AXWindow", title: "Zoom Meeting", children: [button])
+        XCTAssertEqual(ZoomMeetingReader.state(from: [window]), .inMeeting(micMuted: false, videoOff: false))
+    }
+
     func test_observation_names_the_controls_it_matched() throws {
         let line = ZoomMeetingReader.observation(from: try fixture("in-meeting-muted-video-off"))
         XCTAssertTrue(line.hasPrefix("state=inMeeting(micMuted: true, videoOff: true)"), line)

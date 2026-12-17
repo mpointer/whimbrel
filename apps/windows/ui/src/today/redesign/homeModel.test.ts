@@ -261,11 +261,12 @@ describe("a busy day", () => {
 
 describe("the empty states of Today", () => {
   const quiet = { hasHistory: true, hasComingUp: false };
-  it("a brand-new user with no calendar is offered Connect a calendar", () => {
+  it("a brand-new user with no calendar is offered Connect a calendar, and Start recording beside it (#1400)", () => {
     expect(quietOf({ kind: "noCalendar" }, { hasHistory: false, hasComingUp: false })).toEqual({
       title: "Nothing on today yet.",
       help: "Connect a calendar to see upcoming meetings here.",
       action: "connect",
+      alsoStart: true,
     });
   });
   it("no calendar still offers Connect a calendar when earlier days have meetings", () => {

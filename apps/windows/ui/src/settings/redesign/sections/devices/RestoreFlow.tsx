@@ -28,6 +28,10 @@ export function RestoreFlow({ onClose, existing = false }: { onClose: () => void
   const [fileName, setFileName] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
+  // The cards pass a new `onClose` on every draw, and Settings draws every 2 seconds: read it when it is needed, so it is
+  // never a reason to send again.
+  const close = useRef(onClose);
+  close.current = onClose;
   const format = defaultFormat();
   const locale = currentLocale();
 
@@ -44,7 +48,7 @@ export function RestoreFlow({ onClose, existing = false }: { onClose: () => void
         if (!alive.current) return;
         if (!r.enabled || !r.view) {
           wipe();
-          onClose();
+          close.current();
           return;
         }
         setView(r.view);
@@ -54,16 +58,19 @@ export function RestoreFlow({ onClose, existing = false }: { onClose: () => void
         if (alive.current) setPending(false);
       }
     },
-    [onClose, wipe, existing],
+    [wipe, existing],
   );
 
+  // Once, when the screen appears: "open" goes back to the first step and asks the server for a challenge, and an account
+  // gets only a few of those in 10 minutes.
   useEffect(() => {
     alive.current = true;
     void send({ kind: "open" });
     return () => {
       alive.current = false;
     };
-  }, [send]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // A restore blocks its own call, so progress is read on the side while it runs.
   const busy = view !== null && isBusy(view);

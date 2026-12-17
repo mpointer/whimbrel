@@ -16,6 +16,7 @@ extension DemoSyncStore: PhoneReadStore {
     }
 
     private static func meetings() -> [PhoneMeeting] {
+        if DemoStoreFixtures.isOn { return DemoStoreFixtures.meetings(now: now, minute: minute) }
         let day: Int64 = 86_400_000
         let titles = [
             "Customer call: Acme pricing", "Design review", "Standup", "Planning", "1:1 with Sam", "Retro",
@@ -40,6 +41,7 @@ extension DemoSyncStore: PhoneReadStore {
     func meeting(id: Int64) -> PhoneMeeting? { Self.meetings().first { $0.id == id } }
 
     func transcriptPage(meetingId: Int64, offset: Int, limit: Int) -> PhoneTranscriptPage? {
+        if DemoStoreFixtures.isOn { return DemoStoreFixtures.transcriptPage(meetingId: meetingId, offset: offset, limit: limit) }
         guard meetingId == 1 else { return PhoneTranscriptPage(segments: [], total: 0) }
         let all = (0..<150).map { i in
             PhoneTranscriptSegment(id: Int64(i), startCs: Int64(i) * 900, speakerLabel: i % 2 == 0 ? "Speaker 1" : "Me",
@@ -49,6 +51,7 @@ extension DemoSyncStore: PhoneReadStore {
     }
 
     func actionItems(meetingId: Int64) -> [PhoneActionItem] {
+        if DemoStoreFixtures.isOn { return DemoStoreFixtures.actionItems(meetingId: meetingId) }
         guard meetingId != 3 else { return [] } // the meeting with no summary has none
         return [PhoneActionItem(id: 1, text: "Sam to update the pricing page", completed: true, orderIndex: 0),
          PhoneActionItem(id: 2, text: "Ann to brief support", completed: false, orderIndex: 1)]
@@ -56,6 +59,9 @@ extension DemoSyncStore: PhoneReadStore {
 
     func routineRuns(limit: Int) -> [PhoneRoutineRun] {
         let now = Self.now
+        if DemoStoreFixtures.isOn {
+            return Array(DemoStoreFixtures.routineRuns(now: now, minute: Self.minute, startOfToday: Self.startOfToday).prefix(limit))
+        }
         return [
             PhoneRoutineRun(id: 1, routineName: "Daily Brief", ranAtUnixMs: max(now - 30 * Self.minute, Self.startOfToday), status: "success",
                             outputSummary: "Today you have 3 meetings. The Acme pricing call at 10:30 is the one that matters: Sam owes the revised tiers, and support has not been briefed. Two follow-ups from yesterday are still open, including the contract redline Ann sent on Monday.",
@@ -87,14 +93,15 @@ extension DemoSyncStore: PhoneReadStore {
         let ahead = Self.laterEvents().first { $0.externalId == "demo-ahead-1" && $0.externalId == eventId }
         guard eventId == "demo-next" || ahead != nil else { return nil }
         let brief = #"{"summary":{"text":"Acme wants a quote for 200 seats; last call ended on discount tiers.","sources":[]},"attendees":[{"who":"Priya Nair","note":"Procurement lead, cares about annual terms","sources":[]}],"open_items":[{"text":"Send revised tier table","sources":[]}],"open_questions":[{"text":"Grandfather existing customers?","sources":[]}],"sources":[]}"#
-        let json = try? JSONSerialization.data(withJSONObject: ["event_id": eventId, "title": "Customer call: Acme pricing", "start_unix_ms": ahead?.startUnixMs ?? Self.now, "brief_json": brief])
+        let title = eventId == "demo-next" && DemoStoreFixtures.isOn ? DemoStoreFixtures.nextTitle : "Customer call: Acme pricing"
+        let json = try? JSONSerialization.data(withJSONObject: ["event_id": eventId, "title": title, "start_unix_ms": ahead?.startUnixMs ?? Self.now, "brief_json": brief])
         return json.flatMap { try? JSONDecoder().decode(PhoneMeetingPrep.self, from: $0) }
     }
 
     func upcomingEvents(fromUnixMs: Int64, untilUnixMs: Int64, limit: Int) -> [PhoneCalendarEvent] {
         // 40 minutes out, or halfway to midnight when that is sooner.
         let start = Self.now + min(40 * Self.minute, (Self.endOfToday - Self.now) / 2)
-        let next = PhoneCalendarEvent(externalId: "demo-next", source: "google_calendar", title: "Customer call: Acme pricing", startUnixMs: start, attendees: ["Priya Nair", "Sam Rivera", "Ann Lee"])
+        let next = PhoneCalendarEvent(externalId: "demo-next", source: "google_calendar", title: DemoStoreFixtures.isOn ? DemoStoreFixtures.nextTitle : "Customer call: Acme pricing", startUnixMs: start, attendees: ["Priya Nair", "Sam Rivera", "Ann Lee"])
         return Array(([next] + Self.laterEvents()).filter { $0.startUnixMs >= fromUnixMs && $0.startUnixMs < untilUnixMs }.prefix(limit))
     }
 
@@ -122,6 +129,7 @@ extension DemoSyncStore: PhoneReadStore {
     private static func topics() -> [PhoneTopicSnapshot] {
         let day: Int64 = 86_400_000
         let call = PhoneMeetingRef(deviceId: "demo-mac-a", sourceMeetingId: 1)
+        let builtBy = DemoStoreFixtures.isOn ? DemoStoreFixtures.macName : "Demo MacBook"
         return [
             PhoneTopicSnapshot(
                 topicKey: "acme", name: "Acme renewal", kind: "customer",
@@ -142,14 +150,14 @@ extension DemoSyncStore: PhoneReadStore {
                     .init(kind: "meeting", title: "Customer call: Acme pricing", tsUnixMs: now - 2 * day),
                     .init(kind: "document", title: "Pricing v3.xlsx", tsUnixMs: now - 4 * day),
                 ],
-                recentTotal: 9, truncated: true, builtAtUnixMs: now - 5 * minute, builtBy: "Demo MacBook"),
+                recentTotal: 9, truncated: true, builtAtUnixMs: now - 5 * minute, builtBy: builtBy),
             PhoneTopicSnapshot(
                 topicKey: "hiring", name: "Hiring: senior designer", kind: "project",
                 lead: .step(text: "Send feedback on the two finalists", dueDate: isoDay(1)),
                 youOwe: [.init(text: "Send feedback on the two finalists", sourceKind: "meeting", sourceTitle: "Hiring panel", dueDate: isoDay(1))],
                 recent: [.init(kind: "meeting", title: "Hiring panel", tsUnixMs: now - 3 * day)],
-                recentTotal: 1, builtAtUnixMs: now - 2 * 3_600_000, builtBy: "Demo MacBook"),
-            PhoneTopicSnapshot(topicKey: "offsite", name: "Team offsite", builtAtUnixMs: now - day, builtBy: "Demo MacBook"),
+                recentTotal: 1, builtAtUnixMs: now - 2 * 3_600_000, builtBy: builtBy),
+            PhoneTopicSnapshot(topicKey: "offsite", name: "Team offsite", builtAtUnixMs: now - day, builtBy: builtBy),
         ]
     }
 
@@ -175,6 +183,7 @@ struct DemoAskBackend: AskBackend {
                              keys: { $0 == .anthropic && !DemoSyncStore.isEmptyDemo ? "demo" : nil })
         if DemoSyncStore.isEmptyDemo { return model }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if DemoStoreFixtures.isOn { model.seedDemo(DemoStoreFixtures.askTurns(now: now)); return model }
         let line = "claude-sonnet · your key"
         model.seedDemo([
             AskTurn(question: "What did we decide about Acme pricing?",

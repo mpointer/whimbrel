@@ -84,19 +84,53 @@ function PlainRow({ id, label, children }: { id: string; label: string; children
   );
 }
 
-/** Meetings card: noticing calls, starting, the live transcript, voices, reminders, the recording notice and
- *  consent reminder (always drawn, full size, never behind a disclosure), and slide snapshots. Same commands as MeetingsCard. */
-export function MeetingsCardRedesign() {
-  const [settings, setSettings] = useState<MeetingSettings | null>(null);
-  const [snapshots, setSnapshots] = useState<SnapshotSettings | null>(null);
-  const [choosing, setChoosing] = useState(false);
+/** The recording notice and consent reminder, on the first page of Meetings: always drawn, full size, never behind a
+ *  disclosure or on a page of their own (issue 1338). Same commands as the old card. */
+export function RecordingNoticeCard() {
   const [error, setError] = useState<string | null>(null);
   const { settings: notice } = useRecordingNotice();
-
   const saveNotice = (enabled: boolean, text: string) => {
     setError(null);
     saveNoticeSettings({ enabled, text }).catch((e: unknown) => setError(message(e)));
   };
+  return (
+    <WSettingsCard id="meetings.recordingNotice" title={t("Recording notice and consent")} headingLevel={3} loading={!notice && !error} error={error}>
+      {notice ? (
+        <>
+          <WSettingsToggleRow label={t("Remind me to tell people I'm recording")} checked={notice.enabled} onToggle={(on) => saveNotice(on, notice.text)} />
+          {/* Plain rows at the primary text size, always drawn, on or off: the spec never lets these shrink or hide. */}
+          <PlainRow id="meetings.recordingNotice" label={t("Recording notice")}>
+            {noticeText(notice.text)}
+          </PlainRow>
+          <PlainRow id="meetings.consentReminder" label={t("Consent reminder")}>
+            {t("Some places require everyone's consent before a meeting is recorded. Check the rules where you and the other people are.")}
+          </PlainRow>
+          {notice.enabled ? (
+            <WSettingsTextRow
+              label={t("What to say")}
+              rows={2}
+              placeholder={noticeText("")}
+              value={notice.text}
+              onCommit={(text) => saveNotice(notice.enabled, text)}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </WSettingsCard>
+  );
+}
+
+/** Which page of Meetings a card is for: calls and recording, or alerts and voices. */
+export type MeetingsPart = "recording" | "alerts";
+
+/** A Meetings page. "recording": noticing calls, auto-start, the live transcript, asking before a calendar meeting, the
+ *  still-recording check and slide snapshots. "alerts": question alerts, other names, remembered voices and the Meeting
+ *  Prep brief. Same commands as MeetingsCard; each part reads the settings itself and writes the whole record back. */
+export function MeetingsCardRedesign({ part }: { part: MeetingsPart }) {
+  const [settings, setSettings] = useState<MeetingSettings | null>(null);
+  const [snapshots, setSnapshots] = useState<SnapshotSettings | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const load = () => {
     setError(null);
@@ -137,7 +171,13 @@ export function MeetingsCardRedesign() {
   };
 
   return (
-    <WSettingsCard id="meetings.meetings" title={t("Meetings")} headingLevel={3} loading={!settings && !error} error={error}>
+    <WSettingsCard
+      id={part === "recording" ? "meetings.meetings" : "meetings.alerts"}
+      title={part === "recording" ? t("Meetings") : t("Questions and voices")}
+      headingLevel={3}
+      loading={!settings && !error}
+      error={error}
+    >
       {!settings && error ? (
         <WSettingsControlRow label={t("Meetings settings")}>
           <WButton onClick={load}>{t("Try again")}</WButton>
@@ -145,112 +185,98 @@ export function MeetingsCardRedesign() {
       ) : null}
       {settings ? (
         <>
-          <WSettingsToggleRow
-            label={t("Notice calls in Zoom, Teams, Slack, Webex and the browser")}
-            description={t("Detection watches which app holds your microphone and speakers. Nothing is recorded until you accept.")}
-            checked={settings.heuristicDetection}
-            onToggle={(on) => save({ ...settings, heuristicDetection: on })}
-          />
-          <WSettingsToggleRow
-            label={t("Start recording automatically after a 10-second countdown")}
-            checked={settings.autoStart}
-            onToggle={(on) => save({ ...settings, autoStart: on })}
-          />
-          <WSettingsToggleRow
-            label={t("Live transcript during meetings")}
-            description={t(
-              "Shows what's being said while you record. The full transcript is still made after the meeting and replaces the live one. The live text stays on this PC, and turning this off deletes it.",
-            )}
-            checked={settings.liveTranscript === true}
-            onToggle={(on) => save({ ...settings, liveTranscript: on })}
-          />
-          <WSettingsToggleRow
-            label={t("Alert me when someone asks me something")}
-            description={t("Lines that mention you, and the minutes before them, go to your Ask model.")}
-            disabled={!settings.hasNames}
-            disabledReason={t("Add your name in Settings → Profile first.")}
-            checked={settings.hasNames === true && settings.liveQuestionAlerts === true}
-            onToggle={(on) => save({ ...settings, liveQuestionAlerts: on })}
-          />
-          <WSettingsTextRow label={t("Other names people call you")} description={t("Separate names with commas. Live question alerts use these to notice when someone asks you something.")} placeholder={t("For example: Mike, Mikey, MP")} value={settings.otherNames ?? ""} onCommit={(text) => save({ ...settings, otherNames: text })} />
-          <WSettingsToggleRow
-            label={t("Remember people's voices")}
-            description={t("Whimbrel learns a voice when you confirm or fix a name. Voices stay on your devices and in your encrypted sync.")}
-            checked={settings.rememberVoices === true}
-            onToggle={(on) => save({ ...settings, rememberVoices: on })}
-          />
-          <RememberedVoices onError={setError} />
-          <WSettingsNumberRow
-            label={t("Ask this many minutes before a calendar meeting")}
-            value={settings.leadMinutes}
-            min={1}
-            max={10}
-            onCommit={(n) => save({ ...settings, leadMinutes: n })}
-          />
-          <WSettingsNumberRow
-            label={t("Prepare a Meeting Prep brief this many minutes before a meeting")}
-            value={settings.prepLeadMinutes}
-            min={5}
-            max={120}
-            onCommit={(n) => save({ ...settings, prepLeadMinutes: n })}
-          />
-          <WSettingsSelectRow
-            label={t("Ask if I'm still recording after")}
-            description={t(
-              'Shows a "Still recording?" prompt. With no answer in 5 minutes, the recording stops and is saved up to the last words. Recordings stop at 4 hours unless you choose Keep recording, and always at 6 hours. Applies from the next recording.',
-            )}
-            value={String(settings.checkInHours ?? 1)}
-            options={CHECK_IN_HOURS.map((h) => ({ value: String(h), label: checkInLabel(h) }))}
-            onChange={(v) => save({ ...settings, checkInHours: Number(v) })}
-          />
-          {notice ? (
+          {part === "recording" ? (
             <>
-              <WSettingsToggleRow label={t("Remind me to tell people I'm recording")} checked={notice.enabled} onToggle={(on) => saveNotice(on, notice.text)} />
-              {/* Plain rows at the primary text size, always drawn, on or off: the spec never lets these shrink or hide. */}
-              <PlainRow id="meetings.recordingNotice" label={t("Recording notice")}>
-                {noticeText(notice.text)}
-              </PlainRow>
-              <PlainRow id="meetings.consentReminder" label={t("Consent reminder")}>
-                {t("Some places require everyone's consent before a meeting is recorded. Check the rules where you and the other people are.")}
-              </PlainRow>
-              {notice.enabled ? (
-                <WSettingsTextRow
-                  label={t("What to say")}
-                  rows={2}
-                  placeholder={noticeText("")}
-                  value={notice.text}
-                  onCommit={(text) => saveNotice(notice.enabled, text)}
+            <WSettingsToggleRow
+              label={t("Notice calls in Zoom, Teams, Slack, Webex and the browser")}
+              description={t("Detection watches which app holds your microphone and speakers. Nothing is recorded until you accept.")}
+              checked={settings.heuristicDetection}
+              onToggle={(on) => save({ ...settings, heuristicDetection: on })}
+            />
+            <WSettingsToggleRow
+              label={t("Start recording automatically after a 10-second countdown")}
+              checked={settings.autoStart}
+              onToggle={(on) => save({ ...settings, autoStart: on })}
+            />
+            <WSettingsToggleRow
+              label={t("Live transcript during meetings")}
+              description={t(
+                "Shows what's being said while you record. The full transcript is still made after the meeting and replaces the live one. The live text stays on this PC, and turning this off deletes it.",
+              )}
+              checked={settings.liveTranscript === true}
+              onToggle={(on) => save({ ...settings, liveTranscript: on })}
+            />
+            <WSettingsNumberRow
+              label={t("Ask this many minutes before a calendar meeting")}
+              value={settings.leadMinutes}
+              min={1}
+              max={10}
+              onCommit={(n) => save({ ...settings, leadMinutes: n })}
+            />
+            <WSettingsSelectRow
+              label={t("Ask if I'm still recording after")}
+              description={t(
+                'Shows a "Still recording?" prompt. With no answer in 5 minutes, the recording stops and is saved up to the last words. Recordings stop at 4 hours unless you choose Keep recording, and always at 6 hours. Applies from the next recording.',
+              )}
+              value={String(settings.checkInHours ?? 1)}
+              options={CHECK_IN_HOURS.map((h) => ({ value: String(h), label: checkInLabel(h) }))}
+              onChange={(v) => save({ ...settings, checkInHours: Number(v) })}
+            />
+            {snapshots ? (
+              <>
+                <WSettingsToggleRow
+                  label={t("Save slides and shared screens")}
+                  description={t("Saves one image per slide shown in recorded meetings to a folder you can browse.")}
+                  checked={snapshots.enabled}
+                  onToggle={(enabled) => {
+                    setSnapshots({ ...snapshots, enabled });
+                    saveSnapshots(() => setMeetingSnapshotsEnabled(enabled));
+                  }}
                 />
-              ) : null}
+                <WSettingsControlRow label={t("Snapshots folder")} description={t("A new folder applies to meetings recorded from now on. Earlier meetings keep theirs.")} stacked>
+                  <div className="rs-meetops-line">
+                    <code className="rs-meetops-path" title={snapshots.folder}>
+                      {breakAtSeparators(snapshots.folder)}
+                    </code>
+                    <WButton disabled={choosing} onClick={chooseFolder}>
+                      {t("Choose…")}
+                    </WButton>
+                    <WButton disabled={snapshots.isDefault} aria-describedby={snapshots.isDefault ? "rs-meetops-reset-why" : undefined} onClick={() => saveSnapshots(resetMeetingSnapshotsFolder)}>
+                      {t("Reset")}
+                    </WButton>
+                  </div>
+                  {snapshots.isDefault ? <WSettingsNote id="rs-meetops-reset-why">{t("This is already the default folder.")}</WSettingsNote> : null}
+                </WSettingsControlRow>
+              </>
+            ) : null}
             </>
-          ) : null}
-          {snapshots ? (
+          ) : (
             <>
-              <WSettingsToggleRow
-                label={t("Save slides and shared screens")}
-                description={t("Saves one image per slide shown in recorded meetings to a folder you can browse.")}
-                checked={snapshots.enabled}
-                onToggle={(enabled) => {
-                  setSnapshots({ ...snapshots, enabled });
-                  saveSnapshots(() => setMeetingSnapshotsEnabled(enabled));
-                }}
-              />
-              <WSettingsControlRow label={t("Snapshots folder")} description={t("A new folder applies to meetings recorded from now on. Earlier meetings keep theirs.")} stacked>
-                <div className="rs-meetops-line">
-                  <code className="rs-meetops-path" title={snapshots.folder}>
-                    {breakAtSeparators(snapshots.folder)}
-                  </code>
-                  <WButton disabled={choosing} onClick={chooseFolder}>
-                    {t("Choose…")}
-                  </WButton>
-                  <WButton disabled={snapshots.isDefault} aria-describedby={snapshots.isDefault ? "rs-meetops-reset-why" : undefined} onClick={() => saveSnapshots(resetMeetingSnapshotsFolder)}>
-                    {t("Reset")}
-                  </WButton>
-                </div>
-                {snapshots.isDefault ? <WSettingsNote id="rs-meetops-reset-why">{t("This is already the default folder.")}</WSettingsNote> : null}
-              </WSettingsControlRow>
+            <WSettingsToggleRow
+              label={t("Alert me when someone asks me something")}
+              description={t("Lines that mention you, and the minutes before them, go to your Ask model.")}
+              disabled={!settings.hasNames}
+              disabledReason={t("Add your name in Settings → Profile first.")}
+              checked={settings.hasNames === true && settings.liveQuestionAlerts === true}
+              onToggle={(on) => save({ ...settings, liveQuestionAlerts: on })}
+            />
+            <WSettingsTextRow label={t("Other names people call you")} description={t("Separate names with commas. Live question alerts use these to notice when someone asks you something.")} placeholder={t("For example: Mike, Mikey, MP")} value={settings.otherNames ?? ""} onCommit={(text) => save({ ...settings, otherNames: text })} />
+            <WSettingsToggleRow
+              label={t("Remember people's voices")}
+              description={t("Whimbrel learns a voice when you confirm or fix a name. Voices stay on your devices and in your encrypted sync.")}
+              checked={settings.rememberVoices === true}
+              onToggle={(on) => save({ ...settings, rememberVoices: on })}
+            />
+            <RememberedVoices onError={setError} />
+            <WSettingsNumberRow
+              label={t("Prepare a Meeting Prep brief this many minutes before a meeting")}
+              value={settings.prepLeadMinutes}
+              min={5}
+              max={120}
+              onCommit={(n) => save({ ...settings, prepLeadMinutes: n })}
+            />
             </>
-          ) : null}
+          )}
         </>
       ) : null}
     </WSettingsCard>

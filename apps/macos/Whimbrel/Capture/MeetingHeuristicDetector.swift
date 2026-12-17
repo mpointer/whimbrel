@@ -243,6 +243,14 @@ final class MeetingHeuristicDetector: ObservableObject {
         endedBundleIDs.insert(bundleID)
     }
 
+    /// Whether the call a detection published for `bundleID` is still on: it was published and mic and
+    /// output audio are both still in use. The detector publishes once per call, so Away Mode's
+    /// attending marker watches this to know when to stop looking for the call's meeting.
+    func isCallLive(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return alreadyPromptedBundleIDs.contains(bundleID) && isBidirectionalAudioActive()
+    }
+
     /// Consumed once handled (prompted or auto-started) so the same poll cycle doesn't
     /// re-fire while the caller is still acting on the previous detection.
     func clearDetection() {

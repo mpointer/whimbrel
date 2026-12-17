@@ -6,6 +6,8 @@ import SwiftUI
 
 /// When the section list gives way to a picker above the content.
 public enum WSettingsWindowLayout {
+    /// The id of the detail column's content, for scrolling to its top.
+    static let detailTop = "settings.detail.top"
     /// The section column's width at 100 percent text.
     public static let navWidth: CGFloat = 200
     /// The least width the detail column keeps before the list is replaced by a picker.
@@ -152,7 +154,9 @@ public struct WSettingsWindow<Detail: View>: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: theme.space(16)) { detail }
+                    .id(WSettingsWindowLayout.detailTop)
                     .environment(\.wAnchorPresence, presence)
+                    .environment(\.wSettingsScrollToTop, { proxy.scrollTo(WSettingsWindowLayout.detailTop, anchor: .top) })
                     .padding(theme.space(20))
                     .frame(maxWidth: WSettingsWindowMetrics.maxContent * k, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)

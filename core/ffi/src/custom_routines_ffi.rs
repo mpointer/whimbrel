@@ -14,10 +14,10 @@ fn error_envelope(code: &str) -> String {
 /// Longest `detail` a Run now error carries, in characters.
 const MAX_DETAIL_CHARS: usize = 300;
 
-/// Why Run now could not start: `{"ok":false,"error":{"kind":<kind>,"detail":<one line>}}`. `kind` is
-/// `bad_input` (an argument the shell sent did not parse) or `db` (the store refused); `detail` is the
-/// underlying error on one line, at most [`MAX_DETAIL_CHARS`] characters plus "…".
-fn run_now_error(kind: &str, detail: &str) -> String {
+/// Why Run now or a scheduled check could not start: `{"ok":false,"error":{"kind":<kind>,"detail":<one
+/// line>}}`. `kind` is `bad_input` (an argument the shell sent did not parse) or `db` (the store refused);
+/// `detail` is the underlying error on one line, at most [`MAX_DETAIL_CHARS`] characters plus "…".
+pub(crate) fn run_now_error(kind: &str, detail: &str) -> String {
     let line = detail.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut kept: String = line.chars().take(MAX_DETAIL_CHARS).collect();
     if line.chars().count() > MAX_DETAIL_CHARS {
@@ -65,8 +65,9 @@ pub extern "C" fn whimbrel_routine_custom_delete(handle: *mut StoreHandle, id: i
 }
 
 /// Runs one routine now, on this device (built-in or custom). Arguments as `whimbrel_routines_tick`
-/// without `gate`. Returns `{"ok":true,"data":{"outcome":"ran","runs":[...]}}` (empty `runs` when the
-/// spend cap, a budget or the providers stopped it), or `"outcome"` `recording`, `not_runnable` or
+/// without `gate`. Returns `{"ok":true,"data":{"outcome":"ran","runs":[...],"skipped":[...]}}` (empty
+/// `runs` and one `skipped` entry, as in `whimbrel_routines_tick`, when the spend cap, a budget, the
+/// providers or a failed save stopped it), or `"outcome"` `recording`, `not_runnable` or
 /// `not_found` with no runs. When it cannot start, `{"ok":false,"error":{"kind","detail"}}` (see
 /// [`run_now_error`]) says why, so the person sees the cause instead of "try again". NULL only on a null handle.
 #[unsafe(no_mangle)]
@@ -97,7 +98,7 @@ pub extern "C" fn whimbrel_routine_run_now(
     let recipient_email = cstr_to_string(recipient_email);
     let routing = parse_routing_config(routing_config_json);
     let store = unsafe { &(*handle).0 };
-    let outcome = match api::routine_runs::run_now(
+    let report = match api::routine_runs::run_now_report(
         store,
         id,
         now_unix_ms,
@@ -107,17 +108,19 @@ pub extern "C" fn whimbrel_routine_run_now(
         gmail_connected,
         recipient_email.as_deref(),
     ) {
-        Ok(outcome) => outcome,
+        Ok(report) => report,
         Err(e) => return json_to_c_string(run_now_error("db", &e.to_string())),
     };
     use api::routine_runs::RunNowOutcome;
-    let (name, runs) = match outcome {
+    let (name, runs) = match report.outcome {
         RunNowOutcome::Ran(runs) => ("ran", runs),
         RunNowOutcome::Recording => ("recording", Vec::new()),
         RunNowOutcome::NotRunnable => ("not_runnable", Vec::new()),
         RunNowOutcome::NotFound => ("not_found", Vec::new()),
     };
-    json_to_c_string(api::envelope::ok_envelope(&serde_json::json!({ "outcome": name, "runs": runs }).to_string()))
+    json_to_c_string(api::envelope::ok_envelope(
+        &serde_json::json!({ "outcome": name, "runs": runs, "skipped": report.skipped }).to_string(),
+    ))
 }
 
 #[cfg(test)]

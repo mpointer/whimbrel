@@ -53,6 +53,7 @@ enum SettingsAnchorID: String, CaseIterable {
     case aiUsage = "ai.usage"
     case aiTypesafe = "ai.typesafe"
     case aiPrompts = "ai.prompts"
+    case aiImageSearch = "ai.imageSearch"
     case topicsList = "topics.list"
     case topicsAdd = "topics.add"
     case topicsNames = "topics.names"
@@ -68,6 +69,7 @@ enum SettingsAnchorID: String, CaseIterable {
     case connectorsOutlook = "connectors.outlook"
     case connectorsOwnClient = "connectors.ownClient"
     case connectorsMcp = "connectors.mcp"
+    case connectorsCloudApps = "connectors.cloudApps"
 
     /// The anchors the redrawn General section applies, in the form the package view takes.
     static var general: WGeneralAnchors {
@@ -103,7 +105,7 @@ enum SettingsAnchorID: String, CaseIterable {
             localOnly: aiLocalOnly.rawValue, whimbrelAI: aiWhimbrelAI.rawValue, anthropicKey: aiAnthropicKey.rawValue, openaiKey: aiOpenaiKey.rawValue,
             googleKey: aiGoogleKey.rawValue, openrouterKey: aiOpenrouterKey.rawValue, ollama: aiOllama.rawValue, provider: aiProvider.rawValue,
             model: aiModel.rawValue, dailyCap: aiDailyCap.rawValue, spend: aiSpend.rawValue, usage: aiUsage.rawValue, typesafe: aiTypesafe.rawValue,
-            prompts: aiPrompts.rawValue)
+            prompts: aiPrompts.rawValue, imageSearch: aiImageSearch.rawValue)
     }
 
     static var topics: WTopicsAnchors {
@@ -120,6 +122,6 @@ enum SettingsAnchorID: String, CaseIterable {
     static var connectors: WConnectorsAnchors {
         WConnectorsAnchors(
             calendar: connectorsCalendar.rawValue, gmail: connectorsGmail.rawValue, outlook: connectorsOutlook.rawValue,
-            ownClient: connectorsOwnClient.rawValue, mcp: connectorsMcp.rawValue)
+            ownClient: connectorsOwnClient.rawValue, mcp: connectorsMcp.rawValue, cloudApps: connectorsCloudApps.rawValue)
     }
 }

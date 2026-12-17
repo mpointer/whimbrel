@@ -89,13 +89,17 @@ public struct WHomeStrings: Sendable {
     /// The control under Today's time line: shows the past stops beyond the newest two, and hides them again.
     public var showEarlier: String
     public var showLess: String
+    /// The item in an upcoming meeting's menu that makes Away Mode stand aside for it, and its undo.
+    public var awaySkip: String
+    public var awayUnskip: String
 
     public init(
         peopleFilter: String, anyPerson: String, appsFilter: String, datesFilter: String, anyApp: String, anyDate: String, today: String, yesterday: String,
         lastSevenDays: String, customRange: String, rangeFrom: String, rangeTo: String, applyRange: String,
         searchFilters: String, sections: String, pauseFifteenMinutes: String, pauseOneHour: String,
         pauseUntilTomorrow: String, resumeNow: String, thread: String, lastWeek: String, expanded: String, collapsed: String,
-        showEarlier: String = "Show earlier", showLess: String = "Show less"
+        showEarlier: String = "Show earlier", showLess: String = "Show less",
+        awaySkip: String = "Don't join this one for me", awayUnskip: String = "Let Away Mode join this one"
     ) {
         self.peopleFilter = peopleFilter
         self.anyPerson = anyPerson
@@ -122,6 +126,8 @@ public struct WHomeStrings: Sendable {
         self.collapsed = collapsed
         self.showEarlier = showEarlier
         self.showLess = showLess
+        self.awaySkip = awaySkip
+        self.awayUnskip = awayUnskip
     }
 
     public static let english = WHomeStrings(

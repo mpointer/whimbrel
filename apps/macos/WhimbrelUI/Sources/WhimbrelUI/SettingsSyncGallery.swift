@@ -66,7 +66,7 @@ extension WSettingsWindowGallery {
     static func sync(
         phase: WSyncPhase = .ready, phone: WPhoneCardModel? = nil, collision: Bool = false, loading: Bool = false,
         limit: WLimitModel? = nil, runner: Bool = true, stale: Bool = false, syncNowMessage: String? = nil, syncNowError: Bool = false, pending: Bool = true,
-        confirmingPending: Bool = false
+        confirmingPending: Bool = false, extras: Bool = false, backupProblem: Bool = false
     ) -> WSyncModel {
         var l = WSyncLabels()
         l.removeRunnerMessage = "Whimbrel Cloud loses its access to your sync at once. Routines set to run in the cloud then run on your computer until you turn Run in the cloud off."
@@ -86,7 +86,19 @@ extension WSettingsWindowGallery {
                     line: "1 device still needs to update before it applies client deletes.", devices: [.init(id: "d9", name: "Old Mac Pro")],
                     confirmingName: confirmingPending ? "Old Mac Pro" : nil)
                 : nil,
-            anchors: anchorsSync)
+            anchors: anchorsSync, tellAFriend: extras ? WTellAFriendLabels() : nil,
+            backups: extras ? sampleBackups(problem: backupProblem) : nil)
+    }
+
+    private static func sampleBackups(problem: Bool) -> WBackupsCardModel {
+        problem
+            ? WBackupsCardModel(
+                heading: "Backups", statusText: "Needs attention", tone: .problem,
+                line: "Your library has an error. Your last good backup is from Nov 20, 2026.", lineIsError: true,
+                buttons: [WBackupButton(id: "restore", label: "Restore...", isPrimary: true)])
+            : WBackupsCardModel(
+                heading: "Backups", statusText: "Up to date", tone: .good, line: "Last backup today at 3:00 AM.",
+                buttons: [WBackupButton(id: "now", label: "Back Up Now")])
     }
 
     static func limitScreen(joined: Bool = false, purchase: WPlanSettingsModel.Purchase = .plus) -> WLimitModel {
@@ -100,12 +112,12 @@ extension WSettingsWindowGallery {
     }
 
     private static func syncPane(
-        _ m: WSyncModel, highlighted: String? = nil, revoking: String? = nil, addingRunner: Bool = false, deleting: Bool = false
+        _ m: WSyncModel, highlighted: String? = nil, revoking: String? = nil, addingRunner: Bool = false, deleting: Bool = false, page: String? = nil
     ) -> AnyView {
         AnyView(WSyncDevicesSettingsView(
             model: m, actions: WSyncActions(), highlighted: highlighted,
             waiting: AnyView(Slot(title: "Waiting for approval on another device", text: "Open Whimbrel on a device that is already signed in, go to Settings, Sync & Devices, and approve this one. It will be picked up automatically within a few seconds.")),
-            initiallyRevoking: revoking.flatMap { id in m.devices.first { $0.id == id } }, initiallyAddingRunner: addingRunner, initiallyDeleting: deleting))
+            initiallyRevoking: revoking.flatMap { id in m.devices.first { $0.id == id } }, initiallyAddingRunner: addingRunner, initiallyDeleting: deleting, initialPage: page))
     }
 
     // MARK: Connectors
@@ -165,11 +177,11 @@ extension WSettingsWindowGallery {
     }
 
     private static func connectorsPane(
-        _ m: WConnectorsModel, highlighted: String? = nil, advanced: Bool = false, removingClient: Bool = false, revoking: String? = nil
+        _ m: WConnectorsModel, highlighted: String? = nil, advanced: Bool = false, removingClient: Bool = false, revoking: String? = nil, page: String? = nil
     ) -> AnyView {
         AnyView(WConnectorsSettingsView(
             model: m, actions: WConnectorsActions(), highlighted: highlighted, initiallyAdvanced: advanced, initiallyRemovingClient: removingClient,
-            initiallyRevoking: revoking.flatMap { id in m.mcp.clients.first { $0.id == id } }))
+            initiallyRevoking: revoking.flatMap { id in m.mcp.clients.first { $0.id == id } }, initialPage: page))
     }
 
     private static let sampleToken = WShownValue(id: "token", name: "", value: "whm_mcp_7f3a91c4e2b8d05a6c19f4e7a2b3d8c05e61", isSecret: true)
@@ -222,17 +234,6 @@ extension WSettingsWindowGallery {
         "settings-automations-no-cloud-light": 825,
         "settings-automations-no-runner-dark": 1250,
         "settings-automations-ready-by-light": 154,
-        "settings-connectors-add-error-light": 1317,
-        "settings-connectors-advanced-open-light": 1740,
-        "settings-connectors-advanced-saved-dark": 1748,
-        "settings-connectors-connecting-dark": 1282,
-        "settings-connectors-dark": 1748,
-        "settings-connectors-high-contrast": 1750,
-        "settings-connectors-highlight-own-client-light": 1748,
-        "settings-connectors-light": 1748,
-        "settings-connectors-light-2.0": 2827,
-        "settings-connectors-narrow-light": 1970,
-        "settings-connectors-no-accounts-light": 1203,
         "settings-connectors-remove-account-light": 205,
         "settings-connectors-remove-client-dark": 205,
         "settings-connectors-revoke-light": 205,
@@ -241,26 +242,10 @@ extension WSettingsWindowGallery {
         "settings-connectors-token-sheet-dark": 294,
         "settings-connectors-token-sheet-light": 294,
         "settings-connectors-token-sheet-light-2.0": 524,
-        "settings-sync-collision-high-contrast": 1214,
-        "settings-sync-dark": 1418,
         "settings-sync-delete-confirm-dark": 223,
-        "settings-sync-failed-dark": 576,
-        "settings-sync-high-contrast": 1418,
-        "settings-sync-highlight-name-light": 1256,
-        "settings-sync-highlight-phone-dark": 1256,
-        "settings-sync-light": 1418,
-        "settings-sync-light-2.0": 2586,
-        "settings-sync-limit-joined-dark": 655,
-        "settings-sync-limit-light": 1011,
-        "settings-sync-loading-devices-light": 587,
-        "settings-sync-narrow-light": 1560,
-        "settings-sync-ready-light": 1092,
         "settings-sync-revoke-confirm-light": 241,
         "settings-sync-runner-sheet-light": 252,
         "settings-sync-runner-values-dark": 539,
-        "settings-sync-signed-out-light": 523,
-        "settings-sync-signing-in-dark": 420,
-        "settings-sync-waiting-light": 590,
     ]
 
     // MARK: Cases
@@ -274,8 +259,16 @@ extension WSettingsWindowGallery {
         for (suffix, mode, scale) in variants {
             let big: CGFloat = scale > 1 ? 1.9 : 1
             let wide: CGFloat = scale > 1 ? 1400 : 900
-            add("settings-sync-\(suffix)", mode, scale, width: wide, height: 2200 * big, window("devices", pane: syncPane(sync(collision: true))))
-            add("settings-connectors-\(suffix)", mode, scale, width: wide, height: 2800 * big, window("connectors", pane: connectorsPane(connectors(ownClient: WOwnClientModel(isSaved: true, clientId: "1234-example.apps.example.com"), token: nil), advanced: true)))
+            // Each section's first page, then each of its pages (#1338).
+            let syncSample = sync(collision: true, extras: true)
+            add("settings-sync-\(suffix)", mode, scale, width: wide, height: 1500 * big, window("devices", pane: syncPane(syncSample)))
+            for p in WSyncDevicesSettingsView.pages(syncSample) {
+                add("settings-sync-page-\(p.id.replacingOccurrences(of: "devices.page.", with: ""))-\(suffix)", mode, scale, width: wide, height: 700 * big, window("devices", pane: syncPane(syncSample, page: p.id)))
+            }
+            add("settings-connectors-\(suffix)", mode, scale, width: wide, height: 500 * big, window("connectors", pane: connectorsPane(connectors(ownClient: WOwnClientModel(isSaved: true, clientId: "1234-example.apps.example.com"), token: nil), advanced: true)))
+            for (p, h) in [("calendar", 600.0), ("gmail", 900.0), ("outlook", 500.0), ("mcp", 1100.0)] {
+                add("settings-connectors-page-\(p)-\(suffix)", mode, scale, width: wide, height: h * big, window("connectors", pane: connectorsPane(connectors(ownClient: WOwnClientModel(isSaved: true, clientId: "1234-example.apps.example.com"), token: nil), advanced: true, page: "connectors.page." + p)))
+            }
             add("settings-automations-\(suffix)", mode, scale, width: wide, height: 2400 * big, window("automations", pane: automationsPane(automations(devicesChosen: true))))
         }
         // Sync & Devices states.
@@ -283,14 +276,17 @@ extension WSettingsWindowGallery {
         add("settings-sync-signing-in-dark", .dark, height: 900, window("devices", pane: syncPane(sync(phase: .signingIn, phone: .connected, runner: false, pending: false))))
         add("settings-sync-waiting-light", .light, height: 900, window("devices", pane: syncPane(sync(phase: .waiting, runner: false, pending: false))))
         add("settings-sync-failed-dark", .dark, height: 900, window("devices", pane: syncPane(sync(phase: .failed("Too many sign-in attempts. Try again in a few minutes."), runner: false, pending: false))))
-        add("settings-sync-ready-light", .light, height: 2200, window("devices", pane: syncPane(sync(phone: .connected, collision: false, stale: true, syncNowMessage: "Synced"))))
+        add("settings-sync-removed-light", .light, height: 900, window("devices", pane: syncPane(sync(phase: .removed(nil), runner: false, pending: false))))
+        add("settings-sync-removed-ask-failed-light", .light, height: 900, window("devices", pane: syncPane(sync(phase: .removed("The sync server didn't take the request yet. Try again later."), runner: false, pending: false))))
+        add("settings-sync-ready-light", .light, height: 1500, window("devices", pane: syncPane(sync(phone: .connected, collision: false, stale: true, syncNowMessage: "Synced"))))
         add("settings-sync-loading-devices-light", .light, height: 1500, window("devices", pane: syncPane(sync(phone: .connected, loading: true, runner: false, pending: false))))
         add("settings-sync-limit-light", .light, height: 1700, window("devices", pane: syncPane(sync(phase: .deviceLimit, limit: limitScreen(), runner: false, pending: false))))
         add("settings-sync-limit-joined-dark", .dark, height: 1500, window("devices", pane: syncPane(sync(phase: .deviceLimit, limit: limitScreen(joined: true, purchase: .none), runner: false, pending: false))))
-        add("settings-sync-collision-high-contrast", .highContrastLight, height: 2200, window("devices", pane: syncPane(sync(phone: .connected, collision: true))))
-        add("settings-sync-highlight-name-light", .light, height: 2200, window("devices", pane: syncPane(sync(), highlighted: "devices.name")))
-        add("settings-sync-highlight-phone-dark", .dark, height: 2200, window("devices", pane: syncPane(sync(), highlighted: "devices.phone")))
-        add("settings-sync-narrow-light", .light, width: 520, height: 3000, window("devices", pane: syncPane(sync(collision: true))))
+        add("settings-sync-collision-high-contrast", .highContrastLight, height: 1500, window("devices", pane: syncPane(sync(phone: .connected, collision: true))))
+        add("settings-sync-highlight-name-light", .light, height: 1500, window("devices", pane: syncPane(sync(), highlighted: "devices.name")))
+        add("settings-sync-highlight-phone-dark", .dark, height: 700, window("devices", pane: syncPane(sync(), highlighted: "devices.phone")))
+        add("settings-sync-narrow-light", .light, width: 520, height: 2200, window("devices", pane: syncPane(sync(collision: true))))
+        add("settings-sync-backup-problem-light", .light, height: 1500, window("devices", pane: syncPane(sync(phone: .connected, extras: true, backupProblem: true))))
         add("settings-sync-revoke-confirm-light", .light, height: 360, AnyView(SyncPanel {
             WConfirm(title: sync().labels.revokeTitle, message: sync().labels.revokeMessage, confirmTitle: "Revoke", onConfirm: {}, onCancel: {})
         }))
@@ -312,13 +308,16 @@ extension WSettingsWindowGallery {
         }))
 
         // Connectors states.
-        add("settings-connectors-no-accounts-light", .light, height: 2200, window("connectors", pane: connectorsPane(connectors(accounts: false, clients: false, serverOn: false))))
-        add("settings-connectors-connecting-dark", .dark, height: 2400, window("connectors", pane: connectorsPane(connectors(accounts: false, addState: .connecting))))
-        add("settings-connectors-add-error-light", .light, height: 2400, window("connectors", pane: connectorsPane(connectors(accounts: false, addState: .error("Google sign-in was cancelled.")))))
-        add("settings-connectors-advanced-open-light", .light, height: 2600, window("connectors", pane: connectorsPane(connectors(), advanced: true)))
-        add("settings-connectors-advanced-saved-dark", .dark, height: 2600, window("connectors", pane: connectorsPane(connectors(ownClient: WOwnClientModel(isSaved: true, clientId: "1234-example.apps.example.com")))))
-        add("settings-connectors-highlight-own-client-light", .light, height: 2600, window("connectors", pane: connectorsPane(connectors(ownClient: WOwnClientModel(isSaved: true, clientId: "1234-example.apps.example.com")), highlighted: "connectors.ownClient")))
-        add("settings-connectors-narrow-light", .light, width: 520, height: 4200, window("connectors", pane: connectorsPane(connectors(), advanced: true)))
+        add("settings-connectors-no-accounts-light", .light, height: 500, window("connectors", pane: connectorsPane(connectors(accounts: false, clients: false, serverOn: false), page: "connectors.page.calendar")))
+        add("settings-connectors-connecting-dark", .dark, height: 500, window("connectors", pane: connectorsPane(connectors(accounts: false, addState: .connecting), page: "connectors.page.calendar")))
+        add("settings-connectors-add-error-light", .light, height: 500, window("connectors", pane: connectorsPane(connectors(accounts: false, addState: .error("Google sign-in was cancelled.")), page: "connectors.page.calendar")))
+        add("settings-connectors-advanced-open-light", .light, height: 900, window("connectors", pane: connectorsPane(connectors(), advanced: true, page: "connectors.page.gmail")))
+        add("settings-connectors-advanced-saved-dark", .dark, height: 900, window("connectors", pane: connectorsPane(connectors(ownClient: WOwnClientModel(isSaved: true, clientId: "1234-example.apps.example.com")), page: "connectors.page.gmail")))
+        add("settings-connectors-highlight-own-client-light", .light, height: 900, window("connectors", pane: connectorsPane(connectors(ownClient: WOwnClientModel(isSaved: true, clientId: "1234-example.apps.example.com")), highlighted: "connectors.ownClient")))
+        add("settings-connectors-narrow-light", .light, width: 520, height: 1300, window("connectors", pane: connectorsPane(connectors(), advanced: true, page: "connectors.page.gmail")))
+        add("settings-connectors-no-accounts-mcp-light", .light, height: 1100, window("connectors", pane: connectorsPane(connectors(accounts: false, clients: false, serverOn: false), page: "connectors.page.mcp")))
+        add("settings-connectors-narrow-first-light", .light, width: 520, height: 700, window("connectors", pane: connectorsPane(connectors())))
+        add("settings-connectors-no-accounts-first-light", .light, height: 500, window("connectors", pane: connectorsPane(connectors(accounts: false, clients: false, serverOn: false))))
         add("settings-connectors-remove-account-light", .light, height: 360, AnyView(SyncPanel {
             WConfirm(
                 title: "Remove this Google account?",

@@ -1,4 +1,5 @@
 import type { PlanState } from "./stripe";
+import { revokeRelayLabel, tombstoneAccountLabels } from "./mcpRelay";
 
 export interface SqlRow {
   [column: string]: unknown;
@@ -112,7 +113,8 @@ CREATE TABLE IF NOT EXISTS device (
   last_seen_unix_ms INTEGER,
   replaces_device_id TEXT,
   resetting_since_unix_ms INTEGER,
-  runner_token_hash TEXT
+  runner_token_hash TEXT,
+  recovery_enrolled_at_unix_ms INTEGER
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS device_account_public_key_idx ON device(account_id, public_key);
@@ -140,6 +142,24 @@ CREATE TABLE IF NOT EXISTS deleted_device (
   key_hash TEXT PRIMARY KEY,
   deleted_at_unix_ms INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS start_fresh_claim (
+  account_id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL,
+  claimed_at_unix_ms INTEGER NOT NULL,
+  database_name TEXT,
+  done_at_unix_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS mcp_relay_label (
+  label TEXT PRIMARY KEY,
+  account_id TEXT,
+  device_id TEXT,
+  created_at_unix_ms INTEGER NOT NULL,
+  released_at_unix_ms INTEGER,
+  gen INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_relay_label_live ON mcp_relay_label(account_id, device_id) WHERE released_at_unix_ms IS NULL;
+
 CREATE TABLE IF NOT EXISTS backup_account (
   account_id TEXT PRIMARY KEY,
   recovery_blob TEXT,
@@ -351,6 +371,46 @@ export async function listDevicesForAccount(db: SqlExecutor, accountId: string):
   return rows.map(rowToDevice);
 }
 
+const NEVER_AUTO_REPLACED = new Set(["cloud", "ios"]);
+
+/** The old entries that `target`, a newly enrolled device, replaces: a
+ * reinstall or a fresh sign-in enrols a new device and leaves the old entry
+ * behind, silent from then on. A match is an approved device on the same
+ * account with the same non-null name and platform (never a cloud runner),
+ * other than the approver and the target, that has not checked in since the
+ * target enrolled (#1279). iPhones never match: iOS reports every iPhone's
+ * name as "iPhone", so the name cannot tell a reinstall from a second phone. */
+export function staleDuplicatesOf(devices: DeviceRecord[], target: DeviceRecord, approverId: string): DeviceRecord[] {
+  if (target.name == null || target.platform == null || NEVER_AUTO_REPLACED.has(target.platform)) return [];
+  return devices.filter(
+    (d) =>
+      d.id !== target.id &&
+      d.id !== approverId &&
+      d.accountId === target.accountId &&
+      d.status === "approved" &&
+      d.name === target.name &&
+      d.platform === target.platform &&
+      (d.lastSeenUnixMs ?? d.enrolledAtUnixMs) < target.enrolledAtUnixMs,
+  );
+}
+
+/** Revokes an approved device only if it is still silent since `sinceUnixMs`
+ * (no check-in at or after it), so a device that comes back between the
+ * read and the revoke is kept. Returns whether it was revoked. */
+export async function revokeIfSilentSince(
+  db: SqlExecutor,
+  deviceId: string,
+  sinceUnixMs: number,
+  nowUnixMs: number,
+): Promise<boolean> {
+  const rows = await db.execute(
+    "UPDATE device SET status = 'revoked', revoked_at_unix_ms = ? WHERE id = ? AND status = 'approved' AND COALESCE(last_seen_unix_ms, enrolled_at_unix_ms) < ? RETURNING id",
+    [nowUnixMs, deviceId, sinceUnixMs],
+  );
+  if (rows.length > 0) await revokeRelayLabel(db, deviceId, nowUnixMs);
+  return rows.length > 0;
+}
+
 /** Counts every device row for the account, including revoked ones. */
 export async function countDevicesForAccount(db: SqlExecutor, accountId: string): Promise<number> {
   const rows = await db.execute("SELECT COUNT(*) as count FROM device WHERE account_id = ?", [accountId]);
@@ -460,6 +520,7 @@ export async function approveDevice(db: SqlExecutor, deviceId: string): Promise<
  * account, and isn't already revoked, before calling this. */
 export async function revokeDevice(db: SqlExecutor, deviceId: string, nowUnixMs: number): Promise<void> {
   await db.execute("UPDATE device SET status = 'revoked', revoked_at_unix_ms = ? WHERE id = ?", [nowUnixMs, deviceId]);
+  await revokeRelayLabel(db, deviceId, nowUnixMs);
 }
 
 /** Sets a device's name. Does not check account ownership — callers (the
@@ -475,6 +536,26 @@ export async function setReplacesDevice(db: SqlExecutor, deviceId: string, repla
 }
 
 /** Removes a device row outright. Only used to undo an enrolment that lost the device-limit race. */
+/** Appended to a revoked device's key when it asks to join again (#1339), with the row id after it. */
+export const RETIRED_KEY_MARK = "#retired-";
+
+/** Moves a revoked device's key aside so the same key can enrol again as a new device (#1339). The revoked row stays,
+ * with its id, so its backup series and `recoveryNeedsReconfirm` still see a revoked device. False when the row is not
+ * (or no longer) revoked. */
+export async function retireRevokedDeviceKey(db: SqlExecutor, deviceId: string, publicKey: string): Promise<boolean> {
+  // Only from the key itself, so two racing requests never mark it twice.
+  const rows = await db.execute(
+    "UPDATE device SET public_key = public_key || ? || id WHERE id = ? AND status = 'revoked' AND public_key = ? RETURNING id",
+    [RETIRED_KEY_MARK, deviceId, publicKey],
+  );
+  return rows.length > 0;
+}
+
+/** Puts a retired key back when its new enrolment was refused, so nothing enrols that key later without asking. */
+export async function restoreRetiredDeviceKey(db: SqlExecutor, deviceId: string, publicKey: string): Promise<void> {
+  await db.execute("UPDATE device SET public_key = ? WHERE id = ? AND status = 'revoked'", [publicKey, deviceId]);
+}
+
 export async function deleteDevice(db: SqlExecutor, deviceId: string): Promise<void> {
   await db.execute("DELETE FROM device WHERE id = ?", [deviceId]);
 }
@@ -772,6 +853,14 @@ export async function deleteAccountRows(db: SqlExecutor, accountId: string): Pro
   await db.execute("DELETE FROM device WHERE account_id = ?", [accountId]);
   await db.execute("DELETE FROM waitlist WHERE account_id = ?", [accountId]);
   await db.execute("DELETE FROM retired_database WHERE account_id = ?", [accountId]);
+  // Start fresh's claim (migration 0010); a registry that has not run it has no such table.
+  try {
+    await db.execute("DELETE FROM start_fresh_claim WHERE account_id = ?", [accountId]);
+  } catch (err) {
+    if (!/no such table:\s*"?start_fresh_claim/i.test(String((err as Error)?.message ?? err))) throw err;
+  }
+  // MCP relay labels (migration 0011) are tombstoned, not deleted: the name is never reused.
+  await tombstoneAccountLabels(db, accountId, Date.now());
   // Whimbrel AI credit is forfeited with the account.
   await db.execute("DELETE FROM ai_hold WHERE account_id = ?", [accountId]);
   await db.execute("DELETE FROM ai_ledger WHERE account_id = ?", [accountId]);

@@ -51,11 +51,12 @@ describe("Set up an AI provider in General", () => {
   it("opens the AI section from the redesigned General section", async () => {
     setInstalledSkins([whimbrel]);
     const onSection = vi.fn();
-    const tree = new Tree(() => <GeneralSection onSection={onSection} onRetentionSaved={() => {}} onOpenAutomations={() => {}} />);
+    const tree = new Tree(() => <GeneralSection onSection={onSection} onRetentionSaved={() => {}} onOpenAutomations={() => {}} page={null} onPage={() => {}} />);
     await tree.render().settle();
     (setUpButton(tree).props.onClick as () => void)();
     expect(onSection).toHaveBeenCalledTimes(1);
-    expect(onSection).toHaveBeenCalledWith("ai");
+    // AI, at its API keys (on the Providers page, issue 1338).
+    expect(onSection).toHaveBeenCalledWith("ai", "ai.keys");
     expect(getElementById).not.toHaveBeenCalledWith("ai-heading");
     // The cards are in the Mac's order, with Make a skin hosting the chat.
     const headings = tree.all((n) => n.tag === "h3" && n.props.className === "w-scard-title").map((n) => (n.children[0] as string));

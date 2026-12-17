@@ -10,6 +10,14 @@ enum ZoomLeaveMatcher {
         matches("leave", title: title, description: description)
     }
 
+    /// Zoom 7's toolbar button with the identifier "leave". It says "Leave" to a participant and "End" to a
+    /// host (#1289). Pressing it only opens Zoom's choice; the confirm below is still matched exactly on
+    /// "Leave meeting", so "End meeting for all" is never pressed. A label naming everyone is refused here too.
+    static func isLeaveToolbarButton(identifier: String?, title: String?, description: String?) -> Bool {
+        guard identifier == "leave" else { return false }
+        return ![title, description].contains { ($0 ?? "").lowercased().contains("for all") }
+    }
+
     static func isLeaveMeetingConfirm(title: String?, description: String?) -> Bool {
         matches("leave meeting", title: title, description: description)
     }
@@ -31,7 +39,8 @@ final class ZoomLeaver: ZoomLeaving {
     private static let maxNodes = 2000
 
     func leave() async -> Bool {
-        guard let button = Self.find(where: ZoomLeaveMatcher.isLeaveButton) else { return false }
+        guard let button = Self.find(where: { title, description in ZoomLeaveMatcher.isLeaveButton(title: title, description: description) })
+                ?? Self.findToolbarLeave() else { return false }
         guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else { return false }
 
         // Some Zoom versions leave on the first press, so no confirm is fine.
@@ -71,6 +80,20 @@ final class ZoomLeaver: ZoomLeaving {
 
     private static func meetingWindowOpen() -> Bool {
         windows().contains { isMeetingWindowTitle(AXTextWalker.stringAttribute($0, kAXTitleAttribute)) }
+    }
+
+    /// The toolbar's Leave (identifier "leave") in a meeting window.
+    private static func findToolbarLeave() -> AXUIElement? {
+        for window in windows() where isMeetingWindowTitle(AXTextWalker.stringAttribute(window, kAXTitleAttribute)) {
+            let hit = ZoomMeetingReader.find(in: window, depth: maxDepth) { e in
+                ZoomMeetingReader.role(e) == "AXButton" && ZoomLeaveMatcher.isLeaveToolbarButton(
+                    identifier: AXTextWalker.stringAttribute(e, kAXIdentifierAttribute),
+                    title: AXTextWalker.stringAttribute(e, kAXTitleAttribute),
+                    description: AXTextWalker.stringAttribute(e, kAXDescriptionAttribute))
+            }
+            if let hit { return hit }
+        }
+        return nil
     }
 
     private static func find(where accept: (String?, String?) -> Bool) -> AXUIElement? {

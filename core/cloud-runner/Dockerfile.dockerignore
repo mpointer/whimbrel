@@ -1,3 +1,7 @@
+# The build needs only these two directories from the repo root.
+*
+!core
+!relay
 target
 **/target
 .git

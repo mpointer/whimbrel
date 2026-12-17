@@ -37,16 +37,19 @@ public struct WConnectorsAnchors: Equatable, Sendable {
     public var outlook: String
     public var ownClient: String
     public var mcp: String
+    /// "Use from claude.ai and other cloud apps (Plus)", on the MCP page. Empty: none.
+    public var cloudApps: String
 
-    public init(calendar: String, gmail: String, outlook: String, ownClient: String, mcp: String) {
+    public init(calendar: String, gmail: String, outlook: String, ownClient: String, mcp: String, cloudApps: String = "") {
         self.calendar = calendar
         self.gmail = gmail
         self.outlook = outlook
         self.ownClient = ownClient
         self.mcp = mcp
+        self.cloudApps = cloudApps
     }
 
-    public var all: [String] { [calendar, gmail, outlook, ownClient, mcp] }
+    public var all: [String] { [calendar, gmail, outlook, ownClient, mcp, cloudApps].filter { !$0.isEmpty } }
 }
 
 // MARK: Values shown once
@@ -108,6 +111,9 @@ public struct WShownOnceState: Equatable, Sendable {
 public enum WSyncPhase: Equatable, Sendable {
     case signedOut, signingIn, waiting, ready, deviceLimit
     case failed(String)
+    /// This Mac was removed from sync on another device; it can ask to join again (#1339). The text says why the last
+    /// ask did not go through, if it didn't.
+    case removed(String?)
 }
 
 public struct WSyncStatusLine: Equatable, Sendable {
@@ -125,6 +131,7 @@ public enum WSyncStatusRule {
         case .ready: return WSyncStatusLine(text: l.stateOn, tone: .good)
         case .deviceLimit: return WSyncStatusLine(text: l.stateLimit, tone: .warning)
         case .failed: return WSyncStatusLine(text: l.stateFailed, tone: .problem)
+        case .removed: return WSyncStatusLine(text: l.stateRemoved, tone: .problem)
         }
     }
 
@@ -157,6 +164,9 @@ public struct WDeviceRow: Identifiable, Equatable, Sendable {
     public var canResend: Bool
     public var canRevoke: Bool
     public var canRemoveRunner: Bool
+    /// This row is the Mac showing the list: it is marked "This Mac", and it is never sent its own key. It keeps Revoke, which is
+    /// how a Mac leaves sync.
+    public var isThisDevice = false
 
     /// Approve is a plain (secondary) button: when it is on it reads as on, and it is never the window's default action.
     /// With a code collision it is off, and the row's own collision notice below it says why.
@@ -165,15 +175,16 @@ public struct WDeviceRow: Identifiable, Equatable, Sendable {
 
     public static func make(
         id: String, name: String, status: String, statusText: String, isRunner: Bool, keyDiffersFromThisDevice: Bool, code: String?,
-        collides: Bool, canRemoveRunner: Bool, lastRan: String? = nil
+        collides: Bool, canRemoveRunner: Bool, lastRan: String? = nil, isThisDevice: Bool = false
     ) -> WDeviceRow {
         let pending = status == "pending"
         let codeValue: Code = pending ? (code.map(Code.value) ?? .unverifiable) : .none
         return WDeviceRow(
             id: id, name: name, statusText: statusText, lastRan: lastRan, kind: isRunner ? .runner : .person, code: codeValue,
             collides: pending && collides, canApprove: !isRunner && pending,
-            canResend: !isRunner && status == "approved" && keyDiffersFromThisDevice,
-            canRevoke: !isRunner && status != "revoked", canRemoveRunner: isRunner && canRemoveRunner)
+            canResend: !isRunner && !isThisDevice && status == "approved" && keyDiffersFromThisDevice,
+            canRevoke: !isRunner && status != "revoked", canRemoveRunner: isRunner && canRemoveRunner,
+            isThisDevice: isThisDevice)
     }
 }
 
@@ -331,6 +342,8 @@ public enum WRunnerRegistration: Sendable {
 
 public struct WSyncActions {
     public var enableSync: () -> Void
+    /// "Ask to Join Again" on a Mac removed from sync.
+    public var requestAgain: () -> Void
     public var setDeviceName: (String) -> Void
     public var saveDeviceName: () -> Void
     public var approve: (String) -> Void
@@ -355,7 +368,7 @@ public struct WSyncActions {
     public var backupsAction: (String) -> Void
 
     public init(
-        enableSync: @escaping () -> Void = {}, setDeviceName: @escaping (String) -> Void = { _ in }, saveDeviceName: @escaping () -> Void = {},
+        enableSync: @escaping () -> Void = {}, requestAgain: @escaping () -> Void = {}, setDeviceName: @escaping (String) -> Void = { _ in }, saveDeviceName: @escaping () -> Void = {},
         approve: @escaping (String) -> Void = { _ in }, revoke: @escaping (String) -> Void = { _ in }, removeRunner: @escaping (String) -> Void = { _ in },
         deleteAccountAsked: @escaping () -> Void = {}, deleteAccount: @escaping () -> Void = {}, swapIn: @escaping () -> Void = {},
         joinWaitlist: @escaping (Set<String>) -> Void = { _ in }, buy: @escaping (String) -> Void = { _ in }, syncNow: @escaping () -> Void = {},
@@ -364,6 +377,7 @@ public struct WSyncActions {
         copy: @escaping (String) -> Bool = { _ in true }, tellAFriend: @escaping () -> Bool = { true },
         backupsAction: @escaping (String) -> Void = { _ in }
     ) {
+        self.requestAgain = requestAgain
         self.backupsAction = backupsAction
         self.tellAFriend = tellAFriend
         self.enableSync = enableSync
@@ -520,11 +534,15 @@ public struct WConnectorsModel {
     /// The token while its sheet is open. Nil before and after.
     public var shownToken: [WShownValue]?
     public var anchors: WConnectorsAnchors
+    /// "Use from claude.ai and other cloud apps (Plus)", under MCP Clients. Nil: the card is not shown.
+    public var cloudApps: CloudAppsCardModel?
 
     public init(
         labels: WConnectorsLabels = WConnectorsLabels(), calendar: WConnectorModel, gmail: WConnectorModel, outlook: WConnectorModel,
-        ownClient: WOwnClientModel, mcp: WMcpModel, shownToken: [WShownValue]? = nil, anchors: WConnectorsAnchors
+        ownClient: WOwnClientModel, mcp: WMcpModel, shownToken: [WShownValue]? = nil, anchors: WConnectorsAnchors,
+        cloudApps: CloudAppsCardModel? = nil
     ) {
+        self.cloudApps = cloudApps
         self.labels = labels
         self.calendar = calendar
         self.gmail = gmail
@@ -551,14 +569,16 @@ public struct WConnectorsActions {
     public var revokeClient: (String) -> Void
     public var closeToken: () -> Void
     public var copy: (String) -> Bool
+    public var cloudApps: CloudAppsActions
 
     public init(
         makeDefault: @escaping (WConnectorService, String) -> Void = { _, _ in }, removeAccount: @escaping (WConnectorService, String) -> Void = { _, _ in },
         addAccount: @escaping (WConnectorService) -> Void = { _ in }, saveOwnClient: @escaping (String, String) -> Bool = { _, _ in true },
         removeOwnClient: @escaping () -> Void = {}, setServerOn: @escaping (Bool) -> Void = { _ in }, setClientName: @escaping (String) -> Void = { _ in },
         setScope: @escaping (String, Bool) -> Void = { _, _ in }, addClient: @escaping () -> Void = {}, revokeClient: @escaping (String) -> Void = { _ in },
-        closeToken: @escaping () -> Void = {}, copy: @escaping (String) -> Bool = { _ in true }
+        closeToken: @escaping () -> Void = {}, copy: @escaping (String) -> Bool = { _ in true }, cloudApps: CloudAppsActions = CloudAppsActions()
     ) {
+        self.cloudApps = cloudApps
         self.makeDefault = makeDefault
         self.removeAccount = removeAccount
         self.addAccount = addAccount
@@ -636,11 +656,14 @@ public struct WRoutineRow: Identifiable, Equatable, Sendable {
     public var runNow: RunNow?
     /// A custom routine: Edit and Delete are offered.
     public var isCustom: Bool
+    /// Why a scheduled check skipped this routine, "Didn't run at 9:00 AM. ..." (#1273); nil once it runs.
+    public var skipNote: String?
 
     public init(
         id: String, name: String, enabled: Bool, autoApprove: Bool?, timing: Timing, modelOptions: [WChoice]? = nil, modelSelection: String = "",
-        cloud: WRoutineCloud? = nil, runNow: RunNow? = nil, isCustom: Bool = false
+        cloud: WRoutineCloud? = nil, runNow: RunNow? = nil, isCustom: Bool = false, skipNote: String? = nil
     ) {
+        self.skipNote = skipNote
         self.runNow = runNow
         self.isCustom = isCustom
         self.id = id

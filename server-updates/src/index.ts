@@ -23,6 +23,9 @@ const ROUTES: { path: RegExp; contentType: string }[] = [
   { path: /^\/windows\/Whimbrel_[\w.-]+_(x64|arm64)-setup\.exe$/, contentType: "application/octet-stream" },
   // Default AI model per provider, read daily by every app (core's built-in table is the fallback).
   { path: /^\/models\/defaults\.json$/, contentType: "application/json" },
+  // Model files we host ourselves so an upstream re-upload can't break new installs
+  // (core/api/src/models.rs; first one: the speaker embedding model, 2026-12-13).
+  { path: /^\/models\/files\/[\w.-]+\.onnx$/, contentType: "application/octet-stream" },
 ];
 
 const MANIFESTS = new Set(["/version.json", "/windows/latest.json"]);

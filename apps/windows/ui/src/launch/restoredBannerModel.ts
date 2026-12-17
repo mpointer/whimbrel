@@ -24,9 +24,33 @@ export const bannerCopy = {
   switchFailed: () => t("Whimbrel couldn't switch to the restored library. Your library is unchanged. Restart to try again."),
   continue: () => t("Continue"),
   didNotWork: () => t("That did not work. Try again."),
+  // Start fresh (c6): the Mac's `StartFreshCopy`, word for word.
+  startFresh: () => t("Start fresh with this library"),
+  startFreshConfirm: () =>
+    t(
+      "Start fresh with this library? Your sync copy is replaced by this library. Your other computers are signed out and keep their own libraries. When you sign them in again they download this library and send up anything it is missing. Your backups stay as they are.",
+    ),
+  startFreshButton: () => t("Start fresh"),
+  startingFresh: () => t("Starting fresh…"),
 };
 
-export type BannerButtonId = "keep" | "confirmKeep" | "cancelKeep" | "goBack" | "restart" | "dismiss";
+const startFreshProblem = {
+  notAvailable: () => t("Start fresh is only offered for 30 days after you restore on this computer."),
+  busy: () => t("Another computer is starting fresh right now. Try again in a few minutes."),
+  nothingChanged: () => t("Whimbrel could not start fresh. Nothing was changed. Try again."),
+  unfinished: () => t("Your sync copy was replaced, but this computer could not finish getting ready to send its library. Try again."),
+};
+
+export type BannerButtonId =
+  | "keep"
+  | "confirmKeep"
+  | "cancelKeep"
+  | "startFresh"
+  | "confirmStartFresh"
+  | "cancelStartFresh"
+  | "goBack"
+  | "restart"
+  | "dismiss";
 
 export interface BannerButton {
   id: BannerButtonId;
@@ -52,15 +76,30 @@ export function dayText(ms: number, locale: string): string {
 }
 
 /** The banner for a view, or null when there is nothing to say. `confirming` is the "Keep this library?" question;
- *  `busy` is an action in flight (its buttons are off). */
-export function bannerBody(view: BannerView | null, o: { confirming: boolean; busy: boolean; locale: string }): BannerBody | null {
+ *  `busy` is an action in flight (its buttons are off). `confirmingStartFresh` and `startingFresh` are the same two
+ *  for "Start fresh with this library". */
+export function bannerBody(
+  view: BannerView | null,
+  o: { confirming: boolean; busy: boolean; locale: string; confirmingStartFresh?: boolean; startingFresh?: boolean },
+): BannerBody | null {
   if (!view) return null;
-  const note = view.failed ? bannerCopy.didNotWork() : undefined;
+  const note = view.startFreshProblem ? startFreshProblem[view.startFreshProblem]() : view.failed ? bannerCopy.didNotWork() : undefined;
   const s = view.shown;
   switch (s.kind) {
     case "none":
       return null;
     case "choose":
+      if (o.confirmingStartFresh) {
+        return {
+          tone: "warning",
+          label: bannerCopy.paused(),
+          text: bannerCopy.startFreshConfirm(),
+          buttons: [
+            { id: "cancelStartFresh", label: bannerCopy.cancel(), disabled: o.busy },
+            { id: "confirmStartFresh", label: bannerCopy.startFreshButton(), primary: true, disabled: o.busy },
+          ],
+        };
+      }
       if (o.confirming) {
         return {
           tone: "warning",
@@ -78,8 +117,9 @@ export function bannerBody(view: BannerView | null, o: { confirming: boolean; bu
         label: bannerCopy.paused(),
         title: bannerCopy.paused(),
         text: bannerCopy.banner(dayText(s.untilMs, o.locale)),
-        note,
+        note: o.startingFresh ? bannerCopy.startingFresh() : note,
         buttons: [
+          ...(view.canStartFresh ? [{ id: "startFresh" as const, label: bannerCopy.startFresh(), disabled: o.busy }] : []),
           { id: "goBack", label: bannerCopy.goBack(), disabled: o.busy },
           { id: "keep", label: bannerCopy.keep(), primary: true, disabled: o.busy },
         ],

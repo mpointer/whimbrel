@@ -253,6 +253,9 @@ final class AppState: ObservableObject {
     @Published var pendingLibraryFilter: (query: String, filter: LibraryCaptureFilter)?
     /// A Settings section to show the next time Settings is shown (or now, if it is open).
     @Published var pendingSettingsSection: SettingsSection?
+    /// A Settings row (a search anchor id) to open the next time Settings is shown, on the page that holds it, as a
+    /// search hit does (issue 1392: Manage on a connector opens that connector's page).
+    @Published var pendingSettingsAnchor: String?
     /// Set to show Settings → Storage's Free up space sheet (the low-disk notice and line).
     @Published var showFreeUpSpace = false
     private var lowDiskTimer: Timer?
@@ -515,6 +518,8 @@ final class AppState: ObservableObject {
     /// `CoreMemoryStore.syncedMeetings`). Refreshed by `refreshSyncedMeetings`.
     @Published private(set) var syncedMeetings: [QualifyingMeeting] = []
     private var syncedRefreshGeneration = 0
+    /// The lookup that retries a live Zoom call's meeting for the Away marker (`trackZoomCallForAway`).
+    var zoomCallMarkTask: Task<Void, Never>?
 
     /// Re-reads `syncedMeetings` from the store: after a sync pulls rows, at launch, and whenever
     /// the local calendar sources publish (a new local meeting can now cover a synced one).
@@ -656,7 +661,7 @@ final class AppState: ObservableObject {
     let awayMode = AwayModeSettings(keepAwake: KeepAwake(), available: AppState.awayZoomJoinEnabled)
     /// Away Mode's join logic. Eligible calendar prompts go here instead of the alert panel.
     private(set) lazy var awayCoordinator = AwayModeCoordinator(
-        env: LiveAwayEnvironment(app: self), isEnabled: { [awayMode] in awayMode.enabled }
+        env: LiveAwayEnvironment(app: self), isEnabled: { [weak self] in self?.awayRunsHere ?? false }
     )
     let meetingHeuristicDetector = MeetingHeuristicDetector()
     let meetingEndDetector = MeetingEndDetector()
@@ -706,11 +711,46 @@ final class AppState: ObservableObject {
             })
     }()
     /// The banner after a restore on a computer that had a library: Keep this library, Go back to what I had.
-    lazy var restoredLibraryBanner: RestoredLibraryBannerModel = RestoredLibraryBannerModel(
-        engine: LiveRestoreSwapEngine(), root: SpikePaths.root,
-        canRestart: { [weak self] in self?.activeMeetingId == nil },
-        forgetOldIdentity: { [weak self] in self?.syncState.forgetPreviousDeviceIdentity() },
-        restart: { [weak self] in AppRestart.relaunchAfterExit(waitingAlsoFor: self?.mcpServerProcess.processIdentifier) })
+    lazy var restoredLibraryBanner: RestoredLibraryBannerModel = {
+        let banner = RestoredLibraryBannerModel(
+            engine: LiveRestoreSwapEngine(), root: SpikePaths.root,
+            canRestart: { [weak self] in self?.activeMeetingId == nil },
+            forgetOldIdentity: { [weak self] in self?.syncState.forgetPreviousDeviceIdentity() },
+            restart: { [weak self] in AppRestart.relaunchAfterExit(waitingAlsoFor: self?.mcpServerProcess.processIdentifier) })
+        // "Start fresh with this library" (backups phase 3, c6): the server makes a new sync database, this library is queued
+        // to go up to it, and the banner closes like Keep.
+        banner.startFreshSteps = { [weak self, weak banner] in
+            guard let self, let banner, let store = self.coreStore else { return nil }
+            let requestKey = "com.mpointer.kestrel.startFreshRequestId"
+            return StartFreshSteps(
+                requestId: {
+                    if let id = UserDefaults.standard.string(forKey: requestKey) { return id }
+                    let id = UUID().uuidString.lowercased()
+                    UserDefaults.standard.set(id, forKey: requestKey)
+                    return id
+                },
+                clearRequestId: { UserDefaults.standard.removeObject(forKey: requestKey) },
+                server: { [weak self] requestId in
+                    guard let self, let base = try? SyncConfig.workerBaseURL(), let pair = await self.syncState.recoveryCredentials() else {
+                        return .failure(BackupFailure(code: "unauthorized", message: "not signed in"))
+                    }
+                    let credentials = BackupCredentials(baseURL: base.absoluteString, idToken: pair.idToken, devicePublicKey: pair.deviceKey)
+                    return await Task.detached { LiveBackupEngine().startFresh(credentials, requestId: requestId) }.value
+                },
+                prepareLibrary: {
+                    await withCheckedContinuation { continuation in
+                        CoreMemoryStore.accessQueue.async {
+                            continuation.resume(returning: store.beginStartFreshRepush() && store.republishOwnRows() != nil)
+                        }
+                    }
+                },
+                adopt: { [weak self] database in
+                    await MainActor.run { self?.syncState.adoptFreshDatabase(tursoToken: database.tursoToken, tursoDatabaseUrl: database.tursoDatabaseUrl) }
+                },
+                keep: { [weak banner] in banner?.keep() })
+        }
+        return banner
+    }()
     let routineScheduler = RoutineScheduler()
     /// Which routines are running from Run now, and what the last one said (Automations and Settings).
     let routineRunNow = RoutineRunNowState()
@@ -718,6 +758,17 @@ final class AppState: ObservableObject {
     /// MCP Server" Settings toggle (`mcpServerProcess.enabled`, wired to `start()`/`stop()`
     /// below in `init`, same pattern as `meetingTrigger.$heuristicDetectionEnabled`).
     let mcpServerProcess = McpServerProcessManager()
+    /// "Use from claude.ai and other cloud apps (Plus)" (MCP relay, task 11). Talks to the server `mcpServerProcess` runs,
+    /// over its admin channel; the server runs while this switch or "Enable MCP Server" is on.
+    lazy var mcpRelay = McpRelayController(
+        credentials: { [weak self] in
+            guard let syncState = self?.syncState, let base = try? SyncConfig.workerBaseURL() else { return nil }
+            await syncState.refreshWhimbrelCredentials(minimumValidity: 10 * 60)
+            guard let pair = syncState.whimbrelCredentials, let secret = syncState.deviceSecretKeyForRelay() else { return nil }
+            return McpRelayCredentials(
+                baseURL: base.absoluteString, idToken: pair.idToken, devicePublicKey: pair.deviceKey, deviceSecretKey: secret)
+        },
+        store: { [weak self] in self?.coreStore })
     var routing = RoutingSettings()
     let replyPriority = ReplyPrioritySettings()
     let topicSort = TopicSortSettings()
@@ -833,7 +884,7 @@ final class AppState: ObservableObject {
     /// Meetings media retention must not touch now: recording, transcribing (or queued),
     /// summarizing, or waiting for a split's summary.
     var mediaBusyMeetingIds: Set<Int64> {
-        var ids = Set(transcriptionQueue?.pendingMeetingIds ?? []).union(regeneratingSummaryIds)
+        var ids = Set(transcriptionQueue?.pendingMeetingIds ?? []).union(regeneratingSummaryIds).union(queueSummaryRuns.keys)
         for id in [activeMeetingId, processingMeetingId, pendingSplitSummary] { if let id { ids.insert(id) } }
         return ids
     }
@@ -850,6 +901,10 @@ final class AppState: ObservableObject {
     @Published var pendingYourDataExport = false
     /// Meetings whose summary `regenerateMeetingSummary` is rewriting.
     private var regeneratingSummaryIds: Set<Int64> = []
+    /// Meetings whose automatic summary (`transcriptionQueue`'s `summarize`) is running, counted per run. The
+    /// queue moves on to its next job while a summary runs, and that job takes `processingMeetingId`, so this is
+    /// what keeps the meeting in `mediaBusyMeetingIds` (an Away discard waits on it, #1318).
+    private var queueSummaryRuns: [Int64: Int] = [:]
     private var mountObserver: NSObjectProtocol?
     /// System / Light / Dark, per device.
     let appearanceSettings = AppearanceSettings()
@@ -920,6 +975,21 @@ final class AppState: ObservableObject {
     let profile = ProfileSettings()
     /// Which device runs routines (synced); empty means every device does.
     let routineHost = RoutineHostSettings()
+    /// Which device runs Away Mode and the cross-device presence lists (synced).
+    let awaySync = AwaySyncSettings()
+    /// The device Away Mode runs on now, while "Move it to this Mac?" waits for an answer. Held here, not in a
+    /// Settings pane, so closing Settings during the pull before a switch-on keeps the question: the Settings window
+    /// asks it while open, or the next time it opens, on any pane (#1318). Cleared once this Mac claims the choice.
+    @Published private(set) var awayMoveAsk: String?
+    /// Counts Away Mode switch changes from Settings, so a switch-on still waiting on its settings round is dropped
+    /// once the switch changes again.
+    private var awayEnableAttempt = 0
+    /// A settings round returned true at least once this launch: the Away choice has been pulled,
+    /// so an unset one is really unset and this Mac may claim it.
+    private var awaySettingsRoundCompleted = false
+    /// `isSyncEnrolled`'s keychain answer and when it was read. Views ask on every render, so the
+    /// keychain is read at most once per `syncEnrolledCacheSeconds`; a sync status change clears it.
+    private var syncEnrolledCache: (enrolled: Bool, at: Date)?
     /// Suggested Profile facts waiting for Add or Dismiss (local to this device).
     lazy var profileSuggestions = ProfileSuggestionsModel(
         profile: profile,
@@ -1076,13 +1146,22 @@ final class AppState: ObservableObject {
             }
         }
         AccessQueueWaitProbe.start()
-        settingsSyncCoordinator = SettingsSyncCoordinator(routing: routing, retention: retention, promptLibrary: promptLibrary, profile: profile, routineHost: routineHost, syncState: syncState, coreStore: coreStore)
+        settingsSyncCoordinator = SettingsSyncCoordinator(routing: routing, retention: retention, promptLibrary: promptLibrary, profile: profile, routineHost: routineHost, syncState: syncState, coreStore: coreStore, awaySync: awaySync, ownDeviceId: deviceId)
         contentSyncCoordinator = ContentSyncCoordinator(coreStore: coreStore, backgroundStore: backgroundStore, syncState: syncState, deviceId: deviceId)
         SkinSync.connect(store: coreStore, skins: .shared)
         // On the same lane as the sync rounds: a round saves the push cursor as it sends, and a reset
         // that landed in the middle of one would be overwritten with the old high-water mark.
         let resetLane: (store: CoreMemoryStore, queue: DispatchQueue)? =
             backgroundStore.map { ($0, CoreMemoryStore.backgroundQueue) } ?? coreStore.map { ($0, CoreMemoryStore.accessQueue) }
+        syncState.rejoinNewSyncCopy = {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                guard let resetLane else { continuation.resume(returning: false); return }
+                resetLane.queue.async {
+                    let store = resetLane.store
+                    continuation.resume(returning: store.beginStartFreshRepush() && store.republishOwnRows() != nil && store.resetSyncPullCursors())
+                }
+            }
+        }
         syncState.resetPushCursor = {
             await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
                 guard let resetLane else { continuation.resume(returning: false); return }
@@ -1119,7 +1198,7 @@ final class AppState: ObservableObject {
             .merge(with: snapshotSettings.objectWillChange, mediaSettings.objectWillChange, mediaRetention.objectWillChange, recordingCheckInSettings.objectWillChange, awayMode.objectWillChange)
             .merge(with: settingsSyncCoordinator.objectWillChange, contentSyncCoordinator.objectWillChange)
             .merge(with: updateChecker.objectWillChange)
-            .merge(with: promptLibrary.objectWillChange, profile.objectWillChange, profileSuggestions.objectWillChange, routineHost.objectWillChange)
+            .merge(with: promptLibrary.objectWillChange, profile.objectWillChange, profileSuggestions.objectWillChange, routineHost.objectWillChange, awaySync.objectWillChange)
             .merge(with: calendarConnectorState.objectWillChange)
             .merge(with: gmailConnectorState.objectWillChange)
             .merge(with: outlook365ConnectorState.objectWillChange)
@@ -1326,6 +1405,24 @@ final class AppState: ObservableObject {
         #else
         updateChecker.start()
         #endif
+        // Before anything can request a round: no-store mode runs none, Away Mode's forced ones included.
+        settingsSyncCoordinator.roundsAllowed = recordingGate.allowsSync
+        // Installed before the periodic rounds start, so the first one counts.
+        settingsSyncCoordinator.onRoundCompleted = { [weak self] ok in
+            guard let self else { return }
+            if ok { self.awaySettingsRoundCompleted = true }
+            self.claimAwayDeviceIfNeeded()
+        }
+        // `$devices` fires before the list changes: read it on the next main turn.
+        syncState.$devices.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.claimAwayDeviceIfNeeded() }
+            .store(in: &cancellables)
+        // Enrolling or leaving sync changes the status: read the keychain afresh (after the change lands).
+        syncState.$status.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncEnrolledCache = nil }
+            .store(in: &cancellables)
         if recordingGate.allowsSync { settingsSyncCoordinator.observeSyncState() }
         let clickHandler = NotificationClickHandler(
             open: { [weak self] link in self?.open(link, activateIfUnresolved: true) },
@@ -1405,6 +1502,8 @@ final class AppState: ObservableObject {
             .compactMap { $0 }
             .sink { [weak self] meeting in
                 guard let self else { return }
+                // Before the gate below, so a Zoom call during a recording still tells the Away device.
+                if AwayAttendingWriter.isZoomCall(meeting) { self.trackZoomCallForAway(meeting) }
                 // An Away Mode join holds the mic before its capture starts: not a meeting to prompt for.
                 // Nor while a start is in flight (a split's next meeting: its call is still on).
                 if self.activeMeetingId == nil, !self.isStartingMeeting, !self.awayCoordinator.isRunning {
@@ -1440,17 +1539,39 @@ final class AppState: ObservableObject {
         // sink above). Explicit toggle-off and full app quit are both handled by
         // `McpServerProcessManager` itself (`stop()`, and its own
         // `NSApplication.willTerminateNotification` observer, respectively).
-        mcpServerProcess.$enabled
-            .sink { [weak self] enabled in
+        // The cloud apps switch (task 11) needs the same server: it runs while either switch is on, but the local
+        // endpoint (127.0.0.1:4319) is open only while "Enable MCP Server" is on (McpServerPlan). For cloud apps that is
+        // `active`: the switch is on and the Worker said this account may use them, so a switch left on never starts
+        // the server for an account the Worker has not allowed.
+        Publishers.CombineLatest(mcpServerProcess.$enabled, mcpRelay.$active)
+            .map { McpServerPlan(localEnabled: $0, cloudAppsEnabled: $1) }
+            .removeDuplicates()
+            .sink { [weak self] plan in
                 guard let self else { return }
-                if enabled {
+                if plan.runs {
                     // Only once the launch's plan reached StartMcpServer (X4): the server
                     // must never see a database the launch has not finished with.
-                    if self.mcpAllowedByLaunch { self.mcpServerProcess.start() }
+                    guard self.mcpAllowedByLaunch else { return }
+                    if McpServerPlan.needsRestart(running: self.mcpServerProcess.runningPlan, wanted: plan) {
+                        self.mcpServerProcess.restart(plan)
+                    } else {
+                        self.mcpServerProcess.start(plan)
+                    }
                 } else {
                     self.mcpServerProcess.stop()
                 }
             }
+            .store(in: &cancellables)
+
+        mcpServerProcess.$admin
+            .removeDuplicates()
+            .sink { [weak self] endpoint in self?.mcpRelay.setAdmin(endpoint) }
+            .store(in: &cancellables)
+        // Every paid plan, Cloud included: the Worker's own check (`paidTier`). Unpaid accounts see "Needs Whimbrel Plus."
+        syncState.$plan
+            .map { CloudAppsCardModel.planAllowsCloudApps(plan: $0?.plan) }
+            .removeDuplicates()
+            .sink { [weak self] onPlus in self?.mcpRelay.onPlus = onPlus }
             .store(in: &cancellables)
 
         frontmostTracker.start()
@@ -1513,7 +1634,7 @@ final class AppState: ObservableObject {
     private func handlePrompt(_ prompt: QualifyingMeeting) {
         callWaitTimer?.invalidate()
         callWaitTimer = nil
-        if AwayModeCoordinator.takesPrompt(prompt, enabled: awayMode.enabled, joinAvailable: Self.awayZoomJoinEnabled) {
+        if AwayModeCoordinator.takesPrompt(prompt, enabled: awayRunsHere, joinAvailable: Self.awayZoomJoinEnabled) {
             meetingAlertPanel.hidePrompt()
             scheduleAwayRun(for: prompt)
             return
@@ -1873,6 +1994,47 @@ final class AppState: ObservableObject {
         capturePauseTimer = timer
     }
 
+    /// Away Mode couldn't post its recording notice (#1303): ends that meeting with `discardAudio`. False, and nothing
+    /// ends, when it isn't the active recording or its start hasn't finished.
+    func endActiveMeetingUnannounced(meetingId: Int64) -> Bool {
+        guard activeMeetingId == meetingId, !isStartingMeeting else { return false }
+        endMeeting(reason: nil, discardAudio: true)
+        return true
+    }
+
+    static let awayDiscardLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Whimbrel", category: "away-mode")
+
+    /// The Away meeting whose chat notice isn't posted yet (#1303). A part of it that ends meanwhile is held, not
+    /// transcribed, so nothing of it is transcribed or summarized unless the notice goes up.
+    var awayNoticePendingMeetingId: Int64?
+    struct HeldTranscription { let meetingId: Int64; let partIndex: Int64; let audioPath: String?; let recordedAudio: [URL]; let notes: String; let autoTrim: Bool }
+    private(set) var heldAwayTranscription: HeldTranscription?
+
+    /// The notice went up, or the recording is kept for another reason: a held part is transcribed as usual.
+    func releaseAwayNoticeHold() {
+        awayNoticePendingMeetingId = nil
+        guard let held = heldAwayTranscription else { return }
+        heldAwayTranscription = nil
+        transcribePart(meetingId: held.meetingId, partIndex: held.partIndex, audioPath: held.audioPath, notes: held.notes, autoTrim: held.autoTrim)
+    }
+
+    /// The notice wasn't posted and the meeting had already ended: its held part is deleted, never transcribed.
+    /// True when there was one for this meeting.
+    func discardHeldAwayTranscription(meetingId: Int64) -> Bool {
+        awayNoticePendingMeetingId = nil
+        guard let held = heldAwayTranscription, held.meetingId == meetingId else { return false }
+        heldAwayTranscription = nil
+        // Every file the part recorded (system audio and, if any, the microphone), not only the transcribed one.
+        let paths = Set(held.recordedAudio.map(\.path) + [held.audioPath].compactMap { $0 })
+        for path in paths where FileManager.default.fileExists(atPath: path) {
+            RecordingPausedSpans.remove(forAudioPath: path)
+            do { try FileManager.default.removeItem(atPath: path) } catch {
+                Self.awayDiscardLog.error("meeting \(meetingId, privacy: .public): couldn't delete held unannounced audio: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return true
+    }
+
     /// FR-MTG-5: the single entry point for ending the active meeting — used by both
     /// the manual "End Meeting" button and `MeetingEndDetector`'s automatic heuristics.
     /// With no meeting row (e.g. the DB insert for a manual capture failed, leaving
@@ -2117,9 +2279,10 @@ final class AppState: ObservableObject {
     /// The "Still recording?" check-in (spec §2). `startedAt` is the meeting's start, the
     /// continued meeting's original one for a continuation. The 5 s poll decides; the
     /// panel and notification only display.
-    private func startCheckIn(startedAt: Date) {
+    /// `asks` false (an Away capture, #1324): no hourly prompt, only the silence warning.
+    private func startCheckIn(startedAt: Date, asks: Bool = true) {
         stopCheckIn()
-        activeCheckIn = recordingCheckInSettings.makeCheckIn(startedAt: startedAt)
+        activeCheckIn = asks ? recordingCheckInSettings.makeCheckIn(startedAt: startedAt) : nil
         _ = audio.micPeak.take(); _ = audio.systemPeak.take()   // drop stale peaks
         silenceWatch = SilenceWatch()
         let timer = Timer.coalescedTimer(timeInterval: 5, repeats: true) { [weak self] _ in
@@ -2505,7 +2668,9 @@ final class AppState: ObservableObject {
     /// `screenText`).
     /// `autoTrim` ("Still in a meeting?"): the transcription job trims the meeting back to its
     /// last stored speech once the full transcript is stored, before naming and the summary.
-    private func endMeeting(reason: MeetingEndDetector.EndReason?, autoTrim: Bool = false) {
+    /// `discardAudio` (#1303, Away Mode's notice wasn't posted): no transcription, naming or summary, the row is
+    /// completed with no audio, its audio files are deleted at once, and nothing can continue into the meeting.
+    private func endMeeting(reason: MeetingEndDetector.EndReason?, autoTrim: Bool = false, discardAudio: Bool = false) {
         captureGeneration += 1
         // A paused meeting stops cleanly without resuming first: close the pause, keep its span for the transcript.
         let pausedAudioPath = audio.systemAudioFileURL?.path ?? audio.micAudioFileURL?.path
@@ -2523,7 +2688,7 @@ final class AppState: ObservableObject {
         activeMeetingBundleID = nil
         if let event = activeCalendarEvent {
             meetingTrigger.meetingEnded(eventId: event.id, reason: reason)
-            if let id = activeMeetingId {
+            if let id = activeMeetingId, !discardAudio {
                 lastEndedCalendarMeeting = .init(meetingId: id, event: event, endedAt: Date())
             }
         }
@@ -2536,9 +2701,19 @@ final class AppState: ObservableObject {
         activeMeetingIsContinued = false
         if let id = activeMeetingId {
             let endMs = Int64(Date().timeIntervalSince1970 * 1000)
-            let audioPath = audio.systemAudioFileURL?.path ?? audio.micAudioFileURL?.path
+            let recordedAudio = [audio.systemAudioFileURL, audio.micAudioFileURL].compactMap { $0 }
+            let audioPath = discardAudio ? nil : (audio.systemAudioFileURL?.path ?? audio.micAudioFileURL?.path)
             let notes = meetingNotes
-            lastEndedMeetingNotes = (id, notes)
+            if discardAudio {
+                for url in recordedAudio where FileManager.default.fileExists(atPath: url.path) {
+                    RecordingPausedSpans.remove(forAudioPath: url.path)
+                    do { try FileManager.default.removeItem(at: url) } catch {
+                        Self.awayDiscardLog.error("meeting \(id, privacy: .public): couldn't delete unannounced audio: \(error.localizedDescription, privacy: .public)")
+                    }
+                }
+            } else {
+                lastEndedMeetingNotes = (id, notes)
+            }
             activeMeetingId = nil
             activeMeetingStartedAt = nil
             activeMeetingTitle = nil
@@ -2549,7 +2724,12 @@ final class AppState: ObservableObject {
                                                           endUnixMs: endMs, audioPath: audioPath)
                 }
             }
+            if discardAudio { return }
             switch MeetingContinuation.partEnding(partIndex: partIndex, continued: continued, hasAudio: audioPath != nil) {
+            case .transcribe(let index) where id == awayNoticePendingMeetingId:
+                // Ended (the host ended it, a stop) while Away Mode's notice was still being posted: held until the
+                // notice is posted, or deleted unheard (#1303).
+                heldAwayTranscription = HeldTranscription(meetingId: id, partIndex: index, audioPath: audioPath, recordedAudio: recordedAudio, notes: notes, autoTrim: autoTrim)
             case .transcribe(let index):
                 transcribePart(meetingId: id, partIndex: index, audioPath: audioPath, notes: notes, autoTrim: autoTrim)
             case .nothing:
@@ -2624,8 +2804,11 @@ final class AppState: ObservableObject {
             var result = AwayRunResult.stoodAside
             if !self.awayCoordinator.userIsPresent { result = await self.awayCoordinator.run(for: meeting) }
             guard self.meetingTrigger.pendingPrompt?.id == meeting.id else { return }
-            if result == .stoodAside {
+            if result.goesToPrompt {
                 self.promptNormally(meeting)
+            } else if result == .notHandled, self.awayCoordinator.owns(meeting.id) {
+                // A repeat run for the meeting already in its grace or join: that run decides the prompt.
+                return
             } else {
                 self.meetingTrigger.dismissPrompt()
             }
@@ -2634,7 +2817,11 @@ final class AppState: ObservableObject {
 
     private func showMeetingAlert(for prompt: QualifyingMeeting, autoStart: Bool) {
         meetingAlertPanel.onOpenPrep = { [weak self] key in self?.showPrepBrief(key: key) }
-        defer { lookUpAlertPrep(for: prompt) }
+        meetingAlertPanel.onToggleAwaySkip = { [weak self] meeting in self?.toggleAwaySkip(for: meeting) ?? false }
+        defer {
+            meetingAlertPanel.setAwaySkip(awaySkipResolver(inAlert: true)(prompt), forMeetingId: prompt.id)
+            lookUpAlertPrep(for: prompt)
+        }
         meetingAlertPanel.show(
             for: prompt,
             autoStart: autoStart,
@@ -2855,6 +3042,7 @@ final class AppState: ObservableObject {
                     self.transcribeAgainAvailability?.refresh(meetingId)
                     self.processingMeetingId = meetingId
                     self.processingStage = "Summarizing…"
+                    self.queueSummaryRuns[meetingId, default: 0] += 1
                     let ollamaModel = self.routing.ollamaDefaultModel
                     let routingConfig = self.routing.routingConfig(preferredProvider: self.routing.preferredProvider, preferredModel: self.routing.preferredModel)
                     let instructions = self.promptLibrary.instructions[.meetingSummary] ?? ""
@@ -2865,8 +3053,14 @@ final class AppState: ObservableObject {
                         let slides = slow?.meetingSlidesText(meetingId: meetingId) ?? ""
                         let outcome = slow?.summarizeMeeting(meetingId: meetingId, notes: notes, transcript: transcript, slides: slides, model: ollamaModel, routing: routingConfig.withTypesafeKey(self?.freshTitleCheckKey()), customInstructions: instructions, wantSources: true)
                         DispatchQueue.main.async {
-                            self?.recordSummaryOutcome(outcome, meetingId: meetingId)
-                            self?.clearProcessingState(for: meetingId)
+                            guard let self else { return }
+                            if let runs = self.queueSummaryRuns[meetingId], runs > 1 {
+                                self.queueSummaryRuns[meetingId] = runs - 1
+                            } else {
+                                self.queueSummaryRuns[meetingId] = nil
+                            }
+                            self.recordSummaryOutcome(outcome, meetingId: meetingId)
+                            self.clearProcessingState(for: meetingId)
                         }
                     }
                 }
@@ -3091,6 +3285,7 @@ final class AppState: ObservableObject {
                 _ = await AppState.run(on: CoreMemoryStore.accessQueue) { store.setLiveAlertEmailStatus(id: id, status: status) }
             },
             emailEnabled: { settings.emailEnabled },
+            localOnly: { [weak self] in self?.routing.localOnlyMode ?? true },
             userAway: { [weak self] in
                 LiveAlertDelivery.isAway(
                     awayModeRunning: self?.awayCoordinator.isRunning ?? false,
@@ -3705,6 +3900,9 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The trigger of the last `startCapture(for:trigger:)`, read when its start finishes to pick the end rules.
+    private var startingCaptureTrigger: CoreMeetingTrigger = .calendar
+
     /// FR-MTG-1/2: starts capture for a specific calendar-triggered or heuristically
     /// detected meeting (accepted prompt, or auto-start) and records a `meeting` row —
     /// tagged with the matching trigger — so the session can be completed (end time +
@@ -3715,6 +3913,10 @@ final class AppState: ObservableObject {
     func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar) {
         guard recordingGate.allow(RecordingStartGate.Source(trigger: trigger)) else { return }
         guard activeMeetingId == nil, !isStartingMeeting, hasRoomToRecord() else { return }
+        if AwayAttendingWriter.recordingMarks(source: meeting.source, trigger: trigger),
+           AwayAttendingWriter.recordingInWindow(now: Date(), start: meeting.startDate, end: meeting.endDate, synced: false) {
+            noteAttending(meeting)
+        }
         // The first thing Whimbrel may need to warn about, so this is when it asks. No-op once answered.
         permissions.request(.notifications)
         InstallCounts.markRecorded(.standard)
@@ -3722,6 +3924,7 @@ final class AppState: ObservableObject {
         // below) so this guard still blocks a rapid second call during that gap —
         // `activeMeetingId` itself isn't set until the round-trip completes.
         isStartingMeeting = true
+        startingCaptureTrigger = trigger
         holdPendingPromptForSplit(startingId: meeting.id)
         captureGeneration += 1
         let thisGeneration = captureGeneration
@@ -3739,7 +3942,7 @@ final class AppState: ObservableObject {
         pendingAudioStart = Task {
             guard !startStopRequested else { return }
             audioStartBegan = true
-            await audio.start()
+            await audio.start(includeMicrophone: CaptureTracks.includesMicrophone(trigger: trigger))
         }
         let startMs = Int64(meeting.startDate.timeIntervalSince1970 * 1000)
         // The new part starts now, even for a calendar meeting whose row keeps the scheduled start.
@@ -4015,7 +4218,8 @@ final class AppState: ObservableObject {
             let start = previous.map { Date(timeIntervalSince1970: TimeInterval($0.meeting.startUnixMs) / 1000) } ?? meeting.startDate
             // The check-in counts this recording's time (a late-accepted calendar meeting must
             // not prompt early), except a continuation, which counts from the original start.
-            startCheckIn(startedAt: previous == nil ? Date(timeIntervalSince1970: TimeInterval(partStartMs) / 1000) : start)
+            startCheckIn(startedAt: previous == nil ? Date(timeIntervalSince1970: TimeInterval(partStartMs) / 1000) : start,
+                         asks: AwayEndRules.asksCheckIn(trigger: startingCaptureTrigger))
             startMeetingSnapshots(
                 meetingId: insertedMeetingId, start: start, title: title,
                 appBundleID: meeting.appBundleID, provider: meeting.conferenceLink?.provider,
@@ -4027,12 +4231,15 @@ final class AppState: ObservableObject {
             )
         }
         let scheduledEndUnixMs = (meeting.source == .calendar || meeting.source == .googleCalendar) ? Int64(meeting.endDate.timeIntervalSince1970 * 1000) : nil
+        // An Away capture: sound always "there", so the silence rules never end it (Away Mode reads Zoom itself).
+        let endsOnSilence = AwayEndRules.endsOnSilence(trigger: startingCaptureTrigger)
         meetingEndDetector.start(
             scheduledEndUnixMs: scheduledEndUnixMs,
             appBundleID: meeting.appBundleID,
             browserMeetingWindow: meetingHeuristicDetector.browserMeetingWindow(forMeetingId: meeting.id),
             isAudioActive: { [weak self] in
                 guard let self else { return false }
+                guard endsOnSilence else { return true }
                 return Date().timeIntervalSince(self.audio.lastNonSilentAt) < 2
             },
             suppressMaxDuration: checkInSuppressesMaxDuration,
@@ -4147,6 +4354,236 @@ extension AppState {
 // MARK: - Away Mode
 
 extension AppState {
+    /// Approved sync devices' ids. Empty until the device list loads.
+    var approvedDeviceIds: Set<String> {
+        Set(syncState.devices.filter { $0.status == "approved" }.map(\.publicKey))
+    }
+
+    private var awayDeviceRole: AwayDeviceRole {
+        AwayDevice.role(awayId: awaySync.deviceId, ownId: deviceId, approved: approvedDeviceIds)
+    }
+
+    /// Sync is running, or was set up on this Mac (its group key is kept while sync is signed out,
+    /// offline or not yet resumed at launch, so a brief non-ready status never lifts the gate).
+    /// The keychain is read at most this often (`syncEnrolledCache`).
+    static let syncEnrolledCacheSeconds: TimeInterval = 5
+
+    private var isSyncEnrolled: Bool {
+        if case .ready = syncState.status { return true }
+        let now = Date()
+        if let cached = syncEnrolledCache, now.timeIntervalSince(cached.at) < Self.syncEnrolledCacheSeconds {
+            return cached.enrolled
+        }
+        let enrolled = (try? SyncKeychain.loadGroupKey()) != nil
+        syncEnrolledCache = (enrolled, now)
+        return enrolled
+    }
+
+    /// Away Mode takes prompts and joins on this Mac: on, and this is the Away device, no device holds the
+    /// choice yet (until the claim settles), or sync isn't set up here (a lone Mac keeps today's behavior).
+    var awayRunsHere: Bool {
+        AwayDevice.runsHere(enabled: awayMode.enabled, enrolled: isSyncEnrolled, role: awayDeviceRole, removed: syncState.removedFromSync)
+    }
+
+    /// Tells the Away device this Mac is attending `m`: adds this Mac's marker and pushes it soon.
+    /// Does nothing on the Away device itself, which has no one to stand aside for, nor on any Mac
+    /// that runs Away Mode (a lone Mac, or one before the claim): its own join's call would mark it.
+    func noteAttending(_ m: QualifyingMeeting) {
+        guard AwayDevice.writesAttendingMark(runsHere: awayRunsHere, role: awayDeviceRole) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        awaySync.addMark(AwayMark(title: m.title, startMs: Int64(m.startDate.timeIntervalSince1970 * 1000), atMs: nowMs),
+                         ownId: deviceId, nowMs: nowMs)
+        settingsSyncCoordinator.requestRoundSoon()
+    }
+
+    /// Decides, for one meeting, whether "Don't join this one for me" is offered and which way it reads:
+    /// nil hides it, false offers the skip, true offers the undo. Reads the sync role once, so a list of
+    /// rows asks the keychain once. `inAlert` is the meeting alert, which offers it only off the Away device.
+    /// Never for a detected meeting, nor one that has ended (a synced one counts until two hours after its start).
+    func awaySkipResolver(inAlert: Bool = false, now: Date = Date()) -> (QualifyingMeeting) -> Bool? {
+        let enrolled = isSyncEnrolled
+        let role = awayDeviceRole
+        let shown = inAlert ? AwayDevice.showsSkipInAlert(enrolled: enrolled, role: role) : AwayDevice.showsSkip(enrolled: enrolled, role: role)
+        guard shown else { return { _ in nil } }
+        let syncedIds = Set(syncedMeetings.map(\.id))
+        let own = deviceId
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        return { [awaySync] m in
+            guard m.source != .detected,
+                  AwayDevice.skipOffered(start: m.startDate, end: m.endDate, synced: syncedIds.contains(m.id), now: now) else { return nil }
+            return awaySync.isSkipped(title: m.title, startMs: Int64(m.startDate.timeIntervalSince1970 * 1000), ownId: own, nowMs: nowMs)
+        }
+    }
+
+    /// Flips "Don't join this one for me" for `m` and pushes it soon. Returns the new state (true: skipped).
+    /// The other devices read it on their next settings round, so the Away device stands aside for `m`.
+    @discardableResult
+    func toggleAwaySkip(for m: QualifyingMeeting) -> Bool {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let skipped = awaySync.toggleSkip(title: m.title, startMs: Int64(m.startDate.timeIntervalSince1970 * 1000), ownId: deviceId, nowMs: nowMs)
+        settingsSyncCoordinator.requestRoundSoon()
+        return skipped
+    }
+
+    /// A meeting that another device synced, started from Today: the Mac records it as a plain meeting
+    /// (a synced row never starts a calendar recording), but this Mac is attending it all the same.
+    func noteSyncedMeetingStarted(id: String) {
+        guard activeMeetingId == nil, !isStartingMeeting,
+              !allUpcomingMeetings.contains(where: { $0.id == id }),
+              let m = syncedMeetings.first(where: { $0.id == id }),
+              AwayAttendingWriter.recordingInWindow(now: Date(), start: m.startDate, end: m.endDate, synced: true) else { return }
+        noteAttending(m)
+    }
+
+    /// A detected Zoom call: find its meeting now, and while the call is live with no marker written
+    /// (the call began more than 10 minutes early, or the calendar has not loaded) look again every 30 s.
+    /// Nothing on a Mac that runs Away Mode: the call may be its own Away join (`noteAttending`).
+    func trackZoomCallForAway(_ detected: QualifyingMeeting) {
+        zoomCallMarkTask?.cancel()
+        guard AwayDevice.writesAttendingMark(runsHere: awayRunsHere, role: awayDeviceRole) else { return }
+        let bundleID = detected.appBundleID
+        zoomCallMarkTask = Task { @MainActor [weak self] in
+            var written = false
+            while !Task.isCancelled {
+                guard let self, AwayDevice.writesAttendingMark(runsHere: self.awayRunsHere, role: self.awayDeviceRole) else { return }
+                if let m = AwayAttendingWriter.meetingForZoomCall(now: Date(), local: self.allUpcomingMeetings, synced: self.syncedMeetings) {
+                    self.noteAttending(m)
+                    written = true
+                }
+                guard AwayAttendingWriter.shouldKeepTrying(markWritten: written, callLive: self.meetingHeuristicDetector.isCallLive(bundleID: bundleID)) else { return }
+                try? await Task.sleep(nanoseconds: UInt64(AwayAttendingWriter.retryInterval * 1_000_000_000))
+            }
+        }
+    }
+
+    /// The other Mac that runs Away Mode, for the line in Settings. Nil on a Mac not enrolled in sync and
+    /// when no other device holds the choice.
+    var awayRunsOnLabel: String? {
+        // A Mac removed from sync shows why Away Mode is paused instead; its idea of the other Mac is stale.
+        guard isSyncEnrolled, !syncState.removedFromSync, case let .other(id) = awayDeviceRole else { return nil }
+        return deviceLabel(for: id)
+    }
+
+    /// What turning Away Mode on from Settings needs first. Nil on a Mac not enrolled in sync, which just turns on.
+    var awayEnableDecision: AwayEnableDecision? {
+        AwayDevice.enableDecision(enrolled: isSyncEnrolled, roundCompleted: awaySettingsRoundCompleted,
+                                  awayId: awaySync.deviceId, ownId: deviceId, approved: approvedDeviceIds)
+    }
+
+    /// Turning Away Mode on waits for a settings round first (`awayEnableDecisionAfterPull`).
+    var awayEnablePullsFirst: Bool {
+        AwayDevice.pullsBeforeEnable(enrolled: isSyncEnrolled, roundCompleted: awaySettingsRoundCompleted)
+    }
+
+    /// `awayEnableDecision`, after pulling the current choice first on an enrolled Mac that has not completed a
+    /// settings round this launch (up to `LiveAwayEnvironment.syncLimitSeconds`), so turning Away Mode on never
+    /// takes the Away device from a choice this Mac has not seen.
+    func awayEnableDecisionAfterPull() async -> AwayEnableDecision? {
+        if awayEnablePullsFirst {
+            _ = await syncSettingsWithinLimit()
+        }
+        return awayEnableDecision
+    }
+
+    /// The Away Mode switch in Settings. Turning on asks first only when another Mac runs Away Mode; turning off never
+    /// changes the choice. On an enrolled Mac with no settings round yet this launch, the current choice is pulled
+    /// first (up to 15 s). Each change starts a new attempt, so switching off during the pull wins over the pending
+    /// switch-on, and clears an unanswered move question.
+    func setAwayFromSettings(_ on: Bool) {
+        awayEnableAttempt += 1
+        guard on else {
+            awayMoveAsk = nil
+            awayMode.enabled = false
+            return
+        }
+        // Removed from sync (#1328): keep the user's switch, but claim nothing. A claim made here would reach the other
+        // devices only after this Mac is approved again, and could then take the choice from the Mac that holds it.
+        guard !syncState.removedFromSync else {
+            awayMoveAsk = nil
+            awayMode.enabled = true
+            return
+        }
+        guard awayEnablePullsFirst else { return enableAwayFromSettings(awayEnableDecision) }
+        let attempt = awayEnableAttempt
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let decision = await self.awayEnableDecisionAfterPull()
+            guard attempt == self.awayEnableAttempt else { return }
+            self.enableAwayFromSettings(decision)
+        }
+    }
+
+    private func enableAwayFromSettings(_ decision: AwayEnableDecision?) {
+        switch decision {
+        case nil, .alreadyThis?: awayMode.enabled = true
+        case .claim?:
+            claimAwayDevice()
+            awayMode.enabled = true
+        case .askToMove(let id)?: awayMoveAsk = id
+        }
+    }
+
+    /// The answer to "Move it to this Mac?". Move claims the Away device and turns Away Mode on; Cancel leaves it off.
+    func answerAwayMove(_ move: Bool) {
+        guard awayMoveAsk != nil else { return }
+        awayMoveAsk = nil
+        guard move else { return }
+        claimAwayDevice()
+        awayMode.enabled = true
+    }
+
+    /// `syncNow()`, or false after `LiveAwayEnvironment.syncLimitSeconds`. A round past the limit finishes in the background.
+    func syncSettingsWithinLimit() async -> Bool {
+        let sync = settingsSyncCoordinator
+        let once = AwayResumeOnce()
+        let limit = LiveAwayEnvironment.syncLimitSeconds
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            // Unstructured on purpose: a task group would wait for the round however long it hangs.
+            Task { @MainActor in
+                let ok = await sync.syncNow()
+                if once.claim() { continuation.resume(returning: ok) }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+                if once.claim() {
+                    LiveAwayEnvironment.log.notice("away settings round timed out; continuing")
+                    continuation.resume(returning: false)
+                }
+            }
+        }
+    }
+
+    /// The first caller wins; main actor only.
+    @MainActor final class AwayResumeOnce {
+        private var done = false
+        func claim() -> Bool {
+            guard !done else { return false }
+            done = true
+            return true
+        }
+    }
+
+    /// Makes this Mac the Away device (a chosen move, or the first choice) and pushes it soon. Turning
+    /// Away Mode off never clears the choice.
+    func claimAwayDevice() {
+        awayMoveAsk = nil
+        // Removed from sync: see `setAwayFromSettings`.
+        guard !syncState.removedFromSync else { return }
+        awaySync.claim(by: deviceId)
+        settingsSyncCoordinator.requestRoundSoon()
+    }
+
+    /// Claims the Away device for this Mac when Away Mode is on and no device holds it, once a
+    /// settings round has pulled the current choice. Two Macs claiming at once settle on the next
+    /// round's pulled value (last writer wins); the other one then reads `.other`.
+    func claimAwayDeviceIfNeeded() {
+        guard AwayDevice.shouldClaim(enabled: awayMode.enabled, roundCompleted: awaySettingsRoundCompleted, role: awayDeviceRole,
+                                     removed: syncState.removedFromSync) else { return }
+        awayMoveAsk = nil
+        awaySync.claim(by: deviceId)
+        settingsSyncCoordinator.requestRoundSoon()
+    }
+
     /// Joining reads Zoom's window (`ZoomMeetingReader`) to confirm the mic and camera are off.
     /// On in all builds since the manual pass (docs/superpowers/plans/2026-10-27-away-mode-manual-pass.md).
     static let awayZoomJoinEnabled = true
@@ -4167,11 +4604,13 @@ extension AppState {
             let session = CGSessionCopyCurrentDictionary() as? [String: Any]
             return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
         }
+        var isAccessibilityTrusted: Bool { AXIsProcessTrusted() }
         var isMicInUse: Bool { MeetingHeuristicDetector.isMicrophoneInUse() }
         var isRecording: Bool {
             app.isRecordingNow
         }
         var profileName: String { app.profile.name }
+        var deviceStatus: AwayDeviceStatus { AwayDeviceStatus.of(enrolled: app.isSyncEnrolled, role: app.awayDeviceRole) }
 
         func open(_ url: URL) -> Bool {
             guard AppState.awayZoomJoinEnabled else { return false }
@@ -4190,12 +4629,73 @@ extension AppState {
             }
             guard app.captureGeneration == generation else { return nil }
             meetingId = app.activeMeetingId
+            // Continued into an existing meeting (an earlier recording of it): that row is never Away's to forget.
+            continuedExisting = app.activeMeetingIsContinued
+            app.awayNoticePendingMeetingId = meetingId
             return meetingId
+        }
+
+        /// Whether this capture continued an existing meeting row.
+        private var continuedExisting = false
+
+        func noticePosted() {
+            app.releaseAwayNoticeHold()
+        }
+
+        func captureAudio() -> AwayCaptureAudio {
+            AwayCaptureAudio.of(
+                ours: meetingId != nil && app.activeMeetingId == meetingId,
+                startBegan: app.audioStartBegan,
+                systemActive: app.audio.systemAudioActive,
+                arrived: app.audio.systemAudioArrived,
+                degraded: app.audio.degradedReason != nil,
+                paused: app.audio.isPaused
+            )
+        }
+
+        func captureEnded() -> Bool {
+            guard let meetingId else { return false }
+            return app.activeMeetingId != meetingId
         }
 
         func endCapture() {
             if let meetingId, app.activeMeetingId == meetingId { app.endActiveMeetingIfNeeded() }
             meetingId = nil
+            // A capture kept for any other reason (its audio failed, it was removed) is transcribed as usual.
+            app.releaseAwayNoticeHold()
+        }
+
+        func endCaptureUnannounced() -> Bool {
+            guard let meetingId else { return false }
+            self.meetingId = nil
+            if app.endActiveMeetingUnannounced(meetingId: meetingId) {
+                app.awayNoticePendingMeetingId = nil
+                return true
+            }
+            // Already ended while the notice was posted: its part was held, so delete it unheard.
+            if app.discardHeldAwayTranscription(meetingId: meetingId) { return true }
+            // Neither: still starting (can't be, the audio was confirmed) or a part that never had audio.
+            app.releaseAwayNoticeHold()
+            return false
+        }
+
+        func forgetCapture(meetingId: Int64) async -> Bool {
+            // An earlier recording's row that Away continued into, or a recording that continued into it since: the
+            // user's, never forgotten here.
+            guard let store = app.coreStore, !continuedExisting, app.activeMeetingId != meetingId else { return false }
+            if app.lastEndedCalendarMeeting?.meetingId == meetingId { app.lastEndedCalendarMeeting = nil }
+            if app.lastEndedMeetingNotes?.id == meetingId { app.lastEndedMeetingNotes = nil }
+            let result = await withCheckedContinuation { (done: CheckedContinuation<MeetingLifecycle.ForgetResult, Never>) in
+                MeetingLifecycle.forgetMeeting(store: store, meetingId: meetingId) { done.resume(returning: $0) }
+            }
+            guard result != .failed else {
+                Self.log.error("away couldn't forget unannounced capture: meeting \(meetingId, privacy: .public); kept with no audio")
+                return false
+            }
+            Self.log.notice("away forgot unannounced capture: meeting \(meetingId, privacy: .public) result=\(String(describing: result), privacy: .public)")
+            app.clearSummaryFailure(meetingId: meetingId)
+            MeetingLifecycle.postMeetingsChanged([meetingId])
+            return true
         }
 
         func insertMissedMeeting(_ m: QualifyingMeeting) async -> Int64? {
@@ -4230,6 +4730,91 @@ extension AppState {
 
         func sleep(seconds: Double) async {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
+
+        /// The longest a forced round holds up the grace, join or in-meeting loop.
+        static let syncLimitSeconds: Double = 15
+        /// How long a discard waits (in the background) for the capture to stop and its processing to finish.
+        static let discardWaitSeconds: Double = 10 * 60
+        /// How long the meeting must stay idle in a row before it is forgotten.
+        static let discardSettleSeconds: Double = 2
+        static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Whimbrel", category: "away-mode")
+
+        /// `syncNow()`, or false after `syncLimitSeconds`. A round past the limit finishes in the background.
+        func syncSettings() async -> Bool {
+            await app.syncSettingsWithinLimit()
+        }
+
+        func standAside(_ m: QualifyingMeeting) -> AwayStandAside? {
+            app.awaySync.standAside(
+                title: m.title, startMs: Int64(m.startDate.timeIntervalSince1970 * 1000),
+                ownId: app.deviceId, nowMs: Int64(Date().timeIntervalSince1970 * 1000)
+            )
+        }
+
+        /// Schedules the forget and returns at once (true), so the coordinator is free for the next meeting. In the
+        /// background: waits for the capture to stop and its transcription, naming and summary to finish, then forgets
+        /// the meeting as "Forget meeting" does (a tombstone, so other devices drop the row; its files go too). Still
+        /// busy at the limit, a new recording continued into the row meanwhile, or the forget fails: keeps the
+        /// recording, marked left-for-another-device.
+        /// Never for a capture that continued an earlier meeting entry (#1327): forgetting it would delete that
+        /// recording, its transcript and summary, on every device. Kept; the coordinator marks it left for another device.
+        func discardCapture(meetingId: Int64) async -> Bool {
+            guard let store = app.coreStore, !continuedExisting else {
+                if continuedExisting { Self.log.notice("away discard skipped: meeting \(meetingId, privacy: .public) continued an earlier one; kept") }
+                return false
+            }
+            // At once, so a recording started meanwhile (the user in the meeting here) never continues into this row.
+            if app.lastEndedCalendarMeeting?.meetingId == meetingId { app.lastEndedCalendarMeeting = nil }
+            if app.lastEndedMeetingNotes?.id == meetingId { app.lastEndedMeetingNotes = nil }
+            Task { @MainActor [weak app = self.app] in
+                // `endMeeting` clears `activeMeetingId` and queues the transcription (`mediaBusyMeetingIds`) in one
+                // main-actor turn, and a stop during a start keeps `isStartingMeeting` set, so there is no gap there.
+                // Naming and the summary run after the queue drops the meeting; `processingMeetingId` covers them,
+                // set again on a main-queue hop, so the meeting must stay idle for `discardSettleSeconds` in a row.
+                let deadline = Date().addingTimeInterval(Self.discardWaitSeconds)
+                var idleSince: Date?
+                var settled = false
+                var reused = false
+                while Date() < deadline {
+                    guard let app else { return }
+                    if app.activeMeetingId == meetingId {
+                        // A new recording continued into this meeting (`MeetingContinuation`): it is the user's now.
+                        reused = true
+                        break
+                    }
+                    if app.isStartingMeeting || app.mediaBusyMeetingIds.contains(meetingId) {
+                        idleSince = nil
+                    } else if let since = idleSince {
+                        if Date().timeIntervalSince(since) >= Self.discardSettleSeconds { settled = true; break }
+                    } else {
+                        idleSince = Date()
+                    }
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+                guard let app else { return }
+                guard settled else {
+                    let why = reused ? "continued by a new recording" : "still recording or processing"
+                    Self.log.error("away discard skipped: meeting \(meetingId, privacy: .public) \(why, privacy: .public); kept")
+                    _ = await AppState.onAccessQueue { store.setMeetingAwayOutcome(meetingId: meetingId, outcome: .userJoinedElsewhere, at: Date()) }
+                    return
+                }
+                if app.lastEndedCalendarMeeting?.meetingId == meetingId { app.lastEndedCalendarMeeting = nil }
+                if app.lastEndedMeetingNotes?.id == meetingId { app.lastEndedMeetingNotes = nil }
+                MeetingLifecycle.forgetMeeting(store: store, meetingId: meetingId) { [weak app] result in
+                    Self.log.notice("away discard: meeting \(meetingId, privacy: .public) result=\(String(describing: result), privacy: .public)")
+                    if result == .failed {
+                        CoreMemoryStore.accessQueue.async {
+                            _ = store.setMeetingAwayOutcome(meetingId: meetingId, outcome: .userJoinedElsewhere, at: Date())
+                        }
+                    } else {
+                        // As the Library and the options menu do: a forgotten meeting keeps no summary failure.
+                        app?.clearSummaryFailure(meetingId: meetingId)
+                        MeetingLifecycle.postMeetingsChanged([meetingId])
+                    }
+                }
+            }
+            return true
         }
     }
 }

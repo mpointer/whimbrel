@@ -18,7 +18,7 @@ thread_local! {
     pub(crate) static TEST_CHAIN: std::cell::RefCell<Option<TestChain>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The routine's chain without over-budget providers; `None` when a spent budget stops the
+/// The routine's chain without over-budget providers; `Err` when a spent budget stops the
 /// run. A pinned model that made it to the front of the chain does not fall through.
 /// `transport`, when set, makes each link's client ([`crate::routing::with_transport`]).
 fn routine_chain(
@@ -28,10 +28,10 @@ fn routine_chain(
     routing: &RoutingConfig,
     now_unix_ms: i64,
     transport: Option<&Transport>,
-) -> Option<Vec<llm::ChainLink>> {
+) -> Result<Vec<llm::ChainLink>, crate::budget::BudgetSpent> {
     #[cfg(test)]
     if let Some(chain) = TEST_CHAIN.with(|c| c.borrow().as_ref().map(|f| f(store))) {
-        return Some(chain);
+        return Ok(chain);
     }
     let pref = RoutineModelPref::parse(model_pref);
     let chain = build_chain_for_routine(&pref, ollama_model, routing, &crate::exclusion::current_gate(store));
@@ -40,7 +40,74 @@ fn routine_chain(
         None => chain,
     };
     let pinned = matches!(&pref, RoutineModelPref::Pinned { provider, .. } if chain.first().is_some_and(|l| l.provider == *provider));
-    crate::budget::apply_budgets(store, chain, pinned, now_unix_ms).ok()
+    crate::budget::apply_budgets(store, chain, pinned, now_unix_ms)
+}
+
+/// The spend cap, then [`routine_chain`]. The spend-cap refusal is recorded once per routine per UTC
+/// day (route `routine:<id>`), not on every minute's check while the routine stays due.
+#[allow(clippy::too_many_arguments)]
+fn model_chain(
+    store: &memory::Store,
+    routine: &memory::Routine,
+    ollama_model: &str,
+    routing: &RoutingConfig,
+    now_unix_ms: i64,
+    transport: Option<&Transport>,
+) -> Result<Vec<llm::ChainLink>, SkipReason> {
+    let route = format!("routine:{}", routine.id);
+    if llm::check_spend_cap_noting_once_a_day(store, &routing.spend_cap_config(), None, &route, now_unix_ms).is_err() {
+        // The cap's day is UTC (`llm::check_spend_cap`): it resets at the next UTC midnight.
+        let reset_at_unix_ms = (now_unix_ms.div_euclid(DAY_MS) + 1) * DAY_MS;
+        return Err(SkipReason::SpendCap { reset_at_unix_ms });
+    }
+    routine_chain(store, &routine.model_pref, ollama_model, routing, now_unix_ms, transport)
+        .map_err(|spent| SkipReason::BudgetSpent { provider: spent.provider.as_str().to_string() })
+}
+
+/// Longest `detail` a skip carries, in characters.
+const MAX_DETAIL_CHARS: usize = 300;
+
+/// An error on one line, at most [`MAX_DETAIL_CHARS`] characters plus "…".
+pub fn one_line(err: &dyn std::fmt::Display) -> String {
+    let line = err.to_string().split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut kept: String = line.chars().take(MAX_DETAIL_CHARS).collect();
+    if line.chars().count() > MAX_DETAIL_CHARS {
+        kept.push('…');
+    }
+    kept
+}
+
+/// Why a due routine did not run in one check (#1273). Only reasons the person can act on or should
+/// know about: the design's own waits (not due, a draft still waits, the cloud runner's turn, failover
+/// not yet eligible, a meeting recording) are not reported. The routine is due again next check.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum SkipReason {
+    /// Today's spending limit is reached; it resets at `reset_at_unix_ms` (the next UTC midnight).
+    SpendCap { reset_at_unix_ms: i64 },
+    /// The monthly budget of `provider` (its id, such as `openai`) is used up.
+    BudgetSpent { provider: String },
+    /// Every model in the chain failed, in chain order. Never a provider's error text.
+    NoModelAnswered { failures: Vec<llm::ProviderFailureKind> },
+    /// The routine's last run could not be read, so whether it is due is unknown.
+    LastRunUnreadable { detail: String },
+    /// The model answered but the run could not be saved.
+    NotSaved { detail: String },
+}
+
+/// One routine a check skipped, and why.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Skip {
+    pub routine_id: i64,
+    #[serde(flatten)]
+    pub reason: SkipReason,
+}
+
+/// What one check did: the runs it made and the due routines it skipped.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TickReport {
+    pub runs: Vec<memory::RoutineRun>,
+    pub skipped: Vec<Skip>,
 }
 
 /// Local midnight of `now_local`'s calendar day in UTC milliseconds, falling back to
@@ -111,6 +178,21 @@ pub fn tick(
     recipient_email: Option<&str>,
     gate: impl Into<RunGate>,
 ) -> rusqlite::Result<Vec<memory::RoutineRun>> {
+    tick_report(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, gate).map(|r| r.runs)
+}
+
+/// [`tick`], plus the due routines it skipped and why ([`SkipReason`]).
+#[allow(clippy::too_many_arguments)]
+pub fn tick_report(
+    store: &memory::Store,
+    now_unix_ms: i64,
+    ollama_model: &str,
+    routing: &RoutingConfig,
+    today_events: &[routines::CalendarEventSummary],
+    gmail_connected: bool,
+    recipient_email: Option<&str>,
+    gate: impl Into<RunGate>,
+) -> rusqlite::Result<TickReport> {
     run_due(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, gate.into(), Scope::Every, None)
 }
 
@@ -214,6 +296,28 @@ pub fn tick_cloud(
     tick_cloud_with_transport(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, gate, policy, role, None)
 }
 
+/// [`tick_cloud_with_transport`], plus the due routines it skipped and why ([`SkipReason`]).
+#[allow(clippy::too_many_arguments)]
+pub fn tick_cloud_report(
+    store: &memory::Store,
+    now_unix_ms: i64,
+    ollama_model: &str,
+    routing: &RoutingConfig,
+    today_events: &[routines::CalendarEventSummary],
+    gmail_connected: bool,
+    recipient_email: Option<&str>,
+    gate: impl Into<RunGate>,
+    policy: &CloudPolicy,
+    role: RunnerRole,
+    transport: Option<&Transport>,
+) -> rusqlite::Result<TickReport> {
+    let (gate, gmail_connected, recipient_email) = match role {
+        RunnerRole::Runner => (RunGate::Full, false, None),
+        RunnerRole::Device => (gate.into(), gmail_connected, recipient_email),
+    };
+    run_due(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, gate, Scope::Cloud(policy, role), transport)
+}
+
 /// [`tick_cloud`] with each chain link's client made by `transport` when it is set
 /// ([`crate::routing::with_transport`]): the chain, its budgets and its exclusion gate are the
 /// same. The cloud runner passes its own (`None` in production) so its tests need no network.
@@ -231,11 +335,8 @@ pub fn tick_cloud_with_transport(
     role: RunnerRole,
     transport: Option<&Transport>,
 ) -> rusqlite::Result<Vec<memory::RoutineRun>> {
-    let (gate, gmail_connected, recipient_email) = match role {
-        RunnerRole::Runner => (RunGate::Full, false, None),
-        RunnerRole::Device => (gate.into(), gmail_connected, recipient_email),
-    };
-    run_due(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, gate, Scope::Cloud(policy, role), transport)
+    tick_cloud_report(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, gate, policy, role, transport)
+        .map(|r| r.runs)
 }
 
 /// Which routines one tick considers.
@@ -278,18 +379,42 @@ pub fn run_now(
     gmail_connected: bool,
     recipient_email: Option<&str>,
 ) -> rusqlite::Result<RunNowOutcome> {
+    run_now_report(store, routine_id, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email).map(|r| r.outcome)
+}
+
+/// What [`run_now_report`] did: [`run_now`]'s outcome, plus why the routine did not run when it was
+/// skipped (empty otherwise).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunNowReport {
+    pub outcome: RunNowOutcome,
+    pub skipped: Vec<Skip>,
+}
+
+/// [`run_now`], plus the reason when the run was skipped ([`SkipReason`]).
+#[allow(clippy::too_many_arguments)]
+pub fn run_now_report(
+    store: &memory::Store,
+    routine_id: i64,
+    now_unix_ms: i64,
+    ollama_model: &str,
+    routing: &RoutingConfig,
+    today_events: &[routines::CalendarEventSummary],
+    gmail_connected: bool,
+    recipient_email: Option<&str>,
+) -> rusqlite::Result<RunNowReport> {
+    let only = |outcome| RunNowReport { outcome, skipped: Vec::new() };
     store.seed_builtin_routines()?;
     let Some(routine) = store.list_routines()?.into_iter().find(|r| r.id == routine_id) else {
-        return Ok(RunNowOutcome::NotFound);
+        return Ok(only(RunNowOutcome::NotFound));
     };
     if matches!(routine.template, memory::RoutineTemplate::MeetingPrep | memory::RoutineTemplate::AwayFollowUp) {
-        return Ok(RunNowOutcome::NotRunnable);
+        return Ok(only(RunNowOutcome::NotRunnable));
     }
     if memory::background_gate::recording_pauses_background_work() {
-        return Ok(RunNowOutcome::Recording);
+        return Ok(only(RunNowOutcome::Recording));
     }
-    run_due(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, RunGate::Full, Scope::Only(routine_id), None)
-        .map(RunNowOutcome::Ran)
+    let report = run_due(store, now_unix_ms, ollama_model, routing, today_events, gmail_connected, recipient_email, RunGate::Full, Scope::Only(routine_id), None)?;
+    Ok(RunNowReport { outcome: RunNowOutcome::Ran(report.runs), skipped: report.skipped })
 }
 
 /// Whether anything was captured or any meeting began in `[start, end)`.
@@ -360,8 +485,9 @@ fn custom_events(store: &memory::Store, filter: &llm::ContextFilter, from: i64, 
 }
 
 /// One custom routine run over `[start, end)` (or one meeting), stored with its provenance, plus its
-/// proposed draft unless an earlier one still waits. `None` when skipped: the spend cap, a spent budget,
-/// or no provider answered (due again next tick, like every routine).
+/// proposed draft unless an earlier one still waits. `Err` says why it was skipped: the spend cap, a
+/// spent budget, no provider answered, or the run could not be saved (due again next tick, like every
+/// routine).
 #[allow(clippy::too_many_arguments)]
 fn run_custom_once(
     store: &memory::Store,
@@ -375,12 +501,8 @@ fn run_custom_once(
     transport: Option<&Transport>,
     scope: Scope,
     draft_waits: bool,
-) -> Option<Vec<memory::RoutineRun>> {
-    let cap_config = routing.spend_cap_config();
-    if llm::check_spend_cap(store, &cap_config, None, Some("routine"), now_unix_ms).is_err() {
-        return None;
-    }
-    let chain = routine_chain(store, &routine.model_pref, ollama_model, routing, now_unix_ms, transport)?;
+) -> Result<Vec<memory::RoutineRun>, SkipReason> {
+    let chain = model_chain(store, routine, ollama_model, routing, now_unix_ms, transport)?;
     // A chain that can reach a hosted model gets no excluded client's material.
     let filter = crate::exclusion::filter_for_chain(store, &chain);
     let events = if meeting_id.is_none() && custom.reads(memory::custom_routine::CustomSource::Calendar) {
@@ -414,13 +536,13 @@ fn run_custom_once(
         Ok(done) => done,
         Err(failures) => {
             note_refusal(store, scope, routine.id, now_unix_ms, &routing.output_language, &failures);
-            return None;
+            return Err(SkipReason::NoModelAnswered { failures });
         }
     };
     crate::util::log_link_usage(store, entry, "routine", outcome.token_usage);
     let mut new_run = outcome.new_run;
     new_run.routine_id = routine.id;
-    let run_id = store.insert_routine_run(&new_run).ok()?;
+    let run_id = store.insert_routine_run(&new_run).map_err(|e| SkipReason::NotSaved { detail: one_line(&e) })?;
     let _ = store.set_routine_run_provenance(run_id, &crate::exclusion::provenance_for(store, &filter, outcome.input_refs));
     let mut out = vec![memory::RoutineRun {
         id: run_id,
@@ -445,7 +567,7 @@ fn run_custom_once(
             });
         }
     }
-    Some(out)
+    Ok(out)
 }
 
 /// On the runner, a chain the exclusion guard refused leaves a "left for your computer" row. Other
@@ -482,17 +604,17 @@ fn run_due(
     gate: RunGate,
     scope: Scope,
     transport: Option<&Transport>,
-) -> rusqlite::Result<Vec<memory::RoutineRun>> {
+) -> rusqlite::Result<TickReport> {
     store.seed_builtin_routines()?;
     // The primary-device gate (docs/superpowers/specs/2026-10-08-primary-device-routines-design.md):
     // a device that is not the one chosen to run routines seeds them, so pulled runs have a routine to
     // attach to and a later promotion works, but runs nothing -- not even a due or write-capable one.
     if gate == RunGate::Off {
-        return Ok(Vec::new());
+        return Ok(TickReport::default());
     }
     // No routine starts while a meeting records (Meeting Prep is a separate entry point and is exempt).
     if memory::background_gate::recording_pauses_background_work() {
-        return Ok(Vec::new());
+        return Ok(TickReport::default());
     }
     let all_routines = store.list_routines()?;
 
@@ -502,6 +624,7 @@ fn run_due(
         .unwrap_or_else(chrono::Local::now);
 
     let mut completed_runs: Vec<memory::RoutineRun> = Vec::new();
+    let mut skipped: Vec<Skip> = Vec::new();
 
     // A routine with an outstanding pending_approval row never gets a second WRITE
     // ACTION draft stacked on top of it -- without this, a draft that's failing to
@@ -525,8 +648,12 @@ fn run_due(
         Some(id) => r.id == id,
         None => r.enabled,
     }) {
-        let Ok(last_run) = store.most_recent_routine_run(routine.id) else {
-            continue;
+        let last_run = match store.most_recent_routine_run(routine.id) {
+            Ok(last_run) => last_run,
+            Err(e) => {
+                skipped.push(Skip { routine_id: routine.id, reason: SkipReason::LastRunUnreadable { detail: one_line(&e) } });
+                continue;
+            }
         };
         let has_run_before = last_run.is_some();
         let failover = gate == RunGate::Failover;
@@ -622,15 +749,12 @@ fn run_due(
                 let yesterday_end = local_midnight_ms(now_local, now_unix_ms);
                 let yesterday_start = yesterday_end - 24 * 60 * 60 * 1000;
 
-                let cap_config = routing.spend_cap_config();
-                if llm::check_spend_cap(store, &cap_config, None, Some("routine"), now_unix_ms)
-                    .is_err()
-                {
-                    continue;
-                }
-
-                let Some(chain) = routine_chain(store, &routine.model_pref, ollama_model, routing, now_unix_ms, transport) else {
-                    continue;
+                let chain = match model_chain(store, routine, ollama_model, routing, now_unix_ms, transport) {
+                    Ok(chain) => chain,
+                    Err(reason) => {
+                        skipped.push(Skip { routine_id: routine.id, reason });
+                        continue;
+                    }
                 };
                 // A chain that can reach a hosted model gets no excluded client's material.
                 let filter = crate::exclusion::filter_for_chain(store, &chain);
@@ -655,6 +779,7 @@ fn run_due(
                     Ok(done) => done,
                     Err(failures) => {
                         note_refusal(store, scope, routine.id, now_unix_ms, &routing.output_language, &failures);
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NoModelAnswered { failures } });
                         continue;
                     }
                 };
@@ -662,8 +787,12 @@ fn run_due(
                 let input_refs = outcome.input_refs;
                 let mut new_run = outcome.new_run;
                 new_run.routine_id = routine.id;
-                let Ok(run_id) = store.insert_routine_run(&new_run) else {
-                    continue;
+                let run_id = match store.insert_routine_run(&new_run) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NotSaved { detail: one_line(&e) } });
+                        continue;
+                    }
                 };
                 // Fix round 1, B3: clean only when built from filtered material.
                 let _ = store.set_routine_run_provenance(run_id, &crate::exclusion::provenance_for(store, &filter, input_refs));
@@ -696,8 +825,12 @@ fn run_due(
                 let mut new_run =
                     routines::build_focus_time_draft(block_start, block_end, now_unix_ms);
                 new_run.routine_id = routine.id;
-                let Ok(run_id) = store.insert_pending_routine_run(&new_run) else {
-                    continue;
+                let run_id = match store.insert_pending_routine_run(&new_run) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NotSaved { detail: one_line(&e) } });
+                        continue;
+                    }
                 };
                 completed_runs.push(memory::RoutineRun {
                     id: run_id,
@@ -722,15 +855,12 @@ fn run_due(
                     None => (local_midnight_ms(now_local, now_unix_ms), now_unix_ms, now_unix_ms),
                 };
 
-                let cap_config = routing.spend_cap_config();
-                if llm::check_spend_cap(store, &cap_config, None, Some("routine"), now_unix_ms)
-                    .is_err()
-                {
-                    continue;
-                }
-
-                let Some(chain) = routine_chain(store, &routine.model_pref, ollama_model, routing, now_unix_ms, transport) else {
-                    continue;
+                let chain = match model_chain(store, routine, ollama_model, routing, now_unix_ms, transport) {
+                    Ok(chain) => chain,
+                    Err(reason) => {
+                        skipped.push(Skip { routine_id: routine.id, reason });
+                        continue;
+                    }
                 };
                 // A chain that can reach a hosted model gets no excluded client's material.
                 let filter = crate::exclusion::filter_for_chain(store, &chain);
@@ -754,6 +884,7 @@ fn run_due(
                     Ok(done) => done,
                     Err(failures) => {
                         note_refusal(store, scope, routine.id, now_unix_ms, &routing.output_language, &failures);
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NoModelAnswered { failures } });
                         continue;
                     }
                 };
@@ -761,8 +892,12 @@ fn run_due(
                 let input_refs = outcome.input_refs;
                 let mut new_run = outcome.new_run;
                 new_run.routine_id = routine.id;
-                let Ok(run_id) = store.insert_routine_run(&new_run) else {
-                    continue;
+                let run_id = match store.insert_routine_run(&new_run) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NotSaved { detail: one_line(&e) } });
+                        continue;
+                    }
                 };
                 // Fix round 1, B3: clean only when built from filtered material.
                 let _ = store.set_routine_run_provenance(run_id, &crate::exclusion::provenance_for(store, &filter, input_refs));
@@ -803,15 +938,12 @@ fn run_due(
                 let week_end = local_midnight_ms(now_local, now_unix_ms);
                 let week_start = week_end - 7 * 24 * 60 * 60 * 1000;
 
-                let cap_config = routing.spend_cap_config();
-                if llm::check_spend_cap(store, &cap_config, None, Some("routine"), now_unix_ms)
-                    .is_err()
-                {
-                    continue;
-                }
-
-                let Some(chain) = routine_chain(store, &routine.model_pref, ollama_model, routing, now_unix_ms, transport) else {
-                    continue;
+                let chain = match model_chain(store, routine, ollama_model, routing, now_unix_ms, transport) {
+                    Ok(chain) => chain,
+                    Err(reason) => {
+                        skipped.push(Skip { routine_id: routine.id, reason });
+                        continue;
+                    }
                 };
                 // A chain that can reach a hosted model gets no excluded client's material.
                 let filter = crate::exclusion::filter_for_chain(store, &chain);
@@ -834,6 +966,7 @@ fn run_due(
                     Ok(done) => done,
                     Err(failures) => {
                         note_refusal(store, scope, routine.id, now_unix_ms, &routing.output_language, &failures);
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NoModelAnswered { failures } });
                         continue;
                     }
                 };
@@ -841,8 +974,12 @@ fn run_due(
                 let input_refs = outcome.input_refs;
                 let mut new_run = outcome.new_run;
                 new_run.routine_id = routine.id;
-                let Ok(run_id) = store.insert_routine_run(&new_run) else {
-                    continue;
+                let run_id = match store.insert_routine_run(&new_run) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NotSaved { detail: one_line(&e) } });
+                        continue;
+                    }
                 };
                 // Fix round 1, B3: clean only when built from filtered material.
                 let _ = store.set_routine_run_provenance(run_id, &crate::exclusion::provenance_for(store, &filter, input_refs));
@@ -900,16 +1037,21 @@ fn run_due(
                     let window = custom_window(store, routine, custom, now_unix_ms);
                     run_custom_once(store, routine, custom, window, None, now_unix_ms, ollama_model, routing, transport, scope, draft_waits)
                 };
-                if let Some(done) = done {
-                    completed_runs.extend(done);
+                match done {
+                    Ok(done) => completed_runs.extend(done),
+                    Err(reason) => skipped.push(Skip { routine_id: routine.id, reason }),
                 }
             }
             memory::RoutineTemplate::ReplyPriorities => {
                 // Deterministic: no spend cap, no provider chain, nothing to approve.
                 let mut new_run = routines::run_reply_priorities(store, now_unix_ms, &routing.output_language);
                 new_run.routine_id = routine.id;
-                let Ok(run_id) = store.insert_routine_run(&new_run) else {
-                    continue;
+                let run_id = match store.insert_routine_run(&new_run) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        skipped.push(Skip { routine_id: routine.id, reason: SkipReason::NotSaved { detail: one_line(&e) } });
+                        continue;
+                    }
                 };
                 // Built from every waiting thread, unfiltered: clean only while nothing is excluded.
                 // No recorded inputs: never clean while a client is excluded.
@@ -947,10 +1089,13 @@ fn run_due(
             for m in due {
                 let window = (m.start_unix_ms, m.end_unix_ms.unwrap_or(now_unix_ms) + 1);
                 let draft_waits = pending.contains(&routine.id);
-                let Some(done) =
-                    run_custom_once(store, routine, custom, window, Some(m.id), now_unix_ms, ollama_model, routing, transport, scope, draft_waits)
-                else {
-                    break; // skipped (cap, budget, provider): due again next tick
+                let done = match run_custom_once(store, routine, custom, window, Some(m.id), now_unix_ms, ollama_model, routing, transport, scope, draft_waits) {
+                    Ok(done) => done,
+                    Err(reason) => {
+                        // Skipped (cap, budget, provider, not saved): due again next tick.
+                        skipped.push(Skip { routine_id: routine.id, reason });
+                        break;
+                    }
                 };
                 let _ = store.mark_custom_meeting_run(&custom.uid, &[m.id], now_unix_ms);
                 completed_runs.extend(done);
@@ -958,7 +1103,7 @@ fn run_due(
         }
     }
 
-    Ok(completed_runs)
+    Ok(TickReport { runs: completed_runs, skipped })
 }
 
 #[cfg(test)]
@@ -1752,7 +1897,7 @@ mod tests {
         store.set_provider_budgets(&[("anthropic".into(), 2500)]).unwrap();
         let routing = RoutingConfig { anthropic_key: Some("k".into()), openai_key: Some("k".into()), ..RoutingConfig::default() };
         let providers = |pref: &str, routing: &RoutingConfig| {
-            routine_chain(&store, pref, "gemma4:12b", routing, now, None).map(|c| c.iter().map(|l| l.provider).collect::<Vec<_>>())
+            routine_chain(&store, pref, "gemma4:12b", routing, now, None).ok().map(|c| c.iter().map(|l| l.provider).collect::<Vec<_>>())
         };
         assert_eq!(providers("anthropic/claude-haiku-4-5", &routing), None, "pinned: no fallthrough");
         let unpinned = providers("default", &routing).unwrap();
@@ -1925,6 +2070,163 @@ mod tests {
             (failover, runner)
         });
         assert!(ran.0.is_empty() && ran.1.is_empty() && prompts.is_empty());
+    }
+
+    // ---- skip reasons (#1273) -----------------------------------------------------------------
+
+    /// A model that always fails.
+    struct Failer;
+
+    impl llm::LlmClient for Failer {
+        fn complete(&self, _prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+            Err(llm::LlmError::NotImplemented("down"))
+        }
+    }
+
+    fn spend(store: &memory::Store, cents: i64, at: i64) {
+        store
+            .log_usage(&memory::NewUsageLogEntry {
+                user_id: None,
+                provider: "anthropic".into(),
+                model: "claude-test".into(),
+                route: Some("ask".into()),
+                input_tokens: None,
+                output_tokens: None,
+                estimated_cost_cents: cents,
+                cache_hit: false,
+                trace_id: "t".into(),
+                ts_unix_ms: at,
+            })
+            .unwrap();
+    }
+
+    fn enabled(store: &memory::Store, template: memory::RoutineTemplate) -> memory::Routine {
+        let routine = store.list_routines().unwrap().into_iter().find(|r| r.template == template).unwrap();
+        store.set_routine_enabled(routine.id, true).unwrap();
+        routine
+    }
+
+    #[test]
+    fn a_due_routine_stopped_by_the_spend_cap_is_reported_and_recorded_once_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = memory::Store::open(&dir.path().join("m.db"), dir.path()).unwrap();
+        store.seed_builtin_routines().unwrap();
+        for r in store.list_routines().unwrap() {
+            store.set_routine_enabled(r.id, false).unwrap();
+        }
+        let brief = enabled(&store, memory::RoutineTemplate::DailyBrief);
+        let at = local_millis_at(2026, 8, 3, 9, 0);
+        spend(&store, 10_000, at);
+        let capped = RoutingConfig { global_daily_cap_cents: Some(1), ..RoutingConfig::default() };
+        let (reports, prompts) = with_chain(r#"{"result":"ok"}"#, |_| {
+            (0..3)
+                .map(|i| tick_report(&store, at + i * 60_000, "gemma4:12b", &capped, &[], false, None, RunGate::Full).unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert!(prompts.is_empty(), "nothing reached a model");
+        let reset_at_unix_ms = (at.div_euclid(DAY_MS) + 1) * DAY_MS;
+        for report in &reports {
+            assert!(report.runs.is_empty());
+            assert_eq!(report.skipped, vec![Skip { routine_id: brief.id, reason: SkipReason::SpendCap { reset_at_unix_ms } }]);
+        }
+        let json = serde_json::to_value(&reports[0].skipped).unwrap();
+        assert_eq!(json, serde_json::json!([{ "routine_id": brief.id, "reason": "spend_cap", "reset_at_unix_ms": reset_at_unix_ms }]));
+        let c = rusqlite::Connection::open(dir.path().join("m.db")).unwrap();
+        let rows: i64 = c
+            .query_row("SELECT COUNT(*) FROM spend_cap_event WHERE route = ?1", [format!("routine:{}", brief.id)], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "three refused checks, one record for the day");
+        // Other callers still record every refusal.
+        for _ in 0..2 {
+            assert!(llm::check_spend_cap(&store, &capped.spend_cap_config(), None, Some("ask"), at).is_err());
+        }
+        let asks: i64 = c.query_row("SELECT COUNT(*) FROM spend_cap_event WHERE route = 'ask'", [], |r| r.get(0)).unwrap();
+        assert_eq!(asks, 2);
+    }
+
+    #[test]
+    fn a_routine_pinned_to_a_spent_budget_names_the_provider() {
+        let store = quiet_store();
+        let now = crate::util::now_unix_ms();
+        spend(&store, 2500, now);
+        store.set_provider_budgets(&[("anthropic".into(), 2500)]).unwrap();
+        let mut brief = enabled(&store, memory::RoutineTemplate::DailyBrief);
+        brief.model_pref = "anthropic/claude-haiku-4-5".into();
+        // No daily cap, so the budget is what stops it.
+        let routing = RoutingConfig {
+            anthropic_key: Some("k".into()),
+            global_daily_cap_cents: Some(0),
+            user_daily_cap_cents: Some(0),
+            ..RoutingConfig::default()
+        };
+        assert_eq!(
+            model_chain(&store, &brief, "gemma4:12b", &routing, now, None).err(),
+            Some(SkipReason::BudgetSpent { provider: "anthropic".into() })
+        );
+    }
+
+    #[test]
+    fn a_due_routine_no_model_answered_carries_the_failures() {
+        let store = quiet_store();
+        let brief = enabled(&store, memory::RoutineTemplate::DailyBrief);
+        let at = local_millis_at(2026, 8, 3, 9, 0);
+        // Something to brief on: with no activity the brief is made without a model.
+        meeting_at(&store, at - DAY_MS, "Planning", "A line.", "PLANNING summary.");
+        TEST_CHAIN.with(|c| {
+            *c.borrow_mut() = Some(Box::new(|_s: &memory::Store| {
+                vec![llm::ChainLink { provider: llm::Provider::Ollama, model: "gemma-test".into(), client: Box::new(Failer) }]
+            }))
+        });
+        let report = tick_report(&store, at, "gemma4:12b", &RoutingConfig::default(), &[], false, None, RunGate::Full).unwrap();
+        TEST_CHAIN.with(|c| *c.borrow_mut() = None);
+        assert!(report.runs.is_empty());
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].routine_id, brief.id);
+        match &report.skipped[0].reason {
+            SkipReason::NoModelAnswered { failures } => assert!(!failures.is_empty()),
+            other => panic!("{other:?}"),
+        }
+        let json = serde_json::to_value(&report.skipped[0]).unwrap();
+        assert_eq!(json["reason"], "no_model_answered");
+        assert!(json["failures"][0]["kind"].is_string(), "{json}");
+    }
+
+    #[test]
+    fn the_designs_own_waits_are_not_reported() {
+        let store = quiet_store();
+        enabled(&store, memory::RoutineTemplate::DailyBrief); // 08:30
+        let before = local_millis_at(2026, 8, 3, 7, 0);
+        let (report, _) = with_chain(r#"{"result":"ok"}"#, |_| {
+            tick_report(&store, before, "gemma4:12b", &RoutingConfig::default(), &[], false, None, RunGate::Full).unwrap()
+        });
+        assert_eq!(report, TickReport::default(), "not due yet");
+        let off = tick_report(&store, local_millis_at(2026, 8, 3, 9, 0), "gemma4:12b", &RoutingConfig::default(), &[], false, None, RunGate::Off).unwrap();
+        assert_eq!(off, TickReport::default(), "not this device's to run");
+    }
+
+    #[test]
+    fn run_now_says_why_it_was_skipped() {
+        use memory::custom_routine::{CustomCadence, CustomSource};
+        let store = quiet_store();
+        let id = store.insert_custom_routine(&custom_input(CustomCadence::Daily, vec![CustomSource::Meetings], false)).unwrap();
+        let at = local_millis_at(2026, 8, 3, 9, 0);
+        spend(&store, 10_000, at);
+        let capped = RoutingConfig { global_daily_cap_cents: Some(1), ..RoutingConfig::default() };
+        let (report, _) = with_chain(r#"{"result":"ok"}"#, |_| {
+            run_now_report(&store, id, at, "gemma4:12b", &capped, &[], false, None).unwrap()
+        });
+        assert_eq!(report.outcome, RunNowOutcome::Ran(vec![]));
+        assert_eq!(report.skipped.len(), 1);
+        assert!(matches!(report.skipped[0].reason, SkipReason::SpendCap { .. }));
+    }
+
+    #[test]
+    fn one_line_keeps_a_detail_short_and_on_one_line() {
+        assert_eq!(one_line(&"database\n  is locked"), "database is locked");
+        let long = "x".repeat(400);
+        let kept = one_line(&long);
+        assert_eq!(kept.chars().count(), MAX_DETAIL_CHARS + 1);
+        assert!(kept.ends_with('…'));
     }
 
     #[test]

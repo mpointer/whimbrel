@@ -61,7 +61,34 @@ pub fn check_spend_cap(
     route: Option<&str>,
     now_unix_ms: i64,
 ) -> Result<(), SpendCapError> {
-    const MS_PER_DAY: i64 = 24 * 60 * 60 * 1000;
+    check_spend_cap_recording(store, config, user_id, route, now_unix_ms, true)
+}
+
+/// [`check_spend_cap`] for a caller that asks again every minute while refused (a due routine): the
+/// refusal is recorded once per `route` per UTC day, not on every check. The check itself is the same.
+pub fn check_spend_cap_noting_once_a_day(
+    store: &Store,
+    config: &SpendCapConfig,
+    user_id: Option<&str>,
+    route: &str,
+    now_unix_ms: i64,
+) -> Result<(), SpendCapError> {
+    let today_start_unix_ms = (now_unix_ms / MS_PER_DAY) * MS_PER_DAY;
+    // A read error counts as not yet recorded: better a second row than none.
+    let record = !store.spend_cap_event_recorded_since(route, today_start_unix_ms).unwrap_or(false);
+    check_spend_cap_recording(store, config, user_id, Some(route), now_unix_ms, record)
+}
+
+const MS_PER_DAY: i64 = 24 * 60 * 60 * 1000;
+
+fn check_spend_cap_recording(
+    store: &Store,
+    config: &SpendCapConfig,
+    user_id: Option<&str>,
+    route: Option<&str>,
+    now_unix_ms: i64,
+    record: bool,
+) -> Result<(), SpendCapError> {
     let today_start_unix_ms = (now_unix_ms / MS_PER_DAY) * MS_PER_DAY;
 
     let global_cap = config
@@ -72,14 +99,16 @@ pub fn check_spend_cap(
             .sum_spend_cents(today_start_unix_ms, None)
             .unwrap_or(0);
         if total >= global_cap {
-            let _ = store.record_spend_cap_event(&NewSpendCapEvent {
-                user_id: user_id.map(str::to_string),
-                cap_cents: global_cap,
-                spent_cents: total,
-                route: route.map(str::to_string),
-                would_block: true,
-                ts_unix_ms: now_unix_ms,
-            });
+            if record {
+                let _ = store.record_spend_cap_event(&NewSpendCapEvent {
+                    user_id: user_id.map(str::to_string),
+                    cap_cents: global_cap,
+                    spent_cents: total,
+                    route: route.map(str::to_string),
+                    would_block: true,
+                    ts_unix_ms: now_unix_ms,
+                });
+            }
             return Err(SpendCapError {
                 spent_cents: total,
                 cap_cents: global_cap,
@@ -100,14 +129,16 @@ pub fn check_spend_cap(
     }
     .unwrap_or(0);
     if spent >= user_cap {
-        let _ = store.record_spend_cap_event(&NewSpendCapEvent {
-            user_id: user_id.map(str::to_string),
-            cap_cents: user_cap,
-            spent_cents: spent,
-            route: route.map(str::to_string),
-            would_block: true,
-            ts_unix_ms: now_unix_ms,
-        });
+        if record {
+            let _ = store.record_spend_cap_event(&NewSpendCapEvent {
+                user_id: user_id.map(str::to_string),
+                cap_cents: user_cap,
+                spent_cents: spent,
+                route: route.map(str::to_string),
+                would_block: true,
+                ts_unix_ms: now_unix_ms,
+            });
+        }
         return Err(SpendCapError {
             spent_cents: spent,
             cap_cents: user_cap,

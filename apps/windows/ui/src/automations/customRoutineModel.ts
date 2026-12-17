@@ -1,4 +1,5 @@
 import { t } from "../l10n";
+import { skipReasonText } from "./automationsModel";
 import type {
   ActionView,
   CustomCadence,
@@ -263,10 +264,13 @@ export function customWhen(cadence: CustomCadence, schedule: string, locale: str
 }
 
 /** What Run now did, in words. */
-export function runNowMessage(name: string, result: RunNowView): string {
+export function runNowMessage(name: string, result: RunNowView, locale: string): string {
   switch (result.outcome) {
     case "ran":
-      return result.count > 0 ? t("Ran {name}. The result is in History.", { name }) : t("{name} didn't run. The spend cap or a budget stopped it.", { name });
+      if (result.count > 0) return t("Ran {name}. The result is in History.", { name });
+      return result.skipped
+        ? t("{name} didn't run. {reason}", { name, reason: skipReasonText(result.skipped, locale) })
+        : t("{name} didn't run. The spend cap or a budget stopped it.", { name });
     case "recording":
       return t("A meeting is recording. Routines wait until it ends.");
     case "notRunnable":

@@ -89,6 +89,40 @@ pub extern "C" fn whimbrel_backup_status(request_json: *const c_char) -> *mut c_
     })
 }
 
+/// "Remove from backups too" after a client delete (irreversible): deletes every snapshot of the account and its
+/// objects on the server. `request_json`: `base_url`, `id_token`, `device_public_key`. One server call, blocking.
+/// Result: `{"ok":true,"done":bool,"removed_snapshots":n,"removed_objects":n}`; ask again while `done` is false.
+/// `busy` while an upload or cleanup holds the account's slot; `recovery_paused` (with `retry_after_s` when the
+/// server says) after too many calls in an hour.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_remove_all(request_json: *const c_char) -> *mut c_char {
+    run(|| {
+        let req = parse(request_json)?;
+        let r = client_for(&req)?.remove_all().map_err(server_error_json)?;
+        Ok(json!({
+            "ok": true,
+            "done": r.done,
+            "removed_snapshots": r.removed_snapshots,
+            "removed_objects": r.removed_objects,
+        }))
+    })
+}
+
+/// Start fresh with this library: the server makes a new, empty sync database, signs every other computer out and
+/// keeps the old database 30 days. `request_json`: `base_url`, `id_token`, `device_public_key` and `request_id`
+/// (made once per attempt, reused on a retry). Result: `{"ok":true,"turso_token":..,"turso_database_url":..}`, or
+/// the server's code (`start_fresh_not_available` when this computer did not join by recovery key in the last 30
+/// days, `reset_in_progress`). The token is a secret: never log it.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_start_fresh(request_json: *const c_char) -> *mut c_char {
+    run(|| {
+        let req = parse(request_json)?;
+        let request_id = str_field(&req, "request_id")?.to_string();
+        let r = client_for(&req)?.start_fresh(&request_id).map_err(server_error_json)?;
+        Ok(json!({ "ok": true, "turso_token": r.turso_token, "turso_database_url": r.turso_database_url }))
+    })
+}
+
 /// Stores this account's FIRST recovery key (spec section 8): the sync group key locked under the 24 words, and
 /// the verifier. `request_json` carries `base_url`, `id_token`, `device_public_key` and `account_id` exactly as
 /// `status` gave it. `{"ok":true}`, or the server's code: a key that already exists answers `proof_required`

@@ -15,3 +15,27 @@
   font-size: var(--w-text-secondary-size);
   line-height: var(--w-text-secondary-line);
 }
+
+/* What leaves this PC (issue 1349): a row's state, at the end of the row. Plain words; a channel that sends today
+   is in the primary text colour, one that sends nothing in the secondary, as on the Mac. */
+.rs-leaves-state {
+  display: block;
+  max-width: 16rem;
+  color: var(--color-text-secondary);
+  /* Start-aligned, so a state that drops under the description when the window is narrow lines up with it. A list
+     of addresses wraps between addresses; one address breaks only if it is wider than the row on its own. */
+  text-align: start;
+  overflow-wrap: break-word;
+}
+.rs-leaves-active {
+  color: var(--color-text-primary);
+}
+
+/* A list of addresses (issue 1349, PC checks): one per line, no commas, and no 16rem cap, so an address breaks (at a
+   hyphen or anywhere) only when it is wider than the whole row. */
+.rs-leaves-list {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

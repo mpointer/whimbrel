@@ -28,6 +28,8 @@ final class SettingsSyncCoordinator: ObservableObject {
     private let promptLibrary: PromptLibrarySettings
     private let profile: ProfileSettings
     private let routineHost: RoutineHostSettings
+    private let awaySync: AwaySyncSettings
+    private let ownDeviceId: String
     /// The cloud runner's per-routine flags, ready-by times, heartbeat and the pushed time zone.
     let cloudRoutines: CloudRoutineSettings
     private let syncState: SyncState
@@ -37,16 +39,20 @@ final class SettingsSyncCoordinator: ObservableObject {
     private let coreStore: CoreMemoryStore?
 
     private var periodicTask: Task<Void, Never>?
+    /// After every round `syncNow` runs (periodic, forced or requested), with that round's result.
+    var onRoundCompleted: ((Bool) -> Void)?
     private var statusSubscription: AnyCancellable?
 
     static let syncIntervalSeconds: UInt64 = 60
 
-    init(routing: RoutingSettings, retention: RetentionSettings, promptLibrary: PromptLibrarySettings, profile: ProfileSettings, routineHost: RoutineHostSettings, syncState: SyncState, coreStore: CoreMemoryStore? = nil, cloudRoutines: CloudRoutineSettings? = nil) {
+    init(routing: RoutingSettings, retention: RetentionSettings, promptLibrary: PromptLibrarySettings, profile: ProfileSettings, routineHost: RoutineHostSettings, syncState: SyncState, coreStore: CoreMemoryStore? = nil, cloudRoutines: CloudRoutineSettings? = nil, awaySync: AwaySyncSettings? = nil, ownDeviceId: String = "") {
         self.routing = routing
         self.retention = retention
         self.promptLibrary = promptLibrary
         self.profile = profile
         self.routineHost = routineHost
+        self.awaySync = awaySync ?? AwaySyncSettings()
+        self.ownDeviceId = ownDeviceId
         self.cloudRoutines = cloudRoutines ?? CloudRoutineSettings()
         self.syncState = syncState
         self.coreStore = coreStore
@@ -84,19 +90,99 @@ final class SettingsSyncCoordinator: ObservableObject {
     }
 
     /// One push/pull round trip. Safe to call even when not enrolled —
-    /// just returns early. Errors are recorded in `lastSyncError`, never
+    /// just returns early (false). Errors are recorded in `lastSyncError`, never
     /// thrown — a failed settings sync shouldn't interrupt anything else
     /// in the app.
-    func syncNow() async {
-        guard !syncState.syncPausedForRestore else { return }
-        guard case let .ready(tursoToken, tursoDatabaseUrl) = syncState.status else { return }
+    /// Returns true only when the round trip returned and its delta was applied.
+    /// One round at a time: a call while a round runs (the periodic one, or an Away Mode forced one) waits for it to
+    /// finish, then runs its own round, so its result reflects a pull that started after the call (#1318). The wait
+    /// is capped at `roundWaitLimitSeconds`: a round can take up to 30 s (the core's sync timeout), longer than Away
+    /// Mode's 15 s limit, and a forced round that timed out behind it would skip a presence check. Past the cap the
+    /// call runs alongside, as every call did before.
+    @discardableResult
+    func syncNow() async -> Bool {
+        let waitUntil = Date().addingTimeInterval(roundWaitLimitSeconds)
+        while roundsInFlight > 0, Date() < waitUntil {
+            await waitForRound(until: waitUntil)
+        }
+        roundsInFlight += 1
+        var result = await runOneRound()
+        finishRound(result)
+        while extraRoundRequested && roundsInFlight == 0 {
+            extraRoundRequested = false
+            roundsInFlight += 1
+            result = await runOneRound()
+            finishRound(result)
+        }
+        return result
+    }
+
+    /// Ends a round and wakes the callers waiting for it. They run on later main-actor turns, after this caller's
+    /// own extra round (if any) has started, and each checks `roundsInFlight` again before starting.
+    private func finishRound(_ result: Bool) {
+        roundsInFlight -= 1
+        onRoundCompleted?(result)
+        let waiters = roundWaiters
+        roundWaiters = [:]
+        waiters.values.forEach { $0.resume() }
+    }
+
+    /// Until the running round finishes or `until`, whichever comes first.
+    private func waitForRound(until: Date) async {
+        let id = UUID()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            roundWaiters[id] = continuation
+            let delay = max(0, until.timeIntervalSinceNow)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                self.roundWaiters.removeValue(forKey: id)?.resume()
+            }
+        }
+    }
+
+    /// The longest `syncNow` waits for a running round before running its own anyway.
+    var roundWaitLimitSeconds: Double = 5
+
+    /// No-store mode: no settings round runs, periodic or requested (`RecordingStartGate.allowsSync`).
+    var roundsAllowed = true
+    /// Tests only: runs in place of the real round trip.
+    var roundOverride: (@MainActor () async -> Bool)?
+
+    private func runOneRound() async -> Bool {
+        guard roundsAllowed else { return false }
+        if let roundOverride { return await roundOverride() }
+        return await performRound()
+    }
+
+    private var roundsInFlight = 0
+    private var roundWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var startingRound = false
+    private var extraRoundRequested = false
+
+    /// Starts a round now. Never dropped: if a round is running (or about to), exactly one more
+    /// round runs after it, however many requests came in meanwhile.
+    func requestRoundSoon() {
+        if roundsInFlight > 0 || startingRound {
+            extraRoundRequested = true
+            return
+        }
+        startingRound = true
+        Task { [weak self] in
+            self?.startingRound = false
+            await self?.syncNow()
+        }
+    }
+
+    private func performRound() async -> Bool {
+        guard !syncState.syncPausedForRestore else { return false }
+        guard case let .ready(tursoToken, tursoDatabaseUrl) = syncState.status else { return false }
         // `SyncKeychain.loadGroupKey()` is `throws -> String?`; `try?` on a
         // function that already returns an Optional flattens to that same
         // Optional (SE-0230) rather than double-wrapping — one `guard let`
         // here correctly handles both "threw" and "returned nil".
         guard let groupKeyBase64 = try? SyncKeychain.loadGroupKey() else {
             lastSyncError = String(localized: "No group key available yet.")
-            return
+            return false
         }
 
         var local = gatherLocalSettings()
@@ -123,12 +209,13 @@ final class SettingsSyncCoordinator: ObservableObject {
         }.value
         guard let iteration else {
             lastSyncError = String(localized: "Settings sync failed. Will retry automatically.")
-            return
+            return false
         }
 
-        applyDelta(iteration.pulled)
+        let applied = applyDelta(iteration.pulled)
         lastSyncError = nil
         lastSyncedAt = Date()
+        return applied
     }
 
     // MARK: - Gathering local state for push
@@ -161,6 +248,9 @@ final class SettingsSyncCoordinator: ObservableObject {
         }
         add(&fields, RoutineHostSettings.fieldKey, routineHost.primaryDeviceId)
         add(&fields, RoutineHostSettings.setByFieldKey, routineHost.setBy)
+        for (key, value) in awaySync.syncValues(ownId: ownDeviceId) {
+            add(&fields, key, value)
+        }
         // Never `cloud.runner.lastRun`: only the runner writes its heartbeat.
         for (key, value) in cloudRoutines.syncValues() {
             add(&fields, key, value)
@@ -231,7 +321,7 @@ final class SettingsSyncCoordinator: ObservableObject {
 
     // MARK: - Applying a pulled delta
 
-    private func applyDelta(_ pulled: [String: CoreMemoryStore.SyncSettingsField]) {
+    private func applyDelta(_ pulled: [String: CoreMemoryStore.SyncSettingsField]) -> Bool {
         // Timestamps are re-read AFTER the round trip: `gatherLocalSettings()` snapshotted
         // local state before the network wait, and a local edit that landed meanwhile
         // must not be overwritten by a delta computed from the older snapshot.
@@ -246,7 +336,7 @@ final class SettingsSyncCoordinator: ObservableObject {
             "apiKey.openrouter": routing.openrouterKeySyncEnabled,
         ]
         guard let plan = CoreMemoryStore.syncSettingsApplyPlan(pulled: pulled, localTimestamps: localTimestamps, apiKeySyncEnabled: toggles) else {
-            return
+            return false
         }
         // Hidden-episode marks go to the core in one batch: it keeps their timestamps
         // and resolves last-writer-wins itself, so they never touch
@@ -275,6 +365,7 @@ final class SettingsSyncCoordinator: ObservableObject {
             SettingsFieldTimestamps.setTimestamp(pulledField.updatedAtUnixMs, for: pulledField.fieldKey)
         }
         applyRoutineFields(routineFields)
+        return true
     }
 
     /// Writes pulled routine on/off and schedule values into the local routine rows, off the main actor.
@@ -306,6 +397,9 @@ final class SettingsSyncCoordinator: ObservableObject {
     /// `applyDelta` for why that distinction matters).
     @discardableResult
     func apply(fieldKey: String, field: CoreMemoryStore.SyncSettingsField) -> Bool {
+        if fieldKey.hasPrefix("away.") {
+            return awaySync.apply(fieldKey: fieldKey, value: field.value, ownId: ownDeviceId)
+        }
         switch fieldKey {
         case "routing.preferredProvider":
             guard let provider = RoutingSettings.Provider(rawValue: field.value) else { return false }

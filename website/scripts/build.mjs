@@ -95,6 +95,7 @@ const organization = {
   "@type": "Organization",
   "@id": `${siteUrl}/#organization`,
   name: site.name,
+  alternateName: `${site.name} app`,
   url: `${siteUrl}/`,
   logo: `${siteUrl}/assets/icon-512.png`,
   ...(site.sameAs?.length ? { sameAs: site.sameAs } : {}),
@@ -279,6 +280,56 @@ function renderRelease(r) {
     return `<article class="release" id="v${version.replace(/\./g, "-")}"><h2>Version ${escapeHtml(version)}</h2><p class="muted"><time datetime="${r.date}">${dateFormat.format(new Date(`${r.date}T00:00:00Z`))}</time> · <a href="${escapeHtml(r.url)}">Release on GitHub</a></p>${list}</article>`;
 }
 
+// ---- blog ----------------------------------------------------------------------------
+// Each article in site/data/blog.json (scripts/fetch-blog.mjs snapshots it from Soro) is
+// built into /blog/<slug>/ from site/blog-post.html; /blog/ lists them, newest first.
+
+const blogFile = join(siteDir, "data", "blog.json");
+const posts = existsSync(blogFile) ? JSON.parse(readFileSync(blogFile, "utf8")) : [];
+const postTemplate = readFileSync(join(siteDir, "blog-post.html"), "utf8");
+const BLOG_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const postRoute = (p) => `/blog/${p.slug}/`;
+const formatDate = (d) => dateFormat.format(new Date(`${d}T00:00:00Z`));
+
+function postMeta(p) {
+  return {
+    title: p.title,
+    description: p.excerpt,
+    priority: 0.5,
+    ogType: "article",
+    ...(p.image ? { ogImage: p.image } : {}),
+    crumbs: [{ name: "Blog", path: "/blog/" }, { name: p.title, path: postRoute(p) }],
+    article: p,
+  };
+}
+
+function blogPosting(p) {
+  const url = `${siteUrl}${postRoute(p)}`;
+  return {
+    "@type": "BlogPosting",
+    "@id": `${url}#article`,
+    headline: p.title,
+    description: p.excerpt,
+    datePublished: p.date,
+    dateModified: p.date,
+    url,
+    mainEntityOfPage: url,
+    inLanguage: "en",
+    ...(p.image ? { image: [p.image] } : {}),
+    author: { "@id": `${siteUrl}/#organization` },
+    publisher: { "@id": `${siteUrl}/#organization` },
+  };
+}
+
+function renderBlogList() {
+  return `<ul class="post-list">${posts
+    .map(
+      (p) =>
+        `<li><h2><a href="${postRoute(p)}">${escapeHtml(p.title)}</a></h2><p class="muted"><time datetime="${p.date}">${formatDate(p.date)}</time></p><p>${escapeHtml(p.excerpt)}</p></li>`,
+    )
+    .join("\n")}</ul>`;
+}
+
 // ---- build ---------------------------------------------------------------------------
 
 rmSync(outDir, { recursive: true, force: true });
@@ -299,7 +350,17 @@ const layouts = {
   de: readFileSync(join(siteDir, "i18n", "layout.de.html"), "utf8"),
 };
 const pageFiles = walk(join(siteDir, "pages")).filter((f) => f.endsWith(".html"));
-const routes = new Set(pageFiles.map(routeFor));
+for (const p of posts) if (!BLOG_SLUG.test(p.slug ?? "")) fail("/blog/", `post has an unusable slug: ${JSON.stringify(p.slug)}`);
+// blog.json can also change by hand or on the blog-sync branch: refuse script in any post.
+for (const p of posts) {
+  if (/<\s*\/?\s*(script|iframe|object|embed|style)\b|\son[a-z]+\s*=|javascript:/i.test(p.content ?? ""))
+    fail(`/blog/${p.slug}/`, "post content holds a script, an event handler or a javascript: link");
+}
+const pages = [
+  ...pageFiles.map((file) => ({ file, route: routeFor(file) })),
+  ...posts.filter((p) => BLOG_SLUG.test(p.slug ?? "")).map((post) => ({ file: blogFile, route: postRoute(post), post })),
+];
+const routes = new Set(pages.map((p) => p.route));
 /** An internal link as this locale sees it: its translated page if there is one. */
 function localizePath(path, locale) {
   const [, base, rest] = path.match(/^([^?#]*)(.*)$/);
@@ -338,16 +399,22 @@ const seenTitles = new Map();
 const seenDescriptions = new Map();
 const sitemap = [];
 
-for (const file of pageFiles) {
-  const route = routeFor(file);
-  const raw = readFileSync(file, "utf8");
-  const m = raw.match(/^<!--\s*(\{[\s\S]*?\})\s*-->\s*/);
-  if (!m) {
-    fail(route, "missing JSON front-matter comment");
-    continue;
+for (const { file, route, post } of pages) {
+  let meta;
+  let body;
+  if (post) {
+    meta = postMeta(post);
+    body = postTemplate;
+  } else {
+    const raw = readFileSync(file, "utf8");
+    const m = raw.match(/^<!--\s*(\{[\s\S]*?\})\s*-->\s*/);
+    if (!m) {
+      fail(route, "missing JSON front-matter comment");
+      continue;
+    }
+    meta = JSON.parse(m[1]);
+    body = raw.slice(m[0].length);
   }
-  const meta = JSON.parse(m[1]);
-  const body = raw.slice(m[0].length);
   const locale = localeOf(route);
   const home = locale ? locales[locale].home : "Home";
   const pageSite = locale ? { ...site, ...locales[locale].site } : site;
@@ -359,7 +426,9 @@ for (const file of pageFiles) {
   const indexable = !meta.noindex;
 
   // SEO checks. Limits follow what Google typically shows before truncating.
-  const fullTitle = route === "/" || route === `/${locale}/` ? meta.title : `${meta.title} | ${site.name}`;
+  const suffixed = `${meta.title} | ${site.name}`;
+  // An article title that leaves no room for the site name is shown on its own.
+  const fullTitle = route === "/" || route === `/${locale}/` || (post && suffixed.length > 65) ? meta.title : suffixed;
   if (indexable) {
     if (fullTitle.length > 65) fail(route, `title is ${fullTitle.length} chars (max 65): "${fullTitle}"`);
     if (meta.description.length < 70 || meta.description.length > 160)
@@ -377,7 +446,10 @@ for (const file of pageFiles) {
     faq: meta.faq ? renderFaq(meta.faq) : "",
     crumbs: meta.crumbs ? renderCrumbs(meta.crumbs, home) : "",
     changelog: meta.changelog ? renderChangelog() : "",
+    blogList: meta.blogIndex ? renderBlogList() : "",
+    postDate: post ? formatDate(post.date) : "",
   };
+  if (meta.blogIndex && posts.length === 0) fail(route, "no posts in site/data/blog.json");
   if (meta.changelog && releases.length === 0 && notes.length === 0) fail(route, "no releases in CHANGELOG.md or site/data/releases.json");
   const content = render(body, scope);
 
@@ -397,6 +469,7 @@ for (const file of pageFiles) {
     else throw new Error(`${route}: unknown schema kind ${kind}`);
   }
   if (meta.faq) graph.push(faqPage(meta.faq.map(({ q, a }) => ({ q, a: stripTags(a) }))));
+  if (post) graph.push(organization, blogPosting(post));
   if (meta.crumbs) graph.push(breadcrumbList(locale ? meta.crumbs.map((c) => ({ ...c, path: localizePath(c.path, locale) })) : meta.crumbs, home));
   const jsonLd = graph.length
     ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c")}</script>`
@@ -413,7 +486,7 @@ for (const file of pageFiles) {
       canonical,
       robots: indexable ? "index, follow, max-image-preview:large" : "noindex, follow",
       ogType: meta.ogType ?? "website",
-      ogImage: `${siteUrl}${meta.ogImage ?? site.ogImage}`,
+      ogImage: /^https:\/\//.test(meta.ogImage ?? "") ? meta.ogImage : `${siteUrl}${meta.ogImage ?? site.ogImage}`,
       bodyClass: meta.bodyClass ?? "",
     },
     assets: assetVersion,
@@ -436,7 +509,11 @@ for (const file of pageFiles) {
   writeFileSync(outFile, html);
   if (indexable && route !== "/404.html") {
     // The changelog changes with each release, not when its template file does.
-    const lastmod = meta.changelog && (notes[0]?.date ?? releases[0]?.date) ? (notes[0]?.date ?? releases[0].date) : lastModified(file);
+    const lastmod = post
+      ? post.date
+      : meta.blogIndex && posts.length
+        ? posts.reduce((d, p) => (p.date > d ? p.date : d), lastModified(file))
+        : meta.changelog && (notes[0]?.date ?? releases[0]?.date) ? (notes[0]?.date ?? releases[0].date) : lastModified(file);
     sitemap.push({ loc: `${siteUrl}${route}`, lastmod, priority: meta.priority ?? 0.5 });
   }
 }
@@ -462,4 +539,4 @@ if (errors.length) {
   console.error(`SEO/build check failed:\n  ${errors.join("\n  ")}`);
   process.exit(1);
 }
-console.log(`built ${pageFiles.length} pages → ${relative(process.cwd(), outDir) || "dist"} (${sitemap.length} in sitemap)`);
+console.log(`built ${pages.length} pages → ${relative(process.cwd(), outDir) || "dist"} (${sitemap.length} in sitemap)`);

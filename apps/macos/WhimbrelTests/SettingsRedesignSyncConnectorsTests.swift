@@ -17,10 +17,33 @@ final class SettingsRedesignSyncConnectorsTests: XCTestCase {
             XCTAssertEqual(SettingsRedesign.declaredAnchorIDs(for: section), declared)
         }
         XCTAssertEqual(SettingsAnchorID.sync.all.count, 7)
-        XCTAssertEqual(SettingsAnchorID.connectors.all.count, 5)
+        // Calendar, Gmail, Outlook, own client, MCP clients, and the cloud apps card (MCP relay, task 11).
+        XCTAssertEqual(SettingsAnchorID.connectors.all.count, 6)
         // Routines have no search entries.
         XCTAssertTrue(SettingsSearch.entries.filter { $0.section == .automations }.isEmpty)
         XCTAssertEqual(SettingsRedesign.declaredAnchorIDs(for: .automations), [])
+    }
+
+    /// #1338: every search hit in Sync & Devices and Connectors is on the first page or on exactly one page, and the device
+    /// list (approvals, the code check, the name), Sync now and deleting the account stay on the first page.
+    func test_every_sync_and_connectors_search_hit_has_one_page_and_devices_stay_first() {
+        let backups = WBackupsCardModel(heading: "Backups", statusText: nil, tone: .neutral, line: "Last backup today.")
+        let sync = WSyncDevicesSettingsView.pages(labels: SyncDevicesAdapter.labels(), anchors: SettingsAnchorID.sync, phoneBeta: true, backups: backups, tellAFriend: true)
+        let firstPage = [SettingsAnchorID.devicesOverview, .devicesSyncNow, .devicesName, .devicesDeleteAccount].map(\.rawValue)
+        let syncRegistry = Set(SettingsSearch.entries.filter { $0.section == .devices }.map(\.id))
+        XCTAssertEqual(Set(sync.flatMap(\.anchors)).union(firstPage), syncRegistry)
+        XCTAssertTrue(Set(sync.flatMap(\.anchors)).isDisjoint(with: firstPage))
+        XCTAssertTrue(sync.allSatisfy { !$0.title.isEmpty && !$0.summary.isEmpty && !syncRegistry.contains($0.id) })
+
+        let a = SettingsAnchorID.connectors
+        func service(_ anchor: String) -> WConnectorModel { WConnectorModel(heading: "Service", accounts: [], addTitle: "Add", addState: .idle, anchor: anchor) }
+        let connectors = WConnectorsSettingsView.pages(
+            labels: ConnectorsAdapter.labels(), anchors: a, calendar: service(a.calendar), gmail: service(a.gmail), outlook: service(a.outlook))
+        let onPages = connectors.flatMap(\.anchors)
+        let connectorsRegistry = Set(SettingsSearch.entries.filter { $0.section == .connectors }.map(\.id))
+        XCTAssertEqual(onPages.count, Set(onPages).count)
+        XCTAssertEqual(Set(onPages), connectorsRegistry)
+        XCTAssertTrue(connectors.allSatisfy { !$0.title.isEmpty && !$0.summary.isEmpty && !connectorsRegistry.contains($0.id) })
     }
 
     func testNoSectionStillHostsAClassicPaneExceptDiagnostics() {
@@ -46,6 +69,13 @@ final class SettingsRedesignSyncConnectorsTests: XCTestCase {
         XCTAssertEqual(SyncDevicesAdapter.phase(.ready(tursoToken: "x", tursoDatabaseUrl: "y")), .ready)
         XCTAssertEqual(SyncDevicesAdapter.phase(.error("no")), .failed("no"))
         XCTAssertEqual(SyncDevicesAdapter.phase(.rateLimited), .failed(SyncDevicesAdapter.rateLimitedMessage))
+        // #1339: a Mac removed from sync offers to ask again, except while a sign-in is running, waiting or done.
+        XCTAssertEqual(SyncDevicesAdapter.phase(.error("revoked"), removed: true), .removed(nil))
+        XCTAssertEqual(SyncDevicesAdapter.phase(.notSignedIn, removed: true), .removed(nil))
+        // A failed ask says why under the removed state.
+        XCTAssertEqual(SyncDevicesAdapter.phase(.error("revoked"), removed: true, requestFailure: "Try later"), .removed("Try later"))
+        XCTAssertEqual(SyncDevicesAdapter.phase(.signingIn, removed: true), .signingIn)
+        XCTAssertEqual(SyncDevicesAdapter.phase(.waitingForApproval, removed: true), .waiting)
     }
 
     private func record(_ id: String, key: String, status: String, platform: String? = "macos", name: String? = nil) -> SyncDeviceRecord {
@@ -59,13 +89,14 @@ final class SettingsRedesignSyncConnectorsTests: XCTestCase {
         ]
         let rows = SyncDevicesAdapter.rows(
             devices: devices, thisDeviceKey: "k4", runnerLastRanMs: nil, code: { ["k1": "111", "k2": "111", "k3": "222", "k4": "111"][$0] }, lastRan: { _ in "" })
-        XCTAssertEqual(rows.map(\.collides), [true, true, false, false])
-        XCTAssertEqual(rows[0].code, .value("111"))
-        XCTAssertFalse(rows[0].approveIsEnabled)
-        XCTAssertTrue(rows[2].approveIsEnabled)
-        XCTAssertEqual(rows[2].approveKind, .secondary)
-        XCTAssertFalse(rows[3].canApprove)
-        XCTAssertFalse(rows[3].canResend, "this device's own key matches")
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        XCTAssertEqual(["1", "2", "3", "4"].map { byID[$0]!.collides }, [true, true, false, false])
+        XCTAssertEqual(byID["1"]!.code, .value("111"))
+        XCTAssertFalse(byID["1"]!.approveIsEnabled)
+        XCTAssertTrue(byID["3"]!.approveIsEnabled)
+        XCTAssertEqual(byID["3"]!.approveKind, .secondary)
+        XCTAssertFalse(byID["4"]!.canApprove)
+        XCTAssertFalse(byID["4"]!.canResend, "this device's own key matches")
     }
 
     func testAPendingDeviceWithNoCodeCannotBeVerifiedAndTheRunnerCanOnlyBeRemoved() {
@@ -87,9 +118,42 @@ final class SettingsRedesignSyncConnectorsTests: XCTestCase {
         let rows = SyncDevicesAdapter.rows(
             devices: [device("1", status: "approved", seen: 5_000), device("2", status: "approved", seen: nil), device("3", status: "pending", seen: 5_000)],
             thisDeviceKey: "k0", runnerLastRanMs: nil, code: { _ in nil }, lastRan: { _ in "" }, lastSynced: { "synced \($0)" })
-        XCTAssertEqual(rows[0].lastRan, "synced 5000")
-        XCTAssertNil(rows[1].lastRan)
-        XCTAssertNil(rows[2].lastRan)
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        XCTAssertEqual(byID["1"]!.lastRan, "synced 5000")
+        XCTAssertNil(byID["2"]!.lastRan)
+        XCTAssertNil(byID["3"]!.lastRan)
+    }
+
+    // #1279: removed devices are hidden; this Mac first, then pending, then by last synced.
+    private func seen(_ id: String, status: String = "approved", seen: Int64?, enrolled: Int64 = 0) -> SyncDeviceRecord {
+        SyncDeviceRecord(
+            id: id, accountId: "a", publicKey: "k\(id)", name: "Mac", platform: "macos", status: status, enrolledAtUnixMs: enrolled,
+            revokedAtUnixMs: nil, lastSeenUnixMs: seen)
+    }
+
+    func testRevokedDevicesAreHidden() {
+        let rows = SyncDevicesAdapter.rows(
+            devices: [seen("1", seen: 1), seen("2", status: "revoked", seen: 2)], thisDeviceKey: "k1", runnerLastRanMs: nil, code: { _ in nil },
+            lastRan: { _ in "" })
+        XCTAssertEqual(rows.map(\.id), ["1"])
+    }
+
+    func testThisMacComesFirstThenPendingThenByLastSynced() {
+        let devices = [
+            seen("A", seen: 100), seen("B", seen: 300), seen("C", status: "pending", seen: nil), seen("D", seen: nil), seen("E", seen: 50),
+        ]
+        let rows = SyncDevicesAdapter.rows(devices: devices, thisDeviceKey: "kE", runnerLastRanMs: nil, code: { _ in nil }, lastRan: { _ in "" })
+        XCTAssertEqual(rows.map(\.id), ["E", "C", "B", "A", "D"])
+        XCTAssertEqual(rows.filter(\.isThisDevice).map(\.id), ["E"])
+        XCTAssertTrue(rows[0].canRevoke, "this Mac keeps Remove: it is how a Mac leaves sync")
+        XCTAssertFalse(rows[0].canResend)
+        XCTAssertTrue(rows[2].canRevoke)
+    }
+
+    func testWithNoKeyOfItsOwnNoRowIsThisMac() {
+        let rows = SyncDevicesAdapter.rows(
+            devices: [seen("1", seen: 1), seen("2", seen: 2)], thisDeviceKey: nil, runnerLastRanMs: nil, code: { _ in nil }, lastRan: { _ in "" })
+        XCTAssertTrue(rows.allSatisfy { !$0.isThisDevice && $0.canRevoke })
     }
 
     func testTheDeviceListDecodesWithAndWithoutLastSeen() throws {
@@ -322,4 +386,32 @@ final class SettingsRedesignSyncConnectorsTests: XCTestCase {
         XCTAssertEqual(soon, ["slack", "notion", "zoom", "teams"])
     }
 
+
+    // #1279: a Mac waiting for approval names itself, so approving it can remove its old entry.
+    func testAWaitingMacNamesItselfWithItsSavedNameElseItsComputerName() {
+        XCTAssertEqual(SyncState.nameWhilePending(saved: "  Studio  ", hostName: "Mike's MacBook Pro"), "Studio")
+        XCTAssertEqual(SyncState.nameWhilePending(saved: " ", hostName: "Mike's MacBook Pro"), "Mike's MacBook Pro")
+        XCTAssertNil(SyncState.nameWhilePending(saved: "", hostName: nil))
+        XCTAssertNil(SyncState.nameWhilePending(saved: "", hostName: "  "))
+        XCTAssertEqual(SyncState.nameWhilePending(saved: String(repeating: "x", count: 80), hostName: nil)?.count, 64)
+    }
+
+    // Issue 1392: Manage on a connected connector opens that connector's page, not the Connectors list.
+    func testManageOpensEachConnectorsOwnPage() {
+        let a = SettingsAnchorID.connectors
+        func service(_ anchor: String) -> WConnectorModel { WConnectorModel(heading: "Service", accounts: [], addTitle: "Add", addState: .idle, anchor: anchor) }
+        let pages = WConnectorsSettingsView.pages(
+            labels: ConnectorsAdapter.labels(), anchors: a, calendar: service(a.calendar), gmail: service(a.gmail), outlook: service(a.outlook))
+        let expected = ["gmail": "connectors.page.gmail", "googleCalendar": "connectors.page.calendar",
+                        "outlook": "connectors.page.outlook", "mcp": "connectors.page.mcp"]
+        for (id, page) in expected {
+            let anchor = IntegrationsAdapter.manageAnchor(id)
+            XCTAssertNotNil(anchor, id)
+            XCTAssertEqual(SettingsRedesign.section(forResult: anchor?.rawValue ?? ""), .connectors, id)
+            XCTAssertEqual(WSettingsSubpage.page(for: anchor?.rawValue, in: pages), page, id)
+        }
+        // These keep their own routes (Memory & Privacy, the Calendar permission).
+        XCTAssertNil(IntegrationsAdapter.manageAnchor("obsidian"))
+        XCTAssertNil(IntegrationsAdapter.manageAnchor("appleCalendar"))
+    }
 }

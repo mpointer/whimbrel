@@ -33,6 +33,11 @@ final class SyncAccountActionsTests: XCTestCase {
         }
         var authError: Error?
         var freshCalls = 0
+        var requestAgainCalls = 0
+        func authenticateGoogleRequestAgain(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult {
+            requestAgainCalls += 1
+            return try await authenticateGoogle(idToken: idToken, devicePublicKey: devicePublicKey)
+        }
         func authenticateGoogleStartFresh(idToken: String, devicePublicKey: String) async throws -> GoogleAuthResult {
             freshCalls += 1
             return try await authenticateGoogle(idToken: idToken, devicePublicKey: devicePublicKey)
@@ -163,6 +168,59 @@ final class SyncAccountActionsTests: XCTestCase {
         XCTAssertTrue(recorder.events.contains("resetPushCursor"))
         XCTAssertEqual(state.status, .error("Your sync account was deleted from another device."))
         XCTAssertEqual(worker.freshCalls, 0, "a silent renewal never starts fresh")
+    }
+
+    /// #1328: "device revoked" marks this Mac removed from sync, kept across a relaunch, without touching the key.
+    func test_a_revoked_device_is_marked_removed_and_keeps_its_key() async {
+        keys.groupKey = "key"
+        worker.authError = SyncAPIError.httpError(status: 403, body: #"{"error":"device revoked"}"#)
+        await state.silentResumeIfPossible()
+        XCTAssertTrue(state.removedFromSync)
+        XCTAssertEqual(keys.groupKey, "key")
+        XCTAssertTrue(SyncState(signIn: signIn, worker: worker, keys: keys, defaults: defaults).removedFromSync, "kept across a relaunch")
+    }
+
+    /// #1328: other refusals leave the flag alone, and an approval clears it.
+    func test_removed_from_sync_clears_when_approved_again() async {
+        worker.authError = SyncAPIError.httpError(status: 403, body: #"{"error":"device not approved"}"#)
+        await state.silentResumeIfPossible()
+        XCTAssertFalse(state.removedFromSync)
+        worker.authError = SyncAPIError.httpError(status: 403, body: #"{"error":"device revoked"}"#)
+        await state.silentResumeIfPossible()
+        XCTAssertTrue(state.removedFromSync)
+        keys.groupKey = "key"
+        worker.authError = nil
+        worker.authResults = [.approved(tursoToken: "t", tursoDatabaseUrl: "libsql://db", wrappedGroupKey: nil)]
+        await state.silentResumeIfPossible()
+        XCTAssertEqual(state.status, .ready(tursoToken: "t", tursoDatabaseUrl: "libsql://db"))
+        XCTAssertFalse(state.removedFromSync)
+        XCTAssertFalse(SyncState(signIn: signIn, worker: worker, keys: keys, defaults: defaults).removedFromSync)
+    }
+
+    /// #1339: only "Ask to Join Again" asks the server to enrol a removed Mac again; it then waits for approval like a new
+    /// Mac, and the removed flag clears once another device approves it.
+    func test_ask_to_join_again_waits_for_approval_then_clears_removed() async {
+        keys.groupKey = "key"
+        worker.authError = SyncAPIError.httpError(status: 403, body: #"{"error":"device revoked"}"#)
+        await state.enableSync(presentationContextProvider: WindowPresentationContextProvider())
+        XCTAssertTrue(state.removedFromSync)
+        XCTAssertEqual(worker.requestAgainCalls, 0, "a plain Enable Sync never asks again")
+        XCTAssertNil(state.requestAgainFailure)
+        // Refused again (an older server): says so in its own words.
+        await state.enableSync(presentationContextProvider: WindowPresentationContextProvider(), requestAgain: true)
+        XCTAssertEqual(state.requestAgainFailure, SyncState.requestAgainRefusedMessage)
+        worker.authError = nil
+        worker.authResults = [.pending]
+        await state.enableSync(presentationContextProvider: WindowPresentationContextProvider(), requestAgain: true)
+        XCTAssertEqual(worker.requestAgainCalls, 2)
+        XCTAssertNil(state.requestAgainFailure, "cleared when a new ask starts")
+        XCTAssertEqual(state.status, .waitingForApproval)
+        XCTAssertTrue(state.removedFromSync, "still removed until another device approves it")
+        state.stopWaitingPoll()
+        worker.authResults = [.approved(tursoToken: "t", tursoDatabaseUrl: "libsql://db", wrappedGroupKey: nil)]
+        await state.silentResumeIfPossible()
+        XCTAssertEqual(state.status, .ready(tursoToken: "t", tursoDatabaseUrl: "libsql://db"))
+        XCTAssertFalse(state.removedFromSync)
     }
 
     func test_enable_sync_asks_to_start_fresh() async {

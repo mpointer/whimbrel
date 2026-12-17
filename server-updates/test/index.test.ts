@@ -168,6 +168,24 @@ it("serves nothing else under models/", async () => {
   expect(response.status).toBe(404);
 });
 
+it("serves a hosted model file, without counting it as a manifest poll", async () => {
+  await env.UPDATES_BUCKET.put("models/files/wespeaker_en_voxceleb_resnet34_LM.onnx", "onnx-bytes");
+  const response = await worker.fetch(
+    new Request("https://example.com/models/files/wespeaker_en_voxceleb_resnet34_LM.onnx", { headers: headers() }),
+    makeEnv(),
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("application/octet-stream");
+  expect(await response.text()).toBe("onnx-bytes");
+  expect(points).toEqual([]);
+});
+
+it("serves only .onnx files under models/files/", async () => {
+  await env.UPDATES_BUCKET.put("models/files/notes.txt", "x");
+  const response = await worker.fetch(new Request("https://example.com/models/files/notes.txt"), makeEnv());
+  expect(response.status).toBe(404);
+});
+
 it("stores a new install's three facts after the client id, platform and version", async () => {
   await env.UPDATES_BUCKET.put("version.json", "{}");
   const facts = { "X-Whimbrel-Install-Week": "2026-W52", "X-Whimbrel-Install-Age": "7-13", "X-Whimbrel-Recorded": "yes" };

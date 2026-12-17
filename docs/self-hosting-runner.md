@@ -59,10 +59,10 @@ yours:
 
 ## Build the image
 
-The build context is the `core/` directory:
+The build context is the repository root:
 
 ```bash
-docker build -f core/cloud-runner/Dockerfile -t whimbrel-cloud-runner core
+docker build -f core/cloud-runner/Dockerfile -t whimbrel-cloud-runner .
 docker run --rm --read-only whimbrel-cloud-runner --version
 ```
 

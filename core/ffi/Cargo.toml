@@ -54,6 +54,22 @@ base64 = "0.22"
 # store_key_ffi: wipes passphrases, the words and freed secret strings (encryption setup, X4).
 zeroize = "1"
 
+# The MCP relay calls (mcp_relay_ffi.rs): desktop only, so phone builds do not pull in ACME, the
+# relay tunnel, yamux or a TLS server.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+mcp-relay-client = { path = "../mcp-relay-client" }
+tokio = { version = "1", features = ["rt", "time"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
+# tests/mcp_relay_ffi.rs includes the fake Worker, ACME CA and DoH resolver of core/mcp-relay-client.
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+wiremock = "0.6"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+ring = "0.17"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std", "ring"] }
+
 [dev-dependencies]
 # Crash-injection hooks for tests/encrypt_migration_e2e.rs only (dev builds never reach
 # the product library).

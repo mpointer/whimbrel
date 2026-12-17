@@ -12,6 +12,10 @@ import Testing
         #expect(WSyncStatusRule.line(.waiting, labels: l).tone == .warning)
         #expect(WSyncStatusRule.line(.deviceLimit, labels: l).tone == .warning)
         #expect(WSyncStatusRule.line(.failed("x"), labels: l).tone == .problem)
+        // #1339: a Mac removed from sync says so and offers to ask again.
+        #expect(WSyncStatusRule.line(.removed(nil), labels: l) == WSyncStatusLine(text: "Removed", tone: .problem))
+        #expect(l.askToJoinAgain == "Ask to Join Again")
+        #expect(!l.revokeMessage.contains("sign in again"))
         #expect(WSyncStatusRule.announcement(.ready, labels: l) == "Sync: On")
     }
 
@@ -23,6 +27,15 @@ import Testing
         WDeviceRow.make(
             id: "d", name: "Mac", status: status, statusText: status, isRunner: runner, keyDiffersFromThisDevice: differs, code: code,
             collides: collides, canRemoveRunner: removable)
+    }
+
+    @Test func thisMacCanBeRemovedButIsNotSentItsOwnKey() {
+        let d = WDeviceRow.make(
+            id: "d", name: "Mac", status: "approved", statusText: "Approved", isRunner: false, keyDiffersFromThisDevice: true, code: nil,
+            collides: false, canRemoveRunner: false, isThisDevice: true)
+        #expect(d.isThisDevice)
+        #expect(d.canRevoke)
+        #expect(!d.canResend)
     }
 
     @Test func aPendingDeviceShowsItsCodeAndCanBeApprovedAndRevoked() {
@@ -146,7 +159,7 @@ import Testing
         let sync = WSyncLabels()
         let conn = WConnectorsLabels()
         let texts = [
-            sync.intro, sync.phoneBlurb, sync.collisionTitle, sync.collisionText, sync.revokeMessage, sync.runnerNotShownAgain, sync.runnerCloseQuestion,
+            sync.intro, sync.phoneBlurb, sync.collisionTitle, sync.collisionText, sync.revokeMessage, sync.removedNote, sync.runnerNotShownAgain, sync.runnerCloseQuestion,
             conn.intro, conn.ownClientNote, conn.mcpIntro, conn.revokeMessage, conn.tokenMessage, conn.tokenCloseQuestion,
         ]
         for t in texts {

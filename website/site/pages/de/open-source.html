@@ -1,7 +1,7 @@
 <!--
 {
-  "title": "Open-Source-KI für Meeting-Notizen und Gedächtnis",
-  "description": "Whimbrel ist Open Source unter Apache 2.0. Jede Funktion ist kostenlos, läuft auf Ihrem Computer mit Ihren Modellen, und das Sync-Relay hosten Sie selbst.",
+  "title": "Open-Source-KI: Meeting-Notizen und Arbeitsgedächtnis",
+  "description": "Whimbrel ist Open Source (Apache 2.0). Alle Funktionen kostenlos, lokal mit Ihren Modellen, und das Sync-Relay können Sie selbst hosten.",
   "priority": 0.8,
   "crumbs": [
     {
@@ -11,27 +11,27 @@
   ],
   "faq": [
     {
-      "q": "Wo ist der Quellcode?",
-      "a": "Auf GitHub, unter <a href=\"https://github.com/mpointer/whimbrel\">github.com/mpointer/whimbrel</a>, mit der Apache-2.0-Lizenz. Jede Version dort enthält den Quellcode dieser Version und die Android-App als APK."
+      "q": "Wo finde ich den Quellcode?",
+      "a": "Auf GitHub unter <a href=\"https://github.com/mpointer/whimbrel\">github.com/mpointer/whimbrel</a>, lizenziert unter Apache 2.0. Jedes Release enthält dort den Quellcode der jeweiligen Version und die Android-App als APK."
     },
     {
       "q": "Kann ich Whimbrel ganz ohne Ihre Server nutzen?",
-      "a": "Ja. Aufnahme, Transkription, Gedächtnis, Suche, Chat und Routinen laufen alle auf Ihrem Computer, mit lokalen Modellen oder Ihrem eigenen KI-Schlüssel. Der Sync zwischen Geräten läuft über ein kleines Relay, das Sie in Ihrem eigenen Cloudflare-Konto betreiben können. Die Anleitung führt Sie Schritt für Schritt durch."
+      "a": "Ja. Aufnahme, Transkription, Gedächtnis, Suche, Chat und Routines laufen auf Ihrem Computer, mit lokalen Modellen oder Ihrem eigenen KI-Schlüssel. Die Synchronisierung zwischen Geräten läuft über ein kleines Relay, das Sie in Ihrem eigenen Cloudflare-Konto betreiben können; die Anleitung führt Sie Schritt für Schritt durch die Einrichtung."
     },
     {
       "q": "Sendet die App Telemetriedaten?",
-      "a": "Keine Analytics, keine Absturzberichte, kein Nutzungs-Tracking. Unsere Server sehen nur Folgendes: eine Update-Prüfung beim Start der App und einmal täglich, die zusammen mit Plattform und Version eine zufällige Kennung sendet, die sich jede Woche ändert, damit wir Installationen zählen können, und, wenn Sie unser gehostetes Relay nutzen, Ihr Konto und Ihre Geräteliste. Synchronisierte Inhalte sind Ende-zu-Ende-verschlüsselt, das Relay sieht sie also nie. Wenn Sie Whimbrel AI wählen, geht Ihre Anfrage über den Server von Whimbrel an Anthropic. Whimbrel speichert die Zahl der verbrauchten Tokens, nicht, was Sie gefragt haben. Auf der <a href=\"/privacy/#leaves\">Datenschutzseite</a> steht alles, was Ihren Computer verlässt."
+      "a": "Nur sehr wenige. Keine Analysedienste von Drittanbietern, keine automatischen Absturzberichte, kein Tracking der Inhalte Ihrer Meetings. Unsere Server sehen nur Folgendes: eine Update-Prüfung beim Start der App und einmal täglich, die eine zufällige Kennung sendet, die sich jede Woche ändert, zusammen mit Plattform und Version, damit wir Installationen zählen können. Bei einer Neuinstallation wird außerdem übermittelt, in welcher Woche Sie Whimbrel installiert haben, ungefähr wie lange das her ist und ob Sie bereits ein Meeting aufgenommen haben; das können Sie in den Einstellungen abschalten. Und, falls Sie unser gehostetes Relay nutzen, Ihr Konto und Ihre Geräteliste. Synchronisierte Inhalte sind Ende-zu-Ende-verschlüsselt, das Relay sieht sie also nie. Wenn Sie Whimbrel AI wählen, geht Ihre Anfrage über den Whimbrel-Server an Anthropic. Whimbrel speichert, wie viele Tokens verbraucht wurden, nicht aber, was Sie gefragt haben. Auf der <a href=\"/privacy/#leaves\">Datenschutzseite</a> steht alles, was Ihren Computer verlässt."
     },
     {
-      "q": "Womit verdienen Sie Geld?",
-      "a": "Mit Dingen, die einen Server von uns oder einen Menschen am anderen Ende brauchen: einem Plus-Tarif für 15 $ im Monat (oder 144 $ im Jahr), zuzüglich Steuern, für unser Relay mit beliebig vielen Geräten und KI mit monatlichem Kontingent; einem geplanten Practice-Tarif für kleine Kanzleien und Praxen und Supportverträgen für Unternehmen, die selbst hosten. Dazu kommt Whimbrel AI, ein optionales Prepaid-Guthaben für Claude-Modelle zu den Kosten plus 30 %."
+      "q": "Wie verdienen Sie Geld?",
+      "a": "Mit Leistungen, die einen von uns betriebenen Server oder einen Menschen am anderen Ende brauchen: ein Plus-Tarif für 15 $ pro Monat (oder 144 $ pro Jahr) zzgl. Steuern, mit unserem Relay für beliebig viele Geräte und KI inklusive mit monatlichem Kontingent; ein geplanter Practice-Tarif für kleine Kanzleien und Büros sowie Supportverträge für Unternehmen, die selbst hosten. Dazu Whimbrel AI, optionales Prepaid-Guthaben für Claude-Modelle zum Selbstkostenpreis plus 30 %."
     },
     {
       "q": "Gibt es eine Open-Source-Alternative zu Granola?",
-      "a": "Whimbrel ist eine: Es schreibt wie Granola Meeting-Notizen ohne Bot, ergänzt ein durchsuchbares Gedächtnis Ihres Bildschirms sowie Routinen, hält Ihre Daten auf Ihrem Computer und ist Open Source. Siehe <a href=\"/compare/granola-alternative/\">Whimbrel im Vergleich zu Granola</a>."
+      "a": "Whimbrel ist eine: Es erstellt Meeting-Notizen ohne Bot wie Granola, ergänzt ein durchsuchbares Gedächtnis Ihres Bildschirms sowie Routines, belässt Ihre Daten auf Ihrem Computer und ist Open Source. Siehe <a href=\"/compare/granola-alternative/\">Whimbrel vs. Granola</a>."
     }
   ],
-  "sourceHash": "ef866f08d50f"
+  "sourceHash": "bf301e4b6cc1"
 }
 -->
 {{{crumbs}}}
@@ -39,37 +39,37 @@
   <div class="narrow">
     <p class="eyebrow">Open Source</p>
     <h1>Ein KI-Assistent, den Sie lesen, ausführen und behalten können.</h1>
-    <p class="lede">Ein Assistent, der sich Ihre Arbeit merkt, sollte einer sein, den Sie prüfen können. Whimbrel ist Open Source unter der Apache-2.0-Lizenz, jede Funktion ist kostenlos, und nichts daran setzt unsere Server voraus.</p>
+    <p class="lede">Ein Assistent, der sich an Ihre Arbeit erinnert, sollte überprüfbar sein. Whimbrel ist Open Source unter der Apache-2.0-Lizenz, jede Funktion ist kostenlos, und nichts daran setzt unsere Server voraus.</p>
   </div>
 </section>
 
 <section>
   <div class="narrow prose">
     <h2>Was offen ist</h2>
-    <p>Alles: die Apps für Mac und Windows, der gemeinsame Kern für Aufnahme, Transkription, Gedächtnis, Suche und Chat, die Routinen und Konnektoren, der MCP-Server, das Sync-Relay und der Update-Feed. Es gibt keine „Community Edition“, bei der Funktionen für eine Bezahlversion zurückgehalten werden.</p>
-    <p>Der Quellcode liegt auf GitHub: <a href="https://github.com/mpointer/whimbrel">github.com/mpointer/whimbrel</a>. Jede Version dort enthält den Quellcode dieser Version und die Android-App als APK.</p>
+    <p>Alles: die Mac- und Windows-Apps, der gemeinsame Kern für Aufnahme, Transkription, Gedächtnis, Suche und Chat, die Routines und Connectors, der MCP-Server, das Sync-Relay und der Update-Feed. Es gibt keine „Community Edition“, bei der Funktionen einer Bezahlversion vorbehalten bleiben.</p>
+    <p>Den Quellcode finden Sie auf GitHub: <a href="https://github.com/mpointer/whimbrel">github.com/mpointer/whimbrel</a>. Jedes Release enthält dort den Quellcode der jeweiligen Version und die Android-App als APK.</p>
 
     <h2>Ihre Modelle, Ihre Rechnung</h2>
-    <p>Neu darin, Modelle lokal laufen zu lassen? Siehe <a href="/features/local-ai/">Meeting-Notizen mit lokaler KI</a>. Sie vergleichen andere Open-Source-Apps? Lesen Sie den <a href="/compare/best-local-ai-meeting-notes/">Vergleich lokaler und Open-Source-Apps für Meeting-Notizen</a>.</p>
-    <p>Lassen Sie Modelle mit Ollama auf Ihrem eigenen Computer laufen, oder nutzen Sie einen Schlüssel für Anthropic, OpenAI, Google Gemini oder OpenRouter und bezahlen Sie diesen Anbieter direkt. Kleine Aufgaben gehen standardmäßig an das günstigste Modell, das Sie eingerichtet haben, und die App zeigt, was jeder Aufruf gekostet hat. Mit Ihrem eigenen API-Schlüssel schlägt Whimbrel nichts auf das auf, was Ihr Anbieter berechnet. Whimbrel AI ist ein optionales Prepaid-Guthaben zu den Kosten plus 30 %. Teams können künftig jedem Platz denselben Organisationsschlüssel geben; es bleibt der eigene Schlüssel der Organisation.</p>
+    <p>Neu im Umgang mit lokalen Modellen? Lesen Sie <a href="/features/local-ai/">lokale KI-Meeting-Notizen</a>. Sie vergleichen andere Open-Source-Apps? Dann lesen Sie den <a href="/compare/best-local-ai-meeting-notes/">Vergleich von Open-Source- und lokalen Meeting-Notiz-Apps</a>.</p>
+    <p>Führen Sie Modelle mit Ollama auf Ihrem eigenen Computer aus, oder nutzen Sie einen Schlüssel von Anthropic, OpenAI, Google Gemini oder OpenRouter und bezahlen Sie den Anbieter direkt. Kleine Aufgaben gehen standardmäßig an das günstigste Modell, das Sie eingerichtet haben, und die App zeigt, was jeder Aufruf gekostet hat. Mit Ihrem eigenen API-Schlüssel schlägt Whimbrel nichts auf die Preise Ihres Anbieters auf. Whimbrel AI ist optionales Prepaid-Guthaben zum Selbstkostenpreis plus 30 %. Teams können künftig jedem Platz denselben Organisationsschlüssel zuweisen; es bleibt der eigene Schlüssel der Organisation.</p>
 
-    <h2>Ihr eigenes Relay betreiben</h2>
-    <p>Der Sync zwischen Ihren Geräten ist Ende-zu-Ende-verschlüsselt und läuft über ein kleines Relay: einen Cloudflare Worker plus eine Turso-Datenbank pro Konto. Sie können das Relay nutzen, das wir hosten und das einen Computer und ein Handy kostenlos synchronisiert, oder Ihr eigenes in Ihrem Cloudflare-Konto betreiben, ohne Gerätelimit. Die kostenlosen Stufen von Cloudflare und Turso reichen für die private Nutzung. Die <a href="https://github.com/mpointer/whimbrel/blob/main/docs/self-hosting.md">Anleitung zum Selbsthosting</a> liegt im Repository.</p>
+    <h2>Eigenes Relay betreiben</h2>
+    <p>Die Synchronisierung zwischen Ihren Geräten ist Ende-zu-Ende-verschlüsselt und läuft über ein kleines Relay: einen Cloudflare Worker plus eine Turso-Datenbank pro Konto. Sie können das von uns gehostete Relay nutzen, das einen Computer und ein Smartphone kostenlos synchronisiert, oder ein eigenes in Ihrem Cloudflare-Konto betreiben, ohne Gerätelimit. Die kostenlosen Tarife von Cloudflare und Turso genügen für die private Nutzung. Die <a href="https://github.com/mpointer/whimbrel/blob/main/docs/self-hosting.md">Anleitung zum Selbsthosting</a> liegt im Repository.</p>
 
     <h2>Wofür wir Geld verlangen</h2>
     <p>Nur für Dinge, die einen Server brauchen, den jemand betreibt, oder einen Menschen am anderen Ende:</p>
     <ul>
-      <li><strong>Plus</strong>, 15 $ im Monat oder 144 $ im Jahr (12 $ im Monat bei jährlicher Abrechnung), zuzüglich Steuern, wo anwendbar: unser Relay für beliebig viele Geräte, E-Mail-Support und jeden Monat KI inbegriffen, ohne API-Schlüssel: Wählen Sie in den Einstellungen Whimbrel AI. Ist das Monatskontingent aufgebraucht, wechselt Whimbrel zum nächsten Modell, das Sie eingerichtet haben, etwa einem Modell auf Ihrem Computer, bis sich das Kontingent erneuert. Tägliche Backups mit Wiederherstellung, Ihr Vault von überall und Push aufs Handy kommen ohne Aufpreis zu Plus. Sie sind schon bei Cloud? Ihr Tarif läuft unverändert weiter, und das alles kommt auch zu bestehenden Cloud-Tarifen.</li>
-      <li><strong>Practice</strong> (kommt): für kleine Kanzleien und Praxen mit 2 bis 15 Personen. Gemeinsame Kundenseiten mit Einwilligung derjenigen Person, die das Meeting aufgenommen hat, gemeinsames KI-Kontingent, eine Rechnung, eine Datenschutzrichtlinie für alle und bevorzugter Support.</li>
-      <li><strong>Support</strong>: ein Ansprechpartner, der für Ihre selbst gehostete Installation verantwortlich ist.</li>
+      <li><strong>Plus</strong>, 15 $ pro Monat oder 144 $ pro Jahr (12 $ pro Monat bei jährlicher Zahlung), zzgl. Steuern, soweit anfallend: unser Relay für beliebig viele Geräte, E-Mail-Support und jeden Monat KI inklusive, ganz ohne API-Schlüssel: Wählen Sie dazu in den Einstellungen Whimbrel AI. Ist das Monatskontingent aufgebraucht, wechselt Whimbrel zum nächsten eingerichteten Modell, etwa einem Modell auf Ihrem Computer, bis sich das Kontingent erneuert. Tägliche Backups mit Wiederherstellung, Ihr Vault von überall und Push aufs Smartphone kommen ohne Aufpreis zu Plus. Sie nutzen schon Cloud? Ihr Tarif läuft unverändert weiter, und auch dort kommen diese Funktionen hinzu.</li>
+      <li><strong>Practice</strong> (in Planung): für kleine Kanzleien und Büros mit 2 bis 15 Personen. Gemeinsame Kundenseiten mit Einwilligung der Person, die das Meeting aufgenommen hat, KI im gesamten Team gebündelt, eine Rechnung, eine Datenschutzerklärung für alle und bevorzugter Support.</li>
+      <li><strong>Support</strong>: eine verantwortliche Ansprechperson für Ihre selbst gehostete Installation.</li>
     </ul>
-    <p>Alles in der App bleibt kostenlos. Was Plus dazugibt, steht unter <a href="/pricing/">Preise</a>.</p>
+    <p>Alles in der App bleibt kostenlos. Was Plus zusätzlich bietet, steht unter <a href="/pricing/">Preise</a>.</p>
 
     <h2>Unsere Zusagen</h2>
     <ul>
       <li>Alles, was auf Ihrem Gerät läuft, bleibt in der kostenlosen, offenen App.</li>
-      <li>Mit Ihrem eigenen API-Schlüssel schlagen wir nichts auf das auf, was Ihr Anbieter berechnet. Whimbrel AI ist ein optionales Prepaid-Guthaben zu den Kosten plus 30 %.</li>
-      <li>Die App enthält weder Analytics noch Tracking. Ihr einziger Kontakt zu uns ist die Update-Prüfung beim Start und einmal täglich, mit einer zufälligen Kennung, die sich wöchentlich ändert.</li>
+      <li>Mit Ihrem eigenen API-Schlüssel schlagen wir nichts auf die Preise Ihres Anbieters auf. Whimbrel AI ist optionales Prepaid-Guthaben zum Selbstkostenpreis plus 30 %.</li>
+      <li>Die App enthält keine Analyse- oder Tracking-Dienste von Drittanbietern. Ihre einzige Verbindung nach Hause ist die Update-Prüfung beim Start und einmal täglich, mit einer zufälligen Kennung, die sich wöchentlich ändert. Bei einer Neuinstallation wird außerdem übermittelt, in welcher Woche Sie Whimbrel installiert haben, ungefähr wie lange das her ist und ob Sie bereits ein Meeting aufgenommen haben; das lässt sich abschalten.</li>
     </ul>
   </div>
 </section>

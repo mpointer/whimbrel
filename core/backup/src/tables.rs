@@ -12,6 +12,14 @@ pub const LEFT_OUT: &[(&str, &str)] = &[
         "mcp_client_token",
         "hashed access tokens of this computer's MCP clients; a new computer issues its own",
     ),
+    (
+        "mcp_oauth_code",
+        "sign-in codes of cloud app clients; short lived, hashed, tied to this computer",
+    ),
+    (
+        "mcp_oauth_token",
+        "hashed access and refresh tokens of cloud app clients; a new computer issues its own",
+    ),
     ("sync_round", "this computer's sync round history"),
 ];
 

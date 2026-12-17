@@ -166,10 +166,14 @@ enum CustomRoutineAdapter {
     /// What Run now did, as the row says it.
     static func runNowText(_ outcome: CoreRunNowOutcome, name: String) -> String {
         switch outcome {
-        case .ran(let runs) where !runs.isEmpty:
+        case .ran(let runs, _) where !runs.isEmpty:
             String(localized: "Ran \(name). The result is in the Routines inbox.", comment: "After Run now. The placeholder is the routine's name.")
-        case .ran:
-            String(localized: "\(name) didn't run. The spend cap or a budget stopped it.", comment: "After Run now when nothing ran. The placeholder is the routine's name.")
+        case .ran(_, let skipped):
+            if let reason = skipped.lazy.compactMap({ skipReasonText($0.reason) }).first {
+                String(localized: "\(name) didn't run. \(reason)", comment: "After Run now when nothing ran. The first placeholder is the routine's name; the second is why, a full sentence.")
+            } else {
+                String(localized: "\(name) didn't run. The spend cap or a budget stopped it.", comment: "After Run now when nothing ran. The placeholder is the routine's name.")
+            }
         case .recording:
             String(localized: "A meeting is recording. Routines wait until it ends.", comment: "After Run now while a meeting records.")
         case .notFound:
@@ -198,10 +202,61 @@ enum CustomRoutineAdapter {
         case .paused:
             String(localized: "Scheduled routines haven't run since \(time). Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel.", comment: "Automations and the Routines inbox, while a client delete or expiry pauses background work. The placeholder is when the pause began.")
         case .failed:
-            String(localized: "Scheduled routines haven't run since \(time). Whimbrel couldn't check which routines are due. It tries again every minute.", comment: "Automations and the Routines inbox, while the local database gives no answer to the routine check. The placeholder is when it began.")
+            if let detail = problem.databaseDetail {
+                String(localized: "Scheduled routines haven't run since \(time). Whimbrel couldn't check which routines are due. The database said: \(sentence(detail)). It tries again every minute.", comment: "Automations and the Routines inbox, while the local database refuses the routine check. The first placeholder is when it began; the second is the database's own error, in English.")
+            } else {
+                String(localized: "Scheduled routines haven't run since \(time). Whimbrel couldn't check which routines are due. It tries again every minute.", comment: "Automations and the Routines inbox, while the local database gives no answer to the routine check. The placeholder is when it began.")
+            }
         case .noStore:
             String(localized: "Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.", comment: "Automations and the Routines inbox, when the routine scheduler has no database.")
         }
+    }
+
+    /// Why a check skipped a routine, as a full sentence (#1273); nil for a reason this app does not know.
+    static func skipReasonText(_ reason: CoreSkipReason, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        switch reason {
+        case .spendCap(let resetAt):
+            let time = shortTime(resetAt, now: now, calendar: calendar)
+            return String(localized: "Today's AI spending limit is reached. It resets at \(time).", comment: "Why a routine did not run. The placeholder is when the limit resets, in local time.")
+        case .budgetSpent(let provider):
+            let name = CoreLLMError.providerNames[provider] ?? provider
+            return String(localized: "Your monthly \(name) budget is used up.", comment: "Why a routine did not run. The placeholder is an AI provider, such as OpenAI.")
+        case .noModelAnswered(let failure):
+            return failure.map { CoreLLMError.providerFailureBecause($0).userFacingMessage } ?? CoreLLMError.providerFailure.userFacingMessage
+        case .lastRunUnreadable(let detail):
+            let line = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return line.isEmpty
+                ? String(localized: "Whimbrel couldn't read this routine's last run.", comment: "Why a routine did not run, when the database gave no error text.")
+                : String(localized: "Whimbrel couldn't read this routine's last run. The database said: \(line)", comment: "Why a routine did not run. The placeholder is the database's own error, in English.")
+        case .notSaved(let detail):
+            let line = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return line.isEmpty
+                ? String(localized: "The answer couldn't be saved.", comment: "Why a routine's run is missing, when the database gave no error text.")
+                : String(localized: "The answer couldn't be saved. The database said: \(line)", comment: "Why a routine's run is missing. The placeholder is the database's own error, in English.")
+        case .other:
+            return nil
+        }
+    }
+
+    /// The line on a routine's Automations row while scheduled checks skip it: "Didn't run at 9:00 AM. ...".
+    static func skipNoteText(_ note: RoutineSkipNote, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard let reason = skipReasonText(note.reason, now: now, calendar: calendar) else { return nil }
+        let time = shortTime(note.since, now: now, calendar: calendar)
+        return String(localized: "Didn't run at \(time). \(reason)", comment: "Automations, on a routine a scheduled check skipped. The first placeholder is when; the second is why, a full sentence.")
+    }
+
+    /// A time today, or a date and time on another day.
+    private static func shortTime(_ date: Date, now: Date, calendar: Calendar) -> String {
+        calendar.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// One line of error text without its final period, to sit inside a sentence.
+    private static func sentence(_ line: String) -> String {
+        var text = line
+        while text.hasSuffix(".") { text.removeLast() }
+        return text
     }
 
     /// Run now is offered on every routine but Meeting Prep and Away follow-up, which run around their own events.
@@ -330,12 +385,15 @@ private struct CustomRoutinesBody: View {
     let appState: AppState
     @StateObject private var runtime: AutomationsRuntime
     @ObservedObject private var runNow: RoutineRunNowState
+    /// Its skips change with each minute's check (#1273).
+    @ObservedObject private var scheduler: RoutineScheduler
     @State private var sheet: CustomRoutineSheetTarget?
 
     init(appState: AppState) {
         self.appState = appState
         _runtime = StateObject(wrappedValue: AutomationsRuntime(appState: appState))
         runNow = appState.routineRunNow
+        scheduler = appState.routineScheduler
     }
 
     var body: some View {
@@ -350,7 +408,8 @@ private struct CustomRoutinesBody: View {
             routines: custom.map { r in
                 WCustomRoutineItem(
                     id: String(r.id), name: r.name, when: CustomRoutineAdapter.when(r, labels: labels), enabled: r.enabled,
-                    note: runNow.notes[r.id], running: runNow.running.contains(r.id))
+                    note: runNow.notes[r.id] ?? scheduler.skips[r.id].flatMap { CustomRoutineAdapter.skipNoteText($0) },
+                    running: runNow.running.contains(r.id))
             })
         WCustomRoutines(
             model: model,

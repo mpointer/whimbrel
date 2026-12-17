@@ -337,6 +337,30 @@ fn replacing_the_recovery_key_needs_a_proof_from_the_current_key() {
     );
 }
 
+/// Issue 1383: confirming the key on file is replacing it with itself. The current key signs, the same key is stored,
+/// and it still enrols; someone holding another key cannot do it.
+#[test]
+fn confirming_the_recovery_key_saves_the_same_key_with_a_proof_from_it() {
+    let f = Fake::start();
+    let c = client(&f);
+    let (a, other) = (RecoveryKey::generate(), RecoveryKey::generate());
+    let gk = sync::GroupKey::from_bytes([42u8; 32]);
+    recovery_set_first(&c, &a, &gk, ACCOUNT_ID, 1).unwrap();
+    match recovery_replace(&c, &other, &other, &gk, ACCOUNT_ID, "DEVICE-KEY==", 1) {
+        Err(BackupError::Server(ServerError::ChallengeInvalid)) => {}
+        other => panic!("{:?}", other.err()),
+    }
+    recovery_replace(&c, &a, &a, &gk, ACCOUNT_ID, "DEVICE-KEY==", 1).unwrap();
+    assert_eq!(
+        recover_enrol(&c, &a, "DEVICE-KEY==", None)
+            .unwrap()
+            .group_key
+            .to_bytes(),
+        [42u8; 32]
+    );
+    assert!(recover_enrol(&c, &other, "DEVICE-KEY==", None).is_err());
+}
+
 #[test]
 fn status_decodes_what_the_server_said() {
     let f = Fake::start();
@@ -552,4 +576,26 @@ fn chunk_cap_keeps_every_sealed_chunk_under_the_server_limit() {
             sealed.len()
         );
     }
+}
+
+#[test]
+fn start_fresh_sends_the_request_id_and_returns_the_new_database() {
+    let f = Fake::start();
+    let r = client(&f).start_fresh("7c1f0e0e-0000-4000-8000-000000000001").unwrap();
+    assert_eq!(r.turso_database_url, "libsql://fresh.example");
+    assert_eq!(f.count("POST /v1/backup/start_fresh"), 1);
+}
+
+#[test]
+fn start_fresh_says_when_this_computer_may_not() {
+    let f = Fake::start();
+    f.fault("POST /v1/backup/start_fresh", 403, serde_json::json!({"error": "start_fresh_not_available"}));
+    let e = client(&f).start_fresh("7c1f0e0e-0000-4000-8000-000000000002").unwrap_err();
+    assert_eq!(e.user_code(), "start_fresh_not_available");
+    f.fault("POST /v1/backup/start_fresh", 409, serde_json::json!({"error": "start_fresh_superseded"}));
+    let e = client(&f).start_fresh("7c1f0e0e-0000-4000-8000-000000000003").unwrap_err();
+    assert_eq!(e.user_code(), "start_fresh_superseded");
+    f.fault("POST /v1/backup/start_fresh", 409, serde_json::json!({"error": "reset_in_progress"}));
+    let e = client(&f).start_fresh("7c1f0e0e-0000-4000-8000-000000000004").unwrap_err();
+    assert_eq!(e.user_code(), "reset_in_progress");
 }

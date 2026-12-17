@@ -43,6 +43,8 @@ public struct WSettingsStrings: Sendable {
     public var choose = "Choose"
     public var opensInBrowser = "Opens in your browser"
     public var opensSection = "Opens another section"
+    /// The spoken name of a settings page's back link: "Back to Meetings".
+    public var backTo: @Sendable (String) -> String = { "Back to \($0)" }
     public var expanded = "Expanded"
     public var collapsed = "Collapsed"
     /// "Disabled. <reason>": the spoken form of a row's unavailable reason.

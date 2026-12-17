@@ -198,7 +198,7 @@ pub use guard::{
     RefuseAllHosted,
 };
 pub use ledger::{
-    charge_skin_call, charge_skin_call_for, check_spend_cap, ChargeError, SpendCapConfig, SpendCapError, SpendCapScope, DEFAULT_GLOBAL_DAILY_CAP_CENTS,
+    charge_skin_call, charge_skin_call_for, check_spend_cap, check_spend_cap_noting_once_a_day, ChargeError, SpendCapConfig, SpendCapError, SpendCapScope, DEFAULT_GLOBAL_DAILY_CAP_CENTS,
     DEFAULT_USER_DAILY_CAP_CENTS,
 };
 pub use routing::{
@@ -1806,6 +1806,12 @@ pub fn build_ask_prompt(
         ));
     }
     prompt.push_str(&instructions_block);
+    push_items_and_question(&mut prompt, history, query, context);
+    prompt
+}
+
+/// The numbered items, the conversation so far and the question: the end of every Ask prompt.
+pub(crate) fn push_items_and_question(prompt: &mut String, history: &[ChatTurn], query: &str, context: &[ContextItem]) {
     for (i, item) in context.iter().enumerate() {
         prompt.push_str(&format!(
             "[{}] ({}) {}\n",
@@ -1825,7 +1831,6 @@ pub fn build_ask_prompt(
         }
     }
     prompt.push_str(&format!("\nQuestion: {query}\nAnswer:"));
-    prompt
 }
 
 /// [`answer_with_citations`] for a schedule question: the prompt also carries the calendar

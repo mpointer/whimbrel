@@ -31,6 +31,11 @@ pub trait Codec: Send + Sync {
     /// Decodes `m4a` to a 16-bit mono WAV at `wav` at the track's own rate. Returns the
     /// frames written and the rate.
     fn decode(&self, m4a: &Path, wav: &Path) -> Result<(u64, u32), String>;
+    /// Decodes any audio file to the 16 kHz mono WAV transcription needs (Import Recordings).
+    /// A fake codec may leave this as [`decode`](Self::decode).
+    fn decode_for_transcription(&self, src: &Path, wav: &Path) -> Result<(u64, u32), String> {
+        self.decode(src, wav)
+    }
 }
 
 fn extension(path: &Path) -> String {
@@ -352,13 +357,15 @@ mod mf {
         written
     }
 
-    pub fn decode(m4a: &Path, wav: &Path) -> Result<(u64, u32), String> {
+    /// To a mono WAV at `target_rate`, or at the track's own rate with `None`.
+    pub fn decode(m4a: &Path, wav: &Path, target_rate: Option<u32>) -> Result<(u64, u32), String> {
         let _mf = Started::new()?;
         unsafe {
             let reader = MFCreateSourceReaderFromURL(PCWSTR(HSTRING::from(m4a.as_os_str()).as_ptr()), None).map_err(err("open the compressed file"))?;
             let first = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
             let native = reader.GetNativeMediaType(first, 0).map_err(err("read the compressed file's format"))?;
-            let rate = native.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).map_err(err("read the sample rate"))?;
+            let own_rate = native.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).map_err(err("read the sample rate"))?;
+            let rate = target_rate.unwrap_or(own_rate);
             reader.SetCurrentMediaType(first, None, &pcm_type(rate).map_err(err("describe PCM"))?).map_err(err("decode to PCM"))?;
             let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
             let mut out = hound::WavWriter::create(wav, spec).map_err(|e| format!("{}: {e}", wav.display()))?;
@@ -401,7 +408,12 @@ impl Codec for MediaFoundation {
 
     #[cfg(windows)]
     fn decode(&self, m4a: &Path, wav: &Path) -> Result<(u64, u32), String> {
-        mf::decode(m4a, wav)
+        mf::decode(m4a, wav, None)
+    }
+
+    #[cfg(windows)]
+    fn decode_for_transcription(&self, src: &Path, wav: &Path) -> Result<(u64, u32), String> {
+        mf::decode(src, wav, Some(crate::capture::audio::SAMPLE_RATE))
     }
 
     #[cfg(not(windows))]

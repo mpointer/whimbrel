@@ -70,7 +70,7 @@ export const formatCents = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 /** Why hosted providers won't be used right now, if they won't. `whimbrelSignedIn`: sync is ready,
  * which Whimbrel AI needs in place of a key. */
 export function hostedNotice(routing: RoutingSettings, keys: ProviderKey[], whimbrelSignedIn = false): string | null {
-  if (routing.localOnly) return t("Local-only mode is on: every request goes to Ollama on this PC.");
+  if (routing.localOnly) return t("Local-only mode is on: every AI request goes to Ollama on this PC.");
   if (routing.preferredProvider === "ollama") return null;
   if (routing.preferredProvider === "whimbrel") return whimbrelSignedIn ? null : t("Sign in to sync to use Whimbrel AI");
   const key = keys.find((k) => k.provider === routing.preferredProvider);

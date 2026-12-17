@@ -120,6 +120,9 @@ With `-WhimbrelDemoSynced` the screens read fixture data (`DemoFixtures.swift`: 
 next meeting with prep, 12 meetings with summaries and one transcript, routine runs).
 For screenshots, also pass `-WhimbrelDemoTab 0|1|2|3`, `-WhimbrelDemoMeeting <id>` (opens that
 meeting), `-WhimbrelDemoTranscript` (opens its Transcript tab) or `-WhimbrelDemoSettings`.
+For the App Store screenshots and preview, add `-WhimbrelDemoStore`: made-up store data
+(`DemoStoreFixtures.swift`) in place of the edge-case demo data, with the devices named
+"MacBook Pro" and "Windows PC".
 
 ## Shared code
 

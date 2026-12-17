@@ -2630,3 +2630,105 @@ it("scheduled_unknown_trigger_runs_the_daily_jobs_never_the_grants", async () =>
     expect(ran).toEqual({ inactivity: 1, settle: 1, yearly: 0, backups: 1, waits: 3 });
   }
 });
+
+// #1279: approving a re-enrolled device removes the old entry it replaces.
+async function withCopies(
+  names: { key: string; status: "approved" | "pending"; at: number; platform?: accounts.DevicePlatform; name?: string }[],
+) {
+  const s = await seeded();
+  const ids: string[] = [];
+  for (const c of names) {
+    const d = await accounts.enrollDevice(s.db, s.account.id, c.key, c.status, c.at, c.platform ?? "android");
+    await accounts.setDeviceName(s.db, d.id, c.name ?? "Pixel");
+    ids.push(d.id);
+  }
+  return { ...s, ids };
+}
+const approveAs = (db: FakeSqlExecutor, id: string, env = makeEnv()) =>
+  handleApproveDevice(post("/x", { idToken: "t", devicePublicKey: "mac-key", wrappedGroupKey: "w" }), env, id, db);
+const statusOf = async (db: FakeSqlExecutor, id: string) => (await accounts.findDeviceById(db, id))?.status;
+
+it("approving a re-enrolled device removes its old entry", async () => {
+  const { db, ids: [old, fresh] } = await withCopies([
+    { key: "old-phone", status: "approved", at: 3 },
+    { key: "new-phone", status: "pending", at: 4 },
+  ]);
+  const rotate = vi.spyOn(turso, "rotateAllTokens").mockResolvedValue(undefined);
+  expect((await approveAs(db, fresh)).status).toBe(200);
+  expect(await statusOf(db, fresh)).toBe("approved");
+  expect(await statusOf(db, old)).toBe("revoked");
+  expect(rotate).toHaveBeenCalledOnce();
+});
+
+it("two stale copies are both removed with one token rotation", async () => {
+  const { db, ids: [a, b, fresh] } = await withCopies([
+    { key: "old-a", status: "approved", at: 3 },
+    { key: "old-b", status: "approved", at: 3 },
+    { key: "new-phone", status: "pending", at: 4 },
+  ]);
+  const rotate = vi.spyOn(turso, "rotateAllTokens").mockResolvedValue(undefined);
+  expect((await approveAs(db, fresh)).status).toBe(200);
+  expect([await statusOf(db, a), await statusOf(db, b)]).toEqual(["revoked", "revoked"]);
+  expect(rotate).toHaveBeenCalledOnce();
+});
+
+it("a device still in use is kept", async () => {
+  const { db, account, ids: [old, fresh] } = await withCopies([
+    { key: "old-phone", status: "approved", at: 3 },
+    { key: "new-phone", status: "pending", at: 4 },
+  ]);
+  vi.mocked(accounts.touchLastSeen).mockRestore();
+  await accounts.touchLastSeen(db, account.id, old, 5);
+  const rotate = vi.spyOn(turso, "rotateAllTokens").mockResolvedValue(undefined);
+  expect((await approveAs(db, fresh)).status).toBe(200);
+  expect(await statusOf(db, old)).toBe("approved");
+  expect(rotate).not.toHaveBeenCalled();
+});
+
+it("a stale duplicate does not block approval at the limit", async () => {
+  const { db, ids: [old, fresh] } = await withCopies([
+    { key: "old-phone", status: "approved", at: 3 },
+    { key: "new-phone", status: "pending", at: 4 },
+  ]);
+  vi.spyOn(turso, "rotateAllTokens").mockResolvedValue(undefined);
+  const res = await approveAs(db, fresh, hostedEnv());
+  expect(res.status).toBe(200);
+  expect(await statusOf(db, old)).toBe("revoked");
+});
+
+it("the limit still counts devices other than the stale copy", async () => {
+  const { db, ids: [old, fresh] } = await withCopies([
+    { key: "old-home", status: "approved", at: 3, platform: "mac", name: "Home Mac" },
+    { key: "new-home", status: "pending", at: 4, platform: "mac", name: "Home Mac" },
+  ]);
+  const rotate = vi.spyOn(turso, "rotateAllTokens").mockResolvedValue(undefined);
+  const res = await approveAs(db, fresh, hostedEnv());
+  expect(res.status).toBe(409);
+  expect(await statusOf(db, old)).toBe("approved");
+  expect(await statusOf(db, fresh)).toBe("pending");
+  expect(rotate).not.toHaveBeenCalled();
+});
+
+it("a failed token rotation removes nothing and still reports the approval", async () => {
+  const { db, ids: [old, fresh] } = await withCopies([
+    { key: "old-phone", status: "approved", at: 3 },
+    { key: "new-phone", status: "pending", at: 4 },
+  ]);
+  vi.spyOn(turso, "rotateAllTokens").mockRejectedValue(new Error("turso down"));
+  const res = await approveAs(db, fresh);
+  expect(res.status).toBe(200);
+  expect(await statusOf(db, fresh)).toBe("approved");
+  // Never revoked with its token still working: the entry stays, to remove by hand.
+  expect(await statusOf(db, old)).toBe("approved");
+});
+
+it("resending the key to an approved device removes nothing", async () => {
+  const { db, ids: [old, current] } = await withCopies([
+    { key: "old-phone", status: "approved", at: 3 },
+    { key: "new-phone", status: "approved", at: 4 },
+  ]);
+  const rotate = vi.spyOn(turso, "rotateAllTokens").mockResolvedValue(undefined);
+  expect((await approveAs(db, current)).status).toBe(200);
+  expect(await statusOf(db, old)).toBe("approved");
+  expect(rotate).not.toHaveBeenCalled();
+});

@@ -14,6 +14,9 @@
     { "q": "Can exclusion miss something?", "a": "Yes. Whimbrel recognises material by matching whole words of the client's name, aliases and known contact addresses, with no model. A name inside another word, or in text written without spaces (some inflected forms, some scripts), may not match. A recording that never names the client, and whose attendees Whimbrel does not know, cannot be recognised. A known contact's address said or written in a recording that is not filed under the client keeps out only the lines holding it, so the rest of the recording can still go to a hosted model. An address spoken with extra words between its parts, or encoded another way (for example base64), may not match. That is why the claim is limited to material that names or involves the client." },
     { "q": "Does exclusion reach my other devices?", "a": "Yes, once the devices on your sync have been updated. While a device that has not been updated is still on your sync, the setting stays on the device where you set it, and your other devices could still send the client's material to a hosted model. The toggle says so when this is the case. Set it on each device you use, or update the older device." },
     { "q": "What if material already went to a hosted model?", "a": "Material that already left cannot be recalled. When you turn exclusion on, Whimbrel offers to summarise the client's existing meetings again with a local model." },
+    { "q": "Does it reach my backups?", "a": "Not unless you ask. With hosted backups on, the delete screen offers Remove from backups too, on Mac and Windows: it asks once more, then deletes every current backup, not only this client's, and starts a new one. Without it, the delete does not touch older backups, which can hold the client until they expire, up to a year. Backups and cloud copies you made of your files yourself are not cleared by Whimbrel; they appear under Left for you." },
+    { "q": "Does it delete my email from Gmail?", "a": "No. It removes Whimbrel's copy. The original stays in your mailbox, and the receipt lists it under Left for you." },
+    { "q": "Can I undo a delete?", "a": "No. That is why the review screen asks you to type the client's name first." },
     { "q": "Does it cost extra?", "a": "No. The controls are part of the free app." }
   ]
 }
@@ -71,6 +74,25 @@
 
 <section class="section-alt">
   <div class="narrow">
+    <h2>Before you delete.</h2>
+    <p>The review screen lists what is linked to the client: meetings with their transcripts and notes, emails and threads, calendar events, screen captures, Ask conversations, steps, and the files Whimbrel wrote for them (audio, slide images, Obsidian notes, earlier exports). It also shows possible matches, items that mention the client but are not filed under them. Those start unticked and are deleted only if you tick them. Delete is available once you type the client's name exactly.</p>
+
+    <h2>Left for you.</h2>
+    <p>Some places Whimbrel can't clear for you. When they apply, the review screen and the receipt list them under Left for you:</p>
+    <ul>
+      <li>The original emails in your mailbox.</li>
+      <li>Copies you made of your files, your Obsidian vault or your exports, in your own backups or cloud folders, which Whimbrel does not clear.</li>
+      <li>Exports of the client that you moved or renamed, and files Whimbrel couldn't remove, with their locations.</li>
+      <li>Notes in your Obsidian vault while vault sync is off.</li>
+      <li>Copies your devices sent to the sync server before the current version. They stay there, encrypted, and current devices ignore them.</li>
+    </ul>
+    <p>Hosted backups: a delete does not clear them unless you tick Remove from backups too, on Mac or Windows, which deletes every current backup, not only this client's, and starts a new one. Without it, the delete does not remove older backups, and they can hold the client until they expire, up to a year.</p>
+    <p>AI providers: Whimbrel can't ask a provider to delete a request it already received. Text about the client that was already sent to a hosted model is not recalled by the delete. To keep a client's material out of hosted requests from now on, use Exclude from hosted models.</p>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
     <h2>What exclusion can and cannot do.</h2>
     <p>Whimbrel recognises a client's material by matching their name, aliases and known attendee emails on your computer. No model is involved, and the check runs before any hosted request about new material. A call that never names the client, with attendees Whimbrel does not know, cannot be recognised, so the claim covers material that names or involves the client.</p>
     <p>Matching is on whole words. A name inside another word, or in text written without spaces (some inflected forms, some scripts), may not match, and that material can still go to a hosted model.</p>
@@ -80,7 +102,7 @@
   </div>
 </section>
 
-<section>
+<section class="section-alt">
   <div class="narrow">
     <h2 class="center">Questions about client controls</h2>
     <div class="faq">

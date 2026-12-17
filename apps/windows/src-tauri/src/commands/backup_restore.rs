@@ -2,7 +2,7 @@
 //! action and returns the whole view, so the screen holds no state of its own. The words, the file's text, the
 //! passphrase, the sync key and the tokens stay in [`Session`] (Rust); only the view comes back, and it holds none.
 //!
-//! The feature ships dark: [`new_computer_live::enabled`] is false in release builds, and every command then answers
+//! [`new_computer_live::enabled`] is the one switch: were it false, every command would answer
 //! "off" without touching the account, the server or the sync state.
 
 use std::sync::{Arc, Mutex};

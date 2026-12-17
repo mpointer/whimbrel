@@ -58,7 +58,7 @@ export function UpcomingBody({ view, all = false }: { view: UpcomingView; all?: 
       {view.syncError && (
         <div className="field-row" role="status">
           <span className="small">{t("Your calendar couldn't sync, so meetings may be missing: {error}", { error: view.syncError })}</span>
-          <button type="button" className="mode" onClick={() => void emit("open-settings", "connectors")}>
+          <button type="button" className="mode" onClick={() => void emit("open-settings", "connectors#connectors.accounts")}>
             {t("Open Connectors")}
           </button>
         </div>

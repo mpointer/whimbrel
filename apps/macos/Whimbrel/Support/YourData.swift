@@ -53,7 +53,7 @@ enum YourData {
                    hostedOn ? String(localized: "The text of the window you ask about is sent to the model you chose, as in Ask.") : nil,
                    i.whimbrelAITerms].compactMap { $0 }.joined(separator: " "),
             state: i.localOnly
-                ? String(localized: "Local-only mode: nothing is sent.")
+                ? String(localized: "Local-only mode: no AI requests leave this Mac.", comment: "State of the AI providers row in \"What leaves this Mac\" while Local-only mode is on.")
                 : i.hostedProviders.isEmpty
                     ? String(localized: "No hosted keys. Only local models run.")
                     : Self.providerState(i.hostedProviders),

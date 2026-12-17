@@ -38,6 +38,9 @@ final class RoutineScheduler: ObservableObject {
     @Published private(set) var tickProblem: RoutineTickProblem?
     /// `tickProblem` when the app shows it (`RoutineTickProblem.isShown`).
     var shownTickProblem: RoutineTickProblem? { tickProblem.flatMap { $0.isShown ? $0 : nil } }
+    /// The due routines scheduled checks skipped, by routine id, and why (#1273). A routine leaves it when a check no
+    /// longer skips it (it ran, or is no longer due); shown on its Automations row.
+    @Published private(set) var skips: [Int64: RoutineSkipNote] = [:]
 
     private static let tickInterval: TimeInterval = 60
     private let log = Logger(subsystem: "com.mpointer.kestrel", category: "routine-scheduler")
@@ -112,7 +115,7 @@ final class RoutineScheduler: ObservableObject {
 
     private func tick(store: CoreMemoryStore?, slowStore: CoreMemoryStore?, modelQueue: DispatchQueue, meetingsProvider: () -> [QualifyingMeeting], prepMeetingsProvider: (() -> [QualifyingMeeting])?, routing: RoutingSettings, promptLibrary: PromptLibrarySettings, leadMinutes: Double, profile: ProfileSettings, profileSuggestions: ProfileSuggestionsModel, gate: RoutineGate, cloud: RoutineCloudPolicy) {
         guard let store, let slowStore else {
-            noteTick(.noStore)
+            noteTick(.noStore, detail: nil)
             return
         }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -177,10 +180,12 @@ final class RoutineScheduler: ObservableObject {
             let routines = slowStore.listRoutines() ?? []
             let pending = slowStore.pendingApprovals() ?? []
             let completed: [CoreRoutineRun]
-            if case let .ran(runs) = outcome { completed = runs } else { completed = [] }
+            if case let .ran(runs, _) = outcome { completed = runs } else { completed = [] }
             let problem = RoutineTickProblem.kind(tick: outcome, prepFailed: prepResult == nil)
+            let detail = RoutineTickProblem.databaseDetail(tick: outcome)
             DispatchQueue.main.async {
-                if outcome != nil || problem != nil { self?.noteTick(problem) }
+                if outcome != nil || problem != nil { self?.noteTick(problem, detail: detail) }
+                self?.noteSkips(tick: outcome)
                 self?.handleTickResult(completed: completed + prepRuns, routines: routines, pending: pending, store: store)
                 if suggested > 0 { Task { await profileSuggestions.reload() } }
             }
@@ -189,17 +194,26 @@ final class RoutineScheduler: ObservableObject {
 
     /// Records one check's problem, or clears it after a check that ran. Logs only when the problem starts or changes,
     /// so a long pause does not write a line a minute.
-    private func noteTick(_ kind: RoutineTickProblem.Kind?, now: Date = Date()) {
-        let next = RoutineTickProblem.next(current: tickProblem, kind: kind, now: now)
+    private func noteTick(_ kind: RoutineTickProblem.Kind?, detail: String?, now: Date = Date()) {
+        let next = RoutineTickProblem.next(current: tickProblem, kind: kind, detail: detail, now: now)
         if next?.kind != tickProblem?.kind {
             switch kind {
             case .paused: log.error("Scheduled routines did not run: routines are paused (a client delete or expiry holds the pause)")
-            case .failed: log.error("Scheduled routines did not run: core returned no answer to the routine check")
+            case .failed: log.error("Scheduled routines did not run: the routine check failed: \(detail ?? "no answer", privacy: .private)")
             case .noStore: log.error("Scheduled routines did not run: the database is not open")
             case nil: log.log("Scheduled routines are running again")
             }
         }
         if next != tickProblem { tickProblem = next }
+    }
+
+    /// Records which due routines one check skipped. Logs a routine only when its reason starts or changes.
+    private func noteSkips(tick: CoreTickOutcome?, now: Date = Date()) {
+        let next = RoutineSkipNote.next(current: skips, tick: tick, now: now)
+        for (id, note) in next where skips[id]?.reason != note.reason {
+            log.error("Scheduled routine \(id) skipped: \(String(describing: note.reason), privacy: .private)")
+        }
+        if next != skips { skips = next }
     }
 
     /// Who EOD Recap's drafted email gets addressed to: the DEFAULT connected Calendar
@@ -255,7 +269,7 @@ final class RoutineScheduler: ObservableObject {
                     id: routineId, nowUnixMs: Int64(Date().timeIntervalSince1970 * 1000), ollamaModel: inputs.ollamaModel,
                     routing: inputs.routing, todayEvents: inputs.todayEvents, gmailConnected: inputs.gmailConnected,
                     recipientEmail: inputs.recipientEmail)
-                guard case let .ran(runs) = outcome, !runs.isEmpty else {
+                guard case let .ran(runs, _) = outcome, !runs.isEmpty else {
                     continuation.resume(returning: (outcome, [], []))
                     return
                 }
@@ -268,7 +282,8 @@ final class RoutineScheduler: ObservableObject {
         case .unreadable: log.error("Run now: core's reply did not read")
         default: break
         }
-        if case let .ran(runs) = outcome, !runs.isEmpty {
+        if case let .ran(runs, _) = outcome, !runs.isEmpty {
+            skips[routineId] = nil
             pendingApprovals = pending
             handleCompletedRuns(runs, routines: routines)
         }
@@ -555,6 +570,8 @@ struct RoutineTickProblem: Equatable {
     let kind: Kind
     /// The first check in a row with this problem.
     let since: Date
+    /// The database's own error from the latest check, in English, when the check failed on it (#1273).
+    var databaseDetail: String?
     /// How many checks in a row had it, counted up to 2 (enough for `isShown`).
     var checks: Int = 1
 
@@ -574,13 +591,40 @@ struct RoutineTickProblem: Equatable {
 
     /// The problem after one more check: cleared by a check with none, kept (with its start, one more check counted)
     /// while the same one repeats, restarted when it changes.
-    static func next(current: RoutineTickProblem?, kind: Kind?, now: Date) -> RoutineTickProblem? {
+    static func next(current: RoutineTickProblem?, kind: Kind?, detail: String? = nil, now: Date) -> RoutineTickProblem? {
         guard let kind else { return nil }
         if var current, current.kind == kind {
             current.checks = min(current.checks + 1, 2)
+            current.databaseDetail = detail
             return current
         }
-        return RoutineTickProblem(kind: kind, since: now)
+        return RoutineTickProblem(kind: kind, since: now, databaseDetail: detail)
+    }
+
+    /// The database's error a failed check returned, or nil for any other outcome or failure.
+    static func databaseDetail(tick: CoreTickOutcome?) -> String? {
+        guard case let .failed(kind, detail)? = tick, kind == "db" else { return nil }
+        let line = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        return line.isEmpty ? nil : line
+    }
+}
+
+/// Why scheduled checks skipped one due routine (#1273), from the first check in a row that skipped it.
+struct RoutineSkipNote: Equatable {
+    /// The latest check's reason.
+    var reason: CoreSkipReason
+    /// The first check in a row that skipped it.
+    let since: Date
+
+    /// The skips after one more check. A check that ran keeps exactly the routines it skipped (each with its first
+    /// time); one that paused, failed or waited (`nil`) says nothing new, so they stay as they were.
+    static func next(current: [Int64: RoutineSkipNote], tick: CoreTickOutcome?, now: Date) -> [Int64: RoutineSkipNote] {
+        guard case let .ran(_, skipped)? = tick else { return current }
+        var next: [Int64: RoutineSkipNote] = [:]
+        for skip in skipped {
+            next[skip.routineId] = RoutineSkipNote(reason: skip.reason, since: current[skip.routineId]?.since ?? now)
+        }
+        return next
     }
 }
 

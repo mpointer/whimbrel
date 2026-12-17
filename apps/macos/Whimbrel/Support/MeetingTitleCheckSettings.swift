@@ -27,7 +27,7 @@ final class MeetingTitleCheckSettings: ObservableObject {
     }
 
     /// The key to send with a summarize call, or nil when the check is off, has no key,
-    /// or Local-only mode ("hosted providers are never called") is on.
+    /// or Local-only mode (no AI request leaves this Mac) is on.
     func activeKey(localOnly: Bool) -> String? {
         guard enabled, keyExists(), !localOnly else { return nil }
         return loadKey()

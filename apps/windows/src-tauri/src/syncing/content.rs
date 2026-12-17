@@ -81,6 +81,7 @@ fn random_unit() -> f64 {
 
 /// What wakes the loop before its tick ends: the main window got focus, or a local write was queued.
 static ACTIVATED: AtomicBool = AtomicBool::new(false);
+static PUSH: AtomicBool = AtomicBool::new(false);
 static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 
 fn wake() {
@@ -94,7 +95,15 @@ pub fn nudge_activation() {
     wake();
 }
 
-/// Sleeps up to `timeout`, less when `nudge_activation` fires.
+/// Something that must reach other devices soon was written outside the content tables (an Away Mode mark,
+/// #1283): a round after the local-write debounce. Unlike `nudge_activation`, it is not dropped when a
+/// round just ran.
+pub fn nudge_push() {
+    PUSH.store(true, Ordering::Relaxed);
+    wake();
+}
+
+/// Sleeps up to `timeout`, less when a nudge fires.
 fn wait_for_tick(timeout: Duration) {
     let (lock, cv) = &WAKE;
     let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -187,6 +196,11 @@ impl Schedule {
     /// The app was brought back: a round soon, subject to `ACTIVATION_MIN_GAP`.
     pub fn note_activation(&mut self) {
         self.activation_pending = true;
+    }
+
+    /// A push was asked for: due like a local write.
+    pub fn note_push(&mut self, now: Instant) {
+        self.write_pending_since.get_or_insert(now);
     }
 
     /// `writes` is the process's running count of queued local writes (`memory::local_write_count`):
@@ -417,6 +431,9 @@ pub fn start(
             if ACTIVATED.swap(false, Ordering::Relaxed) {
                 schedule.note_activation();
             }
+            if PUSH.swap(false, Ordering::Relaxed) {
+                schedule.note_push(Instant::now());
+            }
             schedule.note_writes(memory::local_write_count(), Instant::now());
             schedule.set_quiet(quiet_now());
             let credentials = controller.ready_credentials();
@@ -492,6 +509,10 @@ pub fn start(
             }
             let ok = result.is_ok();
             if ok {
+                // A Start fresh re-push ends once everything has gone up (nothing to do when none is running).
+                if let Ok(Err(e)) = store.call_blocking(|s| s.end_start_fresh_repush_if_pushed().map_err(|e| e.to_string())) {
+                    tracing::warn!(error = %e, "could not check whether the start fresh re-push finished");
+                }
                 let root = skins_root.clone();
                 if let Err(e) = store.call_blocking(move |s| crate::skin_sync::after_round(s, &root)) {
                     tracing::warn!(error = %e, "skins after the sync round failed");
@@ -653,6 +674,15 @@ mod tests {
         s.set_quiet(false);
         let back = t0 + QUIET_INTERVAL + Duration::from_secs(120);
         assert_eq!(s.decide(true, back, w0 + TICK * 3), Some(Trigger::Interval));
+    }
+
+    #[test]
+    fn a_push_asked_for_just_after_a_round_still_goes() {
+        let (mut s, t0, w0) = (Schedule::default(), Instant::now(), SystemTime::now());
+        assert!(s.decide(true, t0, w0).is_some());
+        s.note_push(t0 + Duration::from_secs(1));
+        assert_eq!(s.decide(true, t0 + Duration::from_secs(2), w0), None, "too soon after the last round");
+        assert_eq!(s.decide(true, t0 + WRITE_MIN_GAP, w0), Some(Trigger::LocalWrite), "kept until it is due");
     }
 
     #[test]

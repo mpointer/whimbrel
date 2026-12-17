@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import OSLog
+import Security
+import WhimbrelUI
 
 /// Spawns and stops the real `whimbrel-mcp-server` binary (Task 4, `core/mcp-server/src/
 /// bin/whimbrel-mcp-server.rs`, bundled into `Contents/Resources` by `project.yml` — see
@@ -40,6 +42,8 @@ import OSLog
 @MainActor
 final class McpServerProcessManager: ObservableObject {
     @Published private(set) var isRunning = false
+    /// The plan the running child was started with (task 11, I3): whether it serves the local endpoint. Nil while none runs.
+    @Published private(set) var runningPlan: McpServerPlan?
     /// Set on a failed `start()` (binary missing, `Process.run()` throwing) or an
     /// unexpected exit (the child died on its own, not via our own `stop()`) — surfaced
     /// in Settings the same way `MCPClientsSettingsPane.errorMessage` already is.
@@ -47,6 +51,12 @@ final class McpServerProcessManager: ObservableObject {
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: Self.enabledDefaultsKey) }
     }
+    /// The running child's admin channel (MCP relay, task 11): the loopback port it printed as
+    /// `WHIMBREL_ADMIN_PORT=<n>`, and the 32-byte secret this launch wrote to its stdin. Nil until
+    /// the port line arrives and after the child stops. `McpRelayController` talks to it.
+    @Published private(set) var admin: McpAdminEndpoint?
+    /// This launch's admin secret. Never logged, never in argv or the environment.
+    private var adminSecret: Data?
 
     private static let enabledDefaultsKey = "com.mpointer.kestrel.mcpServerEnabled"
 
@@ -76,8 +86,10 @@ final class McpServerProcessManager: ObservableObject {
         }
     }
 
-    func start() {
-        guard process == nil else { return }
+    /// Starts the child for `plan`. Without the local endpoint ("Enable MCP Server" off, cloud apps on) it gets
+    /// `--no-local-endpoint`, so 127.0.0.1:4319 stays closed and only the admin channel and the relay run.
+    func start(_ plan: McpServerPlan = McpServerPlan(localEnabled: true, cloudAppsEnabled: false)) {
+        guard process == nil, plan.runs else { return }
         guard let binaryURL = Bundle.main.url(forResource: "whimbrel-mcp-server", withExtension: nil) else {
             lastError = "MCP server binary not found in the app bundle."
             log.error("whimbrel-mcp-server binary not found in Bundle.main resources")
@@ -87,6 +99,27 @@ final class McpServerProcessManager: ObservableObject {
         let task = Process()
         task.executableURL = binaryURL
         task.arguments = ["--db", SpikePaths.database.path] + (EmbeddingModelLocator.modelsDirectoryPath().map { ["--models", $0] } ?? [])
+            + [Self.adminFlag] + (plan.closesLocalEndpoint ? [Self.noLocalEndpointFlag] : [])
+        let secret = Self.newAdminSecret()
+        adminSecret = secret
+        admin = nil
+        // The admin port arrives as one stdout line. The pipe is read for the child's whole life, so it never fills.
+        let stdout = Pipe()
+        task.standardOutput = stdout
+        let reader = McpAdminPortReader { [weak self] port in
+            DispatchQueue.main.async {
+                guard let self, self.process === task, let secret = self.adminSecret else { return }
+                self.admin = McpAdminEndpoint(port: port, secret: secret)
+            }
+        }
+        stdout.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            reader.feed(data)
+        }
         task.terminationHandler = { [weak self] finishedProcess in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -95,18 +128,24 @@ final class McpServerProcessManager: ObservableObject {
                 // own `stop()` already cleared it below -- surface that distinctly rather
                 // than silently leaving the toggle showing "on" for a server that's
                 // actually gone.
-                if self.process != nil, finishedProcess.terminationStatus != 0 {
+                // Only this child's own exit counts: after a restart the old child's handler fires while the new one runs.
+                guard self.process === finishedProcess else { return }
+                if finishedProcess.terminationStatus != 0 {
                     self.lastError = "MCP server exited unexpectedly (status \(finishedProcess.terminationStatus))."
                     self.log.error("whimbrel-mcp-server exited unexpectedly with status \(finishedProcess.terminationStatus)")
                 }
+                self.admin = nil
+                self.adminSecret = nil
                 self.isRunning = false
+                self.runningPlan = nil
                 self.process = nil
             }
         }
         do {
-            try Self.launch(task, sendingKey: databaseKey())
+            try Self.launch(task, sendingKey: databaseKey(), adminSecret: secret)
             process = task
             isRunning = true
+            runningPlan = plan
             lastError = nil
         } catch {
             lastError = String(localized: "Failed to start the MCP server: \(error.localizedDescription)")
@@ -116,6 +155,23 @@ final class McpServerProcessManager: ObservableObject {
 
     enum LaunchError: Error {
         case keyNotThirtyTwoBytes
+        case adminSecretNotThirtyTwoBytes
+    }
+
+    /// Turns on the admin channel; the child then reads the secret from stdin after the key.
+    nonisolated static let adminFlag = "--admin-secret-on-stdin"
+    /// Keeps 127.0.0.1:4319 closed while only cloud apps need the server (task 11, I3); the admin channel and the relay
+    /// keep working. Only valid with `adminFlag`.
+    nonisolated static let noLocalEndpointFlag = "--no-local-endpoint"
+
+    /// 32 random bytes for one launch.
+    nonisolated static func newAdminSecret() -> Data {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+            var rng = SystemRandomNumberGenerator()
+            bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max, using: &rng) }
+        }
+        return Data(bytes)
     }
 
     /// Runs `task` with a fresh stdin pipe carrying `key` (32 bytes, X4 design 3.2), then
@@ -125,12 +181,17 @@ final class McpServerProcessManager: ObservableObject {
     /// the pipe buffer, and with the read end still open here the write can never raise
     /// SIGPIPE, even if the child exits at once. Never put the key in `arguments` or
     /// `environment`.
-    nonisolated static func launch(_ task: Process, sendingKey key: Data?) throws {
+    ///
+    /// With `adminSecret` (32 bytes, task 11) the secret follows the key on the same pipe, in the order the binary reads
+    /// them: the key first (only when there is one), then the secret. 64 bytes still fit in the pipe buffer.
+    nonisolated static func launch(_ task: Process, sendingKey key: Data?, adminSecret: Data? = nil) throws {
         if let key, key.count != 32 { throw LaunchError.keyNotThirtyTwoBytes }
+        if let adminSecret, adminSecret.count != 32 { throw LaunchError.adminSecretNotThirtyTwoBytes }
         let stdin = Pipe()
         task.standardInput = stdin
         defer { try? stdin.fileHandleForWriting.close() }
         if let key { try stdin.fileHandleForWriting.write(contentsOf: key) }
+        if let adminSecret { try stdin.fileHandleForWriting.write(contentsOf: adminSecret) }
         try task.run()
     }
 
@@ -139,9 +200,22 @@ final class McpServerProcessManager: ObservableObject {
 
     func stop() {
         guard let process else { return }
+        // The relay tunnel closes cleanly before the child goes (task 11): DELETE /admin/relay first, waiting at most a
+        // second. This also runs on the synchronous app-quit path, so the wait is bounded and off the main queue's work.
+        if let admin { McpAdminClient(endpoint: admin).stopRelayBlocking(timeout: 1) }
         process.terminate()
         self.process = nil
+        admin = nil
+        adminSecret = nil
         isRunning = false
+        runningPlan = nil
+    }
+
+    /// Stops a child started with other flags and starts it again for `plan` (toggling the local endpoint while cloud apps
+    /// are on). `start` reaps the old child first, waiting up to a second, so the local port is free again.
+    func restart(_ plan: McpServerPlan) {
+        stop()
+        start(plan)
     }
 
     /// A prior run can leave an orphaned `whimbrel-mcp-server` behind if the app was
@@ -179,5 +253,53 @@ final class McpServerProcessManager: ObservableObject {
         guard (try? pgrep.run()) != nil else { return false }
         pgrep.waitUntilExit()
         return pgrep.terminationStatus == 0
+    }
+}
+
+/// Where the running server's admin channel listens, and the secret it wants. Printing it shows nothing.
+struct McpAdminEndpoint: Equatable, CustomStringConvertible, CustomDebugStringConvertible {
+    let port: UInt16
+    let secret: Data
+    var description: String { "McpAdminEndpoint(port: \(port), secret: <redacted>)" }
+    var debugDescription: String { description }
+    /// `Admin <64 hex>`, as `mcp_server::admin` checks it.
+    var authorization: String { "Admin " + secret.map { String(format: "%02x", $0) }.joined() }
+}
+
+/// Collects the child's stdout into lines and reports the first `WHIMBREL_ADMIN_PORT=<n>`. Other lines are dropped (the
+/// server prints only its port and a "listening" line). Called on the pipe's own queue, one chunk at a time.
+final class McpAdminPortReader: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    private var found = false
+    private let onPort: @Sendable (UInt16) -> Void
+
+    init(onPort: @escaping @Sendable (UInt16) -> Void) { self.onPort = onPort }
+
+    func feed(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !found else { return }
+        buffer.append(data)
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
+            buffer.removeSubrange(buffer.startIndex...newline)
+            if let port = Self.port(in: line) {
+                found = true
+                buffer.removeAll()
+                onPort(port)
+                return
+            }
+        }
+        // A line that never ends is not the port line; do not keep it.
+        if buffer.count > 4096 { buffer.removeAll() }
+    }
+
+    /// The port in `WHIMBREL_ADMIN_PORT=<n>`, or nil for any other line.
+    static func port(in line: String) -> UInt16? {
+        let prefix = "WHIMBREL_ADMIN_PORT="
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(prefix), let port = UInt16(trimmed.dropFirst(prefix.count)), port > 0 else { return nil }
+        return port
     }
 }

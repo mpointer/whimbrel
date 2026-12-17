@@ -16,33 +16,59 @@ public struct WMemoryPrivacySettingsView: View {
     @State private var confirmForeign = false
     @State private var confirmApply = false
     @State private var confirmCleanup: String?
+    @State private var page: String?
     let model: WMemoryPrivacyModel
     let actions: WMemoryPrivacyActions
     let highlighted: String?
+    /// A search hit to show: its page opens first.
+    let revealing: String?
 
-    public init(model: WMemoryPrivacyModel, actions: WMemoryPrivacyActions, highlighted: String? = nil) {
+    public init(model: WMemoryPrivacyModel, actions: WMemoryPrivacyActions, highlighted: String? = nil, revealing: String? = nil, initialPage: String? = nil) {
         self.model = model
         self.actions = actions
         self.highlighted = highlighted
+        self.revealing = revealing
+        _page = State(initialValue: initialPage ?? WSettingsSubpage.page(for: revealing ?? highlighted, in: Self.pages(labels: model.labels, anchors: model.anchors)))
     }
 
     private func on(_ id: String) -> Bool { highlighted == id }
 
+    /// The pages after the first, which keeps Memory, Never captured, What leaves this Mac and the retention controls
+    /// (Keeping data, and Recordings and slide images): the spec never puts retention behind a click (#1338).
+    public static func pages(labels l: WMemoryPrivacyLabels, anchors a: WMemoryPrivacyAnchors) -> [WSettingsSubpage] {
+        [
+            WSettingsSubpage(id: "capture.page.data", title: l.dataPage, summary: l.dataPageSummary, anchors: [a.yourData, a.export, a.obsidian, a.delete, a.encryption]),
+            WSettingsSubpage(id: "capture.page.cleanup", title: l.cleanupHeading, summary: l.cleanupPageSummary, anchors: []),
+            WSettingsSubpage(id: "capture.page.hotkey", title: l.hotkeyPage, summary: l.hotkeyPageSummary, anchors: [a.hotkey]),
+        ]
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: theme.space(16)) {
+        WSettingsSubpageStack(sectionTitle: model.labels.sectionTitle, pages: Self.pages(labels: model.labels, anchors: model.anchors), open: $page) {
             memoryCard
             neverCapturedCard
-            yourDataCard
             leavesCard
-            exportCard
             keepingCard
             mediaCard
-            cleanupCard
-            if let encryption = model.encryption {
-                WLibraryEncryptionCard(model: encryption, actions: actions.encryption, labels: model.labels)
-                    .wSettingsAnchored(model.anchors.encryption, highlighted: highlighted)
+        } page: { id in
+            VStack(alignment: .leading, spacing: theme.space(16)) {
+                switch id {
+                case "capture.page.data":
+                    yourDataCard
+                    exportCard
+                    if let encryption = model.encryption {
+                        WLibraryEncryptionCard(model: encryption, actions: actions.encryption, labels: model.labels)
+                            .wSettingsAnchored(model.anchors.encryption, highlighted: highlighted)
+                    }
+                case "capture.page.cleanup": cleanupCard
+                default: hotkeyCard
+                }
             }
-            hotkeyCard
+        }
+        // A hit on this section opens its page, or goes back to the first page for a row kept there.
+        .onChange(of: revealing) { _, target in
+            let pages = Self.pages(labels: model.labels, anchors: model.anchors)
+            if let target, model.anchors.all.contains(target) || pages.contains(where: { $0.id == target }) { page = WSettingsSubpage.page(for: target, in: pages) }
         }
         .sheet(isPresented: $showDelete) {
             WDeleteEverythingSheet(
@@ -185,7 +211,7 @@ public struct WMemoryPrivacySettingsView: View {
         let l = model.labels
         return WSettingsCard(heading: l.leavesHeading) {
             ForEach(model.outbound) { row in
-                WSettingsRow(label: row.title, description: [row.when, row.sees, row.spend].compactMap { $0 }.joined(separator: " ")) {
+                WSettingsRow(label: row.title, description: [row.when, row.sees, row.spend].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")) {
                     Text(row.state).wFont(.secondary).foregroundStyle(row.active ? theme.textPrimary : theme.textSecondary)
                         .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: 260 * k, alignment: .trailing)

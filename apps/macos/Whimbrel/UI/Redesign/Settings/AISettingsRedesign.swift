@@ -102,22 +102,30 @@ enum AIAdapter {
             l.googleBillingNote, l.noModelsLoaded, l.removeKeyTitle("x"), l.removeKeyMessage, l.ollamaNote, l.remoteGoogleDataNote, l.cheapFirstNote,
             l.imageSearchNote, l.saveTypesafeFirst, l.rankEmailNote, l.sortTopicsNote, l.titleCheckNote, l.capNote, l.noCalls, l.usageRange,
             l.promptsNote, l.resetPromptLabel, l.promptIsDefault, l.defaultsHeading, l.addCredit, l.spendToday,
+            l.providersPageSummary, l.tasksPageSummary, l.usagePageSummary,
         ]
     }
 
     static func labels() -> WAILabels {
         var l = WAILabels()
+        l.sectionTitle = SettingsRedesign.title(.ai)
+        l.providersPage = String(localized: "Providers", comment: "Settings, AI: name of the page with Whimbrel AI, API keys and Ollama.")
+        l.providersPageSummary = String(localized: "Whimbrel AI, your own API keys and Ollama", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
+        l.tasksPage = String(localized: "Tasks", comment: "Settings, AI: name of the page with small tasks, image search, reply priorities, defaults and limits.")
+        l.tasksPageSummary = String(localized: "Small tasks, image search, reply priorities, defaults and limits", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
+        l.usagePage = String(localized: "Usage and prompts", comment: "Settings, AI: name of the page with model usage and prompts.")
+        l.usagePageSummary = String(localized: "Model usage and your prompts", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
         l.heading = String(localized: "AI", comment: "Heading of the first Settings card in the AI section, and the name of the section.")
         l.intro = String(localized: "Configure hosted LLM providers for Ask/Digest. Keys are stored in the macOS Keychain, never in a plaintext file.")
         l.localOnly = String(localized: "Local-only mode")
-        l.localOnlyNote = String(localized: "When on, every conversation uses Ollama only, regardless of the provider picked in Ask or Digest. Hosted providers are never called.")
+        l.localOnlyNote = String(localized: "AI requests go only to Ollama on this computer, and question alerts are not emailed. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.", comment: "Description of the Local-only mode switch in Settings, AI. Says what still uses the network.")
         l.smallLocalModel = String(localized: "Small local model", comment: "Label of the Settings row that removes the small local AI model from this Mac.")
         l.removeLocalModel = String(localized: "Remove the Small Local Model")
         l.onRampHeading = String(localized: "Pick where AI runs")
         l.onRampIntro = String(localized: "Whimbrel works without any AI model: capture, transcripts and search still work. Chat, summaries and routines need one.")
         l.installOllama = String(localized: "Install Ollama")
         l.freeGeminiKey = String(localized: "Get a free Gemini key")
-        l.onRampNote = String(localized: "Ollama is free and runs on this Mac, so nothing leaves it unless you point Whimbrel at another computer. Gemini's free tier is free, and Google may use prompts to improve its products. Or paste any Anthropic, OpenAI or Google key below.")
+        l.onRampNote = String(localized: "Ollama is free and runs on this Mac, so nothing leaves it unless you point Whimbrel at another computer. Gemini's free tier is free, and Google may use prompts to improve its products. Or paste any Anthropic, OpenAI or Google key on the Providers page.")
         l.whimbrelAI = String(localized: "Whimbrel AI")
         l.addCredit = String(localized: "Add credit", comment: "Label of the Settings row with the buttons that buy Whimbrel AI credit.")
         l.signInToUse = String(localized: "Sign in to sync to use Whimbrel AI")
@@ -134,7 +142,7 @@ enum AIAdapter {
         l.providerModel = String(localized: "Model")
         l.openRouterPlaceholder = String(localized: "vendor/model or vendor/model:free")
         l.notPicked = String(localized: "Not picked")
-        l.noModelsLoaded = String(localized: "No models loaded. Save a key above, then choose Refresh Models.", comment: "Shown on the Default model row when no model list has loaded.")
+        l.noModelsLoaded = String(localized: "No models loaded. Save a key on the Providers page, then choose Refresh Models.", comment: "Shown on the Default model row when no model list has loaded.")
         l.includesOtherComputers = String(localized: "Includes your other computers.")
         l.remove = String(localized: "Remove")
         l.removeKeyTitle = { name in String(localized: "Remove your \(name) key?", comment: "Question before an API key is removed. The placeholder is the provider's name.") }
@@ -387,28 +395,32 @@ final class AIRuntime: ObservableObject {
 struct AISettingsRedesignView: View {
     @EnvironmentObject var appState: AppState
     let highlighted: String?
+    /// The search hit to show: its page opens first (#1338).
+    var reveal: String?
 
     var body: some View {
-        AISettingsRedesignBody(appState: appState, highlighted: highlighted)
+        AISettingsRedesignBody(appState: appState, highlighted: highlighted, reveal: reveal)
     }
 }
 
 private struct AISettingsRedesignBody: View {
     let appState: AppState
     let highlighted: String?
+    let reveal: String?
     @StateObject private var runtime: AIRuntime
     @State private var surface: PromptSurface = .ask
 
-    init(appState: AppState, highlighted: String?) {
+    init(appState: AppState, highlighted: String?, reveal: String?) {
         self.appState = appState
         self.highlighted = highlighted
+        self.reveal = reveal
         _runtime = StateObject(wrappedValue: AIRuntime(appState: appState))
     }
 
     private var routing: RoutingSettings { appState.routing }
 
     var body: some View {
-        modelTriggers(WAISettingsView(model: model(), actions: actions(), highlighted: highlighted))
+        modelTriggers(WAISettingsView(model: model(), actions: actions(), highlighted: highlighted, revealing: reveal))
             .onAppear { runtime.appear() }
             .onChange(of: appState.syncState.status) { _, status in runtime.syncStatusChanged(status) }
     }
@@ -581,7 +593,7 @@ private struct AISettingsRedesignBody: View {
                     : String(localized: "Off skips Ollama entirely. Turn it off on a Mac that does not run Ollama, so calls stop trying to reach it first."),
                 models: AIAdapter.modelStatus(hasKey: true, isLoading: ollamaState.loading, models: ollamaState.models, error: ollamaState.error) ?? WModelListStatus(text: ""),
                 missingChoice: missing, remoteGoogleData: routing.remoteOllamaGoogleData),
-            cheapFirst: routing.cheapFirst, imageSearchKey: keyModel(id: "imageSearch", title: String(localized: "Image Search Key (Brave Search)"), prefix: String(localized: "Brave Search API key")),
+            cheapFirst: routing.cheapFirst, imageSearchKey: keyModel(id: "imageSearch", title: String(localized: "Image Search Key (Brave Search)"), prefix: String(localized: "Brave Search API key"), anchor: .aiImageSearch),
             typeSafe: typeSafeModel(), routing: routingModel(), usage: usageModel(),
             prompts: WPromptsModel(
                 surfaces: AIAdapter.promptChoices(), selected: surface.rawValue, text: appState.promptLibrary.instructions[surface] ?? "", help: surface.helpText),

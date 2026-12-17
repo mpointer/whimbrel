@@ -24,6 +24,15 @@ final class ZoomLeaverTests: XCTestCase {
         XCTAssertFalse(ZoomLeaveMatcher.isLeaveButton(title: "Leave meeting", description: nil))
     }
 
+    func test_toolbar_leave_is_matched_by_identifier() {
+        XCTAssertTrue(ZoomLeaveMatcher.isLeaveToolbarButton(identifier: "leave", title: nil, description: "Leave"))
+        // A host's toolbar says "End"; pressing it only opens the choice, and the confirm stays "Leave meeting".
+        XCTAssertTrue(ZoomLeaveMatcher.isLeaveToolbarButton(identifier: "leave", title: nil, description: "End"))
+        XCTAssertFalse(ZoomLeaveMatcher.isLeaveToolbarButton(identifier: "leave", title: nil, description: "End meeting for all"))
+        XCTAssertFalse(ZoomLeaveMatcher.isLeaveToolbarButton(identifier: "audio", title: nil, description: "Leave"))
+        XCTAssertFalse(ZoomLeaveMatcher.isLeaveToolbarButton(identifier: nil, title: "Leave", description: nil))
+    }
+
     func test_nil_and_empty_never_match() {
         for (t, d) in [(nil, nil), ("", nil), (nil, ""), ("  ", "  ")] as [(String?, String?)] {
             XCTAssertFalse(ZoomLeaveMatcher.isLeaveButton(title: t, description: d))

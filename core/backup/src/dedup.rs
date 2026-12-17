@@ -147,6 +147,16 @@ pub fn prepare_restored_library(
          ON CONFLICT(peer_device_id) DO UPDATE SET last_pulled_seq = MAX(last_pulled_seq, excluded.last_pulled_seq)",
         params![o, manifest.push_cursor],
     )?;
+    // Ids the snapshot's computer had even earlier (a restore undone before the snapshot) and never pulled: their rows
+    // stand where that library's numbering stood. Set here, before this library numbers rows of its own.
+    if table_exists(conn, "kv_meta")? {
+        conn.execute(
+            "INSERT OR IGNORE INTO sync_cursor (peer_device_id, last_pulled_seq) \
+             SELECT f.value, ?1 FROM kv_meta k, json_each(CASE WHEN json_valid(k.value) THEN k.value ELSE '[]' END) f \
+             WHERE k.key = 'backup:former_device_ids' AND f.type = 'text'",
+            params![counter - 1],
+        )?;
+    }
     // (4) the flush marker.
     kv_set(conn, KV_FORMER_DEVICE, o)?;
     kv_set(

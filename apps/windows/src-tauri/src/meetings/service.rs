@@ -155,6 +155,7 @@ impl Detection {
         super::perf::background_thread();
         let uia = Uia::new().map_err(|e| tracing::warn!(error = %e, "no UIA for browser detection")).ok();
         let mut debounce = Debounce::default();
+        let mut zoom = crate::away_presence::ZoomCall::default();
         let mut end_state = EndState::default();
         let mut recording_meeting: Option<(i64, Candidate)> = None;
         loop {
@@ -174,6 +175,13 @@ impl Detection {
                 uia.as_ref().and_then(|uia| detect::browser_address(uia, pid, &tree))
             });
             self.pending.note_candidate(found.as_ref().filter(|c| c.audio_live).map(|c| c.root_pid));
+            // A live Zoom call tells the Away Mac not to join (#1283). Every poll, recording or not, and
+            // whether or not call prompts are on.
+            if zoom.observe(found.as_ref().filter(|c| c.audio_live && c.title == "Zoom").map(|c| c.root_pid))
+                && crate::away_presence::note_zoom_call(&self.app)
+            {
+                zoom.marked();
+            }
             // Is this PC in a call, or only near one? Another app holding the microphone is
             // how a calendar prompt tells (Whimbrel's own tree is excluded).
             let own_tree = proc_stats::process_tree(std::process::id(), &processes);

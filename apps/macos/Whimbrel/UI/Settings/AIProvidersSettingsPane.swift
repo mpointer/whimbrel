@@ -42,7 +42,7 @@ struct AIProvidersSettingsPane: View {
             ))
             .settingsAnchor("ai.localOnly")
             .tint(Color.whimbrelAccentPrimary)
-            Text("When on, every conversation uses Ollama only, regardless of the provider picked in Ask or Digest. Hosted providers are never called.")
+            Text("AI requests go only to Ollama on this computer, and question alerts are not emailed. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.")
                 .font(.whimbrelBody(.caption))
                 .foregroundStyle(Color.whimbrelTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

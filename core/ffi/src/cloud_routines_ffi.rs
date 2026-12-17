@@ -92,8 +92,9 @@ fn parse_cloud_policy(raw: *const c_char, runner_fresh: bool) -> Result<Option<C
 /// routine is left to the runner until the failover grace past its ready-by time (its scheduled time when
 /// it has none), then runs here if no run is dated today. `runner_fresh` is the runner's heartbeat state
 /// (`whimbrel_cloud_runner_fresh`); core keeps it for display and does not change the device's rule on
-/// it today. Returns the same envelope as `whimbrel_routines_tick`, or NULL on a NULL handle, bad
-/// arguments or a database error.
+/// it today. Returns the same envelope as `whimbrel_routines_tick`, including its `skipped` list and its
+/// `{"ok":false,"error":{"kind","detail"}}` for bad arguments (a malformed `cloud_templates_json` too) or
+/// a database error; NULL only on a NULL handle.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn whimbrel_routines_tick_cloud(
@@ -112,23 +113,23 @@ pub extern "C" fn whimbrel_routines_tick_cloud(
         return ptr::null_mut();
     }
     let Some(ollama_model) = cstr_to_string(ollama_model) else {
-        return ptr::null_mut();
+        return crate::tick_error("bad_input", &"The local model name was missing or not text.");
     };
     let today_events: Vec<routines::CalendarEventSummary> = match cstr_to_string(today_events_json) {
         None => Vec::new(),
         Some(raw) => match serde_json::from_str(&raw) {
             Ok(events) => events,
-            Err(_) => return ptr::null_mut(),
+            Err(e) => return crate::tick_error("bad_input", &format!("Today's calendar events did not read: {e}")),
         },
     };
     let Ok(policy) = parse_cloud_policy(cloud_templates_json, runner_fresh) else {
-        return ptr::null_mut();
+        return crate::tick_error("bad_input", &"The cloud routine settings did not read.");
     };
     let policy = policy.unwrap_or(CloudPolicy { runner_fresh, ..CloudPolicy::default() });
     let recipient_email = cstr_to_string(recipient_email);
     let routing = parse_routing_config(routing_config_json);
     let store = unsafe { &(*handle).0 };
-    let Ok(completed_runs) = api::routine_runs::tick_cloud(
+    let report = match api::routine_runs::tick_cloud_report(
         store,
         now_unix_ms,
         &ollama_model,
@@ -139,13 +140,12 @@ pub extern "C" fn whimbrel_routines_tick_cloud(
         RunGate::from_byte(gate),
         &policy,
         RunnerRole::Device,
-    ) else {
-        return ptr::null_mut();
+        None,
+    ) {
+        Ok(report) => report,
+        Err(e) => return crate::tick_error("db", &e),
     };
-    match serde_json::to_string(&completed_runs) {
-        Ok(json) => json_to_c_string(ok_envelope(&json)),
-        Err(_) => ptr::null_mut(),
-    }
+    crate::tick_envelope(&report)
 }
 
 /// `whimbrel_meeting_prep_run` on a device of an account with the cloud runner
@@ -292,10 +292,15 @@ mod tests {
         let none = CString::new("[]").unwrap();
         assert!(tick_cloud(empty, local_ms(9, 0), none.as_ptr()).contains("No activity captured today"));
 
-        // A malformed list or a NULL handle is a bad call.
+        // A malformed list is a bad call, said in the error envelope; a NULL handle has no answer.
         let bad = CString::new("daily_brief").unwrap();
         let model = CString::new("gemma4:12b").unwrap();
-        assert!(whimbrel_routines_tick_cloud(empty, local_ms(9, 0), model.as_ptr(), ptr::null(), ptr::null(), false, ptr::null(), 1, bad.as_ptr(), false).is_null());
+        let refused = whimbrel_routines_tick_cloud(empty, local_ms(9, 0), model.as_ptr(), ptr::null(), ptr::null(), false, ptr::null(), 1, bad.as_ptr(), false);
+        assert!(!refused.is_null());
+        let text = unsafe { std::ffi::CStr::from_ptr(refused) }.to_str().unwrap().to_string();
+        crate::whimbrel_core_free_string(refused);
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((v["ok"].as_bool(), v["error"]["kind"].as_str()), (Some(false), Some("bad_input")), "{text}");
         assert!(whimbrel_routines_tick_cloud(ptr::null_mut(), 0, model.as_ptr(), ptr::null(), ptr::null(), false, ptr::null(), 1, ptr::null(), false).is_null());
         crate::whimbrel_memory_close(empty);
     }

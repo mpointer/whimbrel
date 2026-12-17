@@ -83,7 +83,7 @@ pub(crate) fn ensure_live_alert_table(conn: &Connection) -> rusqlite::Result<()>
     )
 }
 
-fn row_to_alert(r: &Row<'_>) -> rusqlite::Result<LiveAlert> {
+pub(crate) fn row_to_alert(r: &Row<'_>) -> rusqlite::Result<LiveAlert> {
     Ok(LiveAlert {
         id: r.get(0)?,
         meeting_id: r.get(1)?,
@@ -106,7 +106,7 @@ fn bounded(s: &str) -> String {
     s.trim().chars().take(MAX_TEXT_CHARS).collect()
 }
 
-fn payload(a: &LiveAlert) -> AppliedLiveAlert {
+pub(crate) fn payload(a: &LiveAlert) -> AppliedLiveAlert {
     AppliedLiveAlert {
         source_id: a.source_id,
         source_meeting_id: a.source_meeting_id,

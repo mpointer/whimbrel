@@ -51,12 +51,16 @@ enum ConnectorsAdapter {
 
     static func ownStrings() -> [String] {
         let l = labels()
-        return [l.intro, l.ownClientNote, l.ownClientSavedNote, l.saveClientNote, l.removeClientTitle, l.removeClientMessage, l.mcpIntro, l.revokeTitle, l.revokeMessage, l.tokenMessage, l.tokenCloseQuestion]
+        return [l.intro, l.ownClientNote, l.ownClientSavedNote, l.saveClientNote, l.removeClientTitle, l.removeClientMessage, l.mcpIntro, l.revokeTitle, l.revokeMessage, l.tokenMessage, l.tokenCloseQuestion, l.mcpPageSummary]
     }
 
     static func labels() -> WConnectorsLabels {
         var l = WConnectorsLabels()
         l.heading = String(localized: "Connectors")
+        l.sectionTitle = SettingsRedesign.title(.connectors)
+        l.reconnectNeededFor = { String(localized: "Reconnect needed: \($0)", comment: "Settings, Connectors: under the row that opens a service's page. The value is one or more email addresses, separated by commas.") }
+        l.mcpPage = String(localized: "MCP Clients")
+        l.mcpPageSummary = String(localized: "Local AI assistants that read your Whimbrel data with a token you can revoke", comment: "Settings, Connectors: under the row that opens the MCP Clients page.")
         l.intro = String(localized: "Connect external services so Whimbrel can use them. You can connect more than one account to each.")
         l.notConnected = String(localized: "Not connected.")
         l.accounts = String(localized: "Accounts", comment: "Spoken name of the list of connected accounts in a Settings card.")
@@ -99,6 +103,69 @@ enum ConnectorsAdapter {
         l.closeWithoutCopying = String(localized: "Close without copying")
         l.keepOpen = String(localized: "Keep it open")
         return l
+    }
+}
+
+// MARK: Cloud apps (MCP relay, task 11)
+
+/// Main-actor: it reads and writes `McpRelayController` and `AppState`, which are both main-actor.
+@MainActor
+enum CloudAppsCopy {
+    /// The card's words from the catalog (the approved copy is the English source).
+    static func labels() -> CloudAppsLabels {
+        var l = CloudAppsLabels()
+        l.title = String(localized: "Use from claude.ai and other cloud apps (Plus)", comment: "Settings, Connectors, MCP Clients: heading of the card that lets claude.ai reach this Mac through Whimbrel's relay.")
+        l.intro = String(localized: "Lets Claude on the web and Claude in Outlook read your Whimbrel memory, meetings and transcripts. Requests come to this Mac through Whimbrel's relay. They are encrypted between the cloud app and this Mac. The relay sees your address and how much data passes, not what's in it.", comment: "Settings: what the cloud apps card does.")
+        l.switchLabel = String(localized: "Allow cloud apps to connect", comment: "Settings: the switch on the cloud apps card. Off by default.")
+        l.needsPlus = String(localized: "Needs Whimbrel Plus.", comment: "Settings: why the cloud apps switch is off.")
+        l.seePlans = String(localized: "See plans", comment: "Settings: link to Plan & billing under the cloud apps switch.")
+        l.addressLabel = String(localized: "Your address", comment: "Settings: label of this Mac's address for cloud apps.")
+        l.addressHelp = String(localized: "Paste this into claude.ai under Settings > Connectors > Add custom connector.", comment: "Settings: under this Mac's address for cloud apps. Keep claude.ai's menu names as claude.ai shows them.")
+        l.connecting = String(localized: "Connecting…")
+        l.connected = String(localized: "Connected")
+        l.offline = String(localized: "Offline. Check your internet connection.", comment: "Settings: the cloud apps relay cannot be reached.")
+        l.certificateProblem = String(localized: "Certificate problem. Whimbrel couldn't renew this Mac's certificate and will try again.", comment: "Settings: the cloud apps certificate could not be issued or renewed.")
+        l.plusLapsed = String(localized: "Plus needed. Your plan ended, so cloud apps can't connect. Your approved apps are kept and will work again if you renew.", comment: "Settings: the cloud apps card after the Plus plan ended.")
+        l.asleepNote = String(localized: "When your computer is asleep or Whimbrel is closed, cloud apps can't reach it.", comment: "Settings: always shown on the cloud apps card.")
+        l.addApp = String(localized: "Add a cloud app", comment: "Settings: button that opens a 10-minute window in which a cloud app can ask to connect.")
+        l.pairingWaiting = { String(localized: "Waiting for a cloud app. Add your address in the app in the next \($0).", comment: "Settings: while the window to add a cloud app is open. The placeholder is the time left, such as \"10 minutes\".") }
+        l.timeLeft = { seconds in
+            let (value, inMinutes) = CloudAppsLabels.timeLeftParts(seconds)
+            let f = DateComponentsFormatter()
+            f.unitsStyle = .full
+            f.allowedUnits = inMinutes ? [.minute] : [.second]
+            return f.string(from: TimeInterval(inMinutes ? value * 60 : value)) ?? ""
+        }
+        l.cancel = String(localized: "Cancel")
+        l.clientsHeader = String(localized: "Approved apps", comment: "Settings: heading of the list of cloud apps allowed to read Whimbrel.")
+        l.clientRow = { name, date in String(localized: "\(name) · added \(date) · can read memory, meetings and transcripts", comment: "Settings: one approved cloud app. The first placeholder is the name the app gave itself, the second the date it was allowed.") }
+        l.revoke = String(localized: "Revoke")
+        l.revokeNamed = { String(localized: "Revoke \($0)", comment: "Spoken name of the Revoke button on an MCP client. The placeholder is its name.") }
+        l.clientsEmpty = String(localized: "No apps approved yet.", comment: "Settings: the list of approved cloud apps is empty.")
+        l.callsHeader = String(localized: "Recent requests", comment: "Settings: heading of the list of recent requests from cloud apps.")
+        l.callRow = { time, client, tool in String(localized: "\(time) · \(client) · \(tool)", comment: "Settings: one recent cloud request: when, which app, which tool.") }
+        l.callsNote = String(localized: "Shows which tool was used, not what was asked.", comment: "Settings: under the recent cloud requests.")
+        l.leavesTitle = String(localized: "Cloud apps you approved (when turned on)", comment: "What leaves this Mac: the row for the cloud apps relay.")
+        l.leavesSees = String(localized: "What those apps ask for and Whimbrel's answers, encrypted between the app and this Mac. Whimbrel's relay sees your address and how much data passes.", comment: "What leaves this Mac: what the cloud apps relay carries and sees.")
+        l.leavesOn = String(localized: "On.")
+        l.leavesOff = String(localized: "Off.")
+        return l
+    }
+
+    static func model(_ relay: McpRelayController, anchor: String) -> CloudAppsCardModel {
+        let day = { (ms: Int64) in Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .omitted) }
+        let time = { (ms: Int64) in Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened) }
+        return CloudAppsCardModel(
+            enabled: relay.enabled, onPlus: relay.onPlus, status: relay.status, address: relay.address, pairingSecondsLeft: relay.pairingSecondsLeft,
+            clients: relay.clients.map { CloudAppClientRow(id: String($0.id), name: $0.name, addedText: day($0.approvedAtUnixMs ?? $0.createdAtUnixMs)) },
+            calls: relay.recentCalls.enumerated().map { i, c in CloudAppCallRow(id: "\(c.atUnixMs)-\(i)", timeText: time(c.atUnixMs), client: c.clientName, tool: c.tool) },
+            labels: labels(), anchor: anchor)
+    }
+
+    static func actions(_ relay: McpRelayController, appState: AppState) -> CloudAppsActions {
+        CloudAppsActions(
+            setEnabled: { relay.enabled = $0 }, copyAddress: { SettingsPasteboard.copy($0) }, addCloudApp: { relay.addCloudApp() },
+            cancelPairing: { relay.cancelPairing() }, revoke: { relay.revoke($0) }, openPlans: { appState.pendingSettingsSection = .plan })
     }
 }
 
@@ -220,6 +287,7 @@ private struct ConnectorsSettingsRedesignBody: View {
     @ObservedObject private var gmail: GmailConnectorState
     @ObservedObject private var outlook: Outlook365ConnectorState
     @ObservedObject private var server: McpServerProcessManager
+    @ObservedObject private var relay: McpRelayController
     private let presentationContextProvider = WindowPresentationContextProvider()
     /// Changes when the Settings window closes: a token still on screen is dropped (it was only ever in its sheet).
     @Environment(\.wSecretClearToken) private var secretClearToken
@@ -233,6 +301,7 @@ private struct ConnectorsSettingsRedesignBody: View {
         gmail = appState.gmailConnectorState
         outlook = appState.outlook365ConnectorState
         server = appState.mcpServerProcess
+        relay = appState.mcpRelay
     }
 
     var body: some View {
@@ -240,6 +309,7 @@ private struct ConnectorsSettingsRedesignBody: View {
             .onAppear {
                 runtime.loadOwnClient()
                 runtime.refreshClients()
+                relay.refreshClients()
             }
             .onChange(of: secretClearToken) { _, _ in runtime.closeToken() }
     }
@@ -276,7 +346,7 @@ private struct ConnectorsSettingsRedesignBody: View {
         let a = SettingsAnchorID.connectors
         let mcp = WMcpModel(
             serverOn: server.enabled,
-            serverStatus: server.isRunning ? String(localized: "Running at http://127.0.0.1:4319/mcp") : String(localized: "Not running."),
+            serverStatus: McpServerPlan.showsLocalAddress(running: server.runningPlan) ? String(localized: "Running at http://127.0.0.1:4319/mcp") : String(localized: "Not running."),
             serverError: server.lastError, name: runtime.newName, scopes: ConnectorsAdapter.scopeRows(selected: runtime.selectedScopes),
             canAdd: McpClientScopes.canCreate(name: runtime.newName, scopes: runtime.selectedScopes), error: runtime.errorMessage,
             clients: runtime.clients.map {
@@ -288,7 +358,9 @@ private struct ConnectorsSettingsRedesignBody: View {
             gmail: WConnectorModel(heading: String(localized: "Gmail"), accounts: gmailAccounts, addTitle: String(localized: "Add Google Account"), addState: ConnectorsAdapter.addState(gmail.addAccountState), anchor: a.gmail),
             outlook: WConnectorModel(heading: String(localized: "Outlook 365"), accounts: outlookAccounts, addTitle: String(localized: "Add Microsoft Account"), addState: ConnectorsAdapter.addState(outlook.addAccountState), anchor: a.outlook),
             ownClient: WOwnClientModel(isSaved: runtime.ownSaved, clientId: runtime.ownClientId, error: runtime.ownError),
-            mcp: mcp, shownToken: runtime.shown, anchors: a)
+            mcp: mcp, shownToken: runtime.shown, anchors: a,
+            // Hidden until the Worker said this account may use cloud apps (its allow-list); nil draws no card.
+            cloudApps: relay.access.showsCard ? CloudAppsCopy.model(relay, anchor: a.cloudApps) : nil)
     }
 
     private func actions() -> WConnectorsActions {
@@ -322,6 +394,6 @@ private struct ConnectorsSettingsRedesignBody: View {
             addClient: { runtime.addClient() },
             revokeClient: { runtime.revoke($0) },
             closeToken: { runtime.closeToken() },
-            copy: { SettingsPasteboard.copy($0) })
+            copy: { SettingsPasteboard.copy($0) }, cloudApps: CloudAppsCopy.actions(relay, appState: appState))
     }
 }

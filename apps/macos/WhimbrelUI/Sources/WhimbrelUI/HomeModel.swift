@@ -145,6 +145,14 @@ public struct WHomeFact: Equatable, Sendable, Identifiable {
     }
 }
 
+/// Whether an upcoming meeting offers "Don't join this one for me" (Away Mode), and which way it reads.
+public enum WAwaySkip: Equatable, Sendable {
+    /// Away Mode will join; the menu item skips it.
+    case canSkip
+    /// Away Mode will stand aside; the menu item undoes that.
+    case skipped
+}
+
 public struct WHomeMeeting: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable { case past, running, upcoming }
     public let id: String
@@ -164,11 +172,13 @@ public struct WHomeMeeting: Identifiable, Equatable, Sendable {
     public var briefTitle: String?
     /// The infobox rows, built by the app in its language.
     public var facts: [WHomeFact]
+    /// The Away Mode item in the row's menu. Nil hides it.
+    public var awaySkip: WAwaySkip?
 
     public init(
         id: String, kind: Kind, time: String, timeRange: String? = nil, title: String, attendees: [String] = [],
         eyebrow: String? = nil, gist: String? = nil, startTitle: String? = nil, openTitle: String? = nil,
-        briefTitle: String? = nil, facts: [WHomeFact] = []
+        briefTitle: String? = nil, facts: [WHomeFact] = [], awaySkip: WAwaySkip? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -182,6 +192,7 @@ public struct WHomeMeeting: Identifiable, Equatable, Sendable {
         self.openTitle = openTitle
         self.briefTitle = briefTitle
         self.facts = facts
+        self.awaySkip = awaySkip
     }
 }
 
@@ -435,6 +446,8 @@ public struct WHomeActions {
     /// A row's action in a section below the line.
     public var rowAction: (WHomeSection.Kind, String) -> Void = { _, _ in }
     public var retry: () -> Void = {}
+    /// The Away Mode item in an upcoming meeting's menu: flips the skip for the meeting with this row id.
+    public var toggleAwaySkip: (String) -> Void = { _ in }
 
     public init() {}
 }

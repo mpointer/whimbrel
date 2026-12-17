@@ -130,6 +130,8 @@ private struct AutomationsSettingsRedesignBody: View {
     @ObservedObject private var prep: MeetingPrepSettings
     @ObservedObject private var host: RoutineHostSettings
     @ObservedObject private var runNow: RoutineRunNowState
+    /// Its skips and check problem change each minute's check (#1273).
+    @ObservedObject private var scheduler: RoutineScheduler
     @State private var sheet: CustomRoutineSheetTarget?
 
     init(appState: AppState, highlighted: String?) {
@@ -142,6 +144,7 @@ private struct AutomationsSettingsRedesignBody: View {
         prep = appState.meetingPrepSettings
         host = appState.routineHost
         runNow = appState.routineRunNow
+        scheduler = appState.routineScheduler
     }
 
     var body: some View {
@@ -227,7 +230,9 @@ private struct AutomationsSettingsRedesignBody: View {
             timing: timing, modelOptions: options, modelSelection: selection, cloud: cloudModel,
             runNow: CustomRoutineAdapter.offersRunNow(template: routine.template)
                 ? WRoutineRow.RunNow(running: runNow.running.contains(routine.id), note: runNow.notes[routine.id]) : nil,
-            isCustom: routine.isCustom)
+            isCustom: routine.isCustom,
+            skipNote: runNow.notes[routine.id] == nil
+                ? scheduler.skips[routine.id].flatMap { CustomRoutineAdapter.skipNoteText($0, now: now, calendar: calendar) } : nil)
     }
 
     private func routine(_ id: String) -> CoreRoutine? { runtime.routines.first { String($0.id) == id } }

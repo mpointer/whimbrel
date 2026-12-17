@@ -139,6 +139,9 @@ export type BannerAction =
       kind: "keep";
     }
   | {
+      kind: "startFresh";
+    }
+  | {
       kind: "goBack";
     }
   | {
@@ -171,6 +174,13 @@ export type Shown =
   | {
       kind: "failed";
     };
+/**
+ * Why Start fresh did not finish, for the banner's words. Finishing has no value.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "Problem2".
+ */
+export type Problem2 = "notAvailable" | "busy" | "nothingChanged" | "unfinished";
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "CardBadge".
@@ -1165,6 +1175,34 @@ export type RoutineKind =
   | ("dailyBrief" | "focusTime" | "eodRecap" | "weeklyDigest" | "replyPriorities" | "meetingPrep")
   | "custom";
 /**
+ * Why a due routine did not run (#1273), from core's `api::routine_runs::SkipReason`. The words are the
+ * UI's (`skipReasonText`), as the Mac's are.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "SkipView".
+ */
+export type SkipView =
+  | {
+      reason: "spendCap";
+      resetAtUnixMs: number;
+    }
+  | {
+      provider: string;
+      reason: "budgetSpent";
+    }
+  | {
+      failures: ProviderFailureReason[];
+      reason: "noModelAnswered";
+    }
+  | {
+      detail: string;
+      reason: "lastRunUnreadable";
+    }
+  | {
+      detail: string;
+      reason: "notSaved";
+    };
+/**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "RunOutcome".
  */
@@ -1179,6 +1217,7 @@ export type RunNowView =
   | {
       count: number;
       outcome: "ran";
+      skipped?: SkipView | null;
     }
   | {
       outcome: "recording";
@@ -1856,6 +1895,10 @@ export interface BackupStatusView {
  */
 export interface BannerView {
   /**
+   * "Start fresh with this library" can be offered: sync is set up and the library is open.
+   */
+  canStartFresh: boolean;
+  /**
    * The last action did not work (the screen has its own words for it).
    */
   failed: boolean;
@@ -1864,6 +1907,10 @@ export interface BannerView {
    */
   recording: boolean;
   shown: Shown;
+  /**
+   * Why the last "Start fresh" did not finish.
+   */
+  startFreshProblem?: Problem2 | null;
 }
 /**
  * Today's Daily Brief as the recap: the routine's own summary, from this PC or a synced device
@@ -3966,6 +4013,16 @@ export interface RoutePreviewView {
   requireLocal: boolean;
 }
 /**
+ * A routine scheduled checks skip: since the first check in a row that skipped it, and why.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RoutineSkipView".
+ */
+export interface RoutineSkipView {
+  sinceUnixMs: number;
+  why: SkipView;
+}
+/**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "RoutineView".
  */
@@ -4002,6 +4059,10 @@ export interface RoutineView {
    * `HH:MM`, local time. Unused by Meeting Prep, which is event-driven.
    */
   schedule: string;
+  /**
+   * Why scheduled checks skip this routine now (#1273); `None` once a check no longer does.
+   */
+  skip?: RoutineSkipView | null;
   /**
    * Why this routine cannot run on this PC yet; the tab shows it and will not let it be switched on.
    */
@@ -4423,6 +4484,10 @@ export interface SyncView {
    */
   deviceLimit: boolean;
   /**
+   * Why the last "Ask to Join Again" did not go through.
+   */
+  joinError?: string | null;
+  /**
    * How far the one-time history indexing (the `kind_tag` backfill) has got, 0 to 99, for "Indexing history: N%". `None` when it is not running: not started, finished, or nothing to count.
    */
   kindBackfillPercent?: number | null;
@@ -4435,6 +4500,10 @@ export interface SyncView {
    * The last plan read failed and no plan is known: "Couldn't check your plan."
    */
   planUnknown: boolean;
+  /**
+   * This PC was removed from sync on another device: Settings offers "Ask to Join Again".
+   */
+  removed?: boolean;
   /**
    * The last settings-sync failure, cleared by the next success.
    */
@@ -4477,6 +4546,10 @@ export interface Thumbnail {
  * via the `definition` "TickProblemView".
  */
 export interface TickProblemView {
+  /**
+   * The database's own error, in English, when the routine check failed on it (#1273).
+   */
+  databaseDetail?: string | null;
   kind: TickProblemKind;
   sinceUnixMs: number;
 }

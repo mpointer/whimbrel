@@ -21,6 +21,14 @@ public struct WRetentionAsk: Equatable, Sendable {
 }
 
 public struct WMemoryPrivacyLabels {
+    // Pages (#1338): the section's name is the back link; Memory, Never captured and What leaves this Mac stay on the
+    // first page.
+    public var sectionTitle = "Memory & Privacy"
+    public var dataPage = "Your data"
+    public var dataPageSummary = "Where your data is, export and delete, and library encryption"
+    public var cleanupPageSummary = "Scans for leftover recording files, duplicate meetings and meetings without audio"
+    public var hotkeyPage = "Hotkey panel"
+    public var hotkeyPageSummary = "The keyboard shortcut that opens the panel"
     // Memory
     public var memoryHeading = "Memory"
     public var memoryExplainer = "Memory saves the text of the window you are working in, with its title, its app and, in a browser, the page address, so you can search for it and ask about it later. If a window gives almost no text, Whimbrel tries to read it from a picture of the window and keeps only the text. It saves nothing from apps you list under Never captured, or from listed sites in browsers that show Whimbrel the page address."

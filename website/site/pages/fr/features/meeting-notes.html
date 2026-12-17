@@ -1,7 +1,7 @@
 <!--
 {
-  "title": "Notes de réunion IA sans robot : Zoom, Teams et Meet",
-  "description": "Whimbrel transcrit vos réunions Zoom, Teams, Google Meet et Slack sur votre ordinateur, sans robot, puis rédige notes, décisions et actions à faire.",
+  "title": "Notes de réunion IA sans robot : Zoom, Teams, Meet",
+  "description": "Whimbrel transcrit vos réunions Zoom, Teams, Meet et les huddles Slack sur votre ordinateur, sans robot, puis rédige notes, décisions et tâches à faire.",
   "schema": [
     "software"
   ],
@@ -19,23 +19,23 @@
   ],
   "faq": [
     {
-      "q": "Comment Whimbrel peut-il transcrire un appel sans y participer ?",
-      "a": "Il enregistre deux flux audio sur votre propre ordinateur : votre microphone et le son système que diffuse votre application de réunion. Comme rien ne se joint à l'appel, ça fonctionne avec n'importe quelle application de réunion, ainsi qu'en personne."
+      "q": "Comment Whimbrel peut-il transcrire un appel sans y participer ?",
+      "a": "Il enregistre deux flux audio sur votre propre ordinateur : votre microphone et le son système que diffuse votre application de réunion. Comme rien ne se joint à l'appel, il fonctionne avec n'importe quelle application de réunion, et aussi en personne."
     },
     {
-      "q": "La transcription se fait-elle dans le nuage ?",
-      "a": "Non. Whimbrel transcrit sur votre ordinateur avec un modèle vocal Whisper local, si bien que l'audio de vos réunions n'a jamais à quitter votre appareil. Les résumés utilisent le modèle que vous choisissez : local avec Ollama, ou chez un fournisseur externe avec votre propre clé."
+      "q": "La transcription se fait-elle dans le nuage ?",
+      "a": "Non. Whimbrel transcrit sur votre ordinateur avec un modèle vocal Whisper local, de sorte que l'audio de vos réunions n'a jamais à quitter votre appareil. Les résumés utilisent le modèle de votre choix : un modèle local avec Ollama ou un fournisseur infonuagique avec votre propre clé."
     },
     {
-      "q": "Sait-il qui a dit quoi ?",
-      "a": "Oui. Whimbrel distingue votre voix de celle de l'autre côté de l'appel et identifie les différents intervenants dans la transcription."
+      "q": "Sait-il qui a dit quoi ?",
+      "a": "Oui. Whimbrel distingue votre voix de celle de vos interlocuteurs et identifie les différents intervenants dans la transcription."
     },
     {
-      "q": "Enregistrera-t-il des réunions que je ne veux pas enregistrer ?",
-      "a": "C'est vous qui décidez. L'enregistrement peut démarrer à partir des événements du calendrier ou de la détection d'audio de réunion, et vous pouvez l'arrêter, le mettre en pause ou ignorer n'importe quelle réunion. Respectez toujours les règles de consentement à l'enregistrement qui s'appliquent à vous."
+      "q": "Enregistrera-t-il des réunions que je ne veux pas enregistrer ?",
+      "a": "C'est vous qui décidez. L'enregistrement peut démarrer à partir des événements du calendrier ou à la détection de l'audio d'une réunion, et vous pouvez l'arrêter, le mettre en pause ou ignorer n'importe quelle réunion. Respectez toujours les règles de consentement à l'enregistrement qui s'appliquent à vous."
     }
   ],
-  "sourceHash": "a05728df40f9"
+  "sourceHash": "f3d0edb4f6c2"
 }
 -->
 {{{crumbs}}}
@@ -44,7 +44,7 @@
     <div>
       <p class="eyebrow">Notes de réunion</p>
       <h1>Des notes de réunion par IA, sans robot dans l'appel.</h1>
-      <p class="lede">Whimbrel écoute directement sur votre ordinateur : personne ne voit apparaître le message « Un assistant IA a rejoint la réunion ». Vous obtenez la transcription, les notes et les suivis.</p>
+      <p class="lede">Whimbrel écoute sur votre propre ordinateur : personne ne voit s'afficher le message « Un assistant IA s'est joint à la réunion ». Vous obtenez la transcription, les notes et les suivis.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="/download/#register">Obtenir Whimbrel gratuitement</a>
       </div>
@@ -57,17 +57,19 @@
   <div class="container">
     <div class="section-head">
       <h2>Chaque réunion, saisie de la même façon.</h2>
-      <p class="lede">Zoom, Microsoft Teams, Google Meet, huddles Slack, un appel téléphonique sur haut-parleur, une conversation à votre bureau. Si votre ordinateur peut l'entendre, Whimbrel peut en prendre des notes.</p>
+      <p class="lede">Zoom, Microsoft Teams, Google Meet, huddles Slack, appel téléphonique sur haut-parleur, conversation à votre bureau. Si votre ordinateur l'entend, Whimbrel peut en prendre note.</p>
     </div>
     <div class="feature-grid">
-      <article class="card feature"><h3>Démarre tout seul</h3><p>L'enregistrement commence à partir de votre calendrier Google ou Outlook, ou lorsque Whimbrel détecte de l'audio de réunion pour un appel qui n'était pas au calendrier.</p></article>
-      <article class="card feature"><h3>Transcrit sur l'appareil</h3><p>Un modèle vocal Whisper s'exécute en local. L'audio ne quitte pas votre ordinateur pour être transcrit.</p></article>
-      <article class="card feature"><h3>Vos notes, en mieux</h3><p>Prenez de courtes notes pendant l'appel. Whimbrel les combine à la transcription pour produire des notes claires, avec décisions et actions à faire.</p></article>
-      <article class="card feature"><h3>Préparé avant de vous joindre</h3><p>La préparation de réunion rassemble vos dernières conversations et les questions en suspens avec les mêmes personnes dans un survol, avant le début de la réunion.</p></article>
-      <article class="card feature"><h3>Posez vos questions sur n'importe quelle réunion</h3><p>« Qu'ont-ils dit au sujet de l'échéancier ? » Les réponses citent le moment exact dans la transcription.</p></article>
-      <article class="card feature"><h3>Suivis rédigés</h3><p>Whimbrel peut rédiger le courriel de suivi dans Gmail, que vous n'avez plus qu'à relire et à envoyer.</p></article>
+      <article class="card feature"><h3>Démarre tout seul</h3><p>L'enregistrement commence à partir de votre calendrier Google ou Outlook, ou dès que Whimbrel détecte l'audio d'une réunion qui n'était pas au calendrier.</p></article>
+      <article class="card feature"><h3>Transcrit sur votre appareil</h3><p>Un modèle vocal Whisper s'exécute en local. L'audio ne quitte pas votre ordinateur pour être transcrit.</p></article>
+      <article class="card feature"><h3>Vos notes, en mieux</h3><p>Prenez quelques notes rapides pendant l'appel. Whimbrel les fusionne avec la transcription pour produire des notes claires, avec décisions et actions à faire.</p></article>
+      <article class="card feature"><h3>Préparé avant de vous joindre</h3><p>La préparation de réunion rassemble vos dernières conversations et les questions en suspens avec les mêmes personnes dans un aperçu, avant le début de la réunion.</p></article>
+      <article class="card feature"><h3>Posez des questions sur n'importe quelle réunion</h3><p>« Qu'ont-ils dit au sujet de l'échéancier ? » Les réponses citent le moment exact dans la transcription.</p></article>
+      <article class="card feature"><h3>Suivis rédigés</h3><p>Whimbrel peut rédiger le courriel de suivi dans Gmail, pour que vous le relisiez et l'envoyiez.</p></article>
     </div>
-    <p class="center">Vous voulez des notes rédigées par un modèle qui ne quitte jamais votre ordinateur ? Consultez <a href="/features/local-ai/">les notes de réunion avec IA locale</a> ou <a href="/compare/best-local-ai-meeting-notes/">comparez les applis de notes de réunion locales et open source</a>.</p>
+    <p class="center">Vous voulez des notes rédigées par un modèle qui ne quitte jamais votre ordinateur ? Découvrez les <a href="/features/local-ai/">notes de réunion par IA locale</a> ou <a href="/compare/best-local-ai-meeting-notes/">comparez les applications de notes de réunion open source et locales</a>.</p>
+    <p class="center">Par application : <a href="/meeting-notes/microsoft-teams/">Microsoft Teams</a>, <a href="/meeting-notes/google-meet/">Google Meet</a>, <a href="/meeting-notes/slack-huddles/">huddles Slack</a> et <a href="/blog/record-zoom-meetings-without-bot/">Zoom</a>.</p>
+    <p class="center">On vous pose une question en pleine réunion ? Les <a href="/features/question-alerts/">alertes de questions</a> vous préviennent, avec un brouillon de réponse. Vous ne pouvez pas assister à une réunion Zoom ? Sur un Mac, <a href="/features/away-mode/">Away Mode</a> s'y joint et l'enregistre pour vous.</p>
   </div>
 </section>
 

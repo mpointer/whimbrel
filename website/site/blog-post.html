@@ -1,0 +1,17 @@
+{{{crumbs}}}
+<article>
+  <section class="page-hero">
+    <div class="narrow">
+      <p class="eyebrow"><a href="/blog/">Blog</a></p>
+      <h1>{{page.article.title}}</h1>
+      <p class="muted"><time datetime="{{page.article.date}}">{{postDate}}</time></p>
+    </div>
+  </section>
+  <section>
+    <div class="narrow prose">
+{{{page.article.content}}}
+      <p><a href="/blog/">More articles on the Whimbrel blog</a></p>
+    </div>
+  </section>
+</article>
+{{> cta}}

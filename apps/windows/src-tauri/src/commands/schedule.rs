@@ -228,7 +228,14 @@ pub async fn meeting_record_start_event(app: AppHandle, event_id: String) -> Res
         let now = chrono::Utc::now().timestamp_millis();
         let local = state.calendar.as_ref().and_then(|c| c.upcoming(now).into_iter().find(|e| e.id == event_id));
         let started = match local {
-            Some(event) => state.meetings()?.start_calendar(event.title, event.attendees, event.attendee_details, Some(event.start_unix_ms), state.detected.candidate_pid(), Some(event.id)),
+            Some(event) => {
+                let (title, start, end) = (event.title.clone(), event.start_unix_ms, event.end_unix_ms);
+                let started = state.meetings()?.start_calendar(event.title, event.attendees, event.attendee_details, Some(start), state.detected.candidate_pid(), Some(event.id));
+                if started.is_ok() {
+                    crate::away_presence::note_recording(&state, &title, start, Some(end));
+                }
+                started
+            }
             // A meeting only another device has (synced, #792) is never a calendar recording here: it
             // starts as a manual one, with the event's title and invitees.
             None => {
@@ -239,7 +246,13 @@ pub async fn meeting_record_start_event(app: AppHandle, event_id: String) -> Res
                     .into_iter()
                     .find(|e| e.id == event_id)
                     .ok_or_else(|| CommandError::invalid_input(tr("That meeting is no longer on the calendar.", &[])))?;
-                state.meetings()?.start_manual_titled(event.title, event.attendees)
+                let (title, start) = (event.title.clone(), event.start_unix_ms);
+                let started = state.meetings()?.start_manual_titled(event.title, event.attendees);
+                // Still the person recording that calendar meeting, so the Away Mac is told (#1283).
+                if started.is_ok() {
+                    crate::away_presence::note_recording(&state, &title, start, None);
+                }
+                started
             }
         };
         crate::tray::refresh(&app);

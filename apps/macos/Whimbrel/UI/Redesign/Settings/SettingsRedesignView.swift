@@ -32,6 +32,8 @@ private struct SettingsRedesignHost: View {
     /// and not saved: closing a window orders it out and may not remove its views (`onDisappear` is not a promise). Nothing else
     /// is rebuilt, so a long export, compact or delete that is running keeps showing that it is running when the window reopens.
     @State private var secretSession = UUID()
+    /// The window is on screen: false from its close until it is key again. "Move it to this Mac?" waits for it.
+    @State private var windowShown = true
 
     var body: some View {
         WSettingsWindow(
@@ -40,7 +42,10 @@ private struct SettingsRedesignHost: View {
             onSelect: { selection = SettingsSection(rawValue: $0); clearHint() },
             query: $query,
             searchPlaceholder: String(localized: "Search settings"),
-            results: SettingsRedesign.results(for: query),
+            // The cloud apps entry only for accounts the Worker has allowed, as the card itself.
+            results: SettingsRedesign.results(for: query).filter {
+                appState.mcpRelay.access.showsCard || $0.id != SettingsAnchorID.connectorsCloudApps.rawValue
+            },
             onOpenResult: choose,
             pickerLabel: String(localized: "Section", comment: "Label of the menu that picks a Settings section when the window is narrow or the text is large."),
             scrollTarget: $scrollTarget,
@@ -62,10 +67,27 @@ private struct SettingsRedesignHost: View {
         )
         .settingsRedesignThemed()
         .environment(\.settingsSearchState, searchState)
-        .background(WindowCloseObserver { secretSession = UUID() })
+        .background(WindowCloseObserver(onClose: {
+            secretSession = UUID()
+            windowShown = false
+        }, onKey: { windowShown = true }))
+        // Turning Away Mode on while another Mac runs it (`AppState.setAwayFromSettings`). Asked here, not in the
+        // Meetings pane, so it shows on any pane, and when Settings opens again after closing during the pull (#1318).
+        .confirmationDialog(
+            appState.awayMoveAsk.map { String(localized: "Away Mode runs on \(appState.deviceLabel(for: $0)). Move it to this Mac?", comment: "Question when turning on Away Mode here while another Mac runs it. The placeholder is that Mac's name.") } ?? "",
+            // Answered only by its buttons (Escape is Cancel), so closing the window keeps the question.
+            isPresented: Binding(get: { windowShown && appState.awayMoveAsk != nil }, set: { _ in }),
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "Move", comment: "Button that moves Away Mode to this Mac.")) {
+                appState.answerAwayMove(true)
+            }
+            Button(String(localized: "Cancel"), role: .cancel) { appState.answerAwayMove(false) }
+        }
         .frame(minWidth: 640, minHeight: 480)
         .onAppear(perform: showPendingSection)
         .onChange(of: appState.pendingSettingsSection) { _, _ in showPendingSection() }
+        .onChange(of: appState.pendingSettingsAnchor) { _, _ in showPendingSection() }
         .onChange(of: query) { _, _ in clearHint() }
     }
 
@@ -88,7 +110,7 @@ private struct SettingsRedesignHost: View {
 
     /// The row was found: the tint is the sighted cue, this is the VoiceOver one.
     private func announceShowing(_ id: String) {
-        guard let title = SettingsSearch.entries.first(where: { $0.id == id })?.title else { return }
+        guard let title = SettingsSearch.entries.first(where: { $0.id == id })?.localizedTitle else { return }
         let format = String(localized: "Showing %@.", comment: "Said by VoiceOver after a Settings search result is chosen and its row is on screen. The placeholder is the setting's name.")
         announce(WJumpNotice.after(found: true, title: title, shownFormat: format, hiddenText: "").text)
     }
@@ -107,12 +129,30 @@ private struct SettingsRedesignHost: View {
         scrollTarget = id
     }
 
-    /// Lands on the section a button elsewhere asked for (`OpenAIProvidersSettingsButton`).
+    /// Lands on the section a button elsewhere asked for (`OpenAIProvidersSettingsButton`). Every button that asks for AI
+    /// is about setting it up, so AI opens on Providers.
     private func showPendingSection() {
+        // A row asked for by id lands like a search hit: its section, the page that holds it, and the row marked.
+        if let anchor = appState.pendingSettingsAnchor {
+            appState.pendingSettingsAnchor = nil
+            appState.pendingSettingsSection = nil
+            choose(anchor)
+            return
+        }
         guard let section = appState.pendingSettingsSection else { return }
         appState.pendingSettingsSection = nil
+        if section == .ai { openAIProviders(); return }
         query = ""
         selection = section
+    }
+
+    /// Opens AI on its Providers page, or on its first page while that shows "Pick where AI runs" (#1338). Handed off
+    /// like a search hit, so the page opens before the window scrolls to its top.
+    private func openAIProviders() {
+        selection = .ai
+        query = ""
+        reveal = WAISettingsView.providersPage
+        scrollTarget = WAISettingsView.providersPage
     }
 
     private var content: some View { sections.environment(\.wSecretClearToken, secretSession) }
@@ -125,17 +165,18 @@ private struct SettingsRedesignHost: View {
             // The same page as the main window's Settings entry. Its rows set the pending section, which this window picks up.
             StatusOverviewView(inSettingsWindow: true)
         case .general:
-            GeneralSettingsRedesignView(openAISettings: { selection = .ai }, highlighted: highlighted)
+            GeneralSettingsRedesignView(openAISettings: openAIProviders, highlighted: highlighted)
         case .profile:
             ProfileSettingsRedesignView(highlighted: highlighted)
         case .plan:
-            PlanSettingsRedesignView(openAISettings: { selection = .ai }, openDevices: { selection = .devices }, highlighted: highlighted)
-        case .capture: MemoryPrivacySettingsRedesignView(openAISettings: { selection = .ai }, highlighted: highlighted)
-        case .meetings: MeetingsSettingsRedesignView(highlighted: highlighted)
-        case .ai: AISettingsRedesignView(highlighted: highlighted)
+            PlanSettingsRedesignView(openAISettings: openAIProviders, openDevices: { selection = .devices }, highlighted: highlighted)
+        // Search hits in these sections open the page that holds the row first (#1338).
+        case .capture: MemoryPrivacySettingsRedesignView(openAISettings: openAIProviders, highlighted: highlighted, reveal: reveal)
+        case .meetings: MeetingsSettingsRedesignView(highlighted: highlighted, reveal: reveal)
+        case .ai: AISettingsRedesignView(highlighted: highlighted, reveal: reveal)
         case .topics: TopicsSettingsRedesignView(highlighted: highlighted)
         case .devices:
-            SyncDevicesSettingsRedesignView(highlighted: highlighted, openLibraryKey: { choose(SettingsAnchorID.captureEncryption.rawValue) })
+            SyncDevicesSettingsRedesignView(highlighted: highlighted, reveal: reveal, openLibraryKey: { choose(SettingsAnchorID.captureEncryption.rawValue) })
         case .connectors: ConnectorsSettingsRedesignView(highlighted: highlighted, reveal: reveal)
         case .automations: AutomationsSettingsRedesignView(highlighted: highlighted)
         case .diagnostics: DiagnosticsSettingsRedesignView()
@@ -157,31 +198,42 @@ struct ClassicPaneCard<Content: View>: View {
 }
 
 /// Tells the app when the window this view is in closes (`NSWindow.willCloseNotification`), whether or not SwiftUI removes
-/// the view.
+/// the view, and when it becomes key (`NSWindow.didBecomeKeyNotification`), as it does when it opens again.
 private struct WindowCloseObserver: NSViewRepresentable {
     let onClose: () -> Void
+    var onKey: () -> Void = {}
 
-    func makeNSView(context: Context) -> NSView { Anchor(onClose: onClose) }
-    func updateNSView(_ view: NSView, context: Context) { (view as? Anchor)?.onClose = onClose }
+    func makeNSView(context: Context) -> NSView { Anchor(onClose: onClose, onKey: onKey) }
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let anchor = view as? Anchor else { return }
+        anchor.onClose = onClose
+        anchor.onKey = onKey
+    }
 
     private final class Anchor: NSView {
         var onClose: () -> Void
-        private var token: NSObjectProtocol?
-        init(onClose: @escaping () -> Void) {
+        var onKey: () -> Void
+        private var tokens: [NSObjectProtocol] = []
+        init(onClose: @escaping () -> Void, onKey: @escaping () -> Void) {
             self.onClose = onClose
+            self.onKey = onKey
             super.init(frame: .zero)
         }
         required init?(coder: NSCoder) { nil }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let token { NotificationCenter.default.removeObserver(token); self.token = nil }
+            tokens.forEach { NotificationCenter.default.removeObserver($0) }
+            tokens = []
             guard let window else { return }
-            token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            tokens.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
                 self?.onClose()
-            }
+            })
+            tokens.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onKey()
+            })
         }
 
-        deinit { if let token { NotificationCenter.default.removeObserver(token) } }
+        deinit { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
     }
 }

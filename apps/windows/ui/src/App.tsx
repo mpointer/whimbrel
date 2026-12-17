@@ -40,12 +40,18 @@ export function App() {
   // Which Settings section shows: Status when the tab is chosen (the Mac's issue 595), or the one a
   // button elsewhere asked for.
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>(DEFAULT_SECTION);
-  const openSettings = (id: SettingsSectionId) => {
+  // The setting such a button asked for, so Settings opens the page that holds it (issue 1338).
+  const [settingsAnchor, setSettingsAnchor] = useState<{ id: string; seq: number } | null>(null);
+  const openSettings = (id: SettingsSectionId, anchor?: string) => {
     setSettingsSection(id);
+    setSettingsAnchor((prev) => (anchor ? { id: anchor, seq: (prev?.seq ?? 0) + 1 } : null));
     setActive("settings");
   };
   const chooseTab = (id: TabId) => {
-    if (id === "settings" && active !== "settings") setSettingsSection(DEFAULT_SECTION);
+    if (id === "settings" && active !== "settings") {
+      setSettingsSection(DEFAULT_SECTION);
+      setSettingsAnchor(null);
+    }
     setActive(id);
   };
   useEffect(() => {
@@ -68,10 +74,16 @@ export function App() {
     const unlisten = listen("open-meeting", take);
     return () => void unlisten.then((stop) => stop());
   }, []);
-  // "Raise budget" and "Open AI settings" (provider budgets): Settings, at the section named.
+  // "Raise budget" and "Open AI settings" (provider budgets): Settings, at the section named. A payload may name a
+  // setting after a "#" ("connectors#connectors.accounts"), and Settings opens the page that holds it (issue 1338).
   useEffect(() => {
     const unlisten = listen<string>("open-settings", (event) => {
-      setSettingsSection(toSection(event.payload));
+      const [section, named] = String(event.payload).split("#");
+      const id = toSection(section);
+      // The budget alert sends "ai": open Model usage, where the budgets are (Usage and prompts).
+      const anchor = named || (id === "ai" ? "ai.usage" : undefined);
+      setSettingsSection(id);
+      setSettingsAnchor((prev) => (anchor ? { id: anchor, seq: (prev?.seq ?? 0) + 1 } : null));
       setActive("settings");
     });
     return () => void unlisten.then((stop) => stop());
@@ -121,23 +133,31 @@ export function App() {
       <UpdateBanner />
       <ArmNotice />
       <SignInBanner />
-      <RetentionNotice key={retentionSaved} onChangeSettings={() => openSettings("capture")} />
+      <RetentionNotice key={retentionSaved} onChangeSettings={() => openSettings("capture", "capture.retention")} />
       <InstallCountsNotice />
       <PlusAiPrompt />
       {tab.id === "settings" ? (
         <RedesignedSettings
           section={settingsSection}
           onSection={setSettingsSection}
+          anchor={settingsAnchor}
           onRetentionSaved={() => setRetentionSaved((n) => n + 1)}
           onOpenAutomations={() => setActive("automations")}
         />
       ) : tab.id === "today" ? (
         <TodayView
-          onOpenSettings={() => openSettings("ai")}
-          onOpenSection={(target) => (target === "automations" ? setActive("automations") : target === "library" ? setActive("library") : openSettings(target))}
+          onOpenSettings={() => openSettings("ai", "ai.provider")}
+          onOpenSection={(target) =>
+            target === "automations"
+              ? setActive("automations")
+              : target === "library"
+                ? setActive("library")
+                : // "Connect a calendar" opens the Google Calendar page (issue 1338).
+                  openSettings(target, target === "connectors" ? "connectors.accounts" : undefined)
+          }
         />
       ) : tab.id === "meetings" ? (
-        <MeetingsView open={openMeeting} onOpenSettings={() => openSettings("ai")} />
+        <MeetingsView open={openMeeting} onOpenSettings={(anchor) => openSettings("ai", anchor)} />
       ) : tab.id === "library" ? (
         <FindLibrary />
       ) : tab.id === "topics" ? (

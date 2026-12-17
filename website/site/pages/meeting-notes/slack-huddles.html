@@ -1,0 +1,76 @@
+<!--
+{
+  "title": "AI Notes for Slack Huddles, No Bot in the Call",
+  "description": "Whimbrel takes notes on Slack huddles on Mac and Windows by recording your computer's audio. No bot joins. Mac detection is coarse, so you can start it by hand.",
+  "schema": ["software"],
+  "priority": 0.6,
+  "ogType": "article",
+  "crumbs": [{ "name": "Meeting notes", "path": "/features/meeting-notes/" }, { "name": "Slack huddles", "path": "/meeting-notes/slack-huddles/" }],
+  "faq": [
+    { "q": "Does Whimbrel know when I am in a huddle?", "a": "Not exactly. On a Mac it cannot tell a huddle from Slack simply being open. It offers to record when Slack is running and your microphone and speakers are both in use. On Windows it checks Slack's own audio, which is closer, but it still has no huddle-specific signal. Press Start recording if no prompt appears." },
+    { "q": "Will other people in the huddle know?", "a": "Nothing in Slack shows them anything. Whimbrel is not a participant and does not use a Slack feature. Whether you tell them, and whether the law requires their agreement, is up to you." },
+    { "q": "Does it work for huddles in the browser version of Slack?", "a": "Detection does not cover Slack in a browser. Press Start recording and Whimbrel records your microphone and the system audio. On Windows a manual recording takes everything the default speakers play." },
+    { "q": "Does it also record Slack notification sounds?", "a": "On a Mac, yes if they play while you record, because Whimbrel records the system audio. On Windows an automatic recording is limited to Slack's own audio, and a manual one takes everything the speakers play." },
+    { "q": "Where are the recordings and notes?", "a": "They are stored on your computer, and transcription runs there. Notes come from the AI model you choose. A local model keeps those requests on your computer, and a hosted model receives the text it needs for each request. Optional sync is end-to-end encrypted." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Slack huddles</p>
+    <h1>AI notes for Slack huddles, with no bot in the call.</h1>
+    <p class="lede">Whimbrel records the audio your computer plays and your microphone during a huddle, then transcribes it and writes notes. Nothing joins the huddle. The catch is detection: Whimbrel cannot always tell a huddle has started, so you may need to press Start recording yourself.</p>
+    <div class="hero-actions" style="justify-content:center">
+      <a class="btn btn-primary btn-lg" href="/download/#register">Get Whimbrel free</a>
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>What Whimbrel can and cannot tell.</h2>
+      <p class="lede">Slack does not give other apps a clear "huddle is active" signal, so Whimbrel looks at audio.</p>
+    </div>
+    <div class="feature-grid">
+      <article class="card feature"><h3>On a Mac</h3><p>Whimbrel offers to record when Slack is running and your microphone and speakers are both in use. It cannot tell a huddle from Slack just being open, so the prompt can also appear for a call in another app while Slack sits in the background.</p></article>
+      <article class="card feature"><h3>On Windows</h3><p>Whimbrel checks Slack's own audio: Slack has to be playing sound and holding your microphone. That is a tighter test than on a Mac, but it still does not know the call is a huddle.</p></article>
+      <article class="card feature"><h3>Capture on a Mac</h3><p>System audio through the Screen Recording permission, plus your microphone. Everything the Mac plays is on the recording.</p></article>
+      <article class="card feature"><h3>Capture on Windows</h3><p>For an automatic recording, only Slack's audio, plus your default microphone. For a manual one, everything the default speakers play.</p></article>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>What you do.</h2>
+    <ol>
+      <li>Install Whimbrel and give it the permissions it asks for. On a Mac that is Screen Recording and Microphone.</li>
+      <li>Start your huddle in Slack.</li>
+      <li>If Whimbrel's prompt appears, choose Start Recording. If it does not, press Start recording on the Whimbrel home screen. Either way the recording works the same.</li>
+      <li>When the huddle ends, stop the recording if it has not stopped on its own. Whimbrel then transcribes it and writes the notes.</li>
+    </ol>
+    <p>A recording that started from a prompt can end on its own after about a minute of silence, so a long quiet stretch in a huddle can stop it. Stop and restart it by hand if that happens. A manual start has no such limit on Windows, which instead asks "Still in a meeting?" after 15 quiet minutes.</p>
+    <p>Detection is on by default and prompts only. Recording starts when you accept, or after a 10 second countdown if you turned on auto-start, which is off until you switch it on. Huddles are not calendar events, so there is no calendar prompt for them.</p>
+
+    <h2>What other people in the huddle see.</h2>
+    <p>Nothing. Whimbrel is not a participant and does not use a Slack feature, so there is no extra person and no banner from Whimbrel in Slack. Some places require everyone to agree before a conversation is recorded, and you are responsible for that. Whimbrel shows when it is recording on your side.</p>
+
+    <h2>Where the data goes.</h2>
+    <p>Recordings, transcripts and notes are stored on your computer, and transcription runs there. Summaries and answers come from the AI model you choose. A local model keeps those requests on your computer. A hosted model receives the text it needs for each request. Sync is optional and end-to-end encrypted. More on <a href="/features/local-only-mode/">local-only mode</a>.</p>
+
+    <h2>Other apps.</h2>
+    <p>See <a href="/meeting-notes/microsoft-teams/">Microsoft Teams</a> and <a href="/meeting-notes/google-meet/">Google Meet</a>. For Zoom, read <a href="/blog/record-zoom-meetings-without-bot/">how to record Zoom meetings without a bot</a>. The general page is <a href="/features/meeting-notes/">meeting notes without a bot</a>.</p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Slack huddle notes FAQ</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+{{> cta}}

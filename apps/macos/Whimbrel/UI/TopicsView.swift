@@ -204,8 +204,21 @@ struct TopicsView: View {
 
     private func openClientReview(_ topic: TopicRef, _ mode: ClientReviewModel.Mode) {
         guard let bridge = appState.clientControlsBridge() else { return }
-        clientReview = ClientReviewModel(key: topic.key, name: topic.name, mode: mode,
-                                         hasDeviceIdentity: appState.hasClientDeviceIdentity, bridge: bridge)
+        let backups = appState.backupScheduler
+        let review = ClientReviewModel(
+            key: topic.key, name: topic.name, mode: mode, hasDeviceIdentity: appState.hasClientDeviceIdentity, bridge: bridge,
+            removeBackups: { [weak backups] in
+                guard let backups, await backups.oweRemoval() else { return .notOn }
+                return await backups.removeBackupsNow() ? .queued : .removed
+            })
+        clientReview = review
+        if mode == .delete {
+            Task { [weak review, weak backups] in
+                guard let backups else { return }
+                await backups.loadForRemovalOffer()
+                review?.setBackupsOffered(backups.removalOffered)
+            }
+        }
     }
 
     private func openRetentionReview() {

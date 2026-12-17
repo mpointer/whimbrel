@@ -136,6 +136,53 @@ pub struct RoutineView {
     pub run_now: bool,
     /// The person's own part of a custom routine; `None` for a built-in.
     pub custom: Option<CustomRoutine>,
+    /// Why scheduled checks skip this routine now (#1273); `None` once a check no longer does.
+    pub skip: Option<RoutineSkipView>,
+}
+
+/// Why a due routine did not run (#1273), from core's `api::routine_runs::SkipReason`. The words are the
+/// UI's (`skipReasonText`), as the Mac's are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "reason", rename_all = "camelCase")]
+pub enum SkipView {
+    /// Today's spending limit is reached; it resets at the next UTC midnight.
+    #[serde(rename_all = "camelCase")]
+    SpendCap { reset_at_unix_ms: i64 },
+    /// The monthly budget of `provider` (a core id such as `openai`) is used up.
+    BudgetSpent { provider: String },
+    /// Every model failed, in chain order. The UI says the first one it has words for.
+    NoModelAnswered { failures: Vec<crate::error::ProviderFailureReason> },
+    /// The routine's last run could not be read; `detail` is the database's error, in English.
+    LastRunUnreadable { detail: String },
+    /// The model answered but the run could not be saved; `detail` is the database's error, in English.
+    NotSaved { detail: String },
+}
+
+impl From<&api::routine_runs::SkipReason> for SkipView {
+    fn from(reason: &api::routine_runs::SkipReason) -> Self {
+        use api::routine_runs::SkipReason as R;
+        match reason {
+            R::SpendCap { reset_at_unix_ms } => Self::SpendCap { reset_at_unix_ms: *reset_at_unix_ms },
+            R::BudgetSpent { provider } => Self::BudgetSpent { provider: provider.clone() },
+            R::NoModelAnswered { failures } => Self::NoModelAnswered { failures: failures.iter().cloned().map(Into::into).collect() },
+            R::LastRunUnreadable { detail } => Self::LastRunUnreadable { detail: detail.clone() },
+            R::NotSaved { detail } => Self::NotSaved { detail: detail.clone() },
+        }
+    }
+}
+
+/// A routine scheduled checks skip: since the first check in a row that skipped it, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineSkipView {
+    pub since_unix_ms: i64,
+    pub why: SkipView,
+}
+
+impl From<crate::routines::SkipNote> for RoutineSkipView {
+    fn from(note: crate::routines::SkipNote) -> Self {
+        RoutineSkipView { since_unix_ms: note.since_unix_ms, why: (&note.reason).into() }
+    }
 }
 
 /// One entry of a routine's Model picker.
@@ -306,6 +353,7 @@ fn routine_view(r: &Routine, last: Option<&RoutineRun>, can: Capabilities) -> Ro
         calls_model: calls_model(&r.template),
         run_now: r.template != RoutineTemplate::MeetingPrep,
         custom: r.custom.clone(),
+        skip: crate::routines::skip_for(r.id).map(Into::into),
     }
 }
 
@@ -471,23 +519,26 @@ fn custom_error(e: memory::custom_routine::CustomRoutineError) -> CommandError {
 // The line Automations shows while scheduled checks can't run routines: what went wrong and since
 // when (the first check in a row). Plain comments, not doc comments, so the generated schema stays
 // a bare object. The words are the UI's (`tickProblemText`), as the Mac's are (#1272).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TickProblemView {
     pub kind: crate::routines::TickProblemKind,
     pub since_unix_ms: i64,
+    /// The database's own error, in English, when the routine check failed on it (#1273).
+    pub database_detail: Option<String>,
 }
 
-impl From<crate::routines::TickProblem> for TickProblemView {
-    fn from(p: crate::routines::TickProblem) -> Self {
-        TickProblemView { kind: p.kind, since_unix_ms: p.since_unix_ms }
+impl TickProblemView {
+    fn new(p: crate::routines::TickProblem, database_detail: Option<String>) -> Self {
+        let database_detail = database_detail.filter(|_| p.kind == crate::routines::TickProblemKind::Failed);
+        TickProblemView { kind: p.kind, since_unix_ms: p.since_unix_ms, database_detail }
     }
 }
 
 /// Why scheduled routines haven't run, when Automations should say so; none once a check runs.
 #[tauri::command]
 pub fn routines_tick_problem() -> Option<TickProblemView> {
-    crate::routines::shown_tick_problem().map(TickProblemView::from)
+    crate::routines::shown_tick_problem().map(|p| TickProblemView::new(p, crate::routines::tick_detail()))
 }
 
 /// Creates (`id` 0) or edits a custom routine; returns its id.
@@ -515,8 +566,9 @@ pub async fn routine_custom_delete(state: State<'_, AppState>, id: i64) -> Resul
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum RunNowView {
-    /// How many runs it made; none when the spend cap, a budget or the providers stopped it.
-    Ran { count: u32 },
+    /// How many runs it made; none when the spend cap, a budget or the providers stopped it, and then
+    /// `skipped` says why when core knows (#1273).
+    Ran { count: u32, skipped: Option<SkipView> },
     /// A meeting is recording; routines wait until it ends.
     Recording,
     /// Meeting Prep runs per meeting, not on demand.
@@ -561,11 +613,17 @@ pub async fn routine_run_now(state: State<'_, AppState>, id: i64) -> Result<RunN
                 return Err(CommandError::invalid_input(why));
             }
             let (gmail_connected, recipient) = crate::routines::tick_inputs(s);
-            let outcome = api::routine_runs::run_now(s, id, now.timestamp_millis(), &ollama_model, &config, &events, gmail_connected, recipient.as_deref())
+            let report = api::routine_runs::run_now_report(s, id, now.timestamp_millis(), &ollama_model, &config, &events, gmail_connected, recipient.as_deref())
                 .map_err(store_error)?;
             use api::routine_runs::RunNowOutcome;
-            Ok(match outcome {
-                RunNowOutcome::Ran(runs) => RunNowView::Ran { count: u32::try_from(runs.len()).unwrap_or(u32::MAX) },
+            Ok(match report.outcome {
+                RunNowOutcome::Ran(runs) => {
+                    if !runs.is_empty() {
+                        crate::routines::clear_skip(id);
+                    }
+                    let skipped: Option<SkipView> = report.skipped.iter().find(|k| k.routine_id == id).or(report.skipped.first()).map(|k| (&k.reason).into());
+                    RunNowView::Ran { count: u32::try_from(runs.len()).unwrap_or(u32::MAX), skipped }
+                }
                 RunNowOutcome::Recording => RunNowView::Recording,
                 RunNowOutcome::NotRunnable => RunNowView::NotRunnable,
                 RunNowOutcome::NotFound => return Err(CommandError::invalid_input(tr("That routine no longer exists.", &[]))),
@@ -583,6 +641,34 @@ pub async fn routine_set_auto_approve(state: State<'_, AppState>, id: i64, enabl
             list(s, capabilities(s))
         })
         .await?
+}
+
+#[cfg(test)]
+mod skip_view_tests {
+    use super::*;
+    use api::routine_runs::SkipReason;
+
+    #[test]
+    fn each_skip_reason_reaches_the_screen_with_its_facts() {
+        let json = |r: SkipReason| serde_json::to_value(SkipView::from(&r)).unwrap();
+        assert_eq!(json(SkipReason::SpendCap { reset_at_unix_ms: 5 }), serde_json::json!({"reason": "spendCap", "resetAtUnixMs": 5}));
+        assert_eq!(json(SkipReason::BudgetSpent { provider: "openai".into() }), serde_json::json!({"reason": "budgetSpent", "provider": "openai"}));
+        assert_eq!(
+            json(SkipReason::NoModelAnswered { failures: vec![llm::ProviderFailureKind::NoProviderConfigured] }),
+            serde_json::json!({"reason": "noModelAnswered", "failures": [{"kind": "no_provider_configured"}]})
+        );
+        assert_eq!(json(SkipReason::LastRunUnreadable { detail: "locked".into() }), serde_json::json!({"reason": "lastRunUnreadable", "detail": "locked"}));
+        assert_eq!(json(SkipReason::NotSaved { detail: "disk".into() }), serde_json::json!({"reason": "notSaved", "detail": "disk"}));
+    }
+
+    #[test]
+    fn a_failed_check_carries_the_database_detail_and_no_other_problem_does() {
+        use crate::routines::{TickProblem, TickProblemKind};
+        let failed = TickProblem { kind: TickProblemKind::Failed, since_unix_ms: 1, checks: 1 };
+        assert_eq!(TickProblemView::new(failed, Some("locked".into())).database_detail.as_deref(), Some("locked"));
+        let paused = TickProblem { kind: TickProblemKind::Paused, since_unix_ms: 1, checks: 2 };
+        assert_eq!(TickProblemView::new(paused, Some("locked".into())).database_detail, None);
+    }
 }
 
 #[cfg(test)]

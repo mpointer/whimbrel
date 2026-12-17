@@ -71,7 +71,8 @@ describe("encryption page", () => {
       "delete everything also removes the database keys",
       "faster search (uses more memory)",
       "check encryption speed",
-      "recordings, transcripts and history are stored on your computer, not on our servers",
+      "recordings, transcripts and history are stored on your computer",
+      "if you turn on sync, it is end-to-end encrypted, so our servers hold only ciphertext",
             "does not protect against someone using your unlocked computer",
     ]) {
       expect(t, `required: ${s}`).toContain(s);

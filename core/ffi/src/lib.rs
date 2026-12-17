@@ -34,6 +34,11 @@ mod accounts_ffi;
 mod enrollment_ffi;
 mod inference_ffi;
 mod mcp_ffi;
+// The MCP relay calls: desktop only (see Cargo.toml), so phone builds carry no ACME or relay client.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod mcp_relay_ffi;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use mcp_relay_ffi::*;
 mod line_source_ffi;
 mod meeting_marker_ffi;
 mod meeting_parts_ffi;
@@ -404,6 +409,63 @@ pub extern "C" fn whimbrel_sync_reset_push_cursor(handle: *mut StoreHandle) -> b
     }
     let store = unsafe { &(*handle).0 };
     store.reset_sync_push_cursor().is_ok()
+}
+
+/// Start fresh with this library, first step: the push cursor goes back to 0, the scan offers every
+/// author's rows, and the topic, topic page and routine backfills run again. `false` for a null
+/// handle or a failed write.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_begin_start_fresh(handle: *mut StoreHandle) -> bool {
+    if handle.is_null() {
+        return false;
+    }
+    let store = unsafe { &(*handle).0 };
+    store.begin_start_fresh_repush().is_ok()
+}
+
+/// Start fresh, second step: queues every row this computer made (briefs, alerts, people, speakers,
+/// runs, spend, tombstones) for the new sync copy. Returns how many, or -1 for a null handle or a
+/// failed write.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_republish_own_rows(handle: *mut StoreHandle) -> i64 {
+    if handle.is_null() {
+        return -1;
+    }
+    let store = unsafe { &(*handle).0 };
+    store.republish_own_rows().map_or(-1, |n| n as i64)
+}
+
+/// Start fresh, last step: the re-push is done, the scan goes back to this computer's own rows.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_end_start_fresh(handle: *mut StoreHandle) -> bool {
+    if handle.is_null() {
+        return false;
+    }
+    let store = unsafe { &(*handle).0 };
+    store.end_start_fresh_repush().is_ok()
+}
+
+/// After a sync round: ends a Start fresh re-push once everything has gone up (nothing past the push
+/// cursor, nothing waiting in the outbox). `true` when it ended or none was running; `false` while more
+/// is to send, for a null handle or a failed read.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_end_start_fresh_if_pushed(handle: *mut StoreHandle) -> bool {
+    if handle.is_null() {
+        return false;
+    }
+    let store = unsafe { &(*handle).0 };
+    store.end_start_fresh_repush_if_pushed().unwrap_or(false)
+}
+
+/// A computer that joins a new sync copy made by another computer's Start fresh: every peer is pulled
+/// again from the start. Deletes nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_sync_reset_pull_cursors(handle: *mut StoreHandle) -> bool {
+    if handle.is_null() {
+        return false;
+    }
+    let store = unsafe { &(*handle).0 };
+    store.reset_sync_pull_cursors().is_ok()
 }
 
 /// Skins Task 16: queues the user skin `skin_id` as `skins_root` now holds it (a missing folder
@@ -1564,12 +1626,12 @@ pub extern "C" fn whimbrel_llm_generate_conversation_title(
 /// has not produced them) runs only the read-only routines that are 3 hours overdue; any other
 /// value is 0.
 ///
-/// Returns a discriminated JSON envelope (LB0-5), same shape as `whimbrel_llm_answer`/
-/// `whimbrel_llm_daily_digest`. A spend-cap rejection or exhausted provider chain for
-/// one due routine does NOT fail the whole tick -- that routine is simply skipped (no
-/// `routine_run` row written), and becomes due again next tick; other due routines in
-/// the same tick still run normally. Returns a bare `NULL` only on a null/invalid
-/// handle, invalid arguments, or a DB error reading `list_routines`.
+/// Returns `{"ok":true,"data":[runs],"skipped":[...]}` (see [`tick_envelope`]). A due routine that
+/// cannot run does NOT fail the whole tick: it is skipped (no `routine_run` row written), listed in
+/// `skipped` with its reason, and becomes due again next tick; other due routines in the same tick
+/// still run normally. When the check itself cannot run, `{"ok":false,"error":{"kind","detail"}}`:
+/// `bad_input` for an argument that does not parse, `db` for a database error reading the routines,
+/// `internal` if the result cannot be written. A bare `NULL` only on a null handle.
 #[unsafe(no_mangle)]
 pub extern "C" fn whimbrel_routines_tick(
     handle: *mut StoreHandle,
@@ -1585,20 +1647,20 @@ pub extern "C" fn whimbrel_routines_tick(
         return ptr::null_mut();
     }
     let Some(ollama_model) = cstr_to_string(ollama_model) else {
-        return ptr::null_mut();
+        return tick_error("bad_input", &"The local model name was missing or not text.");
     };
     let today_events: Vec<routines::CalendarEventSummary> = match cstr_to_string(today_events_json)
     {
         None => Vec::new(),
         Some(raw) => match serde_json::from_str(&raw) {
             Ok(events) => events,
-            Err(_) => return ptr::null_mut(),
+            Err(e) => return tick_error("bad_input", &format!("Today's calendar events did not read: {e}")),
         },
     };
     let recipient_email = cstr_to_string(recipient_email);
     let routing = parse_routing_config(routing_config_json);
     let store = unsafe { &(*handle).0 };
-    let Ok(completed_runs) = api::routine_runs::tick(
+    let report = match api::routine_runs::tick_report(
         store,
         now_unix_ms,
         &ollama_model,
@@ -1607,13 +1669,29 @@ pub extern "C" fn whimbrel_routines_tick(
         gmail_connected,
         recipient_email.as_deref(),
         api::routine_runs::RunGate::from_byte(gate),
-    ) else {
-        return ptr::null_mut();
+    ) {
+        Ok(report) => report,
+        Err(e) => return tick_error("db", &e),
     };
-    match serde_json::to_string(&completed_runs) {
-        Ok(json) => json_to_c_string(ok_envelope(&json)),
-        Err(_) => ptr::null_mut(),
+    tick_envelope(&report)
+}
+
+/// A routine check's answer: `{"ok":true,"data":[runs],"skipped":[{"routine_id","reason",...}]}`.
+/// `data` is the runs made, as before; `skipped` lists each due routine that did not run and why
+/// (`api::routine_runs::SkipReason`, serialized with its `reason` code: `spend_cap` with
+/// `reset_at_unix_ms`, `budget_spent` with `provider`, `no_model_answered` with `failures`,
+/// `last_run_unreadable` or `not_saved` with `detail`). Callers that read only `data` are unaffected.
+pub(crate) fn tick_envelope(report: &api::routine_runs::TickReport) -> *mut c_char {
+    match (serde_json::to_string(&report.runs), serde_json::to_string(&report.skipped)) {
+        (Ok(runs), Ok(skipped)) => json_to_c_string(format!(r#"{{"ok":true,"data":{runs},"skipped":{skipped}}}"#)),
+        (Err(e), _) | (_, Err(e)) => tick_error("internal", &e),
     }
+}
+
+/// Why a routine check could not run, as `{"ok":false,"error":{"kind","detail"}}` with the detail on
+/// one line (the same envelope as `whimbrel_routine_run_now`'s errors).
+pub(crate) fn tick_error(kind: &str, detail: &dyn std::fmt::Display) -> *mut c_char {
+    json_to_c_string(custom_routines_ffi::run_now_error(kind, &detail.to_string()))
 }
 
 /// Prepares a cited brief for every upcoming meeting whose lead window has opened (Meeting
@@ -5394,6 +5472,21 @@ pub extern "C" fn whimbrel_mcp_list_client_tokens(handle: *mut StoreHandle) -> *
     match serde_json::to_string(&tokens) {
         Ok(json) => json_to_c_string(json),
         Err(_) => ptr::null_mut(),
+    }
+}
+
+/// The cloud apps approved through the MCP relay and not revoked, as a JSON array of `{id, name,
+/// scopes, created_at_unix_ms, approved_at_unix_ms}`, or null on a null handle or a DB error.
+/// Revoke one with `whimbrel_mcp_revoke_client_token_with_items`.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_mcp_list_remote_clients(handle: *mut StoreHandle) -> *mut c_char {
+    if handle.is_null() {
+        return ptr::null_mut();
+    }
+    let store = unsafe { &(*handle).0 };
+    match api::mcp::list_remote_clients(store).ok().and_then(|c| serde_json::to_string(&c).ok()) {
+        Some(json) => json_to_c_string(json),
+        None => ptr::null_mut(),
     }
 }
 
@@ -9616,6 +9709,40 @@ mod tests {
     }
 
     #[test]
+    fn remote_clients_list_shows_approved_ones_and_drops_them_once_revoked() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path_c = to_cstring(dir.path().join("mcp-remote.sqlite").to_str().unwrap());
+        let handle = whimbrel_memory_open(db_path_c.as_ptr(), ptr::null());
+        assert!(!handle.is_null());
+        let store = unsafe { &(*handle).0 };
+        let uris = vec!["https://claude.ai/api/mcp/auth_callback".to_string()];
+        let (pending, _) = store.insert_remote_client("Pending", &uris, "none").unwrap();
+        let (approved, _) = store.insert_remote_client("Claude", &uris, "none").unwrap();
+        store.approve_remote_client(approved, &["read".to_string()], 1_700_000_000_000).unwrap();
+
+        let listed: serde_json::Value = serde_json::from_str(&take_string(whimbrel_mcp_list_remote_clients(handle))).unwrap();
+        let rows = listed.as_array().unwrap();
+        assert_eq!(rows.len(), 1, "only the approved client: {listed}");
+        assert_eq!(rows[0]["id"].as_i64(), Some(approved));
+        assert_eq!(rows[0]["name"], "Claude");
+        assert_eq!(rows[0]["scopes"], serde_json::json!(["read"]));
+        assert_eq!(rows[0]["approved_at_unix_ms"].as_i64(), Some(1_700_000_000_000));
+        assert!(rows[0].get("redirect_uris").is_none() && rows[0].get("client_secret_hash").is_none());
+        assert_ne!(pending, approved);
+
+        // Revoke is the same call the local clients use, and the row leaves the list at once.
+        assert!(whimbrel_mcp_revoke_client_token_with_items(handle, approved, false) >= 0);
+        assert_eq!(take_string(whimbrel_mcp_list_remote_clients(handle)), "[]");
+        // A local client never shows here.
+        let name = to_cstring("Claude Desktop");
+        let scopes = to_cstring(r#"["memory"]"#);
+        take_string(whimbrel_mcp_generate_client_token(handle, name.as_ptr(), scopes.as_ptr(), false));
+        assert_eq!(take_string(whimbrel_mcp_list_remote_clients(handle)), "[]");
+        whimbrel_memory_close(handle);
+        assert!(whimbrel_mcp_list_remote_clients(ptr::null_mut()).is_null());
+    }
+
+    #[test]
     fn routines_tick_seeds_the_daily_brief_then_runs_it_once_due_then_not_again_same_day() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = to_cstring(dir.path().join("routines-test.sqlite").to_str().unwrap());
@@ -9644,6 +9771,7 @@ mod tests {
         whimbrel_core_free_string(json);
         assert!(text.contains(r#""ok":true"#));
         assert!(text.contains(r#""data":[]"#));
+        assert!(text.contains(r#""skipped":[]"#), "the skip list is always there: {text}");
 
         // Second tick, past 08:30 the same local day -- should run once.
         let due_local_ms = local_millis_at(2026, 8, 3, 9, 0);
@@ -9883,6 +10011,32 @@ mod tests {
         assert!(!ran(2, nine), "Failover before the grace period");
         assert!(ran(2, noon), "Failover after the grace period");
         assert!(!ran(9, noon), "an unknown byte runs nothing");
+    }
+
+    #[test]
+    fn a_tick_that_cannot_run_says_why_instead_of_returning_null() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = to_cstring(dir.path().join("tick-error.sqlite").to_str().unwrap());
+        let handle = whimbrel_memory_open(db_path.as_ptr(), ptr::null());
+        assert!(!handle.is_null());
+        let model = to_cstring("gemma4:12b");
+        let read = |json: *mut c_char| -> serde_json::Value {
+            assert!(!json.is_null());
+            let text = unsafe { CStr::from_ptr(json) }.to_str().unwrap().to_string();
+            whimbrel_core_free_string(json);
+            serde_json::from_str(&text).unwrap()
+        };
+        let junk = to_cstring("{not json");
+        let v = read(whimbrel_routines_tick(handle, 0, model.as_ptr(), ptr::null(), junk.as_ptr(), false, ptr::null(), 1));
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["error"]["kind"], "bad_input");
+        let detail = v["error"]["detail"].as_str().unwrap();
+        assert!(detail.starts_with("Today's calendar events did not read") && !detail.contains('\n'), "{detail}");
+        let v = read(whimbrel_routines_tick(handle, 0, ptr::null(), ptr::null(), ptr::null(), false, ptr::null(), 1));
+        assert_eq!(v["error"]["kind"], "bad_input");
+        // Only a null handle has no answer.
+        assert!(whimbrel_routines_tick(ptr::null_mut(), 0, model.as_ptr(), ptr::null(), ptr::null(), false, ptr::null(), 1).is_null());
+        whimbrel_memory_close(handle);
     }
 
     #[test]

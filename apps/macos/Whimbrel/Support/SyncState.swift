@@ -2,6 +2,7 @@ import AppKit
 import AuthenticationServices
 import Foundation
 import OSLog
+import SystemConfiguration
 
 enum SyncStatus: Equatable {
     case notSignedIn
@@ -132,6 +133,11 @@ final class SyncState: ObservableObject {
     /// the write failed. AppState wires it to the core store; after a fresh start or a deletion
     /// the next sync database is empty, so everything local goes up again.
     var resetPushCursor: () async -> Bool = { true }
+    /// This computer signed in again against a different sync database than the one it last used (another computer
+    /// did "Start fresh with this library"). Merge, delete nothing: re-send this library's own rows and pull every
+    /// peer again from the start. AppState wires it to the core store; false if the local write failed.
+    var rejoinNewSyncCopy: () async -> Bool = { true }
+    private static let lastSyncDatabaseUrlKey = "com.mpointer.kestrel.lastSyncDatabaseUrl"
     /// Set just before the reset call and kept until its cleanup is done: a reset whose reply was
     /// lost can still be approved later (by the poll or a relaunch), and that approval must
     /// still drop the old key and reset the cursor.
@@ -184,6 +190,20 @@ final class SyncState: ObservableObject {
         get { defaults.bool(forKey: Self.recoveryRestoreHoldKey) }
         set { defaults.set(newValue, forKey: Self.recoveryRestoreHoldKey) }
     }
+    /// The sync server answered "device revoked": this Mac was removed from sync on another device (#1328). Saved, so a
+    /// relaunch knows before the server answers again. Cleared when sync is ready again (signed in and approved anew)
+    /// or the account is gone. Away Mode reads it; sync, sign-in and the group key do not.
+    /// Why the last "Ask to Join Again" did not go through, shown under the removed state (#1339). Nil before a press,
+    /// while one runs, after a cancel, and once sync is ready.
+    @Published private(set) var requestAgainFailure: String?
+    /// The server still refused this Mac's key: the request did not reach the other devices (an older server, or a
+    /// refusal it keeps). Not the core "sign in again" text, which is what was just tried.
+    static let requestAgainRefusedMessage = String(
+        localized: "The sync server didn't take the request yet. Try again later.",
+        comment: "Settings, Sync & Devices: under the removed state when Ask to Join Again was refused.")
+    @Published private(set) var removedFromSync: Bool {
+        didSet { if removedFromSync != oldValue { defaults.set(removedFromSync, forKey: Self.removedFromSyncKey) } }
+    }
     /// True while a restored library on a computer that had one waits for the person's choice (backups task c4): the
     /// sync rounds do not run, and the library's edits stay here and go up after "Keep this library". The answer is the
     /// restore marker in the data folder, so a crash can never leave a restored library syncing by mistake. The app
@@ -206,9 +226,12 @@ final class SyncState: ObservableObject {
     private static let deletePendingKey = "com.mpointer.kestrel.syncDeletePending"
     private static let recoveryEnrolPendingKey = "com.mpointer.kestrel.syncRecoveryEnrolPending"
     private static let recoveryRestoreHoldKey = "com.mpointer.kestrel.syncRecoveryRestoreHold"
+    private static let removedFromSyncKey = "whimbrel.syncDeviceRemoved"
     private let log = Logger(subsystem: "com.mpointer.kestrel", category: "sync-state")
 
     private var waitingPollTask: Task<Void, Never>?
+    /// The name has been sent while waiting for approval (once per wait).
+    private var namedWhilePending = false
     private var devicesPollTask: Task<Void, Never>?
     private var planPollTask: Task<Void, Never>?
     /// Wall-clock times (not uptime) so a Mac that slept through the Turso token's
@@ -257,6 +280,16 @@ final class SyncState: ObservableObject {
         self.defaults = defaults
         self.configError = configError
         swapHolderName = defaults.string(forKey: Self.swapHolderNameKey)
+        removedFromSync = defaults.bool(forKey: Self.removedFromSyncKey)
+    }
+
+    /// Notes a "device revoked" answer from the Worker (`removedFromSync`). Any other error leaves the flag as it is.
+    private func noteIfRemoved(_ error: Error) {
+        guard let apiError = error as? SyncAPIError, CoreMemoryStore.syncWorkerErrorCode(apiError) == "device_revoked" else { return }
+        if !removedFromSync {
+            log.notice("sync: this device was revoked on another device; Away Mode pauses here")
+            removedFromSync = true
+        }
     }
 
     /// The "Enable Sync" action: ensures a device keypair exists, runs the
@@ -264,11 +297,14 @@ final class SyncState: ObservableObject {
     /// Also the re-entry point for an already-`waitingForApproval`/
     /// `waitingForGroupKey` device to check again immediately rather than
     /// wait for the next poll tick.
-    func enableSync(presentationContextProvider: ASWebAuthenticationPresentationContextProviding) async {
+    /// `requestAgain`: "Ask to Join Again" on a Mac removed from sync (#1339); the Worker enrols this key again, pending
+    /// approval on another device. Only ever from that button.
+    func enableSync(presentationContextProvider: ASWebAuthenticationPresentationContextProviding, requestAgain: Bool = false) async {
         guard let signIn, let syncClient else {
             setStatus(.error(configError ?? String(localized: "Sync is not configured")))
             return
         }
+        if requestAgainFailure != nil { requestAgainFailure = nil }
         setStatus(.signingIn)
         signInInFlight = true
         defer { signInInFlight = false }
@@ -283,13 +319,25 @@ final class SyncState: ObservableObject {
                 }
             }
             let idToken = try await signIn.validIdToken()
-            let result = try await syncClient.authenticateGoogleStartFresh(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
+            let result = requestAgain
+                ? try await syncClient.authenticateGoogleRequestAgain(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
+                : try await syncClient.authenticateGoogleStartFresh(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
             try await handle(result: result, devicePublicKeyBase64: devicePublicKeyBase64)
         } catch {
             // A deliberate cancel isn't a failure worth alarming the user
             // over — just drop back to the pre-sign-in state so "Enable
             // Sync" is immediately available again, rather than showing a
             // red error for closing a window on purpose.
+            noteIfRemoved(error)
+            if requestAgain {
+                if case GoogleOAuthError.signInCancelled = error {
+                    // A deliberate cancel says nothing.
+                } else if let apiError = error as? SyncAPIError, CoreMemoryStore.syncWorkerErrorCode(apiError) == "device_revoked" {
+                    requestAgainFailure = Self.requestAgainRefusedMessage
+                } else {
+                    requestAgainFailure = userMessage(for: error)
+                }
+            }
             if case GoogleOAuthError.signInCancelled = error {
                 setStatus(.notSignedIn)
             } else if case SyncAPIError.httpError(429, _) = error {
@@ -347,6 +395,7 @@ final class SyncState: ObservableObject {
             // means the user sees the normal "not signed in" state; not a
             // user-facing error.
             log.log("silentResumeIfPossible: failed with \(String(describing: error), privacy: .public)")
+            noteIfRemoved(error)
             // A renewal that the Worker refuses outright (device revoked, email no
             // longer allowed) leaves the old token to expire; say so instead of
             // showing "ready" while every sync round fails.
@@ -371,11 +420,20 @@ final class SyncState: ObservableObject {
         await silentResumeIfPossible()
     }
 
+    /// Bumped when Start fresh hands this computer new credentials: a sign-in that began before it must not put the old
+    /// copy's credentials back when it finishes.
+    private var credentialsEpoch = 0
+
     private func handle(result: GoogleAuthResult, devicePublicKeyBase64: String) async throws {
+        let epoch = credentialsEpoch
         switch result {
         case .pending:
             setStatus(.waitingForApproval)
             startWaitingPollIfNeeded(devicePublicKeyBase64: devicePublicKeyBase64)
+            if !namedWhilePending {
+                namedWhilePending = true
+                await sendNameWhilePending(devicePublicKeyBase64: devicePublicKeyBase64)
+            }
         case let .deviceLimit(kind, holders):
             waitingPollTask?.cancel()
             waitingPollTask = nil
@@ -394,7 +452,12 @@ final class SyncState: ObservableObject {
             // A restore on a new computer is waiting for the person's choice: nothing starts yet.
             if recoveryRestoreHold { return }
             try await resolveGroupKey(wrappedGroupKey: wrappedGroupKey, devicePublicKeyBase64: devicePublicKeyBase64)
+            if epoch != credentialsEpoch { return }
             if try keys.loadGroupKey() != nil {
+                if let lastUrl = defaults.string(forKey: Self.lastSyncDatabaseUrlKey), lastUrl != tursoDatabaseUrl {
+                    guard await rejoinNewSyncCopy() else { throw SyncStateError.localResetFailed }
+                }
+                defaults.set(tursoDatabaseUrl, forKey: Self.lastSyncDatabaseUrlKey)
                 setStatus(.ready(tursoToken: tursoToken, tursoDatabaseUrl: tursoDatabaseUrl))
                 // Also starts the retry floor, so a sync round failing right after
                 // sign-in doesn't immediately re-authenticate.
@@ -504,6 +567,11 @@ final class SyncState: ObservableObject {
     /// chosen. Throws (and keeps the marker) if the Keychain refuses the key.
     func saveRecoveredKey(_ enrollment: RecoveredEnrollment) throws {
         try keys.saveGroupKey(enrollment.groupKey.base64EncodedString())
+        // The database this computer starts on: a later sign-in to a different one (after another computer started fresh)
+        // is then a rejoin. Without it a restored computer would never notice.
+        if defaults.string(forKey: Self.lastSyncDatabaseUrlKey) == nil {
+            defaults.set(enrollment.tursoDatabaseUrl, forKey: Self.lastSyncDatabaseUrlKey)
+        }
         recoveryRestoreHold = true
         recoveryEnrolPending = false
         recoveryEnrolInFlight = false
@@ -546,6 +614,18 @@ final class SyncState: ObservableObject {
     /// The 30 days are over, or the restored library was kept: the old secret is no longer needed.
     func forgetPreviousDeviceIdentity() {
         try? keys.deletePreviousDeviceSecretKey()
+    }
+
+    /// After Start fresh: the server made a new, empty sync database and this computer keeps its group key. Sync goes on
+    /// against the new database with the credentials the server just gave. Nothing is signed in again.
+    func adoptFreshDatabase(tursoToken: String, tursoDatabaseUrl: String) {
+        credentialsEpoch += 1
+        defaults.set(tursoDatabaseUrl, forKey: Self.lastSyncDatabaseUrlKey)
+        setStatus(.ready(tursoToken: tursoToken, tursoDatabaseUrl: tursoDatabaseUrl))
+        lastAuthAt = Date()
+        lastRenewAttemptAt = lastAuthAt
+        waitingPollTask?.cancel()
+        waitingPollTask = nil
     }
 
     /// The restored library is now the open one (the next launch after "Restart now"): sync starts as for any signed-in
@@ -638,6 +718,28 @@ final class SyncState: ObservableObject {
 
     /// The Worker URL the runner's host needs (`RUNNER_WORKER_URL`).
     var workerURL: String { syncClient?.workerURL ?? "" }
+
+    /// The name a Mac waiting for approval gives its row: the name saved in Settings, else the computer's name (as set in System
+    /// Settings, e.g. "Mike's MacBook Pro"), at most 64 characters. With a name, approving this Mac removes the entry an earlier
+    /// install of it left behind (#1279).
+    nonisolated static func nameWhilePending(saved: String, hostName: String?) -> String? {
+        let candidates = [saved, hostName ?? ""].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let name = candidates.first(where: { !$0.isEmpty }) else { return nil }
+        return String(name.prefix(64))
+    }
+
+    /// Best effort: a failure only means the approving device shows this Mac unnamed and its old entry stays.
+    private func sendNameWhilePending(devicePublicKeyBase64: String) async {
+        guard let signIn, let syncClient, let name = Self.nameWhilePending(saved: deviceName, hostName: SCDynamicStoreCopyComputerName(nil, nil) as String?) else {
+            return
+        }
+        do {
+            let idToken = try await signIn.validIdToken()
+            try await syncClient.setDeviceName(idToken: idToken, devicePublicKey: devicePublicKeyBase64, name: name)
+        } catch {
+            log.log("naming this Mac while it waits for approval failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
 
     /// The Devices panel's "Save" action for this device's own name.
     /// Pushes `deviceName`'s current value via `POST /v1/devices/name`,
@@ -868,6 +970,8 @@ final class SyncState: ObservableObject {
     private func clearAfterDeletion(keepSignIn: Bool = false) async {
         stopWaitingPoll()
         try? keys.deleteGroupKey()
+        // No account left to be removed from.
+        removedFromSync = false
         if !keepSignIn { signIn?.deleteStoredTokens() }
         if !(await resetPushCursor()) {
             log.error("deleteSyncAccount: resetting the push cursor failed; a later account starts from the old cursor")
@@ -918,6 +1022,7 @@ final class SyncState: ObservableObject {
             let fetched = try await syncClient.listDevices(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
             setDevices(fetched)
         } catch {
+            noteIfRemoved(error)
             // A transient poll failure shouldn't blow away the last-known
             // device list or surface as a hard error — just skip this tick.
         }
@@ -1074,6 +1179,7 @@ final class SyncState: ObservableObject {
                         if !Task.isCancelled { self.waitingPollTask = nil }
                         return
                     }
+                    self.noteIfRemoved(error)
                     if Self.isAccountDeleted(error) {
                         self.waitingPollTask = nil
                         await self.signOutOfDeletedAccount(error)
@@ -1106,6 +1212,9 @@ final class SyncState: ObservableObject {
         case .ready, .notSignedIn, .deviceLimit, .error: if swapHolderName != nil { swapHolderName = nil }
         default: break
         }
+        // Approved again: the server took this device back (`removedFromSync`).
+        if case .ready = newValue, removedFromSync { removedFromSync = false }
+        if case .ready = newValue, requestAgainFailure != nil { requestAgainFailure = nil }
         guard status != newValue else { return }
         if case .notSignedIn = newValue {
             PlusCopy.isPlusAccount.isOn = false
@@ -1353,6 +1462,12 @@ final class SyncState: ObservableObject {
             throw SyncStateError.noDeviceKeypair
         }
         return publicKey
+    }
+
+    /// This device's secret key (base64), for the MCP relay calls only: core opens the Worker's device challenge with
+    /// it so each relay call proves this Mac holds the device key. Nil when there is none or it cannot be read.
+    func deviceSecretKeyForRelay() -> String? {
+        try? keys.loadDeviceSecretKey()
     }
 
     private func loadOrThrowDeviceSecretKey() throws -> String {

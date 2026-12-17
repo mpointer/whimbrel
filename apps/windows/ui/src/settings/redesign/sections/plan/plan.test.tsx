@@ -38,7 +38,7 @@ async function open(view: SyncView, onSection = vi.fn()) {
   h.answers.sync_refresh_plan = view;
   h.answers.whimbrel_ai_status = ai;
   h.answers.whimbrel_ai_refresh = ai;
-  const tree = new Tree(() => <PlanSection onSection={onSection} onRetentionSaved={() => {}} onOpenAutomations={() => {}} />).render();
+  const tree = new Tree(() => <PlanSection onSection={onSection} onRetentionSaved={() => {}} onOpenAutomations={() => {}} page={null} onPage={() => {}} />).render();
   await tree.settle();
   return { tree, onSection };
 }

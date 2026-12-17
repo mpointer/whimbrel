@@ -167,6 +167,9 @@ protocol BackupEngine: Sendable {
         _ request: BackupRunRequest, credentials: BackupCredentials, groupKey: Data, libraryKey: Data?, cancel: BackupCancel,
         progress: @escaping @Sendable (BackupProgress) -> Void
     ) -> Result<BackupRunOutcome, BackupFailure>
+    /// "Remove from backups too": one server call that deletes every backup of the account. `true` when the server says
+    /// it is done; ask again while `false`. Blocks: call it off the main thread.
+    func removeAll(_ credentials: BackupCredentials) -> Result<Bool, BackupFailure>
     func decide(now: Date, state: BackupSchedulerState, conditions: BackupConditions, manual: Bool) -> BackupDecision
     func health(now: Date, lastVerifiedMs: Int64?, failuresInRow: Int) -> BackupHealth
     func scratchNeeded(library: String) -> Int64
@@ -223,6 +226,22 @@ struct LiveBackupEngine: BackupEngine {
         let request = Self.text(Self.authFields(credentials))
         let data = Self.take(request.withCString { whimbrel_backup_status($0) })
         return Self.decode(BackupServerStatus.self, from: data, at: "status")
+    }
+
+    func removeAll(_ credentials: BackupCredentials) -> Result<Bool, BackupFailure> {
+        let request = Self.text(Self.authFields(credentials))
+        let data = Self.take(request.withCString { whimbrel_backup_remove_all($0) })
+        if var failure = Self.failure(data) {
+            if let data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                failure.retryAfterSeconds = (object["retry_after_s"] as? NSNumber)?.intValue
+            }
+            return .failure(failure)
+        }
+        guard let data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let done = object["done"] as? Bool else {
+            return .failure(BackupFailure(code: "invalid", message: "the answer has no done"))
+        }
+        return .success(done)
     }
 
     /// The pointer a progress call gets back. Retained for the length of the run.
@@ -335,5 +354,33 @@ struct LiveBackupEngine: BackupEngine {
     static func kvOK(_ out: UnsafeMutablePointer<CChar>?) -> Bool {
         guard let data = take(out) else { return false }
         return failure(data) == nil
+    }
+}
+
+
+/// The new, empty sync database Start fresh made. The token is a secret: never logged.
+struct FreshDatabase: Equatable, CustomStringConvertible {
+    let tursoToken: String
+    let tursoDatabaseUrl: String
+    var description: String { "FreshDatabase(<redacted>)" }
+}
+
+/// The one server call of Start fresh. Tests give a fake.
+protocol StartFreshEngine: Sendable {
+    /// Blocks: call it off the main thread. `requestId` is made once per attempt and reused on a retry.
+    func startFresh(_ credentials: BackupCredentials, requestId: String) -> Result<FreshDatabase, BackupFailure>
+}
+
+extension LiveBackupEngine: StartFreshEngine {
+    func startFresh(_ credentials: BackupCredentials, requestId: String) -> Result<FreshDatabase, BackupFailure> {
+        var fields = Self.authFields(credentials)
+        fields["request_id"] = requestId
+        let data = Self.take(Self.text(fields).withCString { whimbrel_backup_start_fresh($0) })
+        if let failure = Self.failure(data) { return .failure(failure) }
+        guard let data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let token = object["turso_token"] as? String, let url = object["turso_database_url"] as? String else {
+            return .failure(BackupFailure(code: "invalid", message: "the answer has no database"))
+        }
+        return .success(FreshDatabase(tursoToken: token, tursoDatabaseUrl: url))
     }
 }

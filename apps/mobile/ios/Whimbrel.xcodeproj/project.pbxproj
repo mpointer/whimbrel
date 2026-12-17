@@ -25,6 +25,7 @@
 		2ADC5EFE00316EF58B994FB5 /* CitationChip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9570CF200C3B7D4B3CBD8E56 /* CitationChip.swift */; };
 		2DB4167395E2A6238E4A4286 /* TopicPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9DF53DB235213361E6752AD /* TopicPageView.swift */; };
 		2E1A894C82618F4C7C9CF728 /* PhoneModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4DE453A8EC34BF32F79F1D6 /* PhoneModels.swift */; };
+		3008ECFF0FB64D7058CE2015 /* DemoStoreFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96AF91F12380518405AAF5E6 /* DemoStoreFixtures.swift */; };
 		31288A5BF10B97E121656E5F /* KeychainAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ECC0532A52C3F133618C824 /* KeychainAccess.swift */; };
 		341BFFB35D53EC5AFB03E89A /* themes in Resources */ = {isa = PBXBuildFile; fileRef = ABC0AF676C9DD254B9240A73 /* themes */; };
 		34952B848CEA696E3C0AD21B /* GoogleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CD459BA55A6ED001C1176DB /* GoogleSignIn.swift */; };
@@ -105,6 +106,7 @@
 
 /* Begin PBXFileReference section */
 		031457A6351FF8531258EBAE /* DeviceCodeCollisions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceCodeCollisions.swift; path = ../../macos/Whimbrel/Support/DeviceCodeCollisions.swift; sourceTree = "<group>"; };
+		1E37126CF20E730E5F9EAEEF /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		09E722FFCA7233C5E8308D30 /* WhimbrelCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = WhimbrelCore.xcframework; path = build/WhimbrelCore.xcframework; sourceTree = "<group>"; };
 		0A2CA8CA2E8A59C5092E2388 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		0ACC5DA625F414268647BBA2 /* SyncKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SyncKeychain.swift; path = ../../macos/Whimbrel/Support/SyncKeychain.swift; sourceTree = "<group>"; };
@@ -112,7 +114,6 @@
 		177262580C4B9465C7014BB3 /* DesignTokensTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokensTests.swift; sourceTree = "<group>"; };
 		1783BDF000C758B6875B71BC /* CoreUserMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoreUserMessage.swift; path = ../../macos/Whimbrel/Support/CoreUserMessage.swift; sourceTree = "<group>"; };
 		1AE318A42286CB44595A00B5 /* Whimbrel.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Whimbrel.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		1E37126CF20E730E5F9EAEEF /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		2070286DA2EC818748E89F8E /* ThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ThemeStore.swift; path = ../../macos/Whimbrel/Support/ThemeStore.swift; sourceTree = "<group>"; };
 		2579D181E2900197D11BD218 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		25EBDE8E7DB1A43210CFD309 /* AskViewLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskViewLogicTests.swift; sourceTree = "<group>"; };
@@ -156,6 +157,7 @@
 		9092954EE89B4B67D502F03C /* WNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WNotes.swift; sourceTree = "<group>"; };
 		909D497FDFD9A3E1053339A8 /* EnrollmentModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnrollmentModelTests.swift; sourceTree = "<group>"; };
 		9570CF200C3B7D4B3CBD8E56 /* CitationChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationChip.swift; sourceTree = "<group>"; };
+		96AF91F12380518405AAF5E6 /* DemoStoreFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoStoreFixtures.swift; sourceTree = "<group>"; };
 		96BD871168EA792873882977 /* DeviceLabelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceLabelsTests.swift; sourceTree = "<group>"; };
 		99864F63EA558DAE47698285 /* TopicsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopicsView.swift; sourceTree = "<group>"; };
 		99EBC33ACC6650266886CFBC /* SyncBilling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SyncBilling.swift; path = ../../macos/Whimbrel/Support/SyncBilling.swift; sourceTree = "<group>"; };
@@ -300,6 +302,7 @@
 				9570CF200C3B7D4B3CBD8E56 /* CitationChip.swift */,
 				7536678F928829904584BF94 /* CoreMemoryStore+iOS.swift */,
 				A5D821418DD817B91048254F /* DemoFixtures.swift */,
+				96AF91F12380518405AAF5E6 /* DemoStoreFixtures.swift */,
 				87A4D437E5D0D7662AF96AA6 /* DeviceApprovalView.swift */,
 				7DAF1F588750FBD56E99DC2D /* DeviceLabels.swift */,
 				D34FC6488404AAF7D47E4A6F /* Dictation.swift */,
@@ -495,6 +498,7 @@
 				DF905AF62600A9B769884E63 /* CoreMemoryStore+iOS.swift in Sources */,
 				BF792106C5EE4B41C7016996 /* CoreUserMessage.swift in Sources */,
 				54528E7184A48B72C4083471 /* DemoFixtures.swift in Sources */,
+				3008ECFF0FB64D7058CE2015 /* DemoStoreFixtures.swift in Sources */,
 				51F966F394D003D383B10E50 /* DeviceApprovalView.swift in Sources */,
 				D4ADBAEE28A620192C7E7586 /* DeviceCodeCollisions.swift in Sources */,
 				0641EDEE523EE71B93A34AB4 /* DeviceLabels.swift in Sources */,
@@ -602,7 +606,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.96;
+				MARKETING_VERSION = 0.9.98;
 				PRODUCT_NAME = Whimbrel;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Whimbrel/Bridging-Header.h";
@@ -792,7 +796,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.96;
+				MARKETING_VERSION = 0.9.98;
 				PRODUCT_NAME = Whimbrel;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Whimbrel/Bridging-Header.h";

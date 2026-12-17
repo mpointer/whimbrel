@@ -63,7 +63,16 @@ enum SyncDevicesAdapter {
     static let betaURL = "https://whimbrelapp.com/mobile-beta/"
     static let rateLimitedMessage = String(localized: "Too many sign-in attempts. Try again in a few minutes.")
 
-    static func phase(_ status: SyncStatus) -> WSyncPhase {
+    /// `removed`: the sync server said this Mac was removed (#1328); it shows the ask-again state (#1339) whenever no
+    /// sign-in is running or waiting.
+    /// `requestFailure` says why the last ask did not go through.
+    static func phase(_ status: SyncStatus, removed: Bool = false, requestFailure: String? = nil) -> WSyncPhase {
+        if removed {
+            switch status {
+            case .signingIn, .waitingForApproval, .waitingForGroupKey, .ready, .deviceLimit: break
+            case .notSignedIn, .error, .rateLimited: return .removed(requestFailure)
+            }
+        }
         switch status {
         case .notSignedIn: return .signedOut
         case .signingIn: return .signingIn
@@ -81,6 +90,10 @@ enum SyncDevicesAdapter {
         devices: [SyncDeviceRecord], thisDeviceKey: String?, runnerLastRanMs: Int64?, code: (String) -> String?, lastRan: (Int64) -> String,
         lastSynced: (Int64) -> String = { _ in "" }
     ) -> [WDeviceRow] {
+        // Removed devices are hidden; this Mac comes first, then devices waiting for approval, then the rest by when they last
+        // synced, so the live entries are at the top and old copies sink (#1279).
+        let isThisDevice: (SyncDeviceRecord) -> Bool = { device in thisDeviceKey.map { device.publicKey == $0 } ?? false }
+        let devices = listOrder(devices.filter { $0.status != "revoked" }, isThisDevice: isThisDevice)
         let codes: [String: String?] = Dictionary(devices.map { ($0.id, code($0.publicKey)) }, uniquingKeysWith: { first, _ in first })
         let collisions = collidingPendingDeviceIDs(devices.map { ($0.id, $0.status, codes[$0.id] ?? nil) })
         return devices.map { device in
@@ -94,8 +107,22 @@ enum SyncDevicesAdapter {
                 collides: collisions.contains(device.id), canRemoveRunner: CloudRoutineCopy.canRemoveRunner(device),
                 lastRan: isRunner && device.status == "approved"
                     ? runnerLastRanMs.map(lastRan)
-                    : (device.status == "approved" ? device.lastSeenUnixMs.map(lastSynced) : nil))
+                    : (device.status == "approved" ? device.lastSeenUnixMs.map(lastSynced) : nil),
+                isThisDevice: isThisDevice(device))
         }
+    }
+
+    /// This device, then pending (newest enrolment first), then the rest by last synced, newest first, never-synced last.
+    /// Ties keep the server's order.
+    private static func listOrder(_ devices: [SyncDeviceRecord], isThisDevice: (SyncDeviceRecord) -> Bool) -> [SyncDeviceRecord] {
+        func rank(_ d: SyncDeviceRecord) -> Int { isThisDevice(d) ? 0 : (d.status == "pending" || d.status == "resetting") ? 1 : 2 }
+        return devices.enumerated().sorted { a, b in
+            let (x, y) = (a.element, b.element)
+            if rank(x) != rank(y) { return rank(x) < rank(y) }
+            if rank(x) == 2, x.lastSeenUnixMs != y.lastSeenUnixMs { return (x.lastSeenUnixMs ?? Int64.min) > (y.lastSeenUnixMs ?? Int64.min) }
+            if x.enrolledAtUnixMs != y.enrolledAtUnixMs { return x.enrolledAtUnixMs > y.enrolledAtUnixMs }
+            return a.offset < b.offset
+        }.map(\.element)
     }
 
     static func waitlist() -> [WWaitlistOption] {
@@ -123,15 +150,20 @@ enum SyncDevicesAdapter {
     static var ownStrings: [String] {
         let l = labels()
         return [
-            l.intro, l.phoneBlurb, l.collisionTitle, l.collisionText, l.revokeTitle, l.revokeMessage, l.removeRunnerMessage, l.deleteAccountTitle,
+            l.intro, l.phoneBlurb, l.collisionTitle, l.collisionText, l.revokeTitle, l.revokeMessage, l.removedNote, l.removeRunnerMessage, l.deleteAccountTitle,
             l.runnerNotShownAgain, l.runnerCloseQuestion, l.provisionInstructions, l.runnerPublicKeyHelp, l.removeDeviceMessage, l.waitlistPrompt,
-            l.waitlistJoined, l.upgradePlus, l.upgradeCloud, l.planReadFailed,
+            l.waitlistJoined, l.upgradePlus, l.upgradeCloud, l.planReadFailed, l.phonePageSummary, l.tellAFriendPageSummary,
         ] + TellAFriend.labels().all
     }
 
     static func labels() -> WSyncLabels {
         var l = WSyncLabels()
         l.heading = String(localized: "Devices")
+        l.sectionTitle = SettingsRedesign.title(.devices)
+        l.phonePage = String(localized: "Whimbrel on your phone")
+        l.phonePageSummary = String(localized: "The iPhone and Android apps, in beta", comment: "Settings, Sync & Devices: under the row that opens the Whimbrel on your phone page.")
+        l.tellAFriendPage = String(localized: "Tell a friend", comment: "Settings: heading of the card that copies a message about Whimbrel. Also the name of the row in the menu bar menu.")
+        l.tellAFriendPageSummary = String(localized: "A message with a link to Whimbrel, for you to copy", comment: "Settings, Sync & Devices: under the row that opens the Tell a friend page.")
         l.intro = String(localized: "Sync your timeline across Macs. Sign in once per device, then approve new devices from here.")
         l.statusLabel = String(localized: "Sync", comment: "Label of the Sync heading and of the Sync rows in Settings.")
         l.stateOff = String(localized: "Off")
@@ -140,6 +172,9 @@ enum SyncDevicesAdapter {
         l.stateOn = String(localized: "On")
         l.stateLimit = String(localized: "Device limit reached", comment: "Settings: the state of sync when the plan's device limit is reached.")
         l.stateFailed = String(localized: "Sign-in failed", comment: "Settings: the state of sync after sign-in failed.")
+        l.stateRemoved = String(localized: "Removed", comment: "Settings: the state of sync on a Mac that was removed from sync on another device.")
+        l.removedNote = String(localized: "This Mac was removed from sync on another device. Ask to join again, then approve this Mac on one of your other devices.", comment: "Settings, Sync & Devices: on a Mac that was removed from sync.")
+        l.askToJoinAgain = String(localized: "Ask to Join Again", comment: "Settings, Sync & Devices: button on a Mac removed from sync; it asks the user's other devices to approve it again.")
         l.signingIn = String(localized: "Signing in…")
         l.enableSync = String(localized: "Enable Sync")
         l.tryAgain = String(localized: "Try Again")
@@ -154,6 +189,7 @@ enum SyncDevicesAdapter {
         l.loadingDevices = String(localized: "Loading devices…")
         l.approve = String(localized: "Approve", comment: "Button in Settings that approves a new device so it can sync.")
         l.resendKey = String(localized: "Re-send Key")
+        l.thisDevice = String(localized: "This Mac")
         l.revoke = String(localized: "Revoke")
         l.remove = String(localized: "Remove")
         l.cancel = String(localized: "Cancel")
@@ -162,7 +198,7 @@ enum SyncDevicesAdapter {
         l.collisionTitle = String(localized: "Another pending device shows the same code", comment: "Settings: warning on a device waiting for approval when another waiting device shows the same comparison code.")
         l.collisionText = String(localized: "Do not approve either one. Revoke the one you do not recognize.", comment: "Settings: what to do when two devices waiting for approval show the same comparison code.")
         l.revokeTitle = String(localized: "Revoke this device?")
-        l.revokeMessage = String(localized: "This device will lose access immediately. Every other device on this account will also need to silently reconnect. This cannot be undone from here. The device would need to sign in again and be approved again.", comment: "Confirmation before a device is revoked from sync.")
+        l.revokeMessage = String(localized: "This device will lose access immediately. Every other device on this account will also need to silently reconnect. This cannot be undone from here. A Mac can ask to join again, and one of your devices then has to approve it.", comment: "Confirmation before a device is revoked from sync.")
         l.removeRunnerTitle = CloudRoutineCopy.removeRunnerTitle
         l.removeRunnerMessage = CloudRoutineCopy.removeRunnerMessage
         l.addRunner = CloudRoutineCopy.addRunner
@@ -223,11 +259,13 @@ final class SyncPendingRuntime: ObservableObject {
 struct SyncDevicesSettingsRedesignView: View {
     @EnvironmentObject var appState: AppState
     let highlighted: String?
+    /// A search hit about to be scrolled to: its page opens first (#1338).
+    var reveal: String?
     /// The Recovery screen's way to the library key (Memory & Privacy, Database encryption).
     var openLibraryKey: () -> Void = {}
 
     var body: some View {
-        SyncDevicesSettingsRedesignBody(appState: appState, highlighted: highlighted, openLibraryKey: openLibraryKey)
+        SyncDevicesSettingsRedesignBody(appState: appState, highlighted: highlighted, reveal: reveal, openLibraryKey: openLibraryKey)
     }
 }
 
@@ -240,6 +278,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
     @ObservedObject var backups: BackupScheduler
     @ObservedObject var indexing: RestoreIndexingMonitor
     let highlighted: String?
+    let reveal: String?
     let openLibraryKey: () -> Void
     private let presentationContextProvider = WindowPresentationContextProvider()
     @StateObject private var syncNow: SyncNowModel
@@ -252,8 +291,9 @@ private struct SyncDevicesSettingsRedesignBody: View {
     /// Restore from a backup on this computer (task c4), while its sheet is open.
     @State private var restoreFromBackup: LibraryRestoreModel?
 
-    init(appState: AppState, highlighted: String?, openLibraryKey: @escaping () -> Void) {
+    init(appState: AppState, highlighted: String?, reveal: String?, openLibraryKey: @escaping () -> Void) {
         self.appState = appState
+        self.reveal = reveal
         self.openLibraryKey = openLibraryKey
         self.syncState = appState.syncState
         self.content = appState.contentSyncCoordinator
@@ -273,7 +313,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
         // The stale-sync line rechecks on a timer, because a stuck round publishes nothing.
         SwiftUI.TimelineView(.periodic(from: .now, by: 300)) { context in
             WSyncDevicesSettingsView(
-                model: model(now: context.date), actions: actions(), highlighted: highlighted,
+                model: model(now: context.date), actions: actions(), highlighted: highlighted, revealing: reveal,
                 waiting: AnyView(SyncWaitingRedesignView(syncState: syncState)))
         }
         .onAppear {
@@ -322,7 +362,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
     private func loadPending() async { if isReady { await pending.model?.load() } }
 
     private func model(now: Date) -> WSyncModel {
-        let phase = SyncDevicesAdapter.phase(syncState.status)
+        let phase = SyncDevicesAdapter.phase(syncState.status, removed: syncState.removedFromSync, requestFailure: syncState.requestAgainFailure)
         let devices = syncState.devices
         let rows = SyncDevicesAdapter.rows(
             devices: devices, thisDeviceKey: syncState.currentDevicePublicKeyBase64, runnerLastRanMs: cloud.runnerLastRunMs,
@@ -405,6 +445,7 @@ private struct SyncDevicesSettingsRedesignBody: View {
             status: syncState.status, plan: syncState.plan, planReadFailed: syncState.planReadFailed, balance: nil, billingError: nil, isWorking: false).purchase
         return WSyncActions(
             enableSync: { Task { await syncState.enableSync(presentationContextProvider: presentationContextProvider) } },
+            requestAgain: { Task { await syncState.enableSync(presentationContextProvider: presentationContextProvider, requestAgain: true) } },
             setDeviceName: { syncState.deviceName = $0 },
             saveDeviceName: { Task { await syncState.saveDeviceName() } },
             approve: { id in if let d = device(id) { Task { await syncState.approve(d) } } },

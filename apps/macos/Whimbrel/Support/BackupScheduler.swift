@@ -11,7 +11,8 @@ import OSLog
 ///
 /// What it keeps lives in the library's `kv` under `backup:` keys, so it survives a restart: `enabled`, `key_confirmed`,
 /// `last_verified_at`, `last_attempt`, `attempts_today` with `attempts_day`, `failures_in_row`, `last_failure_code`,
-/// `last_failure_message`, `paused` and `paused_progress`. Nothing here logs a token, a key or a session.
+/// `last_failure_message`, `paused`, `paused_progress` and `owed_removal` ("Remove from backups too", #1307). Nothing here
+/// logs a token, a key or a session.
 @MainActor
 final class BackupScheduler: ObservableObject {
     /// What this scheduler needs from the app. Tests give fakes; `AppState` gives the live ones.
@@ -41,6 +42,8 @@ final class BackupScheduler: ObservableObject {
         case idle
         /// A backup is running. `manual` is "Back up now".
         case running(manual: Bool)
+        /// "Remove from backups too": every backup of the account is being deleted on the server.
+        case removing
     }
 
     static let initialDelaySeconds: TimeInterval = 60
@@ -74,6 +77,8 @@ final class BackupScheduler: ObservableObject {
     private var repeatingTimer: Timer?
     private var cancel: BackupCancel?
     private var runTask: Task<Void, Never>?
+    /// After a removal that did not finish, the next try waits until then (in memory: a restart tries at once).
+    private var removalNotBefore: Date?
 
     init(environment: Environment) {
         env = environment
@@ -120,6 +125,8 @@ final class BackupScheduler: ObservableObject {
         static let paused = "backup:paused"
         static let pausedProgress = "backup:paused_progress"
         static let lastTestRestore = "backup:last_test_restore"
+        static let lastTestResult = "backup:last_test_result"
+        static let owedRemoval = "backup:owed_removal"
     }
 
     /// Today's date as the day key the attempt count resets on (local time).
@@ -233,6 +240,10 @@ final class BackupScheduler: ObservableObject {
     /// answer from the server that says so): the library set aside whole beside the restored one is then the safety net.
     /// False for a genuine failure on an account that can upload (offline, a failed run, a run that never started).
     func backUpBeforeRestore() async -> Bool {
+        // An owed removal goes first (the backup below would be removed by it); still owed means this cannot go on.
+        if await removalOwed() {
+            if await removeBackupsNow() { return false }
+        }
         await loadState()
         await refreshStatus()
         if let status {
@@ -256,6 +267,9 @@ final class BackupScheduler: ObservableObject {
 
     private func look(manual: Bool, ignoringPause: Bool) async {
         guard phase == .idle else { return }
+        // An owed removal comes first, and while one is owed no backup starts: a backup made now could hold the deleted
+        // client's text.
+        if await lookForRemoval() { return }
         await loadState()
         if paused && !ignoringPause {
             lastWait = nil
@@ -278,6 +292,123 @@ final class BackupScheduler: ObservableObject {
             guard let credentials else { return }
             startRun(credentials: credentials, manual: manual, totalBytes: scratch)
         }
+    }
+
+    // MARK: Remove from backups too
+
+    /// "Remove from backups too" is offered on a client delete: backups are on for this Mac with the key saved, and the
+    /// server keeps backups for the account (a plan with them, or the grace after a lapse). Unknown offers nothing.
+    var removalOffered: Bool {
+        guard state.enabled, state.keyConfirmed, let status else { return false }
+        return status.available && status.access != "none"
+    }
+
+    /// Reads what the offer needs: the saved state, and the server's answer when there is none recent.
+    func loadForRemovalOffer() async {
+        await loadState()
+        if state.enabled && state.keyConfirmed && (!statusIsFresh() || status == nil) { await refreshStatus() }
+    }
+
+    /// A client was deleted with "Remove from backups too" ticked. The debt is written to the library before anything is
+    /// sent, so a restart or an offline Mac still ends in the removal. False (nothing written) when hosted backups are not
+    /// on for this Mac: there is nothing of ours on the server to remove.
+    func oweRemoval() async -> Bool {
+        guard await env.kvGet(Key.enabled) == "1", await env.kvGet(Key.keyConfirmed) == "1" else { return false }
+        await env.kvSet(Key.owedRemoval, "1")
+        removalNotBefore = nil
+        return true
+    }
+
+    func removalOwed() async -> Bool {
+        await env.kvGet(Key.owedRemoval) == "1"
+    }
+
+    /// Tries the owed removal now (no spacing), waits for it, and says whether it is still owed. A removal that went
+    /// through starts the fresh backup of its own; this does not wait for that one.
+    func removeBackupsNow() async -> Bool {
+        if phase == .idle {
+            removalNotBefore = nil
+            _ = await lookForRemoval()
+        }
+        await finishedRemoval()
+        return await removalOwed()
+    }
+
+    /// True while a removal is owed (the caller then starts nothing else). Starts it when it can run now.
+    private func lookForRemoval() async -> Bool {
+        guard await removalOwed() else { return false }
+        guard phase == .idle else { return true }
+        if let notBefore = removalNotBefore, env.now() < notBefore { return true }
+        guard let credentials = await env.credentials(), env.groupKey() != nil else { return true }
+        if !statusIsFresh() || status == nil { await refreshStatus() }
+        // The server cannot be asked right now: stay owed.
+        guard let status else { return true }
+        if !status.available || status.access == "none" {
+            // No plan with backups: nothing of ours is kept there to remove, so the debt is void.
+            log.info("No hosted backups on this account, so the owed removal is dropped")
+            await env.kvSet(Key.owedRemoval, nil)
+            return false
+        }
+        startRemoval(credentials: credentials)
+        return true
+    }
+
+    /// The most calls one removal makes: a big account needs several, and the cap keeps a server that never says "done"
+    /// from looping for good.
+    static let removalCallLimit = 50
+
+    private func startRemoval(credentials: BackupCredentials) {
+        phase = .removing
+        let cancel = BackupCancel()
+        self.cancel = cancel
+        let engine = env.engine
+        let limit = Self.removalCallLimit
+        runTask = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { () -> Result<Void, BackupFailure> in
+                for _ in 0..<limit {
+                    if cancel.isCancelled { return .failure(.cancelled) }
+                    switch engine.removeAll(credentials) {
+                    case .success(true): return .success(())
+                    case .success(false): continue
+                    case .failure(let failure): return .failure(failure)
+                    }
+                }
+                return .failure(BackupFailure(code: "server_error", message: "the removal did not finish"))
+            }.value
+            await self?.finishRemoval(result)
+        }
+    }
+
+    /// Its own ending: a removal never counts as a failed backup and never turns the menu bar red.
+    private func finishRemoval(_ result: Result<Void, BackupFailure>) async {
+        phase = .idle
+        cancel = nil
+        runTask = nil
+        switch result {
+        case .success:
+            await env.kvSet(Key.owedRemoval, nil)
+            // Nothing is left to be "last backed up" or "last tested": the card must not claim either.
+            for key in [Key.lastVerified, Key.lastTestRestore, Key.lastTestResult] { await env.kvSet(key, nil) }
+            await clearFailure()
+            await loadState()
+            await refreshStatus()
+            // The fresh full backup, tonight's: here and now, unless backups are paused.
+            await look(manual: true, ignoringPause: false)
+        case .failure(let failure) where failure.code == BackupFailure.cancelled.code:
+            break
+        case .failure(let failure) where failure.code == "not_available" || failure.code == "not_rolled_out":
+            log.info("No hosted backups on this account, so the owed removal is dropped")
+            await env.kvSet(Key.owedRemoval, nil)
+        case .failure(let failure):
+            log.info("The backup removal did not finish (\(failure.code, privacy: .public)); it stays owed")
+            let wait = failure.code == "recovery_paused" ? TimeInterval(failure.retryAfterSeconds ?? 600) : 300
+            removalNotBefore = env.now().addingTimeInterval(wait)
+        }
+    }
+
+    /// Waits for a removal that is going now, not for the backup it starts afterwards.
+    private func finishedRemoval() async {
+        while phase == .removing, let task = runTask { await task.value }
     }
 
     // MARK: Running
@@ -430,7 +561,7 @@ final class BackupScheduler: ObservableObject {
             let elapsed = runStartedAt.map { env.now().timeIntervalSince($0) } ?? 0
             return .running(
                 manual: manual, doneBytes: Int64(fraction * Double(total)), totalBytes: total, fraction: fraction, elapsedSeconds: elapsed)
-        case .idle:
+        case .idle, .removing:
             if paused, let done = pausedAtBytes, let total = pausedTotalBytes { return .paused(doneBytes: done, totalBytes: total) }
             return .idle
         }

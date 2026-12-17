@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use memory::redact::redact_secrets;
 use memory::MeetingTranscriptSegment;
 
-use crate::{build_ask_prompt, context_window_tokens, ChatRole, ChatTurn, ContextItem, Provider, CONTEXT_CHARS_PER_TOKEN_ESTIMATE};
+use crate::{context_window_tokens, push_items_and_question, ChatRole, ChatTurn, ContextItem, Provider, CONTEXT_CHARS_PER_TOKEN_ESTIMATE};
 
 /// Characters of redacted transcript sent for one question (about 6k tokens).
 pub const CONTEXT_BUDGET_CHARS: usize = 24_000;
@@ -268,18 +268,41 @@ fn background(text: &str) -> String {
     redact_secrets(text).chars().take(BACKGROUND_CHARS).collect()
 }
 
-/// The ask prompt for one meeting. The segments are the only citable items; the title,
-/// summary and the user's notes ride along as background the model may use but not cite.
+/// How a meeting's Ask is answered. Its own rules, not the history search's (`build_ask_prompt`): there a question the
+/// items don't answer is refused, which also refused requests to write something from the meeting.
+const MEETING_ASK_RULES: &str = "You are helping someone with one meeting. The numbered items below are its transcript \
+    in the order spoken; during a live meeting they are the transcript so far. Use ONLY those items and the background \
+    given here: do not invent facts, names, figures or commitments. Cite the item numbers you relied on in brackets, \
+    like [1] or [2][3].\n\n\
+    The request may be a question or a task, such as a summary, questions to ask or something to say. Do a task from \
+    what has been said: your suggestions are yours to write, not facts you have to find. If little has been said yet, \
+    work with what there is and say it is early.\n\n\
+    Only when a question of fact is not answered, say in one sentence what you couldn't find, then give the closest \
+    thing the meeting does show. Never mention date ranges, context items or searching. Never begin with \
+    \"The provided context\" or \"The context\".\n\n";
+
+/// The ask prompt for one meeting. The segments are the only citable items; the title, the invited people, the summary
+/// and the user's notes ride along as background the model may use but not cite. `invited` is the calendar's list,
+/// empty when there is none or when it may not be sent.
+#[allow(clippy::too_many_arguments)]
 pub fn build_meeting_ask_prompt(
     history: &[ChatTurn],
     query: &str,
     items: &[ContextItem],
     custom_instructions: &str,
     title: &str,
+    invited: &[String],
     summary: &str,
     notes: &str,
 ) -> String {
     let mut block = format!("This meeting is titled \"{}\".", background(title));
+    if !invited.is_empty() {
+        block.push_str(&format!(
+            " Background, not citable: {} invited on the calendar: {}. Being invited does not mean a person attended.",
+            invited.len(),
+            background(&invited.join(", "))
+        ));
+    }
     let summary = background(summary);
     if !summary.trim().is_empty() {
         block.push_str(&format!(" Background, not citable: the meeting's summary: {summary}"));
@@ -293,7 +316,9 @@ pub fn build_meeting_ask_prompt(
     } else {
         format!("{custom_instructions}\n\n{block}")
     };
-    build_ask_prompt(history, query, items, &instructions, None)
+    let mut prompt = format!("{MEETING_ASK_RULES}Additional instructions: {instructions}\n\n");
+    push_items_and_question(&mut prompt, history, query, items);
+    prompt
 }
 
 /// What a meeting has written down, for an ask on a meeting that has no transcript.
@@ -457,7 +482,7 @@ mod tests {
     #[test]
     fn the_prompt_numbers_the_segments_and_carries_the_background_uncitably() {
         let ctx = assemble_meeting_context(vec![seg(1, "we agreed on Friday")], "when", 1_000);
-        let prompt = build_meeting_ask_prompt(&[], "when is it due?", &ctx.items, "", "Acme sync", "A short sync.", "my notes: ping Ben");
+        let prompt = build_meeting_ask_prompt(&[], "when is it due?", &ctx.items, "", "Acme sync", &[], "A short sync.", "my notes: ping Ben");
         assert!(prompt.contains("[1] (meeting \"Acme sync\", Ben) we agreed on Friday"), "{prompt}");
         assert!(prompt.contains("Acme sync") && prompt.contains("A short sync.") && prompt.contains("ping Ben"), "{prompt}");
         assert!(prompt.contains("not citable"), "{prompt}");
@@ -467,17 +492,17 @@ mod tests {
     #[test]
     fn the_meeting_background_starts_its_own_paragraph_after_instructions_and_a_profile() {
         let instructions = crate::profile::compose_instructions("be terse", "Role: CFO", "");
-        let prompt = build_meeting_ask_prompt(&[], "q", &[], &instructions, "Acme sync", "", "");
+        let prompt = build_meeting_ask_prompt(&[], "q", &[], &instructions, "Acme sync", &[], "", "");
         assert!(prompt.contains("be terse\n\nThis meeting is titled"), "{prompt}");
         let profile_only = crate::profile::compose_instructions("", "Role: CFO", "");
-        let prompt = build_meeting_ask_prompt(&[], "q", &[], &profile_only, "Acme sync", "", "");
+        let prompt = build_meeting_ask_prompt(&[], "q", &[], &profile_only, "Acme sync", &[], "", "");
         assert!(prompt.contains("Role: CFO\n\nThis meeting is titled"), "{prompt}");
     }
 
     #[test]
     fn a_secret_in_the_summary_or_notes_is_redacted_in_the_prompt() {
         let key = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123";
-        let prompt = build_meeting_ask_prompt(&[], "q", &[], "", "T", &format!("token {key}"), &format!("notes {key}"));
+        let prompt = build_meeting_ask_prompt(&[], "q", &[], "", "T", &[], &format!("token {key}"), &format!("notes {key}"));
         assert!(!prompt.contains("ghp_"), "{prompt}");
     }
 
@@ -575,5 +600,26 @@ mod tests {
         assert!(!out.contains("Nothing relevant"), "{out}");
         assert_eq!(instructions_with_findings("be terse", &[NOTHING_RELEVANT.to_string()]), "be terse");
         assert_eq!(findings_chars(&findings), "- Ben will send the deck".len() + NOTHING_RELEVANT.len() + "- Ana books a room".len());
+    }
+
+    #[test]
+    fn a_meeting_ask_does_the_task_it_is_given_and_never_talks_about_dates() {
+        let ctx = assemble_meeting_context(vec![seg(1, "we are about to start")], "Make me sound smart", 1_000);
+        let prompt = build_meeting_ask_prompt(&[], "Make me sound smart", &ctx.items, "", "Acme sync", &[], "", "");
+        assert!(prompt.contains("a question or a task"), "{prompt}");
+        assert!(prompt.contains("Do a task from what has been said"), "{prompt}");
+        assert!(!prompt.contains("date range if one is given"), "{prompt}");
+        assert!(!prompt.contains("name what the items cover"), "{prompt}");
+        assert!(!prompt.contains("invited on the calendar"), "no invitees, no line: {prompt}");
+        assert!(prompt.ends_with("Question: Make me sound smart\nAnswer:"), "{prompt}");
+    }
+
+    #[test]
+    fn a_meeting_ask_is_told_who_was_invited_and_how_many() {
+        let ctx = assemble_meeting_context(vec![seg(1, "hello")], "how many people", 1_000);
+        let invited = ["Ann Lee".to_string(), "Ben Ito".to_string()];
+        let prompt = build_meeting_ask_prompt(&[], "how many people?", &ctx.items, "", "Acme sync", &invited, "", "");
+        assert!(prompt.contains("2 invited on the calendar: Ann Lee, Ben Ito."), "{prompt}");
+        assert!(prompt.contains("does not mean a person attended"), "{prompt}");
     }
 }

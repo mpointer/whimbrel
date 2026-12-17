@@ -306,6 +306,10 @@
 .w-scard-rows > * {
   min-width: 0;
 }
+/* Buttons placed straight in a card (not in a row) keep the rows' inset (issue 1356). */
+.w-scard-rows > .w-setting-inline {
+  padding: var(--w-space-sm) var(--w-space-lg);
+}
 
 /* ---- Rows ---- */
 .w-sr {
@@ -965,10 +969,11 @@
 .w-scard > .w-scard-rows > .w-setting:last-child {
   border-bottom: 0;
 }
-/* A search jump lands below the sticky bar, not under it. */
+/* A search jump lands below the sticky bar, not under it. So does an opened page's Back link (issue 1338). */
 .w-setting,
 .w-scard,
-.w-lrow {
+.w-lrow,
+.w-sback {
   scroll-margin-top: 4.5rem;
 }
 .rs-lastrun {
@@ -1018,4 +1023,54 @@
 }
 .rs-frame .w-button:not(.w-button-primary):not(.w-button-quiet):not(.w-button-destructive):not(.w-button-hint):not(.w-button-link) {
   border: var(--sx-control-line);
+}
+
+/* ---- Pages inside a section (issue 1338) ---- */
+/* The page list has no heading, so its rows start at the card's top edge with no gap or extra line (issue 1338). */
+.w-spages > .w-scard-rows {
+  margin-top: 0;
+  border-top: 0;
+}
+.w-spages > .w-scard-rows > :first-child {
+  border-top-left-radius: calc(var(--sx-radius-card) - 1px);
+  border-top-right-radius: calc(var(--sx-radius-card) - 1px);
+}
+/* A page row's state that needs attention, as a chip. It can wrap to several lines at large text in a narrow
+   window, so it gets room above and below the words and a card's corners instead of a pill's. */
+.w-spages .w-setting-desc .w-status {
+  padding-block: var(--w-space-xxs);
+  border-radius: var(--w-radius-card);
+}
+/* Back to the section's first page: a link-coloured button with a left chevron, full target height. */
+.w-sback {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--w-space-xs);
+  min-height: var(--w-target);
+  padding: 0 var(--w-space-xs);
+  margin-left: calc(-1 * var(--w-space-xs));
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.w-sback:hover span {
+  text-decoration: underline;
+}
+.w-sback:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: 2px;
+  border-radius: var(--sx-radius-control, 4px);
+}
+@media (forced-colors: active) {
+  .w-sback {
+    color: LinkText;
+  }
+  .w-sback:focus-visible {
+    outline-color: Highlight;
+  }
 }

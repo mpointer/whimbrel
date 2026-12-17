@@ -700,6 +700,8 @@ pub fn routine_change(key: &str, value: &str, routines: &[Routine]) -> Option<Ro
 #[derive(Debug, Clone, Default)]
 pub struct StoreLocal {
     pub routines: Vec<Routine>,
+    /// This device's sync id; empty when sync has none. Names this PC's own `away.*` keys.
+    pub own_device_id: String,
     /// `episode.hidden.*` marks; core owns their timestamps and last-writer-wins.
     pub hidden_marks: HashMap<String, SettingsField>,
 }
@@ -721,7 +723,8 @@ impl StoreSide for crate::store_actor::StoreHandle {
             let routines = s.list_routines().map_err(|e| e.to_string())?;
             let marks = api::sync_ops::hidden_episode_sync_fields(s).map_err(|e| e.to_string())?;
             let hidden_marks = marks.into_iter().filter_map(|(k, v)| Some((k, serde_json::from_value(v).ok()?))).collect();
-            Ok(StoreLocal { routines, hidden_marks })
+            let own_device_id = s.own_device_id().unwrap_or_default();
+            Ok(StoreLocal { routines, own_device_id, hidden_marks })
         })
         .map_err(|e| e.to_string())?
     }
@@ -755,6 +758,11 @@ impl StoreSide for crate::store_actor::StoreHandle {
 pub fn gather_all(file: &SettingsFile, store: &StoreLocal, secrets: &dyn SecretStore) -> LocalSettings {
     let mut local = gather(file);
     for (key, value) in routine_values(&store.routines).into_iter().chain(cloud_values(file)) {
+        let updated_at_unix_ms = file.stamp_of(&key);
+        local.fields.insert(key, LocalField { value, updated_at_unix_ms });
+    }
+    // This PC's own Away Mode lists (#1283); never the chosen device, which only a Mac writes.
+    for (key, value) in crate::away_presence::away_values(file, &store.own_device_id) {
         let updated_at_unix_ms = file.stamp_of(&key);
         local.fields.insert(key, LocalField { value, updated_at_unix_ms });
     }
@@ -815,6 +823,11 @@ where
                 if let Some(change) = change {
                     routine_changes.push((field.field_key.clone(), change));
                     routine_stamps.insert(field.field_key.clone(), field.updated_at_unix_ms);
+                }
+            } else if crate::away_presence::owns_away_key(&field.field_key) {
+                if crate::away_presence::apply_away(&mut file, field, &store_local.own_device_id) {
+                    file.set_stamp(&field.field_key, field.updated_at_unix_ms);
+                    applied += 1;
                 }
             } else if apply_field(&mut file, field) {
                 file.set_stamp(&field.field_key, field.updated_at_unix_ms);
@@ -1188,13 +1201,31 @@ mod tests {
     }
 
     #[test]
+    fn a_round_pushes_only_this_pcs_away_lists_and_takes_the_chosen_device() {
+        let (_d, mut f) = file();
+        crate::away_presence::add_mark(&mut f, "pc", "Sync", 2, now_ms());
+        let settings = Mutex::new(f);
+        let store = FakeStore { local: StoreLocal { own_device_id: "pc".into(), ..StoreLocal::default() }, ..FakeStore::default() };
+        let result = run_round(&settings, &store, &MemorySecrets::default(), |local| {
+            let away: Vec<&String> = local.fields.keys().filter(|k| k.starts_with("away.")).collect();
+            assert_eq!(away, ["away.attending.pc"]);
+            let pulled = [("away.deviceId", "mac"), ("away.attending.mac", "[]")].map(|(k, v)| (k.to_string(), remote(v, 10)));
+            Ok(Iteration { pushed_count: 1, pulled: HashMap::from(pulled) })
+        });
+        assert_eq!(result, Ok(2));
+        let file = settings.lock().unwrap();
+        assert_eq!(file.get::<String>("away.deviceId").as_deref(), Some("mac"));
+        assert_eq!(file.get::<String>("away.attending.mac"), None);
+    }
+
+    #[test]
     fn a_round_pushes_gathered_fields_and_saves_what_it_applied() {
         let dir = tempdir();
         let path = dir.path().join("settings.json");
         let settings = Mutex::new(SettingsFile::load(&path));
         let result = run_round(&settings, &FakeStore::default(), &MemorySecrets::default(), |local| {
             // Plus the cloud routine fields and this PC's time zone, which live outside `synced_keys`.
-            assert_eq!(local.fields.keys().filter(|k| !owns_cloud_key(k)).count(), synced_keys().len());
+            assert_eq!(local.fields.keys().filter(|k| !owns_cloud_key(k) && !crate::away_presence::owns_away_key(k)).count(), synced_keys().len());
             Ok(Iteration { pushed_count: local.fields.len(), pulled: HashMap::from([(keys::PROFILE_NAME.to_string(), remote("Mike", 10))]) })
         });
         assert_eq!(result, Ok(1));
@@ -1489,6 +1520,7 @@ mod tests {
         let store = FakeStore {
             local: StoreLocal {
                 routines: vec![routine(1, RoutineTemplate::DailyBrief)],
+                own_device_id: String::new(),
                 hidden_marks: HashMap::from([("episode.hidden.pc|chrome.exe|100".to_string(), mark)]),
             },
             refuse: vec!["routine.daily_brief.enabled".into()],

@@ -518,13 +518,29 @@ extension MeetingDetailContentView {
                     .font(.whimbrelBody(.callout))
                     .foregroundStyle(Color.whimbrelTextSecondary)
             }
+            if AwayOutcomeLabel.offersAccessibilitySettings(meeting.effectiveAwayOutcome, granted: appState.permissions.accessibilityGranted) {
+                WButton(String(localized: "Open Accessibility settings", comment: "Button that opens System Settings, Privacy & Security, Accessibility."), kind: .secondary) {
+                    NSWorkspace.shared.open(PermissionKind.accessibility.systemSettingsURL)
+                }
+            }
             DeviceChip(deviceId: meeting.deviceId)
             if let fallback = shownSummaryFallback {
                 SummaryFallbackNoticeView(
                     fallback: fallback, isWorking: isRegenerating, errorMessage: resummarizeError,
                     canResummarize: transcriptText != nil, onResummarize: resummarizeWithWhimbrel)
             }
-            if partsLoaded, MeetingDetailLogic.speakerTipShown(rawLabels: segments.map(\.speakerLabel), partCount: parts.count, done: speakerTipDone) {
+            if partsLoaded, parts.count <= 1, MeetingDetailLogic.guessedNameCount(names: speakerNames) > 0 {
+                let guessed = MeetingDetailLogic.guessedNameCount(names: speakerNames)
+                // Guessed names (#1284): say so and offer to confirm them all. It stands in for the first-time tip.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(MeetingDetailLogic.guessedNamesLine(count: guessed))
+                        .font(.whimbrelBody(.callout))
+                        .foregroundStyle(Color.whimbrelTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    WButton(MeetingDetailLogic.confirmGuessesTitle(count: guessed), kind: .secondary) { confirmAllGuesses() }
+                }
+                .accessibilityElement(children: .contain)
+            } else if partsLoaded, MeetingDetailLogic.speakerTipShown(rawLabels: segments.map(\.speakerLabel), partCount: parts.count, done: speakerTipDone) {
                 Text("Click a speaker's name to confirm or fix it. Whimbrel learns their voice for next time.", comment: "Tip above a meeting transcript, shown until the user has confirmed or fixed their first speaker.")
                     .font(.whimbrelBody(.callout))
                     .foregroundStyle(Color.whimbrelTextSecondary)

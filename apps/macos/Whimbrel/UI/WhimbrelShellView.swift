@@ -744,12 +744,30 @@ private struct IntegrationsBody: View {
         switch id {
         case "obsidian": settings(.capture)
         case "appleCalendar": permissions.requestCalendarOrOpenSettings { settings(.general) }
-        default: settings(.connectors)
+        default:
+            if let anchor = IntegrationsAdapter.manageAnchor(id) {
+                appState.pendingSettingsAnchor = anchor.rawValue
+                openSettings()
+            } else {
+                settings(.connectors)
+            }
         }
     }
 }
 
 enum IntegrationsAdapter {
+    /// The Settings row Manage opens for a connector: its own page in Connectors, not the list (issue 1392). Nil for an
+    /// integration whose settings live elsewhere or that has no row.
+    static func manageAnchor(_ id: String) -> SettingsAnchorID? {
+        switch id {
+        case "gmail": return .connectorsGmail
+        case "googleCalendar": return .connectorsCalendar
+        case "outlook": return .connectorsOutlook
+        case "mcp": return .connectorsMcp
+        default: return nil
+        }
+    }
+
     struct Accounts: Equatable {
         var emails: [String]
         var connecting: Bool

@@ -6,6 +6,7 @@ pub mod benchmark;
 pub mod compress;
 pub mod controller;
 pub mod detect;
+pub mod import_audio;
 pub mod live;
 pub mod level;
 pub mod live_rows;

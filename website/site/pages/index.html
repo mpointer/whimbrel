@@ -1,6 +1,6 @@
 <!--
 {
-  "title": "Whimbrel: Private Meeting Notes and Memory for Client Work",
+  "title": "Whimbrel: Private AI Meeting Notes App for Client Work",
   "description": "Whimbrel records client meetings without a bot, keeps a page for every client, and stores recordings on your Mac or PC, not our servers. Free and open source.",
   "schema": ["organization", "website", "software", "video"],
   "priority": 1.0,
@@ -21,8 +21,8 @@
   <div class="container hero-grid">
     <div>
       <p class="eyebrow">Private AI memory for Mac &amp; Windows</p>
-      <h1>Your client calls stay <em>on your computer.</em></h1>
-      <p class="lede">Whimbrel records your meetings without a bot, remembers your work, and keeps a page for every client. Recordings, transcripts and screen history are stored on your Mac or PC, not on our servers. AI runs on your machine, or on a model you choose.</p>
+      <h1>Your client calls are stored <em>on your computer.</em></h1>
+      <p class="lede">Whimbrel records your meetings without a bot, remembers your work, and keeps a page for every client. Recordings, transcripts and screen history are stored on your Mac or PC. If you turn on sync, it is end-to-end encrypted, so our servers hold only ciphertext. AI runs on your machine, or on a model you choose.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="/download/?platform=mac#register" data-platform-link="mac">Download for Mac</a>
         <a class="btn btn-ghost btn-lg" href="/download/?platform=windows#register" data-platform-link="windows">Download for Windows</a>
@@ -80,6 +80,8 @@
         <p>Recording starts from your calendar or when Whimbrel hears a call begin. You get a transcript with speakers, notes blended with your own, and decisions and action items when the meeting ends.</p>
         <a class="more" href="/features/meeting-notes/">How meeting capture works →</a>
         <a class="more" href="/features/local-ai/">Local AI meeting notes →</a>
+        <a class="more" href="/features/question-alerts/">Question alerts →</a>
+        <a class="more" href="/features/away-mode/">Away Mode for Zoom (Mac) →</a>
       </article>
       <article class="card feature">
         <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M7 9h6M7 12h10"/></svg></div>
@@ -158,7 +160,7 @@
       <li><strong>End-to-end encrypted sync</strong>Device keys never leave your devices. The sync service stores only ciphertext.</li>
       <li><strong>You choose where AI runs</strong>Keep everything on-device with Ollama, or route chosen work to the hosted model you pick.</li>
       <li><strong>Exclusions and retention</strong>Exclude apps from capture and set how long history is kept.</li>
-      <li><strong>Open source</strong>Apache 2.0, with no analytics or tracking. <a href="/open-source/">Read how it works</a>, or run your own sync relay.</li>
+      <li><strong>Open source</strong>Apache 2.0, with no third-party analytics. The app counts installs on its update check, and you can turn the extra install facts off. <a href="/open-source/">Read how it works</a>, or run your own sync relay.</li>
     </ul>
   </div>
 </section>

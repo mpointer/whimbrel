@@ -22,10 +22,14 @@ members = [
     "sealed",
     "backup",
     "cloud-runner",
+    # Shared wire format for the MCP relay (relay/ depends on it by path).
+    "relay-proto",
+    # The computer's end of the MCP relay: the tunnel to the relay and TLS for the label name.
+    "mcp-relay-client",
 ]
 
 [workspace.package]
-version = "0.9.96"
+version = "0.9.98"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

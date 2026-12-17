@@ -78,10 +78,12 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
+pub mod admin;
 pub mod auth;
 pub mod checked;
 pub mod limits;
 pub mod origin;
+pub mod remote;
 mod write_tools;
 
 /// Builds the real `axum::Router` this server is served behind: a `StreamableHttpService`
@@ -112,23 +114,13 @@ pub fn build_router_with_filter_store(
     filter_store: Arc<Mutex<memory::Store>>,
     llm_client: Arc<dyn llm::LlmClient + Send + Sync>,
 ) -> axum::Router {
-    let session_manager = Arc::new(LocalSessionManager::default());
-    // The default Host check stays (loopback only). The body cap is raised from rmcp's 4 MiB so a
-    // full add_items call fits (`origin::MAX_REQUEST_BODY_BYTES`); a streamed body is held to it here.
-    let mut config = StreamableHttpServerConfig::default();
-    config.max_request_body_bytes = origin::MAX_REQUEST_BODY_BYTES;
-    let service_store = Arc::clone(&store);
-    let service_llm = Arc::clone(&llm_client);
-    let service = StreamableHttpService::new(
-        move || {
-            Ok(WhimbrelMcpServer::new(
-                Arc::clone(&service_store),
-                Arc::clone(&service_llm),
-            )
-            .with_filter_store(Arc::clone(&filter_store)))
-        },
-        session_manager,
-        config,
+    // The default Host check stays (loopback only).
+    let service = mcp_service(
+        Arc::clone(&store),
+        filter_store,
+        llm_client,
+        StreamableHttpServerConfig::default(),
+        None,
     );
     axum::Router::new()
         .nest_service("/mcp", service)
@@ -140,6 +132,33 @@ pub fn build_router_with_filter_store(
         .layer(origin::OriginLayer)
 }
 
+pub use remote::build_remote_router;
+
+/// The MCP service both front doors serve: the local one ([`build_router_with_filter_store`]) and
+/// the remote one ([`remote::build_remote_router`]). `config` brings its own Host check; the body
+/// cap is raised here from rmcp's 4 MiB so a full add_items call fits
+/// (`origin::MAX_REQUEST_BODY_BYTES`), and a streamed body is held to it. `call_log`, when given,
+/// records each successful tool call (the remote door only).
+pub(crate) fn mcp_service(
+    store: Arc<Mutex<memory::Store>>,
+    filter_store: Arc<Mutex<memory::Store>>,
+    llm_client: Arc<dyn llm::LlmClient + Send + Sync>,
+    mut config: StreamableHttpServerConfig,
+    call_log: Option<remote::RemoteCallLog>,
+) -> StreamableHttpService<WhimbrelMcpServer, LocalSessionManager> {
+    let session_manager = Arc::new(LocalSessionManager::default());
+    config.max_request_body_bytes = origin::MAX_REQUEST_BODY_BYTES;
+    StreamableHttpService::new(
+        move || {
+            Ok(WhimbrelMcpServer::new(Arc::clone(&store), Arc::clone(&llm_client))
+                .with_filter_store(Arc::clone(&filter_store))
+                .with_call_log(call_log.clone()))
+        },
+        session_manager,
+        config,
+    )
+}
+
 pub struct WhimbrelMcpServer {
     store: Arc<Mutex<memory::Store>>,
     /// The connection the exclusion filter is read through. The binary gives it its own, so a
@@ -149,6 +168,8 @@ pub struct WhimbrelMcpServer {
     tool_router: ToolRouter<Self>,
     /// The write tools' clock (Unix ms). Tests fix it so every call falls in one minute.
     now: fn() -> i64,
+    /// Where the remote front door records each successful tool call; `None` on the local one.
+    call_log: Option<remote::RemoteCallLog>,
 }
 
 impl WhimbrelMcpServer {
@@ -162,7 +183,14 @@ impl WhimbrelMcpServer {
             llm_client,
             tool_router: Self::tool_router() + Self::write_tool_router(),
             now: || chrono::Utc::now().timestamp_millis(),
+            call_log: None,
         }
+    }
+
+    /// Records each successful tool call in `call_log` (the remote front door's recent calls).
+    pub(crate) fn with_call_log(mut self, call_log: Option<remote::RemoteCallLog>) -> Self {
+        self.call_log = call_log;
+        self
     }
 
     /// The write tools read the time through `now` (tests fix it).
@@ -853,6 +881,30 @@ fn meeting_excluded(store: &memory::Store, filter: &llm::ContextFilter, m: &memo
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for WhimbrelMcpServer {
+    /// The call `#[tool_handler]` would write, plus a record of each successful call in
+    /// `call_log` (the time, the client's name and the tool's name, never the arguments).
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+        let caller = self.call_log.as_ref().and_then(|_| {
+            let parts = context.extensions.get::<http::request::Parts>()?;
+            let auth = parts.extensions.get::<auth::AuthContext>()?;
+            Some((auth.client_name.clone(), request.name.to_string()))
+        });
+        let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        let result = self.tool_router.call(tcc).await;
+        if let (Some(log), Some((client, tool)), Ok(rmcp::model::CallToolResponse::Complete(done))) =
+            (&self.call_log, caller, &result)
+        {
+            if done.is_error != Some(true) {
+                log.record((self.now)(), &client, &tool);
+            }
+        }
+        result
+    }
+
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
             rmcp::model::Implementation::new("whimbrel-mcp-server", env!("CARGO_PKG_VERSION")),
@@ -1499,6 +1551,41 @@ mod tests {
         let res = router.oneshot(req).await.unwrap();
         assert_eq!(res.status(), http::StatusCode::FORBIDDEN, "rmcp's DNS rebinding check");
     }
+
+    /// Task 7: the remote front door leaves the local one as it was. Status and body of each
+    /// local refusal, and a local token's initialize, recorded on the tree before the change.
+    #[tokio::test]
+    async fn the_local_router_is_unchanged() {
+        use tower::ServiceExt;
+        let (router, bearer) = router_with_token(&["memory"]);
+        let body_of = |res: axum::response::Response| async move {
+            let status = res.status();
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            (status, String::from_utf8(bytes.to_vec()).unwrap())
+        };
+        let no_token = router.clone().oneshot(mcp_post().body(axum::body::Body::from(INIT)).unwrap()).await.unwrap();
+        assert_eq!(no_token.headers().get(http::header::WWW_AUTHENTICATE), None);
+        assert_eq!(
+            body_of(no_token).await,
+            (http::StatusCode::UNAUTHORIZED, LOCAL_NO_TOKEN_BODY.to_string())
+        );
+        let origin = mcp_post().header(http::header::ORIGIN, "https://evil.example").body(axum::body::Body::from(INIT)).unwrap();
+        assert_eq!(
+            body_of(router.clone().oneshot(origin).await.unwrap()).await,
+            (http::StatusCode::FORBIDDEN, LOCAL_ORIGIN_BODY.to_string())
+        );
+        let mut foreign = mcp_post().header(http::header::AUTHORIZATION, format!("Bearer {bearer}")).body(axum::body::Body::from(INIT)).unwrap();
+        foreign.headers_mut().insert(http::header::HOST, http::HeaderValue::from_static("evil.example"));
+        assert_eq!(
+            body_of(router.clone().oneshot(foreign).await.unwrap()).await,
+            (http::StatusCode::FORBIDDEN, "Forbidden: Host header is not allowed".to_string())
+        );
+        let ok = mcp_post().header(http::header::AUTHORIZATION, format!("Bearer {bearer}")).body(axum::body::Body::from(INIT)).unwrap();
+        assert_eq!(router.oneshot(ok).await.unwrap().status(), http::StatusCode::OK);
+    }
+
+    const LOCAL_NO_TOKEN_BODY: &str = r#"{"jsonrpc":"2.0","error":{"code":-32600,"message":"missing Authorization header","data":{"hint":"Generate or check this client's token in Whimbrel Settings → MCP Clients."}}}"#;
+    const LOCAL_ORIGIN_BODY: &str = r#"{"jsonrpc":"2.0","error":{"code":-32600,"message":"requests from a web page are not accepted","data":{"hint":"Whimbrel's MCP server only accepts local apps, not browsers."}}}"#;
 
     #[tokio::test]
     async fn list_meetings_returns_empty_vec_for_a_fresh_store() {

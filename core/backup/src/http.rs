@@ -108,9 +108,12 @@ impl ServerError {
             ServerError::Unavailable => "not_set_up",
             ServerError::NotFound => "not_found",
             ServerError::TooLarge => "too_large",
+            ServerError::Forbidden(c) if c == "start_fresh_not_available" => "start_fresh_not_available",
             ServerError::Forbidden(_) => "forbidden",
             ServerError::Network => "offline",
             ServerError::Server(_) => "server_error",
+            ServerError::Other { code, .. } if code == "start_fresh_superseded" => "start_fresh_superseded",
+            ServerError::Other { code, .. } if code == "reset_in_progress" => "reset_in_progress",
             ServerError::Other { .. } => "server_error",
         }
     }
@@ -286,6 +289,21 @@ pub struct Challenge {
     pub account_id: String,
     pub nonce: String,
     pub expires_at: i64,
+}
+
+/// What Start fresh returns: a token and URL for the new, empty sync database.
+#[derive(Clone, Deserialize)]
+pub struct StartedFresh {
+    #[serde(rename = "tursoToken")]
+    pub turso_token: String,
+    #[serde(rename = "tursoDatabaseUrl")]
+    pub turso_database_url: String,
+}
+
+impl std::fmt::Debug for StartedFresh {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "StartedFresh(<redacted>)")
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -547,6 +565,14 @@ impl BackupClient {
     /// ([`ServerError::RecoveryPaused`], the same mapping every 429 gets). Ask again while `done` is false.
     pub fn remove_all(&self) -> HttpResult<RemoveAllResult> {
         self.json_call("v1/backup/remove_all", json!({ "confirm": "remove_all" }))
+    }
+
+    /// Start fresh with this library: the server makes a new, empty sync database, signs every other
+    /// computer out and keeps the old database 30 days. Only a computer that joined by recovery key in the
+    /// last 30 days may ask (403 `start_fresh_not_available`). `request_id` is made once per attempt and
+    /// reused on a retry, so a lost reply gets the same database back.
+    pub fn start_fresh(&self, request_id: &str) -> HttpResult<StartedFresh> {
+        self.json_call("v1/backup/start_fresh", json!({ "confirm": true, "request_id": request_id }))
     }
 
     pub fn snapshots(&self) -> HttpResult<Snapshots> {

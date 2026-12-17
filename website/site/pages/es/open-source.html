@@ -1,7 +1,7 @@
 <!--
 {
   "title": "IA de código abierto: notas de reuniones y memoria",
-  "description": "Whimbrel es de código abierto (Apache 2.0). Todo es gratis, corre en tu computadora con tus modelos y puedes alojar tu propio relay de sincronización.",
+  "description": "Whimbrel es de código abierto (Apache 2.0). Todo es gratis, corre en tu computadora con tus modelos y puedes alojar tú mismo el relay de sincronización.",
   "priority": 0.8,
   "crumbs": [
     {
@@ -12,26 +12,26 @@
   "faq": [
     {
       "q": "¿Dónde está el código fuente?",
-      "a": "En GitHub, en <a href=\"https://github.com/mpointer/whimbrel\">github.com/mpointer/whimbrel</a>, con licencia Apache 2.0. Cada versión publicada allí incluye el código fuente de esa versión y la app de Android como APK."
+      "a": "En GitHub, en <a href=\"https://github.com/mpointer/whimbrel\">github.com/mpointer/whimbrel</a>, bajo la licencia Apache 2.0. Cada versión publicada incluye el código fuente de esa versión y la app de Android como APK."
     },
     {
       "q": "¿Puedo usar Whimbrel sin ninguno de sus servidores?",
-      "a": "Sí. La captura, la transcripción, la memoria, la búsqueda, el chat y los Routines funcionan en tu computadora, con modelos locales o tu propia clave de IA. La sincronización entre dispositivos pasa por un relay pequeño que puedes ejecutar en tu propia cuenta de Cloudflare; la guía lo explica paso a paso."
+      "a": "Sí. La captura, la transcripción, la memoria, la búsqueda, el chat y las Routines funcionan en tu computadora, con modelos locales o tu propia clave de IA. La sincronización entre dispositivos pasa por un relay pequeño que puedes ejecutar en tu propia cuenta de Cloudflare; la guía lo explica paso a paso."
     },
     {
       "q": "¿La app envía telemetría?",
-      "a": "Sin analíticas, sin informes de fallos y sin seguimiento de uso. Lo único que ven nuestros servidores es una comprobación de actualizaciones, al abrir la app y una vez al día, que envía un identificador aleatorio que cambia cada semana junto con la plataforma y la versión para contar instalaciones, y, si usas nuestro relay alojado, tu cuenta y la lista de dispositivos. El contenido sincronizado está cifrado de extremo a extremo, así que el relay nunca lo ve. Si eliges Whimbrel AI, tu solicitud pasa por el servidor de Whimbrel hasta Anthropic. Whimbrel guarda un registro de los tokens usados, no de lo que preguntaste. La <a href=\"/privacy/#leaves\">página de privacidad</a> detalla todo lo que sale de tu computadora."
+      "a": "Muy poca. No hay analítica de terceros, ni reportes de fallos automáticos, ni seguimiento de lo que hay en tus reuniones. Lo único que ven nuestros servidores es una consulta de actualizaciones, cuando se abre la app y una vez al día, que envía un identificador aleatorio que cambia cada semana junto con la plataforma y la versión, para que podamos contar las instalaciones. En una instalación nueva también indica en qué semana instalaste Whimbrel, más o menos hace cuánto tiempo y si has grabado una reunión; puedes desactivarlo en Configuración. Y, si usas nuestro relay alojado, tu cuenta y la lista de tus dispositivos. El contenido sincronizado está cifrado de extremo a extremo, así que el relay nunca lo ve. Si eliges Whimbrel AI, tu solicitud pasa por el servidor de Whimbrel hasta Anthropic. Whimbrel guarda un registro de los tokens usados, no de lo que preguntaste. La <a href=\"/privacy/#leaves\">página de privacidad</a> enumera todo lo que sale de tu computadora."
     },
     {
       "q": "¿Cómo ganan dinero?",
-      "a": "Con lo que requiere un servidor que operamos nosotros o una persona al otro lado: un plan Plus de $15 al mes (o $144 al año), más impuestos, para nuestro relay con cualquier cantidad de dispositivos y IA incluida con una asignación mensual; un plan Practice previsto para despachos pequeños y contratos de soporte para empresas que alojan por su cuenta. Y Whimbrel AI, crédito prepago opcional para los modelos Claude, al costo más 30%."
+      "a": "De lo que requiere un servidor que operamos nosotros o una persona al otro lado: un plan Plus de $15 al mes (o $144 al año), más impuestos, con nuestro relay para cualquier cantidad de dispositivos y IA incluida con una cuota mensual; un plan Practice previsto para despachos pequeños, y contratos de soporte para empresas que lo alojan por su cuenta. Y Whimbrel AI, crédito prepagado opcional para modelos Claude al costo más 30%."
     },
     {
       "q": "¿Hay una alternativa de código abierto a Granola?",
-      "a": "Whimbrel es una: toma notas de reuniones sin un bot como el de Granola, suma una memoria con búsqueda de tu pantalla y Routines, mantiene tus datos en tu computadora y es de código abierto. Consulta <a href=\"/compare/granola-alternative/\">Whimbrel vs Granola</a>."
+      "a": "Whimbrel es una: toma notas de reuniones sin un bot como Granola, suma una memoria con búsqueda de tu pantalla y Routines, mantiene tus datos en tu computadora y es de código abierto. Consulta <a href=\"/compare/granola-alternative/\">Whimbrel vs Granola</a>."
     }
   ],
-  "sourceHash": "ef866f08d50f"
+  "sourceHash": "bf301e4b6cc1"
 }
 -->
 {{{crumbs}}}
@@ -39,37 +39,37 @@
   <div class="narrow">
     <p class="eyebrow">Código abierto</p>
     <h1>Un asistente de IA que puedes leer, ejecutar y conservar.</h1>
-    <p class="lede">Un asistente que recuerda tu trabajo debería ser uno que puedas inspeccionar. Whimbrel es de código abierto con licencia Apache 2.0, todas sus funciones son gratis y nada de él requiere nuestros servidores.</p>
+    <p class="lede">Un asistente que recuerda tu trabajo debería ser uno que puedas inspeccionar. Whimbrel es de código abierto bajo la licencia Apache 2.0, todas sus funciones son gratis y nada de él requiere nuestros servidores.</p>
   </div>
 </section>
 
 <section>
   <div class="narrow prose">
     <h2>Qué es abierto</h2>
-    <p>Todo: las apps para Mac y Windows, el núcleo compartido que se encarga de la captura, la transcripción, la memoria, la búsqueda y el chat, los Routines y los conectores, el servidor MCP, el relay de sincronización y el canal de actualizaciones. No hay una "edición comunitaria" con funciones reservadas para una versión de pago.</p>
-    <p>El código fuente está en GitHub: <a href="https://github.com/mpointer/whimbrel">github.com/mpointer/whimbrel</a>. Cada versión publicada allí incluye el código fuente de esa versión y la app de Android como APK.</p>
+    <p>Todo: las apps para Mac y Windows, el núcleo compartido que se encarga de la captura, la transcripción, la memoria, la búsqueda y el chat, las Routines y los conectores, el servidor MCP, el relay de sincronización y el feed de actualizaciones. No existe una "edición comunitaria" con funciones reservadas para una versión de pago.</p>
+    <p>El código fuente está en GitHub: <a href="https://github.com/mpointer/whimbrel">github.com/mpointer/whimbrel</a>. Cada versión publicada incluye el código fuente de esa versión y la app de Android como APK.</p>
 
     <h2>Tus modelos, tu factura</h2>
-    <p>¿Nunca has ejecutado modelos en tu computadora? Consulta <a href="/features/local-ai/">notas de reuniones con IA local</a>. ¿Comparas otras apps de código abierto? Lee la <a href="/compare/best-local-ai-meeting-notes/">comparación de apps de notas de reuniones locales y de código abierto</a>.</p>
-    <p>Ejecuta modelos en tu propia computadora con Ollama, o usa una clave de Anthropic, OpenAI, Google Gemini u OpenRouter y paga directamente a ese proveedor. Por defecto, las tareas pequeñas van al modelo más económico que tengas, y la app muestra cuánto costó cada llamada. Si usas tu propia clave de API, Whimbrel no agrega nada a lo que cobra tu proveedor. Whimbrel AI es crédito prepago opcional, al costo más 30%. Los equipos podrán dar una sola clave de la organización a cada usuario; sigue siendo la clave propia de la organización.</p>
+    <p>¿Es tu primera vez con modelos locales? Consulta <a href="/features/local-ai/">notas de reuniones con IA local</a>. ¿Estás comparando otras apps de código abierto? Lee la <a href="/compare/best-local-ai-meeting-notes/">comparación de apps de notas de reuniones locales y de código abierto</a>.</p>
+    <p>Ejecuta modelos en tu propia computadora con Ollama, o usa una clave de Anthropic, OpenAI, Google Gemini u OpenRouter y paga directamente a ese proveedor. Por defecto, las tareas pequeñas van al modelo más barato que tengas, y la app muestra cuánto costó cada llamada. Si usas tu propia clave de API, Whimbrel no añade nada a lo que cobra tu proveedor. Whimbrel AI es crédito prepagado opcional al costo más 30%. Los equipos podrán darle a cada usuario una misma clave de la organización; sigue siendo la clave propia de la organización.</p>
 
     <h2>Ejecuta tu propio relay</h2>
-    <p>La sincronización entre tus dispositivos está cifrada de extremo a extremo y pasa por un relay pequeño: un Cloudflare Worker, más una base de datos de Turso por cuenta. Puedes usar el relay que alojamos nosotros, que sincroniza gratis una computadora y un teléfono, o ejecutar el tuyo en tu cuenta de Cloudflare, sin límite de dispositivos. Los planes gratuitos de Cloudflare y Turso bastan para uso personal. La <a href="https://github.com/mpointer/whimbrel/blob/main/docs/self-hosting.md">guía de autoalojamiento</a> está en el repositorio.</p>
+    <p>La sincronización entre tus dispositivos está cifrada de extremo a extremo y pasa por un relay pequeño: un Cloudflare Worker, más una base de datos de Turso por cuenta. Puedes usar el relay que alojamos nosotros, que sincroniza una computadora y un teléfono gratis, o ejecutar el tuyo en tu cuenta de Cloudflare, sin límite de dispositivos. Los planes gratuitos de Cloudflare y Turso bastan para uso personal. La <a href="https://github.com/mpointer/whimbrel/blob/main/docs/self-hosting.md">guía de autoalojamiento</a> está en el repositorio.</p>
 
     <h2>Por qué cobraremos</h2>
-    <p>Solo por lo que necesita un servidor que alguien opera, o a una persona al otro lado:</p>
+    <p>Solo por lo que requiere un servidor que alguien opera, o una persona al otro lado:</p>
     <ul>
-      <li><strong>Plus</strong>, $15 al mes o $144 al año ($12 al mes facturado anualmente), más impuestos donde corresponda: nuestro relay para cualquier cantidad de dispositivos, soporte por correo e IA incluida cada mes, sin clave de API: elige Whimbrel AI en Ajustes. Cuando se agota la asignación del mes, Whimbrel pasa al siguiente modelo que hayas configurado, por ejemplo un modelo en tu computadora, hasta que la asignación se renueva. Las copias de seguridad diarias y la restauración, tu vault desde cualquier lugar y las notificaciones push a tu teléfono llegarán a Plus sin costo adicional. ¿Ya estás en Cloud? Tu plan continúa como está, y estas funciones también llegarán a los planes Cloud existentes.</li>
-      <li><strong>Practice</strong> (próximamente): para despachos pequeños de 2 a 15 personas. Páginas de cliente compartidas con el consentimiento de quien capturó la reunión, IA compartida entre todos, una sola factura, una política de privacidad para todo el despacho y soporte prioritario.</li>
+      <li><strong>Plus</strong>, $15 al mes o $144 al año ($12 al mes facturado anualmente), más impuestos donde aplique: nuestro relay para cualquier cantidad de dispositivos, soporte por correo e IA incluida cada mes, sin clave de API: elige Whimbrel AI en Configuración. Cuando se agota la cuota del mes, Whimbrel pasa al siguiente modelo que tengas configurado, como un modelo en tu computadora, hasta que la cuota se renueve. Las copias de seguridad diarias con restauración, tu bóveda desde cualquier lugar y las notificaciones push a tu teléfono llegarán a Plus sin costo adicional. ¿Ya usas Cloud? Tu plan continúa tal como está, y esas funciones también llegarán a los planes Cloud existentes.</li>
+      <li><strong>Practice</strong> (próximamente): para despachos pequeños de 2 a 15 personas. Páginas de clientes compartidas con el consentimiento de quien capturó la reunión, IA compartida entre todo el despacho, una sola factura, una sola política de privacidad para todos y soporte prioritario.</li>
       <li><strong>Soporte</strong>: una persona responsable de tu implementación autoalojada.</li>
     </ul>
-    <p>Todo lo de la app sigue siendo gratis. Consulta los <a href="/pricing/">precios</a> para ver lo que añade Plus.</p>
+    <p>Todo lo que hay en la app sigue siendo gratis. Consulta los <a href="/pricing/">precios</a> para ver qué añade Plus.</p>
 
     <h2>Nuestros compromisos</h2>
     <ul>
-      <li>Todo lo que se ejecuta en tu dispositivo se queda en la app abierta y gratuita.</li>
-      <li>Si usas tu propia clave de API, no agregamos nada a lo que cobra tu proveedor. Whimbrel AI es crédito prepago opcional, al costo más 30%.</li>
-      <li>La app no incluye analíticas ni seguimiento. Su única llamada a casa es la comprobación de actualizaciones, al abrir la app y una vez al día, con un identificador aleatorio que cambia cada semana.</li>
+      <li>Todo lo que se ejecuta en tu dispositivo permanece en la app abierta y gratuita.</li>
+      <li>Si usas tu propia clave de API, no añadimos nada a lo que cobra tu proveedor. Whimbrel AI es crédito prepagado opcional al costo más 30%.</li>
+      <li>La app no incluye analítica ni seguimiento de terceros. Su única llamada a casa es la consulta de actualizaciones, al abrirse y una vez al día, con un identificador aleatorio que cambia cada semana. En una instalación nueva también indica en qué semana instalaste Whimbrel, más o menos hace cuánto tiempo y si has grabado una reunión, y puedes desactivarlo.</li>
     </ul>
   </div>
 </section>

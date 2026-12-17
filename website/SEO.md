@@ -10,9 +10,15 @@ Whimbrel combines things people search for separately: bot-free meeting notes, s
 |---|---|---|---|
 | Brand + category (navigational/commercial) | whimbrel app, whimbrel ai assistant, ai work memory app; kestrel app (former name, answered by the home page FAQ) | `/` | Register & download |
 | Bot-free meeting notes (commercial) | ai meeting notes without bot, meeting recorder no bot, transcribe zoom calls locally, ai notetaker for teams | `/features/meeting-notes/` | Get Whimbrel free |
+| Teams notes (long tail) | teams ai meeting notes online, microsoft teams ai notetaker no bot, teams meeting notes without recording | `/meeting-notes/microsoft-teams/` | Get Whimbrel free |
+| Google Meet notes (long tail) | google meet ai notes no bot, bot-free meeting notes for meet, meet notetaker without extension | `/meeting-notes/google-meet/` | Get Whimbrel free |
+| Slack huddle notes (long tail) | slack huddle notes ai, transcribe slack huddles, tomador de notas para slack huddles (English page; Spanish query) | `/meeting-notes/slack-huddles/` | Get Whimbrel free |
 | Screen memory (commercial) | rewind ai alternative, screen memory app, search everything i've seen on my computer | `/features/screen-memory/` | Get Whimbrel free |
 | Routines (commercial) | ai meeting prep, automatic daily recap, ai focus time calendar | `/features/routines/` | Get Whimbrel free |
 | Languages (commercial) | multilingual meeting notes, ai meeting notes spanish, transcribe meetings in other languages | `/features/languages/` |
+| Away Mode (long tail) | ai joins zoom meeting for me, record zoom meeting i can't attend, zoom meeting stand-in mac | `/features/away-mode/` | Download for Mac |
+| Question alerts (long tail) | alert when someone asks me a question in a meeting, meeting question notification, ai meeting assistant draft answer | `/features/question-alerts/` | Get Whimbrel free |
+| Local-only mode (long tail, navigational) | whimbrel local-only mode, keep ai requests on my computer, ollama only meeting notes setting. Not the "local ai meeting notes" queries, which stay on `/features/local-ai/` (it links here) | `/features/local-only-mode/` | Get Whimbrel free |
 | Competitor comparison (high intent) | ai meeting notes comparison, ai note taker comparison, whimbrel vs granola vs littlebird, ai work assistant comparison | `/compare/` (links out to the head-to-head page for "littlebird vs granola") | Download |
 | Local and open-source roundup (high intent) | best open source ai meeting notes, best local ai note taker 2026, meetily alternative, local meeting note apps compared | `/compare/best-local-ai-meeting-notes/` (honest list, "which fits whom") | Download |
 | Head-to-head of two competitors | littlebird vs granola, granola vs littlebird | `/compare/littlebird-vs-granola/` (answer first, Whimbrel as a third option) | Download |
@@ -21,7 +27,7 @@ Whimbrel combines things people search for separately: bot-free meeting notes, s
 | Local AI (commercial, high intent) | local ai meeting notes, offline meeting transcription, private ai note taker, meeting notes with ollama, local whisper meeting recorder, ai notes mac and windows | `/features/local-ai/` | Get Whimbrel free |
 | Open source (commercial, high intent) | open source ai meeting notes, open source granola alternative, self-hosted ai notetaker | `/open-source/` | Download free |
 | Pricing (commercial) | whimbrel pricing, ai meeting notes pricing, granola pricing alternative | `/pricing/` | Download free |
-| Blog (top of funnel) | articles from Soro, targeted per article | `/blog/` (embed; articles open at `/blog/?post=<slug>`) | Download |
+| Blog (top of funnel) | articles from Soro, targeted per article | `/blog/` lists them; each article is its own page at `/blog/<slug>/` (built from `site/data/blog.json`, which `scripts/fetch-blog.mjs` snapshots from Soro; the weekly `blog-sync` workflow opens an issue when there are new ones). Old `/blog/?post=<slug>` links 301 to the article page. | Download |
 | Release history (navigational, long tail) | whimbrel changelog, whimbrel 0.9 release notes, what's new in whimbrel | `/changelog/` | Download |
 | Download (transactional) | whimbrel download mac, whimbrel for windows, ai meeting notes app windows 11 | `/download/`, `/download/mac/`, `/download/windows/` | Register form |
 

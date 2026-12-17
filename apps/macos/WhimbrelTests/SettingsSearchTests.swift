@@ -34,9 +34,11 @@ final class SettingsSearchTests: XCTestCase {
     }
 
     func testRegexCharactersDoNotCrash() {
-        for q in ["(", "[a", "\\", ".*", "+"] {
+        for q in ["[a", "\\", ".*", "+"] {
             XCTAssertEqual(SettingsSearch.results(for: q), [], "query \(q)")
         }
+        // "(" is plain text, so every title that contains one is found.
+        XCTAssertEqual(SettingsSearch.results(for: "(").map(\.id), ["ai.imageSearch", "connectors.cloudApps"])
     }
 
     func testSignOutDoesNotFindDeleteAccount() {
@@ -56,6 +58,16 @@ final class SettingsSearchTests: XCTestCase {
             let hit = SettingsSearch.results(for: query).first { $0.id == "devices.tellAFriend" }
             XCTAssertEqual(hit?.section, .devices, query)
         }
+    }
+
+    /// MCP relay (task 11): the cloud apps card is found by its title, by claude.ai and by the words people use.
+    func testSettingsSearchFindsCloudApps() {
+        for query in ["claude.ai", "cloud apps", "custom connector", "relay"] {
+            let hit = SettingsSearch.results(for: query).first { $0.id == "connectors.cloudApps" }
+            XCTAssertEqual(hit?.section, .connectors, query)
+        }
+        XCTAssertEqual(SettingsAnchorID.connectorsCloudApps.rawValue, "connectors.cloudApps")
+        XCTAssertTrue(SettingsAnchorID.connectors.all.contains("connectors.cloudApps"))
     }
 
     func testEntryIdsAreUnique() {
@@ -95,5 +107,62 @@ final class SettingsSearchTests: XCTestCase {
             let id = String(piece[..<end])
             XCTAssertTrue(known.contains(id), "orphan anchor \(id) is not in the registry")
         }
+    }
+
+    // Issue 1055: titles and keywords in the app's language, with the English words still working.
+
+    func testKeywordListsSplitAtCommas() {
+        XCTAssertEqual(SettingsSearch.words(in: "erase, wipe,  remove data ,"), ["erase", "wipe", "remove data"])
+        XCTAssertEqual(SettingsSearch.words(in: ""), [])
+    }
+
+    func testEnglishEntriesCarryTheirEnglishKeywords() {
+        for entry in SettingsSearch.entries {
+            XCTAssertFalse(entry.keywords.isEmpty, entry.id)
+            XCTAssertFalse(entry.localizedTitle.isEmpty, entry.id)
+            XCTAssertFalse(entry.localizedKeywords.isEmpty, entry.id)
+        }
+        XCTAssertTrue(SettingsSearch.results(for: "wipe").map(\.id).contains("capture.delete"))
+    }
+
+    func testTitlesAndKeywordsHaveGermanTranslations() {
+        var german = LocalizedStringResource("erase, wipe, remove data")
+        german.locale = Locale(identifier: "de")
+        let words = SettingsSearch.words(in: String(localized: german))
+        XCTAssertFalse(words.isEmpty)
+        XCTAssertNotEqual(words, ["erase", "wipe", "remove data"])
+        var title = LocalizedStringResource("Appearance")
+        title.locale = Locale(identifier: "de")
+        XCTAssertNotEqual(String(localized: title), "Appearance")
+    }
+
+    // Issue 1055, part 2: rows inside a card are found through the card's entry; short queries match word starts.
+
+    func testRowsInsideACardAreFound() {
+        XCTAssertTrue(SettingsSearch.results(for: "conversations").map(\.id).contains("capture.retention"))
+        XCTAssertTrue(SettingsSearch.results(for: "shrink images").map(\.id).contains("capture.media"))
+        XCTAssertTrue(SettingsSearch.results(for: "monthly budget").map(\.id).contains("ai.anthropicKey"))
+        XCTAssertTrue(SettingsSearch.results(for: "sync to devices").map(\.id).contains("ai.openrouterKey"))
+        XCTAssertTrue(SettingsSearch.results(for: "openrouter model").map(\.id).contains("ai.openrouterKey"))
+        XCTAssertEqual(SettingsSearch.results(for: "image search").first?.id, "ai.imageSearch")
+    }
+
+    func testShortQueriesMatchOnlyAtTheStartOfAWord() {
+        XCTAssertEqual(SettingsSearch.matchStrength("Remember people's voices", "vo"), 2)
+        XCTAssertEqual(SettingsSearch.matchStrength("Ollama", "ll"), 1)
+        XCTAssertEqual(SettingsSearch.matchStrength("Ollama", "zz"), 0)
+        // Not "ll": Ollama's "llm" keyword starts a word, so "ll" rightly finds it. "am" is only inside "Ollama".
+        XCTAssertEqual(SettingsSearch.matchStrength("Ollama", "am"), 1)
+        XCTAssertFalse(SettingsSearch.results(for: "am").map(\.id).contains("ai.ollama"))
+        XCTAssertTrue(SettingsSearch.results(for: "oll").map(\.id).contains("ai.ollama"))
+    }
+
+    func testWordStartMatchesComeFirst() {
+        // "Anthropic API Key" has "key" as a word; "Hotkey panel" has it inside one.
+        let ids = SettingsSearch.results(for: "key").map(\.id)
+        guard let anthropic = ids.firstIndex(of: "ai.anthropicKey"), let hotkey = ids.firstIndex(of: "capture.hotkey") else {
+            return XCTFail("both should match: \(ids)")
+        }
+        XCTAssertLessThan(anthropic, hotkey)
     }
 }

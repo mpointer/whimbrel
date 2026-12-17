@@ -168,8 +168,11 @@ extension CoreMemoryStore {
 
     /// BLOCKING: `POST /v1/auth/google`. Call off the main actor.
     /// `platform` nil (the iPhone) sends none; the core treats "" as nil.
-    static func syncWorkerAuthenticateGoogle(baseURL: String, idToken: String, devicePublicKey: String, platform: String? = nil, startFresh: Bool = false) -> Result<GoogleAuthResult, SyncAPIError> {
-        let call = startFresh ? whimbrel_sync_worker_authenticate_google_start_fresh : whimbrel_sync_worker_authenticate_google
+    static func syncWorkerAuthenticateGoogle(
+        baseURL: String, idToken: String, devicePublicKey: String, platform: String? = nil, startFresh: Bool = false, requestAgain: Bool = false
+    ) -> Result<GoogleAuthResult, SyncAPIError> {
+        let call = requestAgain ? whimbrel_sync_worker_authenticate_google_request_again
+            : startFresh ? whimbrel_sync_worker_authenticate_google_start_fresh : whimbrel_sync_worker_authenticate_google
         let json = baseURL.withCString { b in idToken.withCString { t in devicePublicKey.withCString { k in (platform ?? "").withCString { p in call(b, t, k, p) } } } }
         return syncWorkerOutcome(json, SyncAuthReply.self).flatMap(authResult)
     }
@@ -280,6 +283,13 @@ extension CoreMemoryStore {
         guard let json = syncWorkerErrorJSON(error).withCString({ whimbrel_sync_worker_error_code($0) }) else { return nil }
         defer { whimbrel_core_free_string(json) }
         return (try? JSONDecoder().decode(CoreUserMessage.self, from: Data(String(cString: json).utf8)))?.localized()
+    }
+
+    /// The stable code core/api gives a Worker failure (for example "device_revoked"), or nil.
+    static func syncWorkerErrorCode(_ error: SyncAPIError) -> String? {
+        guard let json = syncWorkerErrorJSON(error).withCString({ whimbrel_sync_worker_error_code($0) }) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        return (try? JSONDecoder().decode(CoreUserMessage.self, from: Data(String(cString: json).utf8)))?.code
     }
 
     private static func syncWorkerErrorJSON(_ error: SyncAPIError) -> String {

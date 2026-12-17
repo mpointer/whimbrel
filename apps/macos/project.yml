@@ -219,9 +219,15 @@ targets:
         # library name (core/ffi) — unrelated to the app's own product name.
         OTHER_LDFLAGS: -lwhimbrel_core -lc++
         INFOPLIST_FILE: Whimbrel/Info.plist
-        MARKETING_VERSION: "0.9.96"
+        MARKETING_VERSION: "0.9.98"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        # Release only: the time-sensitive notification entitlement is restricted, so it needs the
+        # Developer ID provisioning profile that release-publish.sh fetches (#1306). Debug, the CI
+        # tests and the ad hoc proof build keep the plain file; an ad hoc app with it would not launch.
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Whimbrel/Whimbrel-Release.entitlements
   WhimbrelTests:
     type: bundle.unit-test
     platform: macOS

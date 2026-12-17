@@ -379,22 +379,31 @@ impl WorkerClient {
     /// `platform` is `"mac"` or `"windows"`; the iPhone passes `None` (the Worker infers it
     /// from the Google audience).
     pub fn authenticate_google(&self, id_token: &str, device_public_key: &str, platform: Option<&str>) -> Result<GoogleAuthResult, WorkerError> {
-        self.auth_google(id_token, device_public_key, platform, false)
+        self.auth_google(id_token, device_public_key, platform, false, false)
     }
 
     /// The user turned sync on by hand: a computer that belonged to a deleted account may make a new one.
     /// Never for a silent renewal or a poll.
     pub fn authenticate_google_start_fresh(&self, id_token: &str, device_public_key: &str, platform: Option<&str>) -> Result<GoogleAuthResult, WorkerError> {
-        self.auth_google(id_token, device_public_key, platform, true)
+        self.auth_google(id_token, device_public_key, platform, true, false)
     }
 
-    fn auth_google(&self, id_token: &str, device_public_key: &str, platform: Option<&str>, start_fresh: bool) -> Result<GoogleAuthResult, WorkerError> {
+    /// The user pressed "Ask to Join Again" on a device that was removed from sync (#1339): the Worker enrols its key
+    /// again as a new device, pending until another device approves it. Never for a silent renewal or a poll.
+    pub fn authenticate_google_request_again(&self, id_token: &str, device_public_key: &str, platform: Option<&str>) -> Result<GoogleAuthResult, WorkerError> {
+        self.auth_google(id_token, device_public_key, platform, true, true)
+    }
+
+    fn auth_google(&self, id_token: &str, device_public_key: &str, platform: Option<&str>, start_fresh: bool, request_again: bool) -> Result<GoogleAuthResult, WorkerError> {
         let mut request = serde_json::json!({ "idToken": id_token, "devicePublicKey": device_public_key });
         if let Some(platform) = platform {
             request["platform"] = platform.into();
         }
         if start_fresh {
             request["startFresh"] = true.into();
+        }
+        if request_again {
+            request["requestAgain"] = true.into();
         }
         let body = match self.post("v1/auth/google", request) {
             Err(WorkerError::Http { status: 409, body }) if body.contains("device_limit") => {
@@ -880,6 +889,17 @@ mod tests {
         let (url, rx) = worker(200, ok);
         WorkerClient::new(&url).authenticate_google_start_fresh("id", "pk", Some("mac")).unwrap();
         assert!(rx.recv().unwrap().contains(r#""startFresh":true"#));
+    }
+
+    #[test]
+    fn only_the_ask_again_button_asks_to_join_again() {
+        let (url, rx) = worker(200, r#"{"status":"pending"}"#);
+        WorkerClient::new(&url).authenticate_google_start_fresh("id", "pk", Some("mac")).unwrap();
+        assert!(!rx.recv().unwrap().contains("requestAgain"));
+        let (url, rx) = worker(200, r#"{"status":"pending"}"#);
+        WorkerClient::new(&url).authenticate_google_request_again("id", "pk", Some("mac")).unwrap();
+        let sent = rx.recv().unwrap();
+        assert!(sent.contains(r#""requestAgain":true"#) && sent.contains(r#""startFresh":true"#));
     }
 
     #[test]

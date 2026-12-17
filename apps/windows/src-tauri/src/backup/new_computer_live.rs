@@ -27,10 +27,10 @@ use crate::syncing::controller::SyncController;
 /// The staged library's key (32 raw bytes), beside `db-key`, never in its place.
 pub const DB_KEY_RESTORE: &str = crate::secrets::accounts::DB_KEY_RESTORE;
 
-/// Whether Restore on a new computer is offered at all. It ships dark: it stops at "Restore is ready", and switching to
-/// the staged library is a later update, so only debug builds show it (the Mac keeps its entry off in release builds too).
+/// Whether Restore is offered at all, on a new computer and over the library this one has. One switch: every restore
+/// command answers "off" when it is false.
 pub fn enabled() -> bool {
-    cfg!(debug_assertions)
+    true
 }
 
 /// The staged library, relative to the data folder (what core's swap marker records).
@@ -159,6 +159,9 @@ impl Env for LiveRestoreEnv {
         let device = self.sync.identity().device_id.clone();
         // ONE attempt: wrong proofs count toward the account's lock, and a success signs out every other computer.
         let got = backup::hosted::recover_enrol(&client, &recovery, &device, Some("windows")).map_err(|e| failure_of(&e))?;
+        // A new restore: an unfinished Start fresh from an earlier one no longer applies.
+        self.sync.forget_start_fresh_request();
+        self.sync.note_sync_database_if_unknown(&got.turso_database_url);
         Ok(got.group_key)
     }
 

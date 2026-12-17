@@ -1,0 +1,61 @@
+# Whimbrel MCP relay. Deploy from the repository root:
+#   fly deploy --config relay/fly.toml --dockerfile relay/Dockerfile --ha=false .
+# --ha=false keeps it to one machine: tunnels and generations live in one process, and Fly otherwise starts a
+# second machine on the first deploy.
+# The --dockerfile flag is the only place the Dockerfile is named.
+# The app name is a placeholder: use the name you create with `fly apps create`.
+app = "whimbrel-relay"
+primary_region = "iad"
+# One machine: tunnel state lives in memory, so a second machine would need shared state first.
+
+[env]
+  RELAY_DOMAIN = "mcp.whimbrelapp.com"
+  # Non-root inside the container, so both ports are above 1024. Fly maps 443 to 8080.
+  RELAY_PUBLIC_ADDR = "0.0.0.0:8080"
+  RELAY_CONTROL_ADDR = "0.0.0.0:8443"
+  # Both ports get the PROXY header (see the services below).
+  RELAY_PROXY_PROTOCOL = "1"
+  RELAY_CONTROL_CERT = "/etc/relay/control.crt"
+  RELAY_CONTROL_KEY = "/etc/relay/control.key"
+  # RELAY_TICKET_PUBLIC_KEY is set with `fly secrets set` (see README.md).
+
+# Fly writes each secret to a file at start. The secret value must be the base64 of the PEM file.
+[[files]]
+  guest_path = "/etc/relay/control.crt"
+  secret_name = "RELAY_CONTROL_CERT_B64"
+
+[[files]]
+  guest_path = "/etc/relay/control.key"
+  secret_name = "RELAY_CONTROL_KEY_B64"
+
+# Public connections: raw TCP, no Fly TLS (the cloud client's TLS runs through to the
+# computer), with a PROXY v2 header so the relay sees the real client address.
+[[services]]
+  protocol = "tcp"
+  internal_port = 8080
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 443
+    handlers = ["proxy_proto"]
+
+    [services.ports.proxy_proto_options]
+      version = "v2"
+
+# Control connections: raw TCP, no TLS handler (the relay terminates this TLS itself), but with
+# the PROXY v2 header too, so each computer is counted by its own address and not Fly's proxy.
+[[services]]
+  protocol = "tcp"
+  internal_port = 8443
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 8443
+    handlers = ["proxy_proto"]
+
+    [services.ports.proxy_proto_options]
+      version = "v2"

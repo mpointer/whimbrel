@@ -11,6 +11,7 @@ public struct WConnectorsSettingsView: View {
     @State private var removingAccount: Removal?
     @State private var removingClient = false
     @State private var revoking: WMcpClientRow?
+    @State private var page: String?
     let model: WConnectorsModel
     let actions: WConnectorsActions
     let highlighted: String?
@@ -26,7 +27,7 @@ public struct WConnectorsSettingsView: View {
 
     public init(
         model: WConnectorsModel, actions: WConnectorsActions, highlighted: String? = nil, revealing: String? = nil, initiallyAdvanced: Bool = false,
-        initiallyRemovingClient: Bool = false, initiallyRevoking: WMcpClientRow? = nil
+        initiallyRemovingClient: Bool = false, initiallyRevoking: WMcpClientRow? = nil, initialPage: String? = nil
     ) {
         self.model = model
         self.actions = actions
@@ -36,21 +37,57 @@ public struct WConnectorsSettingsView: View {
         _clientIdDraft = State(initialValue: model.ownClient.clientId)
         _removingClient = State(initialValue: initiallyRemovingClient)
         _revoking = State(initialValue: initiallyRevoking)
+        _page = State(initialValue: initialPage ?? WSettingsSubpage.page(for: revealing ?? highlighted, in: Self.pages(model)))
     }
 
     private func on(_ id: String) -> Bool { highlighted == id }
 
+    /// One page per service, then MCP clients (#1338). Advanced (your own Google client) is for Gmail reading, so it sits
+    /// on the Gmail page. Each service's row says its state, so an account that needs reconnecting shows on the first page.
+    public static func pages(
+        labels l: WConnectorsLabels, anchors a: WConnectorsAnchors, calendar: WConnectorModel, gmail: WConnectorModel, outlook: WConnectorModel
+    ) -> [WSettingsSubpage] {
+        [
+            WSettingsSubpage(id: "connectors.page.calendar", title: calendar.heading, summary: summary(calendar, l), anchors: [a.calendar]),
+            WSettingsSubpage(id: "connectors.page.gmail", title: gmail.heading, summary: summary(gmail, l), anchors: [a.gmail, a.ownClient]),
+            WSettingsSubpage(id: "connectors.page.outlook", title: outlook.heading, summary: summary(outlook, l), anchors: [a.outlook]),
+            WSettingsSubpage(id: "connectors.page.mcp", title: l.mcpPage, summary: l.mcpPageSummary, anchors: [a.mcp, a.cloudApps].filter { !$0.isEmpty }),
+        ]
+    }
+
+    static func pages(_ m: WConnectorsModel) -> [WSettingsSubpage] {
+        pages(labels: m.labels, anchors: m.anchors, calendar: m.calendar, gmail: m.gmail, outlook: m.outlook)
+    }
+
+    /// Not connected, the accounts that need reconnecting, or else every connected address.
+    static func summary(_ service: WConnectorModel, _ l: WConnectorsLabels) -> String {
+        if service.accounts.isEmpty { return l.notConnected }
+        let reconnect = service.accounts.filter { $0.reconnect != nil }.map(\.email)
+        if !reconnect.isEmpty { return l.reconnectNeededFor(reconnect.joined(separator: ", ")) }
+        return service.accounts.map(\.email).joined(separator: ", ")
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: theme.space(16)) {
+        WSettingsSubpageStack(sectionTitle: model.labels.sectionTitle, pages: Self.pages(model), open: $page) {
             WSettingsCard(heading: model.labels.heading, description: model.labels.intro) { EmptyView() }
-            serviceCard(model.calendar, .calendar)
-            serviceCard(model.gmail, .gmail)
-            serviceCard(model.outlook, .outlook)
-            advancedCard
-            mcpCard
+        } page: { id in
+            VStack(alignment: .leading, spacing: theme.space(16)) {
+                switch id {
+                case "connectors.page.calendar": serviceCard(model.calendar, .calendar)
+                case "connectors.page.gmail": serviceCard(model.gmail, .gmail); advancedCard
+                case "connectors.page.outlook": serviceCard(model.outlook, .outlook)
+                default:
+                    mcpCard
+                    if let cloud = model.cloudApps { CloudAppsCard(model: cloud, actions: actions.cloudApps, highlighted: highlighted) }
+                }
+            }
         }
         .onChange(of: model.ownClient.isSaved) { _, saved in if saved { advanced = true } }
-        .onChange(of: revealing) { _, target in if WSettingsHandoff.opensGroup([model.anchors.ownClient], for: target) { advanced = true } }
+        .onChange(of: revealing) { _, target in
+            if WSettingsHandoff.opensGroup([model.anchors.ownClient], for: target) { advanced = true }
+            let pages = Self.pages(model)
+            if let target, model.anchors.all.contains(target) || pages.contains(where: { $0.id == target }) { page = WSettingsSubpage.page(for: target, in: pages) }
+        }
         .onChange(of: model.ownClient.clientId) { _, id in clientIdDraft = id }
         .sheet(item: $removingAccount) { removal in
             WConfirm(

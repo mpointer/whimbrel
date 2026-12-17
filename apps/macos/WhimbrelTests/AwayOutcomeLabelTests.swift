@@ -17,11 +17,23 @@ final class AwayOutcomeLabelTests: XCTestCase {
             (.screenLocked, "Couldn't get in: this Mac was locked"),
             (.appFailed, "Couldn't get in: Zoom didn't open"),
             (.missedOverlap, "Missed: another meeting was on at the same time"),
+            (.userJoinedElsewhere, "Left: you joined on another device"),
+            (.accessibilityNeeded, "Couldn't get in: Away Mode needs the Accessibility permission"),
+            (.audioFailed, "Left early: Whimbrel couldn't record the meeting audio"),
+            (.chatNotPostedLeft, "Left: couldn't post the recording notice in the chat"),
+            (.recordingEndedEarly, "Left early: the recording stopped before the meeting ended"),
         ]
         let en = Locale(identifier: "en_US")
         for (outcome, text) in expected {
             XCTAssertEqual(AwayOutcomeLabel.text(outcome, at: at, locale: en).replacingOccurrences(of: "\u{202F}", with: " "), text)
         }
+    }
+
+    func test_accessibility_button_only_while_it_is_off() {
+        XCTAssertTrue(AwayOutcomeLabel.offersAccessibilitySettings(.accessibilityNeeded, granted: false))
+        XCTAssertFalse(AwayOutcomeLabel.offersAccessibilitySettings(.accessibilityNeeded, granted: true))
+        XCTAssertFalse(AwayOutcomeLabel.offersAccessibilitySettings(.appFailed, granted: false))
+        XCTAssertFalse(AwayOutcomeLabel.offersAccessibilitySettings(nil, granted: false))
     }
 
     func test_time_uses_locale() {

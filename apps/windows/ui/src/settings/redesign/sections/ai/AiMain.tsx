@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   keyCheck,
   localModelRemove,
@@ -52,7 +52,11 @@ import { aiMessage, type Ai } from "./useAi";
 type Settings = AiSettings;
 
 /** The first card: Local-only mode first, then where AI runs and the switches that route it. */
-export function AiRoutingCard({ ai, settings }: { ai: Ai; settings: Settings }) {
+/** Which part of the old AI card to draw: Local-only mode and where to start (the first page), Ollama (Providers), or
+ *  which model does what (Tasks). Each part writes the whole routing record back, as the one card did (issue 1338). */
+export type AiRoutingPart = "localOnly" | "ollama" | "routing";
+
+export function AiRoutingCard({ ai, settings, part }: { ai: Ai; settings: Settings; part: AiRoutingPart }) {
   const { error, saveRouting, whimbrelModels, loadWhimbrelModels, local, ollamaUp, whimbrel } = ai;
   const routing = settings.routing;
   const provider = routing.preferredProvider;
@@ -98,13 +102,13 @@ export function AiRoutingCard({ ai, settings }: { ai: Ai; settings: Settings }) 
   const google = info("google");
   const openUrl = (url: string | null | undefined) => url && void openExternal(url);
 
-  return (
-    <WSettingsCard title={t("AI")} headingLevel={3} error={error}>
+  return part === "localOnly" ? (
+    <WSettingsCard title={t("Where AI runs")} headingLevel={3} error={error}>
       <WSettingsToggleRow
         id="ai.localOnly"
         highlighted={jumpLocalOnly}
         label={t("Local-only mode")}
-        description={t("Send nothing to hosted providers.")}
+        description={t("AI requests go only to Ollama on this computer. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.")}
         checked={routing.localOnly}
         onToggle={(v) => saveRouting({ ...routing, localOnly: v })}
       />
@@ -124,11 +128,39 @@ export function AiRoutingCard({ ai, settings }: { ai: Ai; settings: Settings }) 
           </WNoticeBox>
         </div>
       )}
+      {notice && <WSettingsNote>{notice}</WSettingsNote>}
+    </WSettingsCard>
+  ) : part === "ollama" ? (
+    <WSettingsCard id="ai.ollama" title={t("Ollama")} headingLevel={3} error={error}>
+      <WSettingsToggleRow
+        label={t("Use local model (Ollama)")}
+        description={
+          routing.localOnly
+            ? t("Local-only mode is on, so the local model is always used.")
+            : t("Off skips Ollama entirely. Turn it off on a PC that does not run Ollama, so calls stop trying to reach it first.")
+        }
+        checked={routing.useLocalModel}
+        onToggle={(v) => saveRouting({ ...routing, useLocalModel: v })}
+      />
       {local?.installed && (
         <WSettingsControlRow label={t("Small Local Model")}>
           <WButton onClick={() => void localModelRemove().then(ai.setLocalStatus, (e: unknown) => ai.setError(aiMessage(e)))}>{t("Remove the Small Local Model")}</WButton>
         </WSettingsControlRow>
       )}
+      <WSettingsToggleRow
+        label={t("Allow Gmail and Calendar text with a cloud or remote Ollama model")}
+        description={t("Off keeps Gmail and Calendar text on this computer when Ollama runs elsewhere.")}
+        checked={routing.remoteOllamaGoogleData}
+        onToggle={(v) => saveRouting({ ...routing, remoteOllamaGoogleData: v })}
+      />
+      {settings.ollamaWarning && (
+        <WNoticeBox tone="warning" live>
+          {ollamaWarningLine(settings.ollamaWarning)}
+        </WNoticeBox>
+      )}
+    </WSettingsCard>
+  ) : (
+    <WSettingsCard title={t("Which model does what")} headingLevel={3} error={error}>
       <WSettingsSelectRow
         id="ai.provider"
         highlighted={jumpProvider}
@@ -173,16 +205,6 @@ export function AiRoutingCard({ ai, settings }: { ai: Ai; settings: Settings }) 
         </WSettingsControlRow>
       )}
       <WSettingsToggleRow
-        label={t("Use local model (Ollama)")}
-        description={
-          routing.localOnly
-            ? t("Local-only mode is on, so the local model is always used.")
-            : t("Off skips Ollama entirely. Turn it off on a PC that does not run Ollama, so calls stop trying to reach it first.")
-        }
-        checked={routing.useLocalModel}
-        onToggle={(v) => saveRouting({ ...routing, useLocalModel: v })}
-      />
-      <WSettingsToggleRow
         label={t("Use the cheapest model for small tasks")}
         description={t(
           "Conversation titles, topic names and profile suggestions go to the local model first, then to the cheapest model you have a key for. Chat, summaries and digests keep using your preferred provider. Each routine picks its own model in Automations.",
@@ -190,24 +212,6 @@ export function AiRoutingCard({ ai, settings }: { ai: Ai; settings: Settings }) 
         checked={routing.cheapFirst}
         onToggle={(v) => saveRouting({ ...routing, cheapFirst: v })}
       />
-      <WSettingsToggleRow
-        label={t("My Google AI Studio project has billing on")}
-        description={t("Gmail and Calendar text goes to Gemini only when its project has billing on, because Google may train on the free tier.")}
-        checked={routing.googleAiBillingConfirmed}
-        onToggle={(v) => saveRouting({ ...routing, googleAiBillingConfirmed: v })}
-      />
-      <WSettingsToggleRow
-        label={t("Allow Gmail and Calendar text with a cloud or remote Ollama model")}
-        description={t("Off keeps Gmail and Calendar text on this computer when Ollama runs elsewhere.")}
-        checked={routing.remoteOllamaGoogleData}
-        onToggle={(v) => saveRouting({ ...routing, remoteOllamaGoogleData: v })}
-      />
-      {notice && <WSettingsNote>{notice}</WSettingsNote>}
-      {settings.ollamaWarning && (
-        <WNoticeBox tone="warning" live>
-          {ollamaWarningLine(settings.ollamaWarning)}
-        </WNoticeBox>
-      )}
       {/* Gone once the user picks another model, before the next reload. */}
       {settings.modelWarnings
         .filter((w) => routing[modelField(w.provider)] === w.model)
@@ -287,8 +291,18 @@ export function WhimbrelAiCard({ view, refreshModels }: { view: WhimbrelAiView |
 
 /** API keys: one group per provider, each key on a secret row (a saved key is never drawn), then the image search key. */
 export function AiKeysCard({ ai, settings }: { ai: Ai; settings: Settings }) {
-  const { setSettings, setError } = ai;
+  const { setSettings, setError, saveRouting } = ai;
   const info = (p: Provider) => settings.providers.find((x) => x.id === p);
+  // In the Google group, as on the Mac: you turn billing on where you add the Gemini key (Mike, issue 1338).
+  const billing = (
+    <WSettingsToggleRow
+      label={t("My Google AI Studio project has billing on")}
+      description={t("Gmail and Calendar text goes to Gemini only when its project has billing on, because Google may train on the free tier.")}
+      checked={settings.routing.googleAiBillingConfirmed}
+      onToggle={(v) => saveRouting({ ...settings.routing, googleAiBillingConfirmed: v })}
+    />
+  );
+  const hasGoogle = settings.keys.some((k) => k.provider === "google");
   return (
     <WSettingsCard id="ai.keys" title={t("API keys")} headingLevel={3} description={t("Stored in Windows Credential Manager under the same names the Mac's Keychain uses.")}>
       {settings.keys.map((k) => (
@@ -300,6 +314,7 @@ export function AiKeysCard({ ai, settings }: { ai: Ai; settings: Settings }) {
           saved={!!k.masked}
           syncEnabled={k.syncEnabled}
           budgetCents={settings.budgets.find((b) => b.provider === k.provider)?.cents ?? null}
+          extra={k.provider === "google" ? billing : null}
           onSave={(key) =>
             setApiKey(k.provider, key).then((keys) => {
               setSettings((s) => s && { ...s, keys });
@@ -324,6 +339,7 @@ export function AiKeysCard({ ai, settings }: { ai: Ai; settings: Settings }) {
           }
         />
       ))}
+      {!hasGoogle && billing}
       {settings.keys.some((k) => k.masked) && <WSettingsNote>{t("Includes your other computers.")}</WSettingsNote>}
       <ImageSearchKey
         saved={!!settings.imageSearchKey}
@@ -345,6 +361,8 @@ function KeyBlock(props: {
   saved: boolean;
   syncEnabled: boolean;
   budgetCents: number | null;
+  /** Rows that belong to this provider's group (the Google billing switch). */
+  extra?: ReactNode;
   onSave: (key: string | null) => Promise<void>;
   onSync: (enabled: boolean) => void;
   onBudget: (dollars: number | null) => void;
@@ -411,6 +429,7 @@ function KeyBlock(props: {
       />
       {/* Off by default; the key moves only between devices that have this on (as on the Mac). */}
       <WSettingsToggleRow label={t("Sync to devices")} checked={props.syncEnabled} onToggle={props.onSync} />
+      {props.extra}
       {info?.keyPageUrl && (
         <WSettingsLinkRow kind="external" label={t("Key page")} linkText={t("Get an API key from {provider}", { provider: info.name })} href={info.keyPageUrl} onPress={() => openUrl(info.keyPageUrl)} />
       )}

@@ -51,6 +51,9 @@ enum HomeRedesignAdapter {
     static func parseHeld(_ id: String) -> Int64? { id.hasPrefix("h:") ? Int64(id.dropFirst(2)) : nil }
     static func parseEvent(_ id: String) -> String? { id.hasPrefix("e:") ? String(id.dropFirst(2)) : nil }
 
+    /// `AppState.awaySkipResolver`'s answer as the row's menu state: nil hides the item.
+    static func awaySkip(_ skipped: Bool?) -> WAwaySkip? { skipped.map { $0 ? .skipped : .canSkip } }
+
     // MARK: Apps
 
     private static var names: [String: String] = [:]
@@ -228,7 +231,8 @@ enum HomeRedesignAdapter {
 
     static func model(
         content: TodayContent, data: HomeRedesignData, memory: WMemoryState, elapsedSeconds: Int?,
-        now: Date, voice: SkinVoice, elements: WHomeElements
+        now: Date, voice: SkinVoice, elements: WHomeElements,
+        awaySkip: (QualifyingMeeting) -> Bool? = { _ in nil }
     ) -> WHomeModel {
         var m = WHomeModel()
         m.elements = elements
@@ -261,7 +265,8 @@ enum HomeRedesignAdapter {
                     timeRange: source.map { MeetingCardModel.timeRange(start: $0.startDate, end: $0.endDate) },
                     title: row.title, attendees: source?.attendees ?? [], eyebrow: row.relative,
                     startTitle: row.showsStart ? String(localized: "Start") : nil,
-                    briefTitle: hasBrief ? String(localized: "Open brief") : nil, facts: facts))
+                    briefTitle: hasBrief ? String(localized: "Open brief") : nil, facts: facts,
+                    awaySkip: source.flatMap { Self.awaySkip(awaySkip($0)) }))
             }
         case .noCalendar, .noMeetings, .none:
             m.hero = quietHero(content, now: now)
@@ -281,7 +286,8 @@ enum HomeRedesignAdapter {
                     id: eventId(event.id), kind: entry.model.isRunning ? .running : .upcoming, time: entry.model.startText,
                     timeRange: entry.model.timeRange, title: entry.model.title, attendees: source?.attendees ?? [],
                     eyebrow: entry.model.hint ?? (entry.model.isRunning ? String(localized: "In progress") : nil),
-                    startTitle: content.activeMeetingId == nil ? String(localized: "Start") : nil))))
+                    startTitle: content.activeMeetingId == nil ? String(localized: "Start") : nil,
+                    awaySkip: source.flatMap { Self.awaySkip(awaySkip($0)) }))))
             case .held(let id):
                 if id == heroHeldId { continue }
                 if id == liveId { liveOnLine = true }
@@ -451,7 +457,8 @@ struct TodayHomeRedesignView: View {
                 content: content, data: data,
                 memory: HomeRedesignAdapter.memoryState(enabled: appState.activityCaptureEnabled, resumeAt: appState.captureResumeAt, now: context.date, capturing: appState.screenText.isRunning, since: appState.memoryOnSince),
                 elapsedSeconds: appState.activeMeetingStartedAt.map { max(0, Int(context.date.timeIntervalSince($0))) },
-                now: context.date, voice: skin.voice, elements: WHomeElements.resolve(options: skin.archetypeOptions, archetype: skin.archetype.rawValue))
+                now: context.date, voice: skin.voice, elements: WHomeElements.resolve(options: skin.archetypeOptions, archetype: skin.archetype.rawValue),
+                awaySkip: appState.awaySkipResolver(now: context.date))
             let thread = model.thread(todayTitle: String(localized: "Today"), nowTime: MeetingRowText.time(context.date))
             // While a meeting records, the live meeting screen takes Home's place.
             VStack(spacing: 0) {
@@ -473,6 +480,9 @@ struct TodayHomeRedesignView: View {
         var a = WHomeActions()
         a.startMeeting = { id in
             if let eventId = HomeRedesignAdapter.parseEvent(id), let event = content.upcoming.first(where: { $0.id == eventId }) { actions.startMeeting(event) }
+        }
+        a.toggleAwaySkip = { id in
+            if let eventId = HomeRedesignAdapter.parseEvent(id), let event = content.events.first(where: { $0.id == eventId }) { appState.toggleAwaySkip(for: event) }
         }
         a.openMeeting = { id in if let held = HomeRedesignAdapter.parseHeld(id) { actions.openMeeting(held) } }
         a.openBrief = { _ in

@@ -65,14 +65,22 @@ enum MeetingsAdapter {
         let l = labels()
         return [
             l.consentNote, l.noticeTextHelp("x"), l.qualifyingNote, l.heuristicNote, l.checkInNote, l.awayNote, l.awayZoomSetup, l.awayConsent,
-            l.awayComingSoonNote, l.liveTranscriptNote, l.snapshotsNote, l.screenRecordingOff, l.questionsNote, l.addYourNameFirst,
+            l.awayComingSoonNote, l.awayRunsOn("x"), l.liveTranscriptNote, l.snapshotsNote, l.screenRecordingOff, l.awayAccessibilityOff, l.awayRemovedFromSync, l.openAccessibilitySettings, l.questionsNote, l.addYourNameFirst,
             l.rememberVoicesNote, l.deleteVoiceQuestion("x"), l.calendarsNote, l.noCalendars, l.downloadFailed, l.modelFileNote, l.multilingualNote,
             l.diarizationNote, l.fileMissing("x"), l.calendarsHeading, l.noticeHeading,
+            l.recordingPageSummary, l.alertsPageSummary, l.transcriptionPageSummary,
         ]
     }
 
     static func labels() -> WMeetingsLabels {
         var l = WMeetingsLabels()
+        l.sectionTitle = SettingsRedesign.title(.meetings)
+        l.recordingPage = String(localized: "settings.page.recording", defaultValue: "Recording", comment: "Settings, Meetings: name of the page with auto-start, meeting detection and Away Mode. Not the recording-now status.")
+        l.recordingPageSummary = String(localized: "Auto-start, meeting detection, the still-recording check and Away Mode", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
+        l.alertsPage = String(localized: "Alerts and voices", comment: "Settings, Meetings: name of the page with question alerts, remembered voices and calendars.")
+        l.alertsPageSummary = String(localized: "Question alerts, remembered voices and calendars that always count as meetings", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
+        l.transcriptionPage = String(localized: "Transcription")
+        l.transcriptionPageSummary = String(localized: "The transcription model and telling speakers apart", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
         l.noticeHeading = String(localized: "Recording notice", comment: "Heading of the Settings card with the reminder to tell people you are recording.")
         l.pathLocation = String(localized: "Location", comment: "Label of the line that shows where a model file is, under the row that names the file.")
         l.consentNote = String(localized: "Some places require everyone's consent before a meeting is recorded. Check the rules where you and the other people are.")
@@ -85,13 +93,14 @@ enum MeetingsAdapter {
         l.leadTime = String(localized: "Prompt lead time", comment: "Label of the Settings row that sets how many minutes before a calendar meeting Whimbrel offers to record.")
         l.minutes = { n in String(localized: "\(n) min") }
         l.heuristic = String(localized: "Detect meetings with no calendar entry")
-        l.heuristicNote = String(localized: "Prompts when a known meeting app (Zoom, Teams, Slack, Webex, FaceTime) is running with the mic and system audio both active, for ad-hoc calls with nothing on your calendar. Uses the Auto-start setting above too. Doesn't cover a meeting joined from a browser tab (such as Meet) yet.", comment: "Help under the switch that detects meetings with no calendar entry.")
+        l.heuristicNote = String(localized: "Prompts when a known meeting app (Zoom, Teams, Slack, Webex, FaceTime) is running with the mic and system audio both active, for ad-hoc calls with nothing on your calendar. Uses the Auto-start setting above too. Also covers Google Meet, Teams and Zoom in Safari, Chrome, Edge, Arc or Brave while the meeting tab is in front. Firefox isn't covered.", comment: "Help under the switch that detects meetings with no calendar entry.")
         l.checkIn = String(localized: "Ask if I'm still recording after")
         l.checkInNote = String(localized: "Shows a \"Still recording?\" prompt. With no answer in 5 minutes, the recording stops and is saved. Recordings always stop at 6 hours or when less than 2 GB is free. Applies from the next recording.")
         l.awayMode = String(localized: "Away Mode")
         l.awayNote = String(localized: "While this is on, Whimbrel joins your Zoom meetings for you, muted with the camera off, records them, and posts a short note in the meeting chat. Keep this Mac unlocked and signed in to Zoom.")
         l.awayZoomSetup = String(localized: "In Zoom > Settings > Audio, turn on \"Automatically join audio by computer\" and \"Always mute my microphone when joining\". In Zoom > Settings > Video, turn on \"Turn off my video when joining\" and turn off \"Always show video preview dialog\".")
         l.awayConsent = String(localized: "Some places require everyone's consent before a meeting is recorded. The chat note tells people, but it isn't consent. Check the rules where you and the people you meet are.")
+        l.awayRunsOn = { name in String(localized: "Away Mode runs on \(name).", comment: "Line under the Away Mode switch in Settings when another Mac runs it. The placeholder is that Mac's name.") }
         l.awayComingSoonNote = String(localized: "Whimbrel will join the Zoom meetings you can't make, record them and post a short note in the chat.")
         l.betaComingSoon = String(localized: "Beta coming soon")
         l.liveTranscript = String(localized: "Live transcript during meetings")
@@ -99,6 +108,9 @@ enum MeetingsAdapter {
         l.snapshots = String(localized: "Save slides and shared screens")
         l.snapshotsNote = String(localized: "Saves one image per slide shown in recorded meetings to the media folder (set in Retention). Needs Screen Recording permission.", comment: "Help under the switch that saves slides and shared screens.")
         l.screenRecordingOff = String(localized: "Screen Recording permission is off.", comment: "Added to the slides help when the Screen Recording permission is not granted.")
+        l.awayRemovedFromSync = String(localized: "This Mac was removed from sync on another device, so Away Mode is paused here. To use it, ask to join sync again in Sync & Devices.", comment: "Under the Away Mode switch on a Mac that was removed from sync on another device.")
+        l.awayAccessibilityOff = String(localized: "Away Mode can't join meetings until you allow Whimbrel in System Settings, Privacy & Security, Accessibility.", comment: "Under the Away Mode switch while it is on and the Accessibility permission is off.")
+        l.openAccessibilitySettings = String(localized: "Open Accessibility settings", comment: "Button that opens System Settings, Privacy & Security, Accessibility.")
         l.readingSize = String(localized: "Transcript and summary reading size", comment: "Label of the Settings row that sets the text size of transcripts and summaries.")
         l.points = { n in String(localized: "\(n) pt") }
         l.questionsHeading = String(localized: "Question alerts", comment: "Heading of the Settings card about alerts when someone asks you something in a meeting.")
@@ -106,6 +118,8 @@ enum MeetingsAdapter {
         l.liveQuestion = String(localized: "Alert me when someone asks me something")
         l.addYourNameFirst = String(localized: "Add your name in Settings, Profile first.", comment: "Shown on the question alerts switch when the Profile has no name. Settings, Profile is the path to the Profile section.")
         l.alsoEmail = String(localized: "Also email me")
+        l.alertsThroughFocus = String(localized: "To get alerts during a Focus, allow Time Sensitive Notifications for Whimbrel in System Settings, Notifications.", comment: "Help under the question alert switches. System Settings, Notifications is the macOS path; Time Sensitive Notifications is the macOS switch name, use Apple's translation.")
+        l.alsoEmailLocalOnly = String(localized: "Off while Local-only mode is on. Alerts still show on this Mac.", comment: "Shown on the disabled \"Also email me\" switch for question alerts while Local-only mode is on. The user's own choice comes back when Local-only mode is turned off.")
         l.otherNames = String(localized: "Other names people call you")
         l.voicesHeading = String(localized: "Voices", comment: "Heading of the Settings card about remembering people's voices.")
         l.rememberVoices = String(localized: "Remember people's voices")
@@ -119,7 +133,7 @@ enum MeetingsAdapter {
         l.deleteVoiceQuestion = { name in String(localized: "Delete the remembered voice of \(name)?", comment: "Question before a remembered voice is deleted. The placeholder is the person's name.") }
         l.done = String(localized: "Done")
         l.calendarsHeading = String(localized: "Always treat as meetings", comment: "Heading of the Settings card that lists calendars whose events always count as meetings.")
-        l.calendarsNote = String(localized: "Some work Exchange/CalDAV accounts don't sync a conferencing link or attendee list at all, so those events never qualify above. Opt a calendar in here and every non-all-day event on it counts as a meeting.")
+        l.calendarsNote = String(localized: "Some work Exchange/CalDAV accounts don't sync a conferencing link or attendee list at all, so those events never qualify for auto-start. Opt a calendar in here and every non-all-day event on it counts as a meeting.")
         l.noCalendars = String(localized: "No calendars found. Grant Calendar access first.", comment: "Shown in the Always treat as meetings card when Whimbrel can see no calendars.")
         l.transcriptionHeading = String(localized: "Transcription")
         l.quality = String(localized: "Quality")
@@ -221,15 +235,18 @@ final class MeetingsRuntime: ObservableObject {
 struct MeetingsSettingsRedesignView: View {
     @EnvironmentObject var appState: AppState
     let highlighted: String?
+    /// The search hit to show: its page opens first (#1338).
+    var reveal: String?
 
     var body: some View {
-        MeetingsSettingsRedesignBody(appState: appState, highlighted: highlighted)
+        MeetingsSettingsRedesignBody(appState: appState, highlighted: highlighted, reveal: reveal)
     }
 }
 
 private struct MeetingsSettingsRedesignBody: View {
     let appState: AppState
     let highlighted: String?
+    let reveal: String?
     @StateObject private var runtime: MeetingsRuntime
     // Not forwarded by AppState's own change publisher, so observed here: the switches are drawn from values.
     @ObservedObject private var notice: RecordingNoticeSettings
@@ -237,9 +254,10 @@ private struct MeetingsSettingsRedesignBody: View {
     @ObservedObject private var turbo: ModelBootstrap
     @AppStorage(TranscriptionQuality.key) private var quality = TranscriptionQuality.automatic
 
-    init(appState: AppState, highlighted: String?) {
+    init(appState: AppState, highlighted: String?, reveal: String?) {
         self.appState = appState
         self.highlighted = highlighted
+        self.reveal = reveal
         _runtime = StateObject(wrappedValue: MeetingsRuntime(appState: appState))
         _notice = ObservedObject(wrappedValue: appState.recordingNoticeSettings)
         _speakerNames = ObservedObject(wrappedValue: appState.speakerNamesSettings)
@@ -247,10 +265,11 @@ private struct MeetingsSettingsRedesignBody: View {
     }
 
     var body: some View {
-        WMeetingsSettingsView(model: model(), actions: actions(), highlighted: highlighted)
+        WMeetingsSettingsView(model: model(), actions: actions(), highlighted: highlighted, revealing: reveal)
             .sheet(isPresented: $runtime.showModelSetup) {
                 ModelSetupRedesignView()
             }
+
     }
 
     private func path(_ label: String, _ url: URL) -> WPathModel {
@@ -267,11 +286,13 @@ private struct MeetingsSettingsRedesignBody: View {
             autoStart: appState.meetingTrigger.autoStartEnabled, leadMinutes: Int(appState.meetingTrigger.leadMinutes),
             heuristic: appState.meetingTrigger.heuristicDetectionEnabled, checkInHours: appState.recordingCheckInSettings.hours,
             checkInOptions: MeetingsAdapter.checkInOptions(),
-            away: AppState.awayZoomJoinEnabled ? .available(enabled: appState.awayMode.enabled) : .comingSoon,
+            away: AppState.awayZoomJoinEnabled ? .available(enabled: appState.awayMode.enabled, runsOn: appState.awayRunsOnLabel) : .comingSoon,
             liveTranscript: appState.liveTranscriptSettings.enabled, snapshots: appState.snapshotSettings.enabled,
             screenRecordingGranted: appState.permissions.screenRecordingGranted, readingSize: Int(appState.readingFontSize),
             hasNames: hasNames, liveQuestion: MeetingsAdapter.liveQuestionOn(hasNames: hasNames, enabled: appState.liveQuestionSettings.enabled),
-            liveQuestionEmail: appState.liveQuestionSettings.emailEnabled, otherNames: appState.profile.otherNames,
+            liveQuestionEmail: appState.liveQuestionSettings.emailEnabled, localOnlyMode: appState.routing.localOnlyMode,
+            accessibilityGranted: appState.permissions.accessibilityGranted, awayRemovedFromSync: appState.syncState.removedFromSync,
+            otherNames: appState.profile.otherNames,
             rememberVoices: speakerNames.rememberVoices,
             voices: runtime.voices.map { WVoicePerson(id: $0.personKey, name: $0.name) },
             calendars: appState.calendar.availableCalendars.map {
@@ -292,7 +313,7 @@ private struct MeetingsSettingsRedesignBody: View {
             setNoticeEnabled: { notice.enabled = $0 }, setNoticeText: { notice.customText = $0 },
             setAutoStart: { appState.meetingTrigger.autoStartEnabled = $0 }, setLeadMinutes: { appState.meetingTrigger.leadMinutes = Double($0) },
             setHeuristic: { appState.meetingTrigger.heuristicDetectionEnabled = $0 },
-            setCheckInHours: { appState.recordingCheckInSettings.hours = $0 }, setAway: { appState.awayMode.enabled = $0 },
+            setCheckInHours: { appState.recordingCheckInSettings.hours = $0 }, setAway: { appState.setAwayFromSettings($0) },
             setLiveTranscript: { appState.liveTranscriptSettings.enabled = $0 }, setSnapshots: { appState.snapshotSettings.enabled = $0 },
             setReadingSize: { appState.readingFontSize = Double($0) },
             setLiveQuestion: { appState.liveQuestionSettings.enabled = $0 }, setLiveQuestionEmail: { appState.liveQuestionSettings.emailEnabled = $0 },
@@ -309,6 +330,7 @@ private struct MeetingsSettingsRedesignBody: View {
             },
             retryDownload: { Task { await appState.turboDownload.start() } },
             chooseModelFile: { runtime.chooseModel() }, setMultilingual: { runtime.setMultilingual($0) },
-            chooseSegmentation: { runtime.chooseSegmentationModel() }, chooseEmbedding: { runtime.chooseEmbeddingModel() })
+            chooseSegmentation: { runtime.chooseSegmentationModel() }, chooseEmbedding: { runtime.chooseEmbeddingModel() },
+            openAccessibilitySettings: { NSWorkspace.shared.open(PermissionKind.accessibility.systemSettingsURL) })
     }
 }

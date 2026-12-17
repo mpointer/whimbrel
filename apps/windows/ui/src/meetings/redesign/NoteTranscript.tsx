@@ -12,7 +12,7 @@ import type { InviteeView, MeetingMarkerView, TranscriptLineView, TranscriptTurn
 import { useL10n } from "../../l10n";
 import { WButton, WSpeakerChip, WTranscriptLine, WTranscriptView } from "../../system";
 import { SpeakerMenu } from "../SpeakerMenu";
-import { isOthersLine, speakerTipShown, useSpeakerTipDone } from "../speakerTip";
+import { confirmGuesses, guessedNameCount, guessesToConfirm, isOthersLine, speakerTipShown, useSpeakerTipDone } from "../speakerTip";
 import { buildLanes, growRange, rangeAround, rangeHolding, ROW_CHUNK, type RowRange } from "./lanesModel";
 import { lineSpeaker, offsetClock, resolveTarget, type LineTarget } from "./noteModel";
 import { SpeakerLanes } from "./SpeakerLanes";
@@ -152,16 +152,40 @@ export function NoteTranscript({
     return () => watch.disconnect();
   }, [total, range.from, range.to]);
 
+  // Reads the names again after a change, so every row and lane shows it.
+  const namesChanged = () => {
+    setRound((n) => n + 1);
+    markTipDone();
+    onNamesChanged();
+  };
   const rename = (change: Promise<unknown>) => {
     setError(null);
-    change.then(
-      () => {
-        setRound((n) => n + 1);
-        markTipDone();
-        onNamesChanged();
-      },
-      (e: unknown) => setError(message(e)),
-    );
+    change.then(namesChanged, (e: unknown) => setError(message(e)));
+  };
+
+  // Says a message once in the live region (see `reveal`).
+  const say = (words: string) => {
+    flip.current = !flip.current;
+    setAnnounce(words + (flip.current ? "\u00a0" : ""));
+  };
+
+  // Guessed names (issue 1284): the line above the lines says how many, with a button that confirms them all.
+  const guesses = useMemo(() => guessesToConfirm(loaded, canName), [loaded, canName]);
+  const guessed = guessedNameCount(guesses);
+  // The button goes once the guesses are confirmed, so focus moves to the Transcript heading and the result is said; a
+  // failure part way still reads the names again, because the earlier confirms were saved.
+  const confirmAll = () => {
+    setError(null);
+    const count = guessed;
+    void confirmGuesses(guesses, (speakerId, personKey) => confirmMeetingSpeaker(meetingId, speakerId, personKey)).then(({ confirmed, error: failed }) => {
+      if (confirmed > 0) namesChanged();
+      if (failed !== undefined) {
+        setError(message(failed));
+        return;
+      }
+      heading.current?.focus();
+      say(count === 1 ? t("Name confirmed.") : t("Names confirmed."));
+    });
   };
 
   const copy = useCallback(() => {
@@ -223,7 +247,20 @@ export function NoteTranscript({
       <p className="w-visually-hidden" role="status" aria-live="polite">
         {announce}
       </p>
-      {speakerTipShown(loaded, canName, tipDone) ? <p className="th-fin-quiet">{t("Click a speaker's name to confirm or fix it. Whimbrel learns their voice for next time.")}</p> : null}
+      {guessed > 0 ? (
+        <div className="th-fin-guesses">
+          <p className="th-fin-quiet">
+            {guessed === 1
+              ? t("Whimbrel guessed 1 name in this meeting, marked with ?. Check it, then confirm, to teach Whimbrel this voice.")
+              : t("Whimbrel guessed {count} names in this meeting, marked with ?. Check them, then confirm, to teach Whimbrel these voices.", { count: guessed })}
+          </p>
+          <WButton variant="secondary" onClick={confirmAll}>
+            {guessed === 1 ? t("Confirm name") : t("Confirm all names")}
+          </WButton>
+        </div>
+      ) : speakerTipShown(loaded, canName, tipDone) ? (
+        <p className="th-fin-quiet">{t("Click a speaker's name to confirm or fix it. Whimbrel learns their voice for next time.")}</p>
+      ) : null}
       <WTranscriptView label={t("Transcript")}>
         {range.from > 0 ? <li ref={top} className="th-fin-more" aria-hidden="true" style={{ minHeight: "1px" }} /> : null}
         {rows.map((line) => (

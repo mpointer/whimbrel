@@ -62,8 +62,9 @@ vi.mock("../../turboDownload", () => ({
   turboDownload: { use: () => ({ status: null, job: null, error: null }), refresh: () => Promise.resolve(), setStatus: () => {}, start: () => Promise.resolve(null), cancel: () => {} },
 }));
 
-const { MeetingsCardRedesign } = await import("./meetings/MeetingsCardRedesign");
+const { MeetingsCardRedesign, RecordingNoticeCard } = await import("./meetings/MeetingsCardRedesign");
 const { MeetingModelsCardRedesign } = await import("./meetings/MeetingModelsCardRedesign");
+const { MeetingsSection } = await import("./MeetingsSection");
 const { TopicNamesCard } = await import("./topics/TopicNamesCard");
 const { TopicEditor } = await import("./topics/TopicsListCard");
 const { modelsView, downloadValueText } = await import("./meetings/meetingsRedesignModel");
@@ -114,7 +115,7 @@ describe("meetings models wording", () => {
 
 describe("recording notice and consent reminder", () => {
   it("are plain full-size rows, not behind a disclosure, and save the same arguments as the old card", async () => {
-    const tree = await new Tree(() => <MeetingsCardRedesign />).render().settle();
+    const tree = await new Tree(() => <RecordingNoticeCard />).render().settle();
     expect(tree.all((n) => n.tag === "details" || n.props.role === "button" && n.props["aria-expanded"] !== undefined)).toHaveLength(0);
     const reminder = rowOf(tree, "Remind me to tell people I'm recording");
     // The wording box is there while the reminder is on.
@@ -132,7 +133,7 @@ describe("recording notice and consent reminder", () => {
   it("draws the recording notice and the consent reminder as plain full-size rows, with the switch on and off", async () => {
     for (const enabled of [true, false]) {
       h.notice = { enabled, text: "Hello" };
-      const tree = await new Tree(() => <MeetingsCardRedesign />).render().settle();
+      const tree = await new Tree(() => <RecordingNoticeCard />).render().settle();
       for (const [id, words] of [
         ["meetings.recordingNotice", enabled ? "Hello" : "Hello"],
         ["meetings.consentReminder", "Some places require everyone's consent before a meeting is recorded."],
@@ -150,16 +151,61 @@ describe("recording notice and consent reminder", () => {
   });
   it("hides the wording box while the reminder is off but keeps the switch", async () => {
     h.notice = { enabled: false, text: "" };
-    const tree = await new Tree(() => <MeetingsCardRedesign />).render().settle();
+    const tree = await new Tree(() => <RecordingNoticeCard />).render().settle();
     expect(tree.all((n) => n.tag === "textarea")).toHaveLength(0);
     expect(switchIn(rowOf(tree, "Remind me to tell people I'm recording")).props["aria-checked"]).toBe(false);
+  });
+});
+
+describe("Meetings pages (issue 1338)", () => {
+  it("the first page is the recording notice and consent reminder, then the list of the other pages", async () => {
+    const tree = await new Tree(() => <MeetingsSection page={null} onPage={() => {}} onSection={() => {}} onRetentionSaved={() => {}} onOpenAutomations={() => {}} />).render().settle();
+    expect(tree.all((n) => n.props.id === "meetings.recordingNotice")).toHaveLength(1);
+    expect(tree.all((n) => n.props["data-testid"] === "meetings.consentReminder")).toHaveLength(1);
+    for (const words of ["Calls and recording", "Alerts and voices", "Transcription"]) expect(tree.has(words)).toBe(true);
+    expect(tree.has("Live transcript during meetings")).toBe(false);
+  });
+  it("the Transcription row says Download needed or Download failed while the models are missing, and what is on it otherwise", async () => {
+    const first = () => new Tree(() => <MeetingsSection page={null} onPage={() => {}} onSection={() => {}} onRetentionSaved={() => {}} onOpenAutomations={() => {}} />).render().settle();
+    const usual = "The transcription model and telling speakers apart";
+    const saved = h.models;
+    try {
+      h.models = { status: status(["Transcription model"]), job: null, error: null };
+      let tree = await first();
+      expect(tree.has("Download needed")).toBe(true);
+      expect(tree.has(usual)).toBe(false);
+      h.models = { status: status(["Transcription model"]), job: job({ done: true, error: "network" }), error: null };
+      tree = await first();
+      expect(tree.has("Download failed")).toBe(true);
+      h.models = { status: status([]), job: null, error: null };
+      tree = await first();
+      expect(tree.has(usual)).toBe(true);
+      expect(tree.has("Download needed")).toBe(false);
+    } finally {
+      h.models = saved;
+    }
+  });
+  it("calls and recording, and alerts and voices, each draw their own rows and never the notice", async () => {
+    const recording = await new Tree(() => <MeetingsCardRedesign part="recording" />).render().settle();
+    const alerts = await new Tree(() => <MeetingsCardRedesign part="alerts" />).render().settle();
+    for (const words of ["Notice calls in Zoom", "Start recording automatically", "Live transcript during meetings", "Ask this many minutes before a calendar meeting", "Ask if I'm still recording after", "Save slides and shared screens"]) {
+      expect(recording.has(words), words).toBe(true);
+      expect(alerts.has(words), words).toBe(false);
+    }
+    for (const words of ["Alert me when someone asks me something", "Other names people call you", "Remember people's voices", "Prepare a Meeting Prep brief"]) {
+      expect(alerts.has(words), words).toBe(true);
+      expect(recording.has(words), words).toBe(false);
+    }
+    for (const tree of [recording, alerts]) expect(tree.has("Remind me to tell people I'm recording")).toBe(false);
+    expect(recording.all((n) => n.props.id === "meetings.meetings")).toHaveLength(1);
+    expect(alerts.all((n) => n.props.id === "meetings.alerts")).toHaveLength(1);
   });
 });
 
 describe("when the first read of the Meetings settings fails", () => {
   it("shows the error and Try again instead of Loading forever, and Try again reads again", async () => {
     h.failSettings = true;
-    const tree = await new Tree(() => <MeetingsCardRedesign />).render().settle();
+    const tree = await new Tree(() => <MeetingsCardRedesign part="recording" />).render().settle();
     expect(tree.has("Loading…")).toBe(false);
     expect(tree.has("read failed")).toBe(true);
     h.failSettings = false;

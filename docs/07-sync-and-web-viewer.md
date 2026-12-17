@@ -34,6 +34,7 @@ Thin service, matching `04-architecture.md`'s existing description: authenticate
 - Each device encrypts its own writes with the group key before upload; any enrolled device — including the web viewer, once it holds the key — can decrypt.
 - The web viewer gets the group key the same way a new native device would: pairing with an already-enrolled device transfers the key over an authenticated encrypted channel (not through the relay), after which the key only ever leaves the browser as ciphertext.
 - Browser-side key storage: WebCrypto with non-extractable `CryptoKey`s where possible + IndexedDB — the same trust model Signal's and Bitwarden's web clients use.
+- **Removing a device does not change the group key** (Mike, 2026-12-13, issue 1342). Revoking a device (`revokeAndRotate` in `server/src/index.ts`) marks it revoked and rotates every device token for the account, so the removed device can no longer fetch or push. It keeps the group key and everything it already synced. If it ever gets synced ciphertext another way (an old database copy, a backup, a leaked token), that key still decrypts it, including items written after the removal. Ask to join again relies on this: a removed Mac that is approved again keeps its key. App and site copy must say only that a removed device loses access, never that removal protects data already on it or written later. Revisit this before making any such claim; it would need a new group key handed to the remaining devices and synced data and backups re-keyed.
 
 ### Web viewer (new: `apps/web/`)
 

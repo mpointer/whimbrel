@@ -623,6 +623,21 @@ const ALL_KINDS_READS: &[(&str, &str, &str)] = &[
         "a count of every row, for the embedding rebuild progress after a restore; reads no row's content",
     ),
     (
+        "core/memory/src/held_rows.rs",
+        "SELECT f.value FROM kv_meta k, json_each(",
+        "whose rows this computer sends: reads device ids only; an added item has no sync number, so the send itself never takes it",
+    ),
+    (
+        "core/memory/src/held_rows.rs",
+        "SELECT EXISTS (SELECT 1 FROM items WHERE device_id = ?1 AND local_seq = ?2)",
+        "whether a row with this sync number is here; an added item has none, and no content is read",
+    ),
+    (
+        "core/memory/src/start_fresh.rs",
+        "SELECT MAX(COALESCE((SELECT MAX(local_seq) FROM items), 0)",
+        "the highest sync number in the library; an added item has none, and no content is read",
+    ),
+    (
         "core/memory/src/lib.rs",
         "SELECT i.id, i.body_text FROM items i WHERE i.id > ?1 AND NOT EXISTS (SELECT 1 FROM items_vec",
         "the reindex sweep: embeds every kind locally (added items too, so Find and Ask can search them); no model call",

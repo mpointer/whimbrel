@@ -25,7 +25,7 @@ enum SettingsRedesign {
     /// What search finds: exactly what the classic window's search finds (`SettingsSearch.results`), each with the
     /// section's name as the redesigned window shows it.
     static func results(for query: String) -> [WSettingsSearchResult] {
-        entries(for: query).map { WSettingsSearchResult(id: $0.id, title: $0.title, section: title($0.section)) }
+        entries(for: query).map { WSettingsSearchResult(id: $0.id, title: $0.localizedTitle, section: title($0.section)) }
     }
 
     /// The classic search's entries, then the Memory & Privacy entries the section's new name also matches ("memory").

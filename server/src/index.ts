@@ -1,6 +1,6 @@
 import type { ExecutionContext, KVNamespace, R2Bucket, ScheduledController } from "@cloudflare/workers-types";
 import { connect } from "@tursodatabase/serverless";
-import { hasDeviceLimit, isSignInAllowed } from "./allowlist";
+import { hasDeviceLimit, isEmailAllowed, isSignInAllowed } from "./allowlist";
 import { allowedAudiences, googleJwks, verifyGoogleIdToken } from "./googleAuth";
 import { mintDeviceToken, createAccountDatabase, deleteAccountDatabase, rotateAllTokens } from "./turso";
 import { isCloud, kindOf, limitCheck } from "./limits";
@@ -14,10 +14,13 @@ import { handleAiMessages, offeredAiModels } from "./aiProxy";
 import { YEARLY_GRANTS_CRON } from "./schedules";
 import { EMAIL_FROM, EMAIL_REPLY_TO, sendEmail } from "./email";
 import * as bk from "./backup";
+import { RELAY_LABEL_DOMAIN, TICKET_LIFETIME_S, acmeName, checkProof, cloudflareDns, isAcmeValue, labelForDevice, makeChallenge, ownLiveLabel, releaseLabel, signTicket, type RelayDeps, type RelayDns } from "./mcpRelay";
 import {
   findAccountByGoogleSub,
   getOrCreateAccount,
   findDeviceByPublicKey,
+  restoreRetiredDeviceKey,
+  retireRevokedDeviceKey,
   findDeviceById,
   countActiveDevicesForAccount,
   enrollDevice,
@@ -27,6 +30,8 @@ import {
   approveDevice,
   revokeDevice,
   setDeviceName,
+  staleDuplicatesOf,
+  revokeIfSilentSince,
   setReplacesDevice,
   deleteDevice,
   setAccountDatabase,
@@ -76,6 +81,8 @@ export interface Env {
   /** Comma-separated emails allowed to register a cloud routine runner (author-only phase). */
   RUNNER_EMAILS?: string;
   RESEND_API_KEY?: string;
+  /** "on" lets Start fresh email the account. Unset or anything else: no start-fresh email, whatever RESEND_API_KEY is. */
+  START_FRESH_EMAIL?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_MONTHLY?: string;
@@ -93,6 +100,18 @@ export interface Env {
   BACKUPS?: R2Bucket;
   /** Rollout flag for hosted backups and recovery: a comma-separated email list. Empty or unset = everyone. */
   BACKUP_EMAILS?: string;
+  /** MCP relay: the domain the labels live under (<label>.<domain>), the one the ACME records are written in. Must be
+   * exactly "mcp.whimbrelapp.com", the domain the app has built in (core/mcp-relay-client/src/tls.rs): any other value
+   * makes every relay route answer 503 relay_unavailable. Unset = /acme and /acme/clear answer 503 relay_unavailable. */
+  MCP_RELAY_DOMAIN?: string;
+  /** MCP relay allow-list: a comma-separated email list (case and spaces ignored). FAILS CLOSED: unset or empty means no
+   * account may use the relay, and every relay route answers 403 relay_not_enabled. */
+  MCP_RELAY_EMAILS?: string;
+  /** Secret: base64 of the 32-byte Ed25519 seed that signs tunnel tickets (see wrangler.env.d.ts). */
+  MCP_RELAY_TICKET_SIGNING_KEY?: string;
+  /** Secrets for the ACME DNS-01 records of the relay domain's zone. */
+  CLOUDFLARE_DNS_TOKEN?: string;
+  CLOUDFLARE_ZONE_ID?: string;
 }
 
 /** Wraps the real Turso SQL connection behind the SqlExecutor interface
@@ -159,7 +178,7 @@ export async function handleGoogleAuth(
   env: Env,
   db: SqlExecutor = tursoSqlExecutor(env),
 ): Promise<Response> {
-  let body: { idToken?: string; devicePublicKey?: string; platform?: unknown; startFresh?: unknown };
+  let body: { idToken?: string; devicePublicKey?: string; platform?: unknown; startFresh?: unknown; requestAgain?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -252,6 +271,29 @@ export async function handleGoogleAuth(
     // Signing in to a live account again. Tidying only, so a failure never blocks a sign-in.
     await forgetDeletedDevice(db, body.devicePublicKey).catch((err) => console.error("handleGoogleAuth: forget failed", err));
     let device = await findDeviceByPublicKey(db, account.id, body.devicePublicKey);
+    // A removed device asks to join again, only when the person presses the button (#1339). Its revoked row keeps its
+    // id (backups, the recovery-key check) and moves its key aside; the same key then enrols as a new device, pending
+    // until another device approves it, under the same limits as any new device. A silent renewal never sends this.
+    if (device?.status === "revoked" && body.requestAgain === true) {
+      if (!(await rateLimit(env.ENROLLMENT_HANDOFF, `auth:${identity.googleSub}`, 30, 10 * 60))) return rateLimited();
+      const revokedId = device.id;
+      const publicKey = body.devicePublicKey;
+      if (await retireRevokedDeviceKey(db, revokedId, publicKey)) {
+        const restore = () => restoreRetiredDeviceKey(db, revokedId, publicKey);
+        let enrolled: DeviceRecord | Response;
+        try {
+          enrolled = await enrolNewDevice(db, env, account, publicKey, platformFor(body.platform, phone), phone, now);
+        } catch (err) {
+          await restore().catch((restoreErr) => console.error("handleGoogleAuth: restoring a retired key failed", restoreErr));
+          throw err;
+        }
+        if (enrolled instanceof Response) {
+          await restore();
+          return enrolled;
+        }
+        device = enrolled;
+      }
+    }
     if (device === null) {
       // Only new device keys count: a known device (a pending one polls every
       // few seconds) is never limited.
@@ -506,13 +548,16 @@ export async function handleApproveDevice(
     // A pending row that isn't a swap can still be over the limit (enrolled
     // before the limit existed, or left behind by a failed check), so check
     // again here rather than trust that it was checked at enrolment.
+    // A re-enrolled device (a reinstall or a fresh sign-in) replaces the old
+    // entry it left behind: approving it removes that entry, like a swap, so
+    // the old entry neither piles up nor counts against the limit (#1279).
     const now = Date.now();
-    if (
-      targetDevice.status === "pending" &&
-      !targetDevice.replacesDeviceId &&
-      hasDeviceLimit(authResult.account.email, env, isCloud(authResult.account, now))
-    ) {
-      const others = (await listDevicesForAccount(db, authResult.account.id)).filter((d) => d.id !== targetDevice.id);
+    const freshNonSwap = targetDevice.status === "pending" && !targetDevice.replacesDeviceId;
+    const accountDevices = freshNonSwap ? await listDevicesForAccount(db, authResult.account.id) : [];
+    const stale = freshNonSwap ? staleDuplicatesOf(accountDevices, targetDevice, authResult.device.id) : [];
+    if (freshNonSwap && hasDeviceLimit(authResult.account.email, env, isCloud(authResult.account, now))) {
+      // The old entries this approval removes don't count; every other device does.
+      const others = accountDevices.filter((d) => d.id !== targetDevice.id && !stale.some((s) => s.id === d.id));
       const check = limitCheck(others, targetDevice.platform, false);
       if (!check.ok) return deviceLimitResponse(check.kind, check.holders);
     }
@@ -532,11 +577,31 @@ export async function handleApproveDevice(
     // cleared only after the revoke, so a failed revoke is retried by
     // approving again.
     if (targetDevice.replacesDeviceId) {
+      // The replaced computer's relay label is released by its revoke (revokeDevice), and its tickets go stale. The new
+      // computer never takes that label over: it gets a fresh one when it turns cloud apps on.
       const replaced = await findDeviceById(db, targetDevice.replacesDeviceId);
       if (replaced && replaced.accountId === authResult.account.id && replaced.status !== "revoked") {
         await revokeAndRotate(db, env, authResult.account, replaced.id);
       }
       await setReplacesDevice(db, targetDevice.id, null);
+    }
+    // Removing the old entries is best effort: the approval has already
+    // happened, so a failure here is logged rather than reported as a failed
+    // approval, and an entry left behind stays in the list to remove by hand.
+    // Tokens are rotated first, so an entry is never revoked while its token
+    // still works. An old device that signs in again after the rotation has
+    // checked in, so the conditional revoke keeps it.
+    if (stale.length > 0) {
+      try {
+        await rotateAllTokens({
+          platformApiToken: env.TURSO_PLATFORM_API_TOKEN,
+          organizationSlug: env.TURSO_ORG_SLUG,
+          databaseName: authResult.account.dataDbName,
+        });
+        for (const d of stale) await revokeIfSilentSince(db, d.id, targetDevice.enrolledAtUnixMs, Date.now());
+      } catch (err) {
+        console.error("handleApproveDevice: removing the old entries failed", err);
+      }
     }
 
     return Response.json({ status: "approved" });
@@ -610,6 +675,179 @@ export async function handleRegisterRunner(
   } catch (err) {
     return backendError("handleRegisterRunner", err);
   }
+}
+
+// ---- MCP relay (src/mcpRelay.ts) ----
+
+const relayUnavailable = () => Response.json({ error: "relay_unavailable" }, { status: 503 });
+/** The account is not on MCP_RELAY_EMAILS. */
+const relayNotEnabled = () => Response.json({ error: "relay_not_enabled" }, { status: 403 });
+const plusRequired = () => Response.json({ error: "plus required" }, { status: 402 });
+const noContent = () => new Response(null, { status: 204 });
+
+const hasRelayPlan = (account: AccountRecord, now: number): boolean => paidTier(account, now) !== null;
+
+/** A relay call without a good `proof` (see mcpRelay.ts, "Device proof"): one fixed answer for missing, malformed,
+ * expired, or minted for another device. */
+const deviceProofRequired = () => Response.json({ error: "device_proof_required" }, { status: 401 });
+
+/** Shared by the relay routes: parses the body, authenticates an approved device, checks the account is on
+ * MCP_RELAY_EMAILS (403 relay_not_enabled otherwise, on every route), checks MCP_RELAY_DOMAIN is unset or the domain the
+ * app has built in (503 otherwise), checks the body's `proof` that the caller holds that device's private key (every
+ * route but /challenge, which hands the proof out), and runs `fn`. The app reads a /challenge 200 as "enabled" and its
+ * 403 relay_not_enabled as "not enabled", so the allow-list check comes before the 503s below.
+ * The proof key derives from MCP_RELAY_TICKET_SIGNING_KEY, so without it every relay route answers 503.
+ * A registry that has not had migration 0011 yet answers 503 relay_unavailable. */
+async function relayRoute(
+  name: string,
+  request: Request,
+  env: Env,
+  db: SqlExecutor,
+  now: number,
+  fn: (c: { body: AuthenticatedApprovedDeviceRequestBody & Record<string, unknown>; account: AccountRecord; device: DeviceRecord; seed: string }) => Promise<Response>,
+  requireProof = true,
+): Promise<Response> {
+  let body: AuthenticatedApprovedDeviceRequestBody & Record<string, unknown>;
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  }
+  try {
+    const auth = await authenticateApprovedDevice(body, env, db);
+    if (auth instanceof Response) return auth;
+    if (!isEmailAllowed(auth.account.email, env.MCP_RELAY_EMAILS)) return relayNotEnabled();
+    if (env.MCP_RELAY_DOMAIN && env.MCP_RELAY_DOMAIN !== RELAY_LABEL_DOMAIN) {
+      console.error(
+        `${name}: MCP_RELAY_DOMAIN is ${JSON.stringify(env.MCP_RELAY_DOMAIN)}, but the app only uses ${RELAY_LABEL_DOMAIN}. Every relay route answers 503 until it is set to ${RELAY_LABEL_DOMAIN} or removed.`,
+      );
+      return relayUnavailable();
+    }
+    const seed = env.MCP_RELAY_TICKET_SIGNING_KEY;
+    if (!seed) return relayUnavailable();
+    if (requireProof && !(await checkProof(seed, auth.account.id, auth.device.id, body.proof, now))) return deviceProofRequired();
+    return await fn({ body, account: auth.account, device: auth.device, seed });
+  } catch (err) {
+    if (err instanceof Error && /no such table: mcp_relay_label/.test(err.message)) return relayUnavailable();
+    return backendError(name, err);
+  }
+}
+
+/** POST /v1/mcp-relay/challenge -> { challenge, expUnix }: this device's proof, sealed to its own public key. Only the
+ * holder of the private key can open it and send it back as `proof: { value, expUnix }` on the other relay routes.
+ * Not plan-gated (acme/clear and release are not either) and does not touch the label table. */
+export async function handleMcpRelayChallenge(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  _deps: RelayDeps = {},
+): Promise<Response> {
+  return relayRoute(
+    "handleMcpRelayChallenge",
+    request,
+    env,
+    db,
+    now,
+    async ({ account, device, seed }) => {
+      const out = await makeChallenge(seed, account.id, device.id, device.publicKey, now);
+      if (!out) return Response.json({ error: "device key unusable" }, { status: 400 });
+      return Response.json(out);
+    },
+    false,
+  );
+}
+
+/** POST /v1/mcp-relay/label -> { label }. */
+export async function handleMcpRelayLabel(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  deps: RelayDeps = {},
+): Promise<Response> {
+  return relayRoute("handleMcpRelayLabel", request, env, db, now, async ({ account, device }) => {
+    const { label } = await labelForDevice(db, account.id, device.id, now, deps.newLabel);
+    return Response.json({ label });
+  });
+}
+
+/** POST /v1/mcp-relay/ticket -> { ticket, expUnix }. Plus and Cloud only. */
+export async function handleMcpRelayTicket(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  deps: RelayDeps = {},
+): Promise<Response> {
+  return relayRoute("handleMcpRelayTicket", request, env, db, now, async ({ account, device, seed }) => {
+    if (!hasRelayPlan(account, now)) return plusRequired();
+    const { label, gen } = await labelForDevice(db, account.id, device.id, now, deps.newLabel);
+    const expUnix = Math.floor(now / 1000) + TICKET_LIFETIME_S;
+    const ticket = await signTicket({ label, account_id: account.id, device_id: device.id, exp_unix: expUnix, gen }, seed);
+    return Response.json({ ticket, expUnix });
+  });
+}
+
+/** The DNS writer and domain for an ACME call, or null when the relay is not configured. */
+function relayDns(env: Env, deps: RelayDeps): { dns: RelayDns; domain: string } | null {
+  const domain = env.MCP_RELAY_DOMAIN;
+  if (!domain) return null;
+  if (deps.dns) return { dns: deps.dns, domain };
+  if (!env.CLOUDFLARE_DNS_TOKEN || !env.CLOUDFLARE_ZONE_ID) return null;
+  return { dns: cloudflareDns(env.CLOUDFLARE_DNS_TOKEN, env.CLOUDFLARE_ZONE_ID), domain };
+}
+
+/** POST /v1/mcp-relay/acme { value } -> 204. The record name always comes from the caller's own label. */
+export async function handleMcpRelayAcme(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  deps: RelayDeps = {},
+): Promise<Response> {
+  return relayRoute("handleMcpRelayAcme", request, env, db, now, async ({ body, account, device }) => {
+    if (!isAcmeValue(body.value)) return Response.json({ error: "value must be 43 base64url characters" }, { status: 400 });
+    if (!hasRelayPlan(account, now)) return plusRequired();
+    const target = relayDns(env, deps);
+    if (!target) return relayUnavailable();
+    const label = await ownLiveLabel(db, account.id, device.id);
+    if (!label) return Response.json({ error: "no label" }, { status: 409 });
+    await target.dns.setTxt(acmeName(label, target.domain), body.value);
+    return noContent();
+  });
+}
+
+/** POST /v1/mcp-relay/acme/clear -> 204. Not plan-gated: a lapsed account can still tidy its record. */
+export async function handleMcpRelayAcmeClear(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  deps: RelayDeps = {},
+): Promise<Response> {
+  return relayRoute("handleMcpRelayAcmeClear", request, env, db, now, async ({ account, device }) => {
+    const target = relayDns(env, deps);
+    if (!target) return relayUnavailable();
+    const label = await ownLiveLabel(db, account.id, device.id);
+    if (!label) return noContent();
+    await target.dns.clearTxt(acmeName(label, target.domain));
+    return noContent();
+  });
+}
+
+/** POST /v1/mcp-relay/release -> 204. */
+export async function handleMcpRelayRelease(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  now: number = Date.now(),
+  _deps: RelayDeps = {},
+): Promise<Response> {
+  return relayRoute("handleMcpRelayRelease", request, env, db, now, async ({ account, device }) => {
+    await releaseLabel(db, account.id, device.id, now);
+    return noContent();
+  });
 }
 
 interface SetDeviceNameRequestBody extends AuthenticatedApprovedDeviceRequestBody {
@@ -1617,6 +1855,7 @@ export async function handleResetAccount(
     let oldRetired = false;
     let switched = false;
     try {
+      // The revokes release the other computers' relay labels. The reset computer does not take one over.
       for (const other of await listDevicesForAccount(db, account.id)) {
         if (other.id !== device.id && other.status !== "revoked") await revokeDevice(db, other.id, now);
       }
@@ -2312,6 +2551,9 @@ export async function handleRecoveryEnroll(
     }
     await rotateAllTokens({ platformApiToken: env.TURSO_PLATFORM_API_TOKEN, organizationSlug: env.TURSO_ORG_SLUG, databaseName: account.dataDbName });
     await touchLastSeen(db, account.id, device.id, now);
+    // Start fresh (migration 0010) is only offered to a computer that joined this way recently. Before the
+    // migration runs the column is missing: recovery still works, Start fresh just stays unavailable.
+    await markRecoveryEnrolled(db, device.id, now);
     const tursoToken = await mintDeviceToken(
       { platformApiToken: env.TURSO_PLATFORM_API_TOKEN, organizationSlug: env.TURSO_ORG_SLUG, databaseName: account.dataDbName },
       DEVICE_TOKEN_EXPIRATION,
@@ -2374,6 +2616,203 @@ export async function handleBackupRemoveAll(
   }
 }
 
+const START_FRESH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const START_FRESH_CLAIM_MS = 10 * 60 * 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isMissingStartFreshSchema = (err: unknown) =>
+  /no such (column|table)|has no column named/i.test(String((err as Error)?.message ?? err)) &&
+  /recovery_enrolled_at_unix_ms|start_fresh_claim/i.test(String((err as Error)?.message ?? err));
+
+/** Stamps the device that joined by recovery enrol. A missing column (migration 0010 not run) is ignored. */
+async function markRecoveryEnrolled(db: SqlExecutor, deviceId: string, now: number): Promise<void> {
+  try {
+    await db.execute("UPDATE device SET recovery_enrolled_at_unix_ms = ? WHERE id = ?", [now, deviceId]);
+  } catch (err) {
+    if (!isMissingStartFreshSchema(err)) throw err;
+  }
+}
+
+interface StartFreshBody extends AuthenticatedApprovedDeviceRequestBody {
+  confirm?: unknown;
+  request_id?: unknown;
+}
+
+interface StartFreshClaim {
+  requestId: string;
+  claimedAt: number;
+  databaseName: string | null;
+  doneAt: number | null;
+}
+
+async function readStartFreshClaim(db: SqlExecutor, accountId: string): Promise<StartFreshClaim | null> {
+  const rows = await db.execute(
+    "SELECT request_id, claimed_at_unix_ms, database_name, done_at_unix_ms FROM start_fresh_claim WHERE account_id = ?",
+    [accountId],
+  );
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return {
+    requestId: r.request_id as string,
+    claimedAt: Number(r.claimed_at_unix_ms),
+    databaseName: (r.database_name as string | null) ?? null,
+    doneAt: r.done_at_unix_ms == null ? null : Number(r.done_at_unix_ms),
+  };
+}
+
+/** Takes the account-level claim. "won": this call may run. "busy": another request holds a live claim.
+ * "replay": the same request_id already finished (carries its database name). */
+async function takeStartFreshClaim(
+  db: SqlExecutor,
+  accountId: string,
+  requestId: string,
+  now: number,
+): Promise<{ kind: "won" } | { kind: "busy" } | { kind: "replay"; databaseName: string }> {
+  const first = await db.execute(
+    "INSERT INTO start_fresh_claim (account_id, request_id, claimed_at_unix_ms) VALUES (?, ?, ?) ON CONFLICT(account_id) DO NOTHING RETURNING account_id",
+    [accountId, requestId, now],
+  );
+  if (first.length === 1) return { kind: "won" };
+  const claim = await readStartFreshClaim(db, accountId);
+  if (!claim) return { kind: "busy" }; // vanished between the two statements: ask again
+  if (claim.doneAt != null && claim.requestId === requestId && claim.databaseName) {
+    return { kind: "replay", databaseName: claim.databaseName };
+  }
+  const live = claim.doneAt == null && now - claim.claimedAt < START_FRESH_CLAIM_MS;
+  if (live) return { kind: "busy" };
+  // Stale and unfinished, or finished for an earlier request: retake it, only if nobody changed it meanwhile.
+  const retaken = await db.execute(
+    "UPDATE start_fresh_claim SET request_id = ?, claimed_at_unix_ms = ?, database_name = NULL, done_at_unix_ms = NULL WHERE account_id = ? AND request_id = ? AND claimed_at_unix_ms = ? RETURNING account_id",
+    [requestId, now, accountId, claim.requestId, claim.claimedAt],
+  );
+  return retaken.length === 1 ? { kind: "won" } : { kind: "busy" };
+}
+
+async function releaseStartFreshClaim(db: SqlExecutor, accountId: string, requestId: string): Promise<void> {
+  await db.execute("DELETE FROM start_fresh_claim WHERE account_id = ? AND request_id = ? AND done_at_unix_ms IS NULL", [accountId, requestId]);
+}
+
+/** POST /v1/backup/start_fresh: "Start fresh with this library" on a computer that has just restored one.
+ * The sync copy is replaced by an empty database (the restored library is then pushed into it), every other
+ * device is signed out, and the old database is kept 30 days. Unlike /v1/account/reset the caller is
+ * approved and STAYS approved, and the group key is kept, so backups and the recovery blob stay valid.
+ * docs/superpowers/specs/2026-12-07-backups-c6-start-fresh-design.md sections 2 and 3. */
+export async function handleBackupStartFresh(
+  request: Request,
+  env: Env,
+  db: SqlExecutor = tursoSqlExecutor(env),
+  fetcher: typeof fetch = fetch,
+  now: number = Date.now(),
+): Promise<Response> {
+  const body = (await readBody(request)) as StartFreshBody | null;
+  if (!body) return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  if (body.confirm !== true) return Response.json({ error: "reset_confirm_required" }, { status: 400 });
+  if (typeof body.request_id !== "string" || !UUID_RE.test(body.request_id)) {
+    return Response.json({ error: "invalid_request_id" }, { status: 400 });
+  }
+  const requestId = body.request_id;
+  const notAvailable = (status: number) => Response.json({ error: "start_fresh_not_available" }, { status });
+
+  try {
+    const caller = await backupCaller(body, env, db, now, { computerOnly: true });
+    if (caller instanceof Response) return caller;
+    const { account, device } = caller;
+
+    // Joined by recovery enrol in the last 30 days. Before migration 0010 the column is missing: 503.
+    let enrolledAt: number | null;
+    try {
+      const rows = await db.execute("SELECT recovery_enrolled_at_unix_ms AS at FROM device WHERE id = ?", [device.id]);
+      enrolledAt = rows[0]?.at == null ? null : Number(rows[0].at);
+    } catch (err) {
+      if (isMissingStartFreshSchema(err)) return notAvailable(503);
+      throw err;
+    }
+    if (enrolledAt == null || now - enrolledAt > START_FRESH_WINDOW_MS) return notAvailable(403);
+
+    let claim: Awaited<ReturnType<typeof takeStartFreshClaim>>;
+    try {
+      claim = await takeStartFreshClaim(db, account.id, requestId, now);
+    } catch (err) {
+      if (isMissingStartFreshSchema(err)) return notAvailable(503);
+      throw err;
+    }
+    if (claim.kind === "busy") return Response.json({ error: "reset_in_progress" }, { status: 409 });
+
+    const tokenFor = (databaseName: string) =>
+      mintDeviceToken(
+        { platformApiToken: env.TURSO_PLATFORM_API_TOKEN, organizationSlug: env.TURSO_ORG_SLUG, databaseName },
+        DEVICE_TOKEN_EXPIRATION,
+      );
+
+    if (claim.kind === "replay") {
+      // A retry after a lost reply: the database exists already; hand out a fresh token for it.
+      if (account.dataDbName !== claim.databaseName) {
+        return Response.json({ error: "start_fresh_superseded" }, { status: 409 });
+      }
+      return Response.json({ status: "approved", tursoToken: await tokenFor(claim.databaseName), tursoDatabaseUrl: account.dataDbUrl });
+    }
+
+    const dbConfig = {
+      platformApiToken: env.TURSO_PLATFORM_API_TOKEN,
+      organizationSlug: env.TURSO_ORG_SLUG,
+      group: env.TURSO_DB_GROUP,
+    };
+    let created: { name: string; url: string } | undefined;
+    let oldRetired = false;
+    let switched = false;
+    try {
+      for (const other of await listDevicesForAccount(db, account.id)) {
+        if (other.id !== device.id && other.status !== "revoked") await revokeDevice(db, other.id, now);
+      }
+      created = await createAccountDatabase(dbConfig, `kestrel-sync-${crypto.randomUUID()}`);
+      // No token issued before now can write to the copy being retired.
+      await rotateAllTokens({ ...dbConfig, databaseName: account.dataDbName });
+      await retireDatabase(db, account.id, account.dataDbName, now);
+      oldRetired = true;
+      if (!(await setAccountDatabase(db, account.id, created.name, created.url, now))) throw new AccountDeletingError();
+      switched = true;
+      // The group key is kept: backups and the recovery blob stay valid, so bk.retireAccountBackups is NOT called.
+      await db.execute(
+        "UPDATE start_fresh_claim SET database_name = ?, done_at_unix_ms = ? WHERE account_id = ? AND request_id = ?",
+        [created.name, now, account.id, requestId],
+      );
+    } catch (err) {
+      try {
+        if (!switched) {
+          if (created) await retireDatabase(db, account.id, created.name, now);
+          if (oldRetired) await unretireDatabase(db, account.id, account.dataDbName, now);
+        }
+      } finally {
+        await releaseStartFreshClaim(db, account.id, requestId);
+      }
+      throw err;
+    }
+
+    const tursoToken = await tokenFor(created.name);
+    if (env.RESEND_API_KEY && env.START_FRESH_EMAIL === "on") {
+      // The sync copy is already replaced: a failed email must not fail the request.
+      try {
+        await sendEmail(
+          env.RESEND_API_KEY,
+          {
+            from: EMAIL_FROM,
+            to: account.email,
+            replyTo: EMAIL_REPLY_TO,
+            subject: "Your Whimbrel sync copy was replaced",
+            text: `Your Whimbrel sync copy was replaced from a restored library on ${device.name || "a computer"}. Your other computers were signed out. If this was not you, reply to this email.`,
+          },
+          fetcher,
+        );
+      } catch (err) {
+        console.error("handleBackupStartFresh: email failed", err);
+      }
+    }
+    return Response.json({ status: "approved", tursoToken, tursoDatabaseUrl: created.url });
+  } catch (err) {
+    return backendError("handleBackupStartFresh", err);
+  }
+}
+
 /** The backup and recovery routes, or null for a path that is not one. */
 async function routeBackups(request: Request, env: Env, path: string, ctx?: ExecutionContext): Promise<Response | null> {
   const m = request.method;
@@ -2389,6 +2828,7 @@ async function routeBackups(request: Request, env: Env, path: string, ctx?: Exec
       case "/v1/recovery/put": return handleRecoveryPut(request, env, undefined, undefined, undefined, undefined, ctx ? (p) => ctx.waitUntil(p) : undefined);
       case "/v1/recovery/challenge": return handleRecoveryChallenge(request, env);
       case "/v1/recovery/enroll": return handleRecoveryEnroll(request, env);
+      case "/v1/backup/start_fresh": return handleBackupStartFresh(request, env);
     }
     return null;
   }
@@ -2473,6 +2913,16 @@ export default {
       }
       if (url.pathname === "/v1/devices/runner" && request.method === "POST") {
         return await handleRegisterRunner(request, env);
+      }
+      if (url.pathname.startsWith("/v1/mcp-relay/") && request.method === "POST") {
+        switch (url.pathname) {
+          case "/v1/mcp-relay/challenge": return await handleMcpRelayChallenge(request, env);
+          case "/v1/mcp-relay/label": return await handleMcpRelayLabel(request, env);
+          case "/v1/mcp-relay/ticket": return await handleMcpRelayTicket(request, env);
+          case "/v1/mcp-relay/acme": return await handleMcpRelayAcme(request, env);
+          case "/v1/mcp-relay/acme/clear": return await handleMcpRelayAcmeClear(request, env);
+          case "/v1/mcp-relay/release": return await handleMcpRelayRelease(request, env);
+        }
       }
       if (url.pathname === "/v1/runner/auth" && request.method === "POST") {
         return await handleRunnerAuth(request, env, tursoSqlExecutor(env));

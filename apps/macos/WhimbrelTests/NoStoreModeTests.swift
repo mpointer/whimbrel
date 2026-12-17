@@ -144,11 +144,125 @@ final class NoStoreModeTests: XCTestCase {
             return String(line[..<r.lowerBound])
         }.joined(separator: "\n")
         func count(_ s: String) -> Int { code.components(separatedBy: s).count - 1 }
-        XCTAssertEqual(count("audio.start()"), 2, "startManualMeeting's and startCapture's own audio starts")
+        XCTAssertEqual(count("audio.start("), 2, "startManualMeeting's and startCapture's own audio starts")
+        XCTAssertEqual(count("audio.start()"), 1, "startManualMeeting records both tracks")
+        // #1302: a meeting start asks which tracks its trigger gets (an Away meeting: no microphone).
+        XCTAssertTrue(try body(text, "func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar) {")
+            .contains("audio.start(includeMicrophone: CaptureTracks.includesMicrophone(trigger: trigger))"))
         XCTAssertEqual(count("meetingHeuristicDetector.start()"), 2, "the setting sink and the resume after an idle Mac, both gated")
         XCTAssertEqual(count("meetingTrigger.start("), 1)
         XCTAssertEqual(count("screenText.start()"), 3, "two starts plus the resume after an idle Mac, which re-checks the gate")
         XCTAssertEqual(count("observeSyncState()"), 2)
+    }
+
+    /// #1303: Away Mode's unannounced capture ends with no transcription and no audio on the row, and its files go.
+    func test_an_unannounced_away_capture_is_never_transcribed() throws {
+        let text = try source("AppState.swift")
+        let end = try tightBody(text, "private func endMeeting(reason: MeetingEndDetector.EndReason?, autoTrim: Bool = false, discardAudio: Bool = false) {")
+        let guardAt = try XCTUnwrap(end.range(of: "if discardAudio { return }"))
+        let transcribeAt = try XCTUnwrap(end.range(of: "transcribePart("))
+        XCTAssertLessThan(guardAt.lowerBound, transcribeAt.lowerBound, "the discard returns before any transcription")
+        XCTAssertTrue(end.contains("let audioPath = discardAudio ? nil :"), "the row gets no audio path, so nothing transcribes it later")
+        XCTAssertTrue(end.contains("FileManager.default.removeItem(at: url)"), "the audio files are deleted at once")
+        let unannounced = try tightBody(text, "func endActiveMeetingUnannounced(meetingId: Int64) -> Bool {")
+        XCTAssertTrue(unannounced.contains("guard activeMeetingId == meetingId, !isStartingMeeting else { return false }"))
+        XCTAssertTrue(unannounced.contains("endMeeting(reason: nil, discardAudio: true)"))
+        // Ended some other way while the notice was being posted: held, not transcribed.
+        let held = try XCTUnwrap(end.range(of: "case .transcribe(let index) where id == awayNoticePendingMeetingId:"))
+        XCTAssertLessThan(held.lowerBound, transcribeAt.lowerBound, "the held case comes before the transcribing one")
+        let discardHeld = try tightBody(text, "func discardHeldAwayTranscription(meetingId: Int64) -> Bool {")
+        XCTAssertTrue(discardHeld.contains("FileManager.default.removeItem(atPath: path)"))
+        XCTAssertTrue(discardHeld.contains("held.recordedAudio"), "every recorded file goes, not only the transcribed one")
+        XCTAssertFalse(discardHeld.contains("transcribePart("))
+    }
+
+    /// #1318: no-store mode runs no settings round, the forced Away Mode ones included. The gate is set before
+    /// anything can request a round.
+    func test_no_store_mode_gates_every_settings_round() throws {
+        let text = try source("AppState.swift")
+        let gate = try XCTUnwrap(text.range(of: "settingsSyncCoordinator.roundsAllowed = recordingGate.allowsSync"))
+        let callback = try XCTUnwrap(text.range(of: "settingsSyncCoordinator.onRoundCompleted = "))
+        XCTAssertLessThan(gate.lowerBound, callback.lowerBound)
+    }
+
+    /// #1318: an Away Mode delete waits for the meeting's summary even after the queue moved on to another job,
+    /// and a forgotten meeting keeps no summary failure.
+    func test_away_forget_waits_for_the_summary_and_clears_its_failure() throws {
+        let text = try source("AppState.swift")
+        let busy = try tightBody(text, "var mediaBusyMeetingIds: Set<Int64> {")
+        XCTAssertTrue(busy.contains("queueSummaryRuns.keys"))
+        XCTAssertTrue(text.contains("self.queueSummaryRuns[meetingId, default: 0] += 1"))
+        let discardStart = try XCTUnwrap(text.range(of: "func discardCapture(meetingId: Int64) async -> Bool {"))
+        let discard = text[discardStart.upperBound...].prefix(4000)
+        XCTAssertTrue(discard.contains("app?.clearSummaryFailure(meetingId: meetingId)"))
+        let forgetStart = try XCTUnwrap(text.range(of: "func forgetCapture(meetingId: Int64) async -> Bool {"))
+        let forget = text[forgetStart.upperBound...].prefix(1500)
+        XCTAssertTrue(forget.contains("app.clearSummaryFailure(meetingId: meetingId)"))
+    }
+
+    /// #1338: a search hit in Meetings, AI or Memory & Privacy opens the page that holds the row. `reveal` defaults to nil,
+    /// so a missed hand-off would compile and land on the first page with the row not drawn.
+    func test_search_hits_open_the_settings_page_that_holds_the_row() throws {
+        let window = try source("UI/Redesign/Settings/SettingsRedesignView.swift")
+        XCTAssertTrue(window.contains("MemoryPrivacySettingsRedesignView(openAISettings: openAIProviders, highlighted: highlighted, reveal: reveal)"))
+        XCTAssertTrue(window.contains("MeetingsSettingsRedesignView(highlighted: highlighted, reveal: reveal)"))
+        XCTAssertTrue(window.contains("AISettingsRedesignView(highlighted: highlighted, reveal: reveal)"))
+        XCTAssertTrue(window.contains("SyncDevicesSettingsRedesignView(highlighted: highlighted, reveal: reveal, openLibraryKey:"))
+        XCTAssertTrue(try source("UI/Redesign/Settings/MeetingsSettingsRedesign.swift").contains("highlighted: highlighted, revealing: reveal)"))
+        XCTAssertTrue(try source("UI/Redesign/Settings/AISettingsRedesign.swift").contains("highlighted: highlighted, revealing: reveal)"))
+        XCTAssertTrue(try source("UI/Redesign/Settings/MemoryPrivacySettingsRedesign.swift").contains("highlighted: highlighted, revealing: reveal)"))
+        // Buttons that set up AI open its Providers page, handed off like a search hit.
+        XCTAssertTrue(window.contains("if section == .ai { openAIProviders(); return }"))
+        XCTAssertTrue(window.contains("reveal = WAISettingsView.providersPage"))
+        XCTAssertEqual(window.components(separatedBy: "openAISettings: openAIProviders").count - 1, 3)
+    }
+
+    /// #1339: the Sync & Devices pane reads the removed flag and the last ask's failure, and its button asks again. Both
+    /// have defaults that would compile without them.
+    func test_sync_pane_wires_ask_to_join_again() throws {
+        let text = try source("UI/Redesign/Settings/SyncDevicesSettingsRedesign.swift")
+        XCTAssertTrue(text.contains("SyncDevicesAdapter.phase(syncState.status, removed: syncState.removedFromSync, requestFailure: syncState.requestAgainFailure)"))
+        XCTAssertTrue(text.contains("requestAgain: { Task { await syncState.enableSync(presentationContextProvider: presentationContextProvider, requestAgain: true) } }"))
+    }
+
+    /// #1328: Away Mode reads the removed-from-sync flag where it decides to run and to claim, and a claim made while
+    /// removed is dropped, so a Mac removed from sync never joins beside the Mac that now holds the choice.
+    func test_away_mode_pauses_on_a_mac_removed_from_sync() throws {
+        let text = try source("AppState.swift")
+        let runs = try XCTUnwrap(text.range(of: "var awayRunsHere: Bool {"))
+        XCTAssertTrue(text[runs.upperBound...].prefix(200).contains("removed: syncState.removedFromSync"))
+        let autoClaim = try XCTUnwrap(text.range(of: "func claimAwayDeviceIfNeeded() {"))
+        XCTAssertTrue(text[autoClaim.upperBound...].prefix(300).contains("removed: syncState.removedFromSync"))
+        let claim = try XCTUnwrap(text.range(of: "func claimAwayDevice() {"))
+        XCTAssertTrue(text[claim.upperBound...].prefix(200).contains("guard !syncState.removedFromSync else { return }"))
+    }
+
+    /// #1327: a short Away recording that continued an earlier meeting entry is never discarded, because the
+    /// forget would delete the earlier recording, transcript and summary too (and on every device). The coordinator
+    /// keeps the entry and marks it left for another device, as `forgetCapture` already does for #1303.
+    func test_away_discard_never_forgets_a_continued_meeting() throws {
+        let text = try source("AppState.swift")
+        let discardStart = try XCTUnwrap(text.range(of: "func discardCapture(meetingId: Int64) async -> Bool {"))
+        let firstGuard = text[discardStart.upperBound...].prefix(200)
+        XCTAssertTrue(firstGuard.contains("guard let store = app.coreStore, !continuedExisting else"), String(firstGuard))
+        let forgetStart = try XCTUnwrap(text.range(of: "func forgetCapture(meetingId: Int64) async -> Bool {"))
+        XCTAssertTrue(text[forgetStart.upperBound...].prefix(400).contains("!continuedExisting"))
+    }
+
+    /// #1318: the pending Away switch-on and its move question live in AppState, so closing Settings keeps them, and
+    /// the Settings window (not the Meetings pane) asks it, so it shows on whichever pane Settings opens on.
+    func test_away_switch_on_is_held_outside_the_settings_window() throws {
+        let pane = try source("UI/Redesign/Settings/MeetingsSettingsRedesign.swift")
+        XCTAssertTrue(pane.contains("setAway: { appState.setAwayFromSettings($0) }"))
+        XCTAssertFalse(pane.contains("awayEnableAttempt"))
+        XCTAssertFalse(pane.contains("Move it to this Mac?"), "asked by the window, not the pane")
+        let root = try source("UI/Redesign/Settings/SettingsRedesignView.swift")
+        XCTAssertTrue(root.contains("isPresented: Binding(get: { windowShown && appState.awayMoveAsk != nil }, set: { _ in })"))
+        XCTAssertTrue(root.contains("appState.answerAwayMove(true)"))
+        XCTAssertTrue(root.contains("Button(String(localized: \"Cancel\"), role: .cancel) { appState.answerAwayMove(false) }"))
+        XCTAssertTrue(root.contains("NSWindow.didBecomeKeyNotification"), "shown again when the window opens again")
+        let text = try source("AppState.swift")
+        XCTAssertTrue(text.contains("@Published private(set) var awayMoveAsk: String?"))
     }
 
     // MARK: A recording never starts without its meeting row (#850)

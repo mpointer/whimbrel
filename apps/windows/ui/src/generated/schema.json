@@ -867,6 +867,19 @@
           "type": "object"
         },
         {
+          "description": "\"Start fresh with this library\", after the person confirmed.",
+          "properties": {
+            "kind": {
+              "const": "startFresh",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
           "description": "\"Go back to what I had\": the next launch puts the old library back.",
           "properties": {
             "kind": {
@@ -909,6 +922,10 @@
     },
     "BannerView": {
       "properties": {
+        "canStartFresh": {
+          "description": "\"Start fresh with this library\" can be offered: sync is set up and the library is open.",
+          "type": "boolean"
+        },
         "failed": {
           "description": "The last action did not work (the screen has its own words for it).",
           "type": "boolean"
@@ -919,12 +936,24 @@
         },
         "shown": {
           "$ref": "#/definitions/Shown"
+        },
+        "startFreshProblem": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Problem2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the last \"Start fresh\" did not finish."
         }
       },
       "required": [
         "shown",
         "recording",
-        "failed"
+        "failed",
+        "canStartFresh"
       ],
       "type": "object"
     },
@@ -6416,6 +6445,31 @@
         }
       ]
     },
+    "Problem2": {
+      "description": "Why Start fresh did not finish, for the banner's words. Finishing has no value.",
+      "oneOf": [
+        {
+          "const": "notAvailable",
+          "description": "This computer did not join by recovery key in the last 30 days.",
+          "type": "string"
+        },
+        {
+          "const": "busy",
+          "description": "Another computer is starting fresh right now.",
+          "type": "string"
+        },
+        {
+          "const": "nothingChanged",
+          "description": "The server said no or could not be reached.",
+          "type": "string"
+        },
+        {
+          "const": "unfinished",
+          "description": "The sync copy was replaced, but this computer could not get ready to send its library. A retry with the same\nrequest id gets the same copy back.",
+          "type": "string"
+        }
+      ]
+    },
     "Processing": {
       "description": "What the pipeline is doing, for the Meetings tab.",
       "properties": {
@@ -7912,6 +7966,23 @@
         }
       ]
     },
+    "RoutineSkipView": {
+      "description": "A routine scheduled checks skip: since the first check in a row that skipped it, and why.",
+      "properties": {
+        "sinceUnixMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "why": {
+          "$ref": "#/definitions/SkipView"
+        }
+      },
+      "required": [
+        "sinceUnixMs",
+        "why"
+      ],
+      "type": "object"
+    },
     "RoutineView": {
       "properties": {
         "autoApprove": {
@@ -7967,6 +8038,17 @@
         "schedule": {
           "description": "`HH:MM`, local time. Unused by Meeting Prep, which is event-driven.",
           "type": "string"
+        },
+        "skip": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RoutineSkipView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why scheduled checks skip this routine now (#1273); `None` once a check no longer does."
         },
         "unavailable": {
           "description": "Why this routine cannot run on this PC yet; the tab shows it and will not let it be switched on.",
@@ -8170,7 +8252,7 @@
       "description": "What Run now did, for the screen.",
       "oneOf": [
         {
-          "description": "How many runs it made; none when the spend cap, a budget or the providers stopped it.",
+          "description": "How many runs it made; none when the spend cap, a budget or the providers stopped it, and then\n`skipped` says why when core knows (#1273).",
           "properties": {
             "count": {
               "format": "uint32",
@@ -8180,6 +8262,16 @@
             "outcome": {
               "const": "ran",
               "type": "string"
+            },
+            "skipped": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SkipView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -8929,6 +9021,100 @@
         "imagePrompts"
       ],
       "type": "object"
+    },
+    "SkipView": {
+      "description": "Why a due routine did not run (#1273), from core's `api::routine_runs::SkipReason`. The words are the\nUI's (`skipReasonText`), as the Mac's are.",
+      "oneOf": [
+        {
+          "description": "Today's spending limit is reached; it resets at the next UTC midnight.",
+          "properties": {
+            "reason": {
+              "const": "spendCap",
+              "type": "string"
+            },
+            "resetAtUnixMs": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "reason",
+            "resetAtUnixMs"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The monthly budget of `provider` (a core id such as `openai`) is used up.",
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "reason": {
+              "const": "budgetSpent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every model failed, in chain order. The UI says the first one it has words for.",
+          "properties": {
+            "failures": {
+              "items": {
+                "$ref": "#/definitions/ProviderFailureReason"
+              },
+              "type": "array"
+            },
+            "reason": {
+              "const": "noModelAnswered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "failures"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The routine's last run could not be read; `detail` is the database's error, in English.",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "reason": {
+              "const": "lastRunUnreadable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "detail"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The model answered but the run could not be saved; `detail` is the database's error, in English.",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "reason": {
+              "const": "notSaved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "detail"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SnapshotRow": {
       "description": "A slide-text search hit: a snapshot saved during a meeting (local to this device).",
@@ -9948,6 +10134,13 @@
           "description": "Stopped at the free plan's device limit: Settings offers Cloud here.",
           "type": "boolean"
         },
+        "joinError": {
+          "description": "Why the last \"Ask to Join Again\" did not go through.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kindBackfillPercent": {
           "description": "How far the one-time history indexing (the `kind_tag` backfill) has got, 0 to 99, for \"Indexing history: N%\". `None` when it is not running: not started, finished, or nothing to count.",
           "format": "uint8",
@@ -9977,6 +10170,10 @@
         },
         "planUnknown": {
           "description": "The last plan read failed and no plan is known: \"Couldn't check your plan.\"",
+          "type": "boolean"
+        },
+        "removed": {
+          "description": "This PC was removed from sync on another device: Settings offers \"Ask to Join Again\".",
           "type": "boolean"
         },
         "settingsError": {
@@ -10078,6 +10275,13 @@
     },
     "TickProblemView": {
       "properties": {
+        "databaseDetail": {
+          "description": "The database's own error, in English, when the routine check failed on it (#1273).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kind": {
           "$ref": "#/definitions/TickProblemKind"
         },

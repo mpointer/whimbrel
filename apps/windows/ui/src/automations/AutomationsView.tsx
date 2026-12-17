@@ -57,6 +57,7 @@ import {
   runHeading,
   scheduleChanged,
   starterRoutines,
+  skipNoteText,
   starterWhen,
   tickProblemText,
   unavailableNote,
@@ -257,7 +258,7 @@ export function AutomationsView(props: { onWaiting?: (count: number) => void }) 
     routineRunNow(r.id).then(
       (result) => {
         setWorking(null);
-        setRunNote({ id: r.id, text: runNowMessage(r.name, result) });
+        setRunNote({ id: r.id, text: runNowMessage(r.name, result, locale) });
         setError(null);
         refresh();
       },
@@ -613,6 +614,7 @@ function RoutineRow(props: {
           </>
         )}
         <p className="muted small">{lastRunLine(routine, locale)}</p>
+        {routine.skip && !props.runNote && <p className="small routine-unavailable">{skipNoteText(routine.skip, locale)}</p>}
         {hasModelPicker(routine) && modelOptions.length > 0 && (
           <label className="field">
             <span>{t("Model")}</span>

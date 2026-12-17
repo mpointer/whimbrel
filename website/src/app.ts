@@ -98,6 +98,17 @@ function canonicalRedirect(request: Request, env: Env): Response | null {
   return new Response(null, { status, headers: { location: url.toString() } });
 }
 
+/** The blog used to open articles at /blog/?post=<slug> (a script loaded them); each article
+ * now has its own page, so those addresses move there permanently. */
+function blogPostRedirect(request: Request): Response | null {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const url = new URL(request.url);
+  if (url.pathname !== "/blog/" && url.pathname !== "/blog") return null;
+  const slug = url.searchParams.get("post");
+  if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return null;
+  return new Response(null, { status: 301, headers: { location: `${url.origin}/blog/${slug}/` } });
+}
+
 export function redirect(location: string, headers: Record<string, string> = {}): Response {
   return new Response(null, { status: 303, headers: { location, "cache-control": "no-store", ...headers } });
 }
@@ -266,6 +277,9 @@ export async function handleReleases(env: Env, fetcher: typeof fetch = fetch): P
 export async function handle(request: Request, env: Env, ctx: ExecutionContext, fetcher: typeof fetch = fetch): Promise<Response> {
   const moved = canonicalRedirect(request, env);
   if (moved) return moved;
+
+  const movedPost = blogPostRedirect(request);
+  if (movedPost) return movedPost;
 
   const { pathname } = new URL(request.url);
 

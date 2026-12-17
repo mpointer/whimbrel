@@ -1083,6 +1083,28 @@ it("status_flags_a_recovery_key_set_by_a_device_that_has_since_been_revoked", as
   expect(await status()).toMatchObject({ exists: true, reconfirm_needed: true });
 });
 
+it("confirming_the_same_key_from_another_computer_clears_the_reconfirm_flag_and_a_wrong_key_does_not", async () => {
+  // Issue 1383: after the computer that set the key is signed out, the owner proves the key on file is theirs by
+  // saving the same key again with a proof from it. That records the new computer as the setter.
+  const { w, keys } = await recoveryWorld("free");
+  await accounts.enrollDevice(w.db, w.accountId, "k2", "approved", 9, "mac");
+  const status = async () => ((await (await handleBackupStatus(json(authBody({}, "k2")), w.env, w.db, w.now)).json()) as { recovery_key: Record<string, unknown> }).recovery_key;
+  await accounts.revokeDevice(w.db, w.deviceId, w.now);
+  expect(await status()).toMatchObject({ reconfirm_needed: true });
+  const same = { blob: BLOB, verifierPublicKey: keys.publicKey, version: 1 };
+  // Someone who does not hold the key cannot confirm it.
+  const stranger = await recoveryKeypair();
+  expect((await putKey(w, { ...same, ...(await replaceProof(w, stranger, keys.publicKey, "k2")) }, "k2")).status).toBe(403);
+  expect(await status()).toMatchObject({ reconfirm_needed: true });
+  // The owner can, and the key itself is unchanged: it still enrols a new computer.
+  expect((await putKey(w, { ...same, ...(await replaceProof(w, keys, keys.publicKey, "k2")) }, "k2")).status).toBe(200);
+  expect(await status()).toMatchObject({ exists: true, reconfirm_needed: false });
+  const row = (await w.db.execute("SELECT verifier_public_key, recovery_blob FROM backup_account", []))[0];
+  expect(row).toEqual({ verifier_public_key: keys.publicKey, recovery_blob: BLOB });
+  const c = await challenge(w);
+  expect((await enroll(w, authBody({ nonce: c.body.nonce, signature: await keys.sign(recoveryMessage(w.accountId, c.body.nonce, "new-key")) }, "new-key"))).status).toBe(200);
+});
+
 it("recovery_enrol_refuses_a_device_that_cannot_be_approved_and_revokes_nobody", async () => {
   const { w, keys } = await recoveryWorld("free");
   const d = await accounts.enrollDevice(w.db, w.accountId, "new-key", "pending", 9, "mac");

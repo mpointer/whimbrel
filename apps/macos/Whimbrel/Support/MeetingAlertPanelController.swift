@@ -22,6 +22,11 @@ final class MeetingAlertPanelController: ObservableObject {
     @Published fileprivate(set) var prepKey: String?
     /// Opens a brief by key. Set once by `AppState`.
     var onOpenPrep: ((String) -> Void)?
+    /// The Away Mode skip for the showing meeting: nil hides the item, false offers "Don't join this one for me",
+    /// true offers its undo. Set by `setAwaySkip` after `show`.
+    @Published fileprivate(set) var awaySkipped: Bool?
+    /// Flips the skip for a meeting and returns the new state. Set once by `AppState`.
+    var onToggleAwaySkip: ((QualifyingMeeting) -> Bool)?
 
     private static let countdownSeconds = 10
     private static let screenMargin: CGFloat = 16
@@ -46,6 +51,7 @@ final class MeetingAlertPanelController: ObservableObject {
         self.meeting = meeting
         earlierTitle = nil
         prepKey = nil
+        awaySkipped = nil
         self.onAccept = onAccept
         self.onAcceptAndOpenTimeline = onAcceptAndOpenTimeline
         self.onDismiss = onDismiss
@@ -99,6 +105,7 @@ final class MeetingAlertPanelController: ObservableObject {
         secondsRemaining = nil
         earlierTitle = nil
         prepKey = nil
+        awaySkipped = nil
         onAccept = nil
         onAcceptAndOpenTimeline = nil
         onDismiss = nil
@@ -138,6 +145,19 @@ final class MeetingAlertPanelController: ObservableObject {
     func setPrep(key: String?, forMeetingId meetingId: String) {
         guard meeting?.id == meetingId else { return }
         prepKey = key
+    }
+
+    /// Shows the skip item for `meetingId` while the panel still shows it (nil hides it).
+    func setAwaySkip(_ skipped: Bool?, forMeetingId meetingId: String) {
+        guard meeting?.id == meetingId, earlierTitle == nil else { return }
+        awaySkipped = skipped
+    }
+
+    /// Flips the skip; like Join, leaves the panel open and its Record choice (and countdown) alone. The item's
+    /// label turns to its undo.
+    func awaySkipTapped() {
+        guard let meeting, awaySkipped != nil, let flip = onToggleAwaySkip else { return }
+        awaySkipped = flip(meeting)
     }
 
     /// Opens the brief; like Join, leaves the panel and its Record choice alone.

@@ -23,10 +23,10 @@ This produces `models/sherpa-onnx-pyannote-segmentation-3-0/model.onnx`.
 
 ```
 cd models
-curl -L -o wespeaker_en_voxceleb_resnet34_LM.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
+curl -L -o wespeaker_en_voxceleb_resnet34_LM.onnx https://updates.whimbrelapp.com/models/files/wespeaker_en_voxceleb_resnet34_LM.onnx
 ```
 
-(Note: `recongition` — not a typo on our part, that's the actual upstream release tag name.)
+(Our hosted copy, SHA-256 `e9848563…c39012`. Upstream's `speaker-recongition-models` release replaced this file on 2026-12-07 with one whose embeddings differ; see `core/api/src/models.rs`.)
 
 ## Test fixture (for the `#[ignore]`'d integration test)
 

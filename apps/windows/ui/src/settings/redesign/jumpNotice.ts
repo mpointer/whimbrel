@@ -10,3 +10,16 @@ export function jumpNotice(found: boolean, title: string): JumpNotice {
   if (found) return { kind: "shown", announce: t("Showing {name}.", { name: title }) };
   return { kind: "hidden", hint: t("That setting isn't shown right now.") };
 }
+
+/**
+ * What a search jump does on one look. A card that reads the server (Backups) can draw after the hint is already up, so
+ * the jump keeps looking for `lateMs` more and takes the hint back. It never does that once the person has acted: focus
+ * and scroll are theirs by then (issue 1355).
+ */
+export function jumpStep(found: boolean, elapsedMs: number, moved: boolean, findMs: number, lateMs: number): "open" | "wait" | "hint" | "stop" {
+  const late = elapsedMs >= findMs;
+  if (late && moved) return "stop";
+  if (found) return "open";
+  if (!late) return "wait";
+  return elapsedMs < findMs + lateMs ? "hint" : "stop";
+}

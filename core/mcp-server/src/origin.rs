@@ -52,7 +52,7 @@ fn web_page_refusal() -> Response<Body> {
     )
 }
 
-fn too_large_refusal() -> Response<Body> {
+pub(crate) fn too_large_refusal() -> Response<Body> {
     refusal(
         StatusCode::PAYLOAD_TOO_LARGE,
         rmcp::ErrorData::invalid_request(
@@ -64,7 +64,7 @@ fn too_large_refusal() -> Response<Body> {
 
 /// Whether a request declares a body over [`MAX_REQUEST_BODY_BYTES`]. A `Content-Length` that is
 /// not a number is left to the HTTP stack (hyper refuses it before it gets here).
-fn declares_too_large(req: &Request<Body>) -> bool {
+pub(crate) fn declares_too_large(req: &Request<Body>) -> bool {
     req.headers()
         .get(http::header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())

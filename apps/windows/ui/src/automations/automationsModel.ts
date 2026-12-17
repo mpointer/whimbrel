@@ -1,5 +1,7 @@
 import { t } from "../l10n";
-import type { ActionView, ApprovalView, HostView, ModelOptionView, RoutineKind, RoutineView, RunOutcome, RunView, TickProblemView } from "../generated/types";
+import { providerFailureReason } from "../errors";
+import { providers } from "../settings/aiModel";
+import type { ActionView, ApprovalView, HostView, ModelOptionView, RoutineKind, RoutineSkipView, RoutineView, RunOutcome, RunView, SkipView, TickProblemView } from "../generated/types";
 
 // What the Automations tab says and decides, apart from the component.
 
@@ -87,11 +89,45 @@ export function tickProblemText(problem: TickProblemView, locale: string): strin
   switch (problem.kind) {
     case "paused":
       return t("Scheduled routines haven't run since {time}. Routines are paused while a client's items are deleted. If this lasts, quit and reopen Whimbrel.", { time });
-    case "failed":
-      return t("Scheduled routines haven't run since {time}. Whimbrel couldn't check which routines are due. It tries again every minute.", { time });
+    case "failed": {
+      // The database's own words, in English, when it refused the check (#1273); its last period goes.
+      const detail = problem.databaseDetail?.trim().replace(/\.+$/, "");
+      return detail
+        ? t("Scheduled routines haven't run since {time}. Whimbrel couldn't check which routines are due. The database said: {detail}. It tries again every minute.", { time, detail })
+        : t("Scheduled routines haven't run since {time}. Whimbrel couldn't check which routines are due. It tries again every minute.", { time });
+    }
     case "noStore":
       return t("Scheduled routines can't run because Whimbrel's database didn't open. Quit and reopen Whimbrel.");
   }
+}
+
+/** Why a check skipped a routine, as a full sentence (#1273), in the words Mike approved and the Mac uses. */
+export function skipReasonText(why: SkipView, locale: string): string {
+  switch (why.reason) {
+    case "spendCap":
+      return t("Today's AI spending limit is reached. It resets at {time}.", { time: formatWhen(why.resetAtUnixMs, locale) });
+    case "budgetSpent":
+      return t("Your monthly {provider} budget is used up.", { provider: providers().find((p) => p.id === why.provider)?.label ?? why.provider });
+    case "noModelAnswered":
+      // The first failure this app has words for, else the general line (as `describeError`).
+      return (
+        why.failures.map(providerFailureReason).find((m): m is string => m !== null) ??
+        t("No model provider could answer. Check that Ollama is running or that a hosted provider has a key in Settings.")
+      );
+    case "lastRunUnreadable":
+      return why.detail.trim()
+        ? t("Whimbrel couldn't read this routine's last run. The database said: {detail}", { detail: why.detail.trim() })
+        : t("Whimbrel couldn't read this routine's last run.");
+    case "notSaved":
+      return why.detail.trim()
+        ? t("The answer couldn't be saved. The database said: {detail}", { detail: why.detail.trim() })
+        : t("The answer couldn't be saved.");
+  }
+}
+
+/** The line on a routine's row while scheduled checks skip it: "Didn't run at <when>. <why>". */
+export function skipNoteText(skip: RoutineSkipView, locale: string): string {
+  return t("Didn't run at {time}. {reason}", { time: formatWhen(skip.sinceUnixMs, locale), reason: skipReasonText(skip.why, locale) });
 }
 
 /** Whether the schedule box holds something worth saving: a changed, complete `HH:MM`. */

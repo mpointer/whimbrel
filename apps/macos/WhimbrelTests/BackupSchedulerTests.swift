@@ -13,6 +13,16 @@ final class ScriptedBackupEngine: BackupEngine, @unchecked Sendable {
     /// When set, `run` waits on it (a run that is still going), and a cancel makes it end as cancelled.
     var gate: DispatchSemaphore?
     var scratch: Int64 = 1_000
+    private var _removeCalls = 0
+    /// What each "remove all" call answers, in order; `.success(true)` once they run out.
+    var removeResults: [Result<Bool, BackupFailure>] = []
+    var removeCalls: Int { lock.lock(); defer { lock.unlock() }; return _removeCalls }
+
+    func removeAll(_ credentials: BackupCredentials) -> Result<Bool, BackupFailure> {
+        lock.lock(); defer { lock.unlock() }
+        _removeCalls += 1
+        return removeResults.isEmpty ? .success(true) : removeResults.removeFirst()
+    }
 
     var runs: [BackupRunRequest] { lock.lock(); defer { lock.unlock() }; return _runs }
     var statusCalls: Int { lock.lock(); defer { lock.unlock() }; return _statusCalls }
@@ -421,5 +431,131 @@ final class BackupSchedulerTests: XCTestCase {
         XCTAssertFalse(String(reflecting: credentials).contains("secret"))
         let text = BackupsCardActions.details(failure: BackupFailure(code: "offline", message: "backup server: offline"), appVersion: "1.2.3")
         XCTAssertEqual(text, "Whimbrel 1.2.3\nBackup problem: offline\nbackup server: offline")
+    }
+
+    // MARK: Remove from backups too (#1307)
+
+    /// A tick, the removal it starts, and the fresh backup the removal starts.
+    private func tickAndFinishAll(_ s: BackupScheduler) async {
+        await s.tick()
+        await s.finished()
+        await s.finished()
+    }
+
+    func testTheRemovalIsOfferedOnlyWithBackupsOnAndAnAccountThatKeepsThem() async {
+        let s = makeScheduler()
+        await s.loadForRemovalOffer()
+        XCTAssertTrue(s.removalOffered)
+        engine.statusResult = .success(.fixture(available: false, access: "none"))
+        await s.refreshStatus()
+        XCTAssertFalse(s.removalOffered)
+        engine.statusResult = .success(.fixture(access: "restore_only"))
+        await s.refreshStatus()
+        XCTAssertTrue(s.removalOffered, "the grace after a lapse still keeps backups to remove")
+        kv["backup:key_confirmed"] = nil
+        await s.loadForRemovalOffer()
+        XCTAssertFalse(s.removalOffered)
+    }
+
+    func testOweRemovalWritesNothingWhenBackupsAreNotOn() async {
+        kv["backup:key_confirmed"] = nil
+        let s = makeScheduler()
+        let owed = await s.oweRemoval()
+        XCTAssertFalse(owed)
+        XCTAssertNil(kv["backup:owed_removal"])
+    }
+
+    func testAnOwedRemovalRunsFirstClearsTheRecordAndStartsAFreshBackup() async {
+        kv["backup:last_verified_at"] = String(nowMs - 2 * hour)
+        kv["backup:last_test_restore"] = String(nowMs - hour)
+        kv["backup:last_test_result"] = "passed"
+        let s = makeScheduler()
+        let owed = await s.oweRemoval()
+        XCTAssertTrue(owed)
+        XCTAssertEqual(kv["backup:owed_removal"], "1")
+        await tickAndFinishAll(s)
+        XCTAssertEqual(engine.removeCalls, 1)
+        XCTAssertNil(kv["backup:owed_removal"])
+        XCTAssertNil(kv["backup:last_test_restore"])
+        XCTAssertNil(kv["backup:last_test_result"])
+        // The fresh backup ran after the removal, though one had verified two hours before.
+        XCTAssertEqual(engine.runs.count, 1)
+        XCTAssertEqual(engine.runs.first?.manual, true)
+        XCTAssertEqual(kv["backup:last_verified_at"], String(nowMs))
+        XCTAssertEqual(s.phase, .idle)
+    }
+
+    func testARemovalAsksAgainUntilTheServerSaysDone() async {
+        engine.removeResults = [.success(false), .success(false), .success(true)]
+        let s = makeScheduler()
+        _ = await s.oweRemoval()
+        let stillOwed = await s.removeBackupsNow()
+        XCTAssertFalse(stillOwed)
+        XCTAssertEqual(engine.removeCalls, 3)
+        await s.finished()
+    }
+
+    func testNoBackupStartsWhileARemovalIsOwedAndCannotRun() async {
+        engine.statusResult = .failure(BackupFailure(code: "offline", message: "no network"))
+        let s = makeScheduler()
+        _ = await s.oweRemoval()
+        await tickAndFinishAll(s)
+        await s.backUpNow()
+        await s.finished()
+        XCTAssertEqual(engine.removeCalls, 0)
+        XCTAssertEqual(engine.runs.count, 0)
+        XCTAssertEqual(kv["backup:owed_removal"], "1")
+    }
+
+    func testAFailedRemovalStaysOwedAndWaitsFiveMinutes() async {
+        engine.removeResults = [.failure(BackupFailure(code: "busy", message: "an upload holds the slot"))]
+        let s = makeScheduler()
+        _ = await s.oweRemoval()
+        await tickAndFinishAll(s)
+        XCTAssertEqual(engine.removeCalls, 1)
+        XCTAssertEqual(kv["backup:owed_removal"], "1")
+        XCTAssertEqual(engine.runs.count, 0)
+        XCTAssertNil(s.lastFailure, "a removal never counts as a failed backup")
+        clock = Self.now.addingTimeInterval(60)
+        await tickAndFinishAll(s)
+        XCTAssertEqual(engine.removeCalls, 1)
+        clock = Self.now.addingTimeInterval(301)
+        await tickAndFinishAll(s)
+        XCTAssertEqual(engine.removeCalls, 2)
+        XCTAssertNil(kv["backup:owed_removal"])
+        XCTAssertEqual(engine.runs.count, 1)
+    }
+
+    func testAPausedRemovalWaitsAsLongAsTheServerSays() async {
+        var paused = BackupFailure(code: "recovery_paused", message: "too many calls")
+        paused.retryAfterSeconds = 1_200
+        engine.removeResults = [.failure(paused)]
+        let s = makeScheduler()
+        _ = await s.oweRemoval()
+        await tickAndFinishAll(s)
+        clock = Self.now.addingTimeInterval(600)
+        await tickAndFinishAll(s)
+        XCTAssertEqual(engine.removeCalls, 1)
+        clock = Self.now.addingTimeInterval(1_201)
+        await tickAndFinishAll(s)
+        XCTAssertEqual(engine.removeCalls, 2)
+    }
+
+    func testAnAccountWithoutBackupsDropsTheOwedRemoval() async {
+        engine.statusResult = .success(.fixture(available: false, access: "none"))
+        let s = makeScheduler()
+        _ = await s.oweRemoval()
+        let stillOwed = await s.removeBackupsNow()
+        XCTAssertFalse(stillOwed)
+        XCTAssertEqual(engine.removeCalls, 0)
+        XCTAssertNil(kv["backup:owed_removal"])
+    }
+
+    func testRemoveBackupsNowSaysWhenTheRemovalIsStillOwed() async {
+        engine.removeResults = [.failure(BackupFailure(code: "offline", message: "no network"))]
+        let s = makeScheduler()
+        _ = await s.oweRemoval()
+        let stillOwed = await s.removeBackupsNow()
+        XCTAssertTrue(stillOwed)
     }
 }

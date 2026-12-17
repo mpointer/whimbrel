@@ -74,6 +74,7 @@ fn the_header_declares_every_hosted_function() {
     let header = include_str!("../include/whimbrel_core.h");
     for name in [
         "whimbrel_backup_status",
+        "whimbrel_backup_remove_all",
         "whimbrel_backup_run",
         "whimbrel_backup_cancel_new",
         "whimbrel_backup_cancel_set",
@@ -106,6 +107,32 @@ fn status_returns_the_servers_fields() {
     assert_eq!(out["status"]["available"], true);
     assert_eq!(out["status"]["access"], "full");
     assert_eq!(out["status"]["recovery_key"]["exists"], false);
+}
+
+#[test]
+fn remove_all_deletes_every_backup_and_says_it_is_done() {
+    let f = Fake::start();
+    let lib_dir = tempfile::tempdir().unwrap();
+    let lib = library(lib_dir.path());
+    let scratch = tempfile::tempdir().unwrap();
+    assert_eq!(run_hosted(&run_request(&f, &lib, scratch.path(), true), std::ptr::null_mut())["outcome"], "verified");
+    let out = take(whimbrel_backup_remove_all(request(&f, ID_TOKEN, json!({})).as_ptr()));
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["done"], true);
+    assert_eq!(f.count("POST /v1/backup/remove_all"), 1);
+    let status = take(whimbrel_backup_status(request(&f, ID_TOKEN, json!({})).as_ptr()));
+    assert_eq!(status["status"]["last_backup_at"], Value::Null, "{status}");
+}
+
+#[test]
+fn remove_all_says_busy_while_an_upload_holds_the_slot_and_rejects_a_bad_request() {
+    let f = Fake::start();
+    f.state.lock().unwrap().slot_held_by_other = true;
+    let out = take(whimbrel_backup_remove_all(request(&f, ID_TOKEN, json!({})).as_ptr()));
+    assert_eq!(out["ok"], false);
+    assert_eq!(out["code"], "busy", "{out}");
+    assert_eq!(take(whimbrel_backup_remove_all(std::ptr::null()))["code"], "invalid");
+    assert_eq!(take(whimbrel_backup_remove_all(c("{}").as_ptr()))["code"], "invalid");
 }
 
 #[test]
@@ -519,4 +546,18 @@ fn a_restore_with_the_wrong_group_key_does_not_open_and_a_short_key_is_invalid()
     assert_eq!(listed["snapshots"][0]["state"], "unreadable", "{listed}");
     let short = take(whimbrel_backup_restore_list(request(&f, ID_TOKEN, json!({ "app_version": "1.0.0" })).as_ptr(), other.as_ptr(), 5));
     assert_eq!(short["code"], "invalid");
+}
+
+#[test]
+fn start_fresh_returns_the_new_database_and_needs_a_request_id() {
+    let f = Fake::start();
+    let out = take(whimbrel_backup_start_fresh(
+        request(&f, ID_TOKEN, json!({ "request_id": "7c1f0e0e-0000-4000-8000-000000000003" })).as_ptr(),
+    ));
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["turso_database_url"], "libsql://fresh.example");
+    assert_eq!(f.count("POST /v1/backup/start_fresh"), 1);
+    let bad = take(whimbrel_backup_start_fresh(request(&f, ID_TOKEN, json!({})).as_ptr()));
+    assert_eq!(bad["code"], "invalid", "{bad}");
+    assert_eq!(f.count("POST /v1/backup/start_fresh"), 1, "no request id, no call");
 }

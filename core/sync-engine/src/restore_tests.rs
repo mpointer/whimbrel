@@ -501,6 +501,553 @@ mod tests {
         assert_eq!(dup_items(&w.dir.path().join("b.sqlite")), 0);
     }
 
+    /// After "Go back" the computer runs under a new id, so what it sent under the old one is now a peer's on the relay.
+    /// Its own library already holds those rows: downloading them must not add a second copy.
+    #[tokio::test]
+    async fn going_back_does_not_download_this_computers_own_rows_again() {
+        let w = world().await;
+        add_unpushed_tail(&w);
+        meeting(&w.a, A, "Echo", 9_000);
+        push(&w, &w.a, A).await; // sent under the old id, before the restore
+        let (items, meetings) = (item_set(&w.a_path).len(), q1(&w.a_path, "SELECT COUNT(*) FROM meeting"));
+        w.a.set_own_device_id("dev-new");
+        w.a.set_meta("backup:former_device_ids", &format!("[\"{A}\"]")).unwrap();
+        capture(&w.a, "dev-new", 300);
+        for _ in 0..2 {
+            push(&w, &w.a, "dev-new").await;
+            pull(&w, &w.a, "dev-new").await;
+        }
+        assert_eq!(dup_meetings(&w.a_path), 0, "no meeting is there twice");
+        assert_eq!(dup_items(&w.a_path), 0, "no item is there twice");
+        assert_eq!(q1(&w.a_path, "SELECT COUNT(*) FROM meeting"), meetings);
+        assert_eq!(item_set(&w.a_path).len(), items + 1, "only the capture made after going back is new");
+    }
+
+    const ECHOES: &str = "SELECT COUNT(*) FROM meeting WHERE title = 'Echo'";
+
+    fn go_back(w: &World) {
+        w.a.set_own_device_id("dev-new");
+        w.a.set_meta("backup:former_device_ids", &format!("[\"{A}\"]")).unwrap();
+    }
+
+    /// What a build from before the fix left after going back: everything sent under the old id a second time. Returns the
+    /// original Echo and its copy.
+    async fn with_second_copies(w: &World) -> (i64, i64) {
+        let echo = meeting(&w.a, A, "Echo", 9_000);
+        push(w, &w.a, A).await;
+        pull(w, &w.b, B).await;
+        go_back(w);
+        let items = q1(&w.a_path, "SELECT COUNT(*) FROM items");
+        // Hidden from the checks, the rows are downloaded as that build did.
+        let epoch = w.a.sync_entity_epoch().unwrap();
+        w.a.set_meta("sync_entity_epoch", "unknown").unwrap();
+        raw(&w.a_path).execute("UPDATE items SET device_id = 'hidden' WHERE device_id = ?1", [A]).unwrap();
+        w.a.set_sync_cursor(A, 0).unwrap();
+        pull(w, &w.a, "dev-new").await;
+        raw(&w.a_path).execute("UPDATE items SET device_id = ?1 WHERE device_id = 'hidden'", [A]).unwrap();
+        w.a.set_meta("sync_entity_epoch", &epoch).unwrap();
+        assert!(q1(&w.a_path, "SELECT COUNT(*) FROM items") > items && q1(&w.a_path, ECHOES) == 2, "doubled");
+        (echo, q1(&w.a_path, "SELECT MAX(id) FROM meeting WHERE title = 'Echo'"))
+    }
+
+    /// Second copies do not multiply: not here, also after a rejoin's reset, and an edited one reaches the other computer
+    /// once.
+    #[tokio::test]
+    async fn second_copies_from_before_the_fix_do_not_multiply() {
+        let w = world().await;
+        let (_, copy) = with_second_copies(&w).await;
+        let b_path = w.dir.path().join("b.sqlite");
+        let held = || (q1(&w.a_path, ECHOES), q1(&w.a_path, "SELECT COUNT(*) FROM items"));
+        let before = held();
+        for _ in 0..2 {
+            push(&w, &w.a, "dev-new").await;
+            pull(&w, &w.b, B).await;
+            w.a.reset_sync_pull_cursors().unwrap();
+            pull(&w, &w.a, "dev-new").await;
+            assert_eq!(held(), before);
+            assert_eq!(q1(&b_path, ECHOES), 1, "a copy nobody touched stays here");
+        }
+        w.a.update_meeting_transcript_and_notes(copy, "/t.txt", Some("edited copy")).unwrap();
+        for _ in 0..3 {
+            push(&w, &w.a, "dev-new").await;
+            pull(&w, &w.b, B).await;
+            w.a.reset_sync_pull_cursors().unwrap();
+            pull(&w, &w.a, "dev-new").await;
+            assert_eq!(held(), before);
+            assert_eq!(q1(&b_path, ECHOES), 2, "an edited copy is a meeting of its own");
+        }
+    }
+
+    /// Deleting either of the two leaves one Echo on each computer.
+    #[tokio::test]
+    async fn deleting_one_of_two_copies_never_loses_the_meeting() {
+        for delete_copy in [true, false] {
+            let w = world().await;
+            let (echo, copy) = with_second_copies(&w).await;
+            w.a.forget_meeting(if delete_copy { copy } else { echo }).unwrap().unwrap();
+            for _ in 0..3 {
+                push(&w, &w.a, "dev-new").await;
+                pull(&w, &w.b, B).await;
+                w.a.reset_sync_pull_cursors().unwrap();
+                pull(&w, &w.a, "dev-new").await;
+            }
+            assert_eq!(q1(&w.a_path, ECHOES), 1, "here, copy deleted: {delete_copy}");
+            let on_b = q1(&w.dir.path().join("b.sqlite"), ECHOES);
+            assert_eq!(on_b, 1, "on the other computer, copy deleted: {delete_copy}");
+        }
+    }
+
+    /// A meeting the other computer already has, edited after going back: that computer's copy is updated, not doubled.
+    #[tokio::test]
+    async fn an_edit_after_going_back_updates_the_other_computers_copy() {
+        let w = world().await;
+        let echo = meeting(&w.a, A, "Echo", 9_000);
+        push(&w, &w.a, A).await;
+        pull(&w, &w.b, B).await;
+        go_back(&w);
+        w.a.update_meeting_transcript_and_notes(echo, "/t.txt", Some("edited after")).unwrap();
+        for _ in 0..2 {
+            push(&w, &w.a, "dev-new").await;
+            pull(&w, &w.b, B).await;
+            pull(&w, &w.a, "dev-new").await;
+        }
+        let b_path = w.dir.path().join("b.sqlite");
+        assert_eq!((q1(&w.a_path, ECHOES), q1(&b_path, ECHOES)), (1, 1));
+        assert_eq!(q1(&b_path, "SELECT COUNT(*) FROM meeting WHERE title = 'Echo' AND notes = 'edited after'"), 1);
+    }
+
+    /// A new, empty sync copy: what the server makes for Start fresh.
+    async fn empty_relay(dir: &Path) -> Connection {
+        let db = libsql::Builder::new_local(dir.join("relay-fresh.db")).build().await.unwrap();
+        let relay = db.connect().unwrap();
+        ensure_content_schema(&relay).await.unwrap();
+        relay
+    }
+
+    fn problems(name: &str, p: &Path, want_items: &BTreeSet<String>, want_meetings: &BTreeSet<String>) -> Vec<String> {
+        let (items, meetings) = (item_set(p), meeting_set(p));
+        let mut out: Vec<String> = want_items.difference(&items).map(|x| format!("{name} lacks item {x}")).collect();
+        out.extend(want_meetings.difference(&meetings).map(|x| format!("{name} lacks meeting {x}")));
+        out.extend(meetings.difference(want_meetings).map(|x| format!("{name} has also {x}")));
+        for (what, n) in [("items", dup_items(p)), ("meetings", dup_meetings(p)), ("lines", dup_transcript_lines(p))] {
+            if n > 0 {
+                out.push(format!("{name} has {n} doubled {what}"));
+            }
+        }
+        let by_title = q1(p, "SELECT COUNT(*) FROM (SELECT 1 FROM meeting GROUP BY start_unix_ms, title HAVING COUNT(*) > 1)");
+        if by_title > 0 {
+            out.push(format!("{name} shows {by_title} meetings twice"));
+        }
+        out
+    }
+
+    /// Start fresh, from end to end: the restored library goes up whole, whoever wrote each row; a new computer gets all
+    /// of it; the other computer signs back in, keeps its library, sends what is missing and gets no second copies; and
+    /// what either does next still reaches the other.
+    #[tokio::test]
+    async fn start_fresh_gives_every_computer_the_whole_library_once() {
+        let mut w = world().await;
+        // The other computer's numbers run far past the restored library's.
+        for n in 10..40 {
+            capture(&w.b, B, n);
+        }
+        push(&w, &w.b, B).await;
+        pull(&w, &w.a, A).await;
+        let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
+        // After the backup: B records one more, which the restored library does not have.
+        meeting(&w.b, B, "B after the backup", 50_000);
+        push(&w, &w.b, B).await;
+
+        w.relay = empty_relay(w.dir.path()).await;
+        r.begin_start_fresh_repush().unwrap();
+        r.republish_own_rows().unwrap();
+        push(&w, &r, "dev-n").await;
+        let (c, c_path) = open(w.dir.path(), "c.sqlite", "dev-c");
+        push(&w, &c, "dev-c").await;
+        for _ in 0..2 {
+            push(&w, &r, "dev-n").await;
+            pull(&w, &c, "dev-c").await;
+        }
+        let mut broken = problems("the new computer", &c_path, &item_set(&r_path), &meeting_set(&r_path));
+
+        // B signs back in.
+        w.b.begin_start_fresh_repush().unwrap();
+        w.b.republish_own_rows().unwrap();
+        w.b.reset_sync_pull_cursors().unwrap();
+        capture(&r, "dev-n", 900);
+        meeting(&r, "dev-n", "Restored, next", 60_000);
+        for _ in 0..3 {
+            for (s, id) in [(&w.b, B), (&r, "dev-n"), (&c, "dev-c")] {
+                push(&w, s, id).await;
+                pull(&w, s, id).await;
+                s.end_start_fresh_repush_if_pushed().unwrap();
+            }
+        }
+        capture(&w.b, B, 901);
+        for _ in 0..2 {
+            for (s, id) in [(&w.b, B), (&r, "dev-n"), (&c, "dev-c")] {
+                push(&w, s, id).await;
+                pull(&w, s, id).await;
+            }
+        }
+        let b_path = w.dir.path().join("b.sqlite");
+        let all = |f: fn(&Path) -> BTreeSet<String>| -> BTreeSet<String> {
+            [&r_path, &b_path, &c_path].iter().flat_map(|p| f(p)).collect()
+        };
+        let (items, meetings) = (all(item_set), all(meeting_set));
+        for (name, p) in [("restored", &r_path), ("B", &b_path), ("C", &c_path)] {
+            broken.extend(problems(name, p, &items, &meetings));
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
+        for (s, name) in [(&r, "restored"), (&w.b, "B")] {
+            assert!(!s.start_fresh_repush_running().unwrap(), "{name}: the re-push ended");
+        }
+    }
+
+    /// Another computer's meeting retitled here carries a number of this computer's. Sent under its author with that number,
+    /// every computer would read the author's rows from there on and miss what the author writes next.
+    #[tokio::test]
+    async fn start_fresh_sends_an_edited_meeting_under_its_authors_own_number() {
+        let mut w = world().await;
+        for n in 200..260 {
+            capture(&w.a, A, n);
+        }
+        let planning = q1(&w.a_path, "SELECT id FROM meeting WHERE title = 'B planning'");
+        w.a.set_meeting_title(planning, "B planning, retitled").unwrap();
+        let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
+        w.relay = empty_relay(w.dir.path()).await;
+        r.begin_start_fresh_repush().unwrap();
+        r.republish_own_rows().unwrap();
+        let (c, c_path) = open(w.dir.path(), "c.sqlite", "dev-c");
+        for _ in 0..2 {
+            push(&w, &r, "dev-n").await;
+            push(&w, &c, "dev-c").await;
+            pull(&w, &c, "dev-c").await;
+        }
+        // B signs back in and goes on working.
+        w.b.begin_start_fresh_repush().unwrap();
+        w.b.republish_own_rows().unwrap();
+        w.b.reset_sync_pull_cursors().unwrap();
+        capture(&w.b, B, 300);
+        meeting(&w.b, B, "B goes on", 70_000);
+        for _ in 0..3 {
+            for (s, id) in [(&w.b, B), (&r, "dev-n"), (&c, "dev-c")] {
+                push(&w, s, id).await;
+                pull(&w, s, id).await;
+            }
+        }
+        for (name, p) in [("restored", &r_path), ("C", &c_path)] {
+            assert_eq!(q1(p, "SELECT COUNT(*) FROM items WHERE body_text = 'capture dev-b number 300'"), 1, "{name}: B's next capture");
+            assert_eq!(q1(p, "SELECT COUNT(*) FROM meeting WHERE title = 'B goes on'"), 1, "{name}: B's next meeting");
+            assert_eq!(q1(p, "SELECT COUNT(*) FROM meeting WHERE start_unix_ms = 20000"), 1, "{name}: the edited meeting, once");
+        }
+        assert_eq!(q1(&c_path, "SELECT COUNT(*) FROM meeting WHERE title = 'B planning, retitled'"), 1);
+    }
+
+    async fn live_rows(relay: &Connection, device: &str, types: &str) -> i64 {
+        let sql = format!("SELECT COUNT(*) FROM sync_row WHERE device_id = ?1 AND local_seq > 0 AND row_type IN ({types})");
+        let mut rows = relay.query(&sql, libsql::params![device]).await.unwrap();
+        rows.next().await.unwrap().unwrap().get(0).unwrap()
+    }
+
+    /// Kept, not started fresh: the old computer went on after the backup, so its numbers have moved on. An edit made in
+    /// the restored library still reaches the other computer, on the meeting it has.
+    #[tokio::test]
+    #[ignore = "known gap: the old id is listed only after going back, so an edit to its meetings in a kept library is never sent"]
+    async fn an_edit_in_a_restored_library_lands_past_what_the_old_computer_sent() {
+        let w = world().await;
+        let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
+        meeting(&w.a, A, "A after the backup", 50_000);
+        for n in 700..720 {
+            capture(&w.a, A, n);
+        }
+        push(&w, &w.a, A).await;
+        pull(&w, &w.b, B).await;
+        flush_former_self(&w.relay, &w.key, &r).await.unwrap();
+        pull(&w, &r, "dev-n").await;
+        let standup = q1(&r_path, "SELECT id FROM meeting WHERE title = 'A standup'");
+        r.set_meeting_title(standup, "A standup, retitled").unwrap();
+        for _ in 0..2 {
+            push(&w, &r, "dev-n").await;
+            pull(&w, &w.b, B).await;
+        }
+        let b_path = w.dir.path().join("b.sqlite");
+        assert_eq!(q1(&b_path, "SELECT COUNT(*) FROM meeting WHERE start_unix_ms = 10000"), 1);
+        assert_eq!(q1(&b_path, "SELECT COUNT(*) FROM meeting WHERE title = 'A standup, retitled'"), 1);
+    }
+
+    /// The same with Start fresh: what the old computer wrote after the backup comes back from the other computer, also
+    /// when an older meeting was edited in between.
+    #[tokio::test]
+    async fn start_fresh_gets_back_what_the_old_computer_wrote_after_the_backup() {
+        let mut w = world().await;
+        let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
+        meeting(&w.a, A, "A after the backup", 50_000);
+        meeting(&w.a, A, "A later still", 60_000);
+        push(&w, &w.a, A).await;
+        pull(&w, &w.b, B).await;
+        w.relay = empty_relay(w.dir.path()).await;
+        r.begin_start_fresh_repush().unwrap();
+        r.republish_own_rows().unwrap();
+        push(&w, &r, "dev-n").await;
+        let standup = q1(&r_path, "SELECT id FROM meeting WHERE title = 'A standup'");
+        for title in ["one", "two", "A standup, retitled"] {
+            r.set_meeting_title(standup, title).unwrap();
+            push(&w, &r, "dev-n").await;
+        }
+        w.b.begin_start_fresh_repush().unwrap();
+        w.b.republish_own_rows().unwrap();
+        w.b.reset_sync_pull_cursors().unwrap();
+        for _ in 0..3 {
+            for (s, id) in [(&w.b, B), (&r, "dev-n")] {
+                push(&w, s, id).await;
+                pull(&w, s, id).await;
+            }
+        }
+        // A third computer, once the second is back. Signed in before it, with the edit made in between, it would have read
+        // past some of what the second one brings back (known limit: it reads each author from its last number on).
+        let (c, c_path) = open(w.dir.path(), "c.sqlite", "dev-c");
+        push(&w, &c, "dev-c").await;
+        pull(&w, &c, "dev-c").await;
+        let b_path = w.dir.path().join("b.sqlite");
+        let mut broken = Vec::new();
+        for (name, p) in [("restored", &r_path), ("B", &b_path), ("C", &c_path)] {
+            for title in ["A after the backup", "A later still", "A standup, retitled", "B planning"] {
+                let n = q1(p, &format!("SELECT COUNT(*) FROM meeting WHERE title = '{title}'"));
+                let lines = q1(p, &format!("SELECT COUNT(*) FROM items i JOIN meeting m ON m.id = i.thread_id WHERE i.kind = 'transcript' AND m.title = '{title}'"));
+                if (n, lines) != (1, 3) {
+                    broken.push(format!("{name}: {title}: {n} meetings, {lines} lines"));
+                }
+            }
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
+    }
+
+    /// Deleted after a Start fresh, by its author or by the computer that sent it for the author: gone everywhere, and
+    /// nothing of it is left on the server.
+    #[tokio::test]
+    async fn a_meeting_sent_for_its_author_can_be_deleted_everywhere() {
+        for author_deletes in [true, false] {
+            let mut w = world().await;
+            let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
+            w.relay = empty_relay(w.dir.path()).await;
+            r.begin_start_fresh_repush().unwrap();
+            r.republish_own_rows().unwrap();
+            push(&w, &r, "dev-n").await;
+            w.b.begin_start_fresh_repush().unwrap();
+            w.b.republish_own_rows().unwrap();
+            w.b.reset_sync_pull_cursors().unwrap();
+            for _ in 0..2 {
+                for (s, id) in [(&w.b, B), (&r, "dev-n")] {
+                    push(&w, s, id).await;
+                    pull(&w, s, id).await;
+                }
+            }
+            assert!(live_rows(&w.relay, B, "'meeting'").await > 0);
+            let b_path = w.dir.path().join("b.sqlite");
+            let (s, p) = if author_deletes { (&w.b, &b_path) } else { (&r, &r_path) };
+            s.forget_meeting(q1(p, "SELECT id FROM meeting WHERE title = 'B planning'")).unwrap().unwrap();
+            for _ in 0..2 {
+                for (s, id) in [(&w.b, B), (&r, "dev-n")] {
+                    push(&w, s, id).await;
+                    pull(&w, s, id).await;
+                    crate::content::delete_forgotten_meeting_rows(&w.relay, &w.key, s, id).await;
+                }
+            }
+            for (name, p) in [("B", &b_path), ("restored", &r_path)] {
+                assert_eq!(q1(p, "SELECT COUNT(*) FROM meeting WHERE title = 'B planning'"), 0, "{name}, by the author: {author_deletes}");
+            }
+            assert_eq!(live_rows(&w.relay, B, "'meeting'").await, 0, "server, by the author: {author_deletes}");
+        }
+    }
+
+    /// A named speaker of an older meeting: its row goes up naming the meeting by the old id, and leaves the server with it.
+    #[tokio::test]
+    async fn deleting_an_older_meeting_after_going_back_takes_its_speaker_rows_off_the_server() {
+        let w = world().await;
+        let m = q1(&w.a_path, "SELECT id FROM meeting WHERE title = 'A standup'");
+        w.a.set_meta("backup:former_device_ids", &format!("[\"{A}\"]")).unwrap();
+        w.a.set_own_device_id("dev-new");
+        w.a.upsert_person("sam@x.com", "Sam", Some("sam@x.com")).unwrap();
+        w.a.save_meeting_voices(m, &[(0, vec![1.0, 0.0])], true).unwrap();
+        w.a.set_meeting_speaker(m, 0, Some("sam@x.com"), Some(memory::speaker_names::NameStatus::Confirmed)).unwrap();
+        push(&w, &w.a, "dev-new").await;
+        assert!(live_rows(&w.relay, "dev-new", "'meeting_speaker'").await > 0, "the name was sent");
+        w.a.forget_meeting(m).unwrap().unwrap();
+        for _ in 0..2 {
+            push(&w, &w.a, "dev-new").await;
+            crate::content::delete_forgotten_meeting_rows(&w.relay, &w.key, &w.a, "dev-new").await;
+        }
+        assert_eq!(live_rows(&w.relay, "dev-new", "'meeting_speaker'").await, 0);
+        assert_eq!(live_rows(&w.relay, A, "'meeting'").await, 0);
+    }
+
+    /// The copy's speaker rows carry the original's name for the meeting, so deleting the copy must leave those alone.
+    #[tokio::test]
+    async fn deleting_a_second_copy_keeps_the_originals_speaker_names() {
+        let w = world().await;
+        with_second_copies(&w).await;
+        let ids = |order: &str| q1(&w.a_path, &format!("SELECT id FROM meeting WHERE title = 'Echo' ORDER BY id {order} LIMIT 1"));
+        let (original, copy) = (ids("ASC"), ids("DESC"));
+        assert_ne!(original, copy);
+        w.a.upsert_person("sam@x.com", "Sam", Some("sam@x.com")).unwrap();
+        for m in [copy, original] {
+            w.a.save_meeting_voices(m, &[(0, vec![1.0, 0.0])], true).unwrap();
+        }
+        w.a.set_meeting_speaker(original, 0, Some("sam@x.com"), Some(memory::speaker_names::NameStatus::Confirmed)).unwrap();
+        push(&w, &w.a, "dev-new").await;
+        let sent = live_rows(&w.relay, "dev-new", "'meeting_speaker'").await;
+        assert!(sent > 0, "the name was sent");
+        w.a.forget_meeting(copy).unwrap().unwrap();
+        for _ in 0..2 {
+            push(&w, &w.a, "dev-new").await;
+            crate::content::delete_forgotten_meeting_rows(&w.relay, &w.key, &w.a, "dev-new").await;
+            pull(&w, &w.b, B).await;
+        }
+        assert_eq!(live_rows(&w.relay, "dev-new", "'meeting_speaker'").await, sent);
+        let b_path = w.dir.path().join("b.sqlite");
+        assert_eq!(q1(&b_path, "SELECT COUNT(*) FROM meeting_speaker ms JOIN meeting m ON m.id = ms.meeting_id WHERE m.title = 'Echo' AND ms.person_key = 'sam@x.com'"), 1);
+    }
+
+    /// Both of the two deleted, one after the other: nothing is left anywhere, the server included.
+    #[tokio::test]
+    async fn deleting_both_copies_leaves_none_anywhere() {
+        for original_first in [true, false] {
+            let w = world().await;
+            let sent = relay_meetings(&w).await;
+            let (echo, copy) = with_second_copies(&w).await;
+            for id in if original_first { [echo, copy] } else { [copy, echo] } {
+                w.a.forget_meeting(id).unwrap().unwrap();
+                for _ in 0..2 {
+                    push(&w, &w.a, "dev-new").await;
+                    crate::content::delete_forgotten_meeting_rows(&w.relay, &w.key, &w.a, "dev-new").await;
+                    pull(&w, &w.b, B).await;
+                    pull(&w, &w.a, "dev-new").await;
+                }
+            }
+            let left = (q1(&w.a_path, ECHOES), q1(&w.dir.path().join("b.sqlite"), ECHOES));
+            assert_eq!(left, (0, 0), "original first: {original_first}");
+            assert_eq!(relay_meetings(&w).await, sent, "its server rows went, original first: {original_first}");
+        }
+    }
+
+    /// The meetings and transcript lines the relay holds under the old id.
+    async fn relay_meetings(w: &World) -> i64 {
+        let mut rows = w
+            .relay
+            .query("SELECT COUNT(*) FROM sync_row WHERE device_id = ?1 AND local_seq > 0 AND row_type IN ('meeting', 'items', 'transcript_segment')", libsql::params![A])
+            .await
+            .unwrap();
+        rows.next().await.unwrap().unwrap().get(0).unwrap()
+    }
+
+    /// Deleted on the other computer, both go here: neither was ever a meeting of its own there.
+    #[tokio::test]
+    async fn a_delete_made_elsewhere_takes_an_untouched_second_copy_too() {
+        let w = world().await;
+        with_second_copies(&w).await;
+        let b_path = w.dir.path().join("b.sqlite");
+        w.b.forget_meeting(q1(&b_path, "SELECT id FROM meeting WHERE title = 'Echo'")).unwrap().unwrap();
+        for _ in 0..2 {
+            push(&w, &w.b, B).await;
+            pull(&w, &w.a, "dev-new").await;
+            push(&w, &w.a, "dev-new").await;
+            pull(&w, &w.b, B).await;
+        }
+        assert_eq!((q1(&w.a_path, ECHOES), q1(&b_path, ECHOES)), (0, 0));
+    }
+
+    /// No start position for the old id (a busy or failing database): it waits, the other computers still sync, and what
+    /// was deleted here does not come back.
+    #[tokio::test]
+    async fn without_a_start_position_the_old_id_waits() {
+        let w = world().await;
+        capture(&w.a, A, 300);
+        push(&w, &w.a, A).await;
+        go_back(&w);
+        let c = raw(&w.a_path);
+        c.execute("DELETE FROM items WHERE id = (SELECT MAX(id) FROM items WHERE kind = 'capture' AND device_id = ?1)", [A]).unwrap();
+        c.execute_batch(&format!(
+            "CREATE TRIGGER no_start BEFORE INSERT ON sync_cursor WHEN NEW.peer_device_id = '{A}' BEGIN SELECT RAISE(ABORT, 'busy'); END;"
+        ))
+        .unwrap();
+        let own = format!("SELECT COUNT(*) FROM items WHERE device_id = '{A}'");
+        let held = q1(&w.a_path, &own);
+        capture(&w.b, B, 301);
+        let from_b = format!("SELECT COUNT(*) FROM items WHERE device_id = '{B}'");
+        let before = q1(&w.a_path, &from_b);
+        push(&w, &w.b, B).await;
+        pull(&w, &w.a, "dev-new").await;
+        assert!(q1(&w.a_path, &from_b) > before, "the other computer's rows still come");
+        c.execute_batch("DROP TRIGGER no_start").unwrap();
+        pull(&w, &w.a, "dev-new").await;
+        assert_eq!(q1(&w.a_path, &own), held, "the deleted capture stays deleted");
+    }
+
+    /// After going back, a delete of a meeting from before it still reaches the other computer, and one made there
+    /// reaches this one.
+    #[tokio::test]
+    async fn deletes_still_travel_after_going_back() {
+        for delete_here in [true, false] {
+            let w = world().await;
+            let echo = meeting(&w.a, A, "Echo", 9_000);
+            push(&w, &w.a, A).await;
+            pull(&w, &w.b, B).await;
+            go_back(&w);
+            let b_path = w.dir.path().join("b.sqlite");
+            if delete_here {
+                w.a.forget_meeting(echo).unwrap().unwrap();
+            } else {
+                w.b.forget_meeting(q1(&b_path, "SELECT id FROM meeting WHERE title = 'Echo'")).unwrap().unwrap();
+            }
+            for _ in 0..2 {
+                push(&w, &w.a, "dev-new").await;
+                push(&w, &w.b, B).await;
+                pull(&w, &w.b, B).await;
+                pull(&w, &w.a, "dev-new").await;
+            }
+            assert_eq!((q1(&w.a_path, ECHOES), q1(&b_path, ECHOES)), (0, 0), "deleted here: {delete_here}");
+        }
+    }
+
+    /// A restored library numbers the former self's later meetings as they come, so one can sit under the id another had
+    /// on the former self. It is not that one.
+    #[tokio::test]
+    async fn later_meetings_of_the_former_self_are_not_taken_for_each_other() {
+        let w = world().await;
+        let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
+        meeting(&r, "dev-n", "Mine", 70_000);
+        for (i, title) in ["Later one", "Later two", "Later three"].into_iter().enumerate() {
+            meeting(&w.a, A, title, 80_000 + i as i64 * 5_000);
+        }
+        push(&w, &w.a, A).await;
+        for _ in 0..2 {
+            pull(&w, &r, "dev-n").await;
+            r.reset_sync_pull_cursors().unwrap();
+        }
+        for title in ["Mine", "Later one", "Later two", "Later three"] {
+            assert_eq!(q1(&r_path, &format!("SELECT COUNT(*) FROM meeting WHERE title = '{title}'")), 1, "{title}");
+        }
+    }
+
+    /// A newer version of a meeting this library wrote (its earlier self kept working) updates the one held.
+    #[tokio::test]
+    async fn a_newer_version_from_the_former_self_updates_the_meeting_held() {
+        let w = world().await;
+        let echo = meeting(&w.a, A, "Echo", 9_000);
+        push(&w, &w.a, A).await;
+        w.a.set_own_device_id("dev-new");
+        w.a.set_meta("backup:former_device_ids", &format!("[\"{A}\"]")).unwrap();
+        rusqlite::Connection::open(&w.a_path)
+            .unwrap()
+            .execute("UPDATE meeting SET local_seq = 1, notes = 'an earlier day' WHERE id = ?1", [echo])
+            .unwrap();
+        w.a.set_sync_cursor(A, 0).unwrap();
+        pull(&w, &w.a, "dev-new").await;
+        assert_eq!(q1(&w.a_path, "SELECT COUNT(*) FROM meeting WHERE title = 'Echo'"), 1);
+        assert_eq!(q1(&w.a_path, "SELECT COUNT(*) FROM meeting WHERE title = 'Echo' AND notes = 'notes'"), 1);
+    }
+
     #[tokio::test]
     async fn edits_made_while_paused_reach_the_relay_after_keep_when_the_former_self_stopped() {
         let (sent, on_a) = paused_edits_after_keep(false).await;
@@ -515,9 +1062,10 @@ mod tests {
         assert_eq!(on_a, 1, "the meeting written while paused reached the other computer");
     }
 
-    /// Negative control: the same restore without the rule duplicates, so the checks above can fail.
+    /// Negative control: the same restore without the rule duplicates the other computers' meetings, so the checks above
+    /// can fail. Items are known by author and number even then (`memory::held_rows`).
     #[tokio::test]
-    async fn without_the_rule_a_restore_duplicates_everything_it_pulls() {
+    async fn without_the_rule_a_restore_duplicates_the_meetings_it_pulls() {
         let w = world().await;
         let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
         // naive: drop all sync bookkeeping, as spec section 3.2 first proposed, then sync
@@ -527,14 +1075,12 @@ mod tests {
         )
         .unwrap();
         pull(&w, &r, "dev-n").await;
-        assert!(dup_items(&r_path) > 0, "items doubled");
         assert!(dup_meetings(&r_path) > 0, "meetings doubled");
     }
 
-    /// Second negative control: keeping the peer bookkeeping but forgetting the former self's cursor and
-    /// map re-applies the former self's rows above the cursor.
+    /// With the former self's cursor and map gone, its rows are downloaded again and recognised as the ones held.
     #[tokio::test]
-    async fn forgetting_the_former_self_duplicates_its_unpushed_tail() {
+    async fn the_former_selfs_rows_are_recognised_without_its_bookkeeping() {
         let w = world().await;
         add_unpushed_tail(&w);
         let (r, r_path, meta) = restore_into_new_library(&w, "dev-n");
@@ -545,7 +1091,7 @@ mod tests {
         c.execute("DELETE FROM sync_cursor WHERE peer_device_id = ?1", params![A]).unwrap();
         push_content(&w.relay, &w.key, &r, A).await.unwrap(); // tail on the relay, no map entries
         pull(&w, &r, "dev-n").await;
-        assert!(dup_items(&r_path) > 0 || dup_meetings(&r_path) > 0);
+        assert_eq!((dup_items(&r_path), dup_meetings(&r_path)), (0, 0));
         let _ = meta;
     }
 
@@ -1282,5 +1828,39 @@ mod matrix {
         for c in CASES {
             run(c, true).await;
         }
+    }
+
+    /// Every row type, for the computer that went back: what it sent under its old id stays as it was when it syncs under
+    /// the new one, also after a rejoin has set its download positions back to the start.
+    #[tokio::test]
+    async fn every_case_survives_going_back_without_a_second_copy() {
+        let mut broken = Vec::new();
+        for c in CASES {
+            let w = world().await;
+            (c.before)(&w.a);
+            (c.pending)(&w.a);
+            (c.after)(&w.a);
+            rounds(&w, &[(&w.a, A), (&w.b, B), (&w.a, A)], 2).await;
+            let counts = |p: &Path| -> Vec<(String, i64)> {
+                ["items", "meeting", "transcript_segment", "routine_run", "live_alert", "meeting_prep", "profile_suggestion", "person"]
+                    .iter()
+                    .map(|t| (t.to_string(), q1(p, &format!("SELECT COUNT(*) FROM {t}"))))
+                    .collect()
+            };
+            let (held, shown) = (counts(&w.a_path), (c.fingerprint)(&w.a_path));
+            w.a.set_own_device_id("dev-new");
+            w.a.set_meta("backup:former_device_ids", &format!("[\"{A}\"]")).unwrap();
+            for step in ["went back", "rejoined"] {
+                rounds(&w, &[(&w.a, "dev-new"), (&w.b, B)], 3).await;
+                let now = counts(&w.a_path);
+                if now != held || (c.fingerprint)(&w.a_path) != shown {
+                    let grew: Vec<_> = held.iter().zip(&now).filter(|(x, y)| x != y).map(|(x, y)| format!("{} {}->{}", x.0, x.1, y.1)).collect();
+                    broken.push(format!("{} ({step}): {grew:?}", c.name));
+                    break;
+                }
+                w.a.reset_sync_pull_cursors().unwrap();
+            }
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
     }
 }

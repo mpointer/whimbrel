@@ -11,6 +11,10 @@ import {
   countDevicesForAccount,
   countActiveDevicesForAccount,
   enrollDevice,
+  staleDuplicatesOf,
+  revokeIfSilentSince,
+  touchLastSeen,
+  type DeviceRecord,
 } from "../src/accounts";
 import { FakeSqlExecutor } from "./testHelpers/fakeSqlExecutor";
 
@@ -289,4 +293,89 @@ it("sets a device's name", async () => {
 
   const found = await findDeviceById(db, device.id);
   expect(found?.name).toBe("MacBook Pro");
+});
+
+// staleDuplicatesOf (#1279): the old entries a re-enrolled device replaces.
+const dev = (o: Partial<DeviceRecord> & { id: string }): DeviceRecord => ({
+  platform: "android",
+  accountId: "a",
+  publicKey: `k-${o.id}`,
+  name: "iPhone",
+  status: "approved",
+  enrolledAtUnixMs: 1,
+  revokedAtUnixMs: null,
+  lastSeenUnixMs: 5,
+  replacesDeviceId: null,
+  ...o,
+});
+const fresh = dev({ id: "new", status: "pending", enrolledAtUnixMs: 10, lastSeenUnixMs: null });
+const ids = (ds: DeviceRecord[]) => ds.map((d) => d.id);
+
+it("matches an approved same-name same-platform device silent since the new one enrolled", () => {
+  expect(ids(staleDuplicatesOf([dev({ id: "old" }), fresh], fresh, "approver"))).toEqual(["old"]);
+});
+
+it("ignores a device seen after the new one enrolled", () => {
+  expect(staleDuplicatesOf([dev({ id: "old", lastSeenUnixMs: 11 }), fresh], fresh, "approver")).toEqual([]);
+});
+
+it("uses enrolment time when a device has never been seen", () => {
+  const old = dev({ id: "old", lastSeenUnixMs: null, enrolledAtUnixMs: 3 });
+  expect(ids(staleDuplicatesOf([old, fresh], fresh, "approver"))).toEqual(["old"]);
+});
+
+it("ignores other names, other platforms, other accounts, pending and revoked devices", () => {
+  const others = [
+    dev({ id: "name", name: "iPad" }),
+    dev({ id: "platform", platform: "mac" }),
+    dev({ id: "account", accountId: "b" }),
+    dev({ id: "pending", status: "pending" }),
+    dev({ id: "revoked", status: "revoked", revokedAtUnixMs: 6 }),
+    dev({ id: "resetting", status: "resetting" }),
+  ];
+  expect(staleDuplicatesOf([...others, fresh], fresh, "approver")).toEqual([]);
+});
+
+it("never matches when the new device has no name", () => {
+  const unnamed = { ...fresh, name: null };
+  expect(staleDuplicatesOf([dev({ id: "old", name: null }), unnamed], unnamed, "approver")).toEqual([]);
+});
+
+it("never matches cloud runners", () => {
+  const runner = { ...fresh, platform: "cloud" };
+  expect(staleDuplicatesOf([dev({ id: "old", platform: "cloud" }), runner], runner, "approver")).toEqual([]);
+});
+
+it("never matches the approver", () => {
+  expect(staleDuplicatesOf([dev({ id: "approver" }), fresh], fresh, "approver")).toEqual([]);
+});
+
+it("returns every match", () => {
+  const list = [dev({ id: "old1" }), dev({ id: "old2", lastSeenUnixMs: 9 }), fresh];
+  expect(ids(staleDuplicatesOf(list, fresh, "approver"))).toEqual(["old1", "old2"]);
+});
+
+it("never matches iPhones, which all report the same generic name", () => {
+  const phone = { ...fresh, platform: "ios" };
+  expect(staleDuplicatesOf([dev({ id: "old", platform: "ios" }), phone], phone, "approver")).toEqual([]);
+});
+
+it("matches Android phones and computers", () => {
+  for (const platform of ["android", "mac", "windows"]) {
+    const d = { ...fresh, platform };
+    expect(ids(staleDuplicatesOf([dev({ id: "old", platform }), d], d, "approver"))).toEqual(["old"]);
+  }
+});
+
+it("revokeIfSilentSince revokes only an approved device still silent since the given time", async () => {
+  const db = new FakeSqlExecutor();
+  const account = await getOrCreateAccount(db, "o@example.com", "sub", 1, "d", "https://d");
+  const silent = await enrollDevice(db, account.id, "k1", "approved", 3, "android");
+  const back = await enrollDevice(db, account.id, "k2", "approved", 3, "android");
+  await touchLastSeen(db, account.id, back.id, 12);
+  expect(await revokeIfSilentSince(db, silent.id, 10, 20)).toBe(true);
+  expect(await revokeIfSilentSince(db, back.id, 10, 20)).toBe(false);
+  expect((await findDeviceById(db, silent.id))?.status).toBe("revoked");
+  expect((await findDeviceById(db, back.id))?.status).toBe("approved");
+  expect(await revokeIfSilentSince(db, silent.id, 10, 21)).toBe(false);
 });

@@ -381,7 +381,7 @@ impl Store {
         Ok(ids.len())
     }
 
-    fn enqueue_meeting_speaker_row(
+    pub(crate) fn enqueue_meeting_speaker_row(
         &self,
         tx: &rusqlite::Transaction<'_>,
         meeting_id: i64,
@@ -406,6 +406,12 @@ impl Store {
         if let Some((peer, source_meeting_id)) = origin {
             row.origin_device_id = Some(peer);
             row.source_meeting_id = source_meeting_id;
+        } else {
+            // Written here under an id the computer had before: the others know the meeting by that one.
+            let author: String = tx.query_row("SELECT device_id FROM meeting WHERE id = ?1", [meeting_id], |r| r.get(0))?;
+            if self.is_former_device(&author)? {
+                row.origin_device_id = Some(author);
+            }
         }
         self.enqueue_meeting_speaker_outbox(tx, &row)
     }

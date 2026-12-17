@@ -2972,6 +2972,7 @@ mod tests {
         const EXEMPT: &[(&str, &str)] = &[
             ("forgotten_meeting", "a tombstone: device id and meeting id, no text"),
             ("meeting_part", "audio and transcript file paths and times of a recording's parts"),
+            ("meeting_server_cleanup", "which server rows of a deleted meeting are still to go: a meeting id, a time and a device id"),
             ("meeting_speaker_pending", "a synced voice row waiting for its meeting: ids, a person key and a status"),
             ("meeting_summary_fallback", "content-free by design: provider ids, a model id and a reason code"),
             ("meeting_summary_feedback", "content-free by design: a rating, model and provider ids, a prompt version, a length and a language code"),

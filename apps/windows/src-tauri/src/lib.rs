@@ -7,6 +7,7 @@
 
 pub mod alert;
 pub mod away;
+pub mod away_presence;
 pub mod backup;
 pub mod app;
 pub mod capture;

@@ -54,28 +54,52 @@ func wOptions(_ choices: [WChoice]) -> [WSettingsOption<String>] { choices.map {
 public struct WMeetingsSettingsView: View {
     @Environment(\.wTheme) private var theme
     @State private var showVoices = false
+    @State private var page: String?
     let model: WMeetingsModel
     let actions: WMeetingsActions
     let highlighted: String?
+    /// A search hit to show: its page opens first.
+    let revealing: String?
 
-    public init(model: WMeetingsModel, actions: WMeetingsActions, highlighted: String? = nil, initiallyShowingVoices: Bool = false) {
+    public init(
+        model: WMeetingsModel, actions: WMeetingsActions, highlighted: String? = nil, revealing: String? = nil,
+        initiallyShowingVoices: Bool = false, initialPage: String? = nil
+    ) {
         self.model = model
         self.actions = actions
         self.highlighted = highlighted
+        self.revealing = revealing
         _showVoices = State(initialValue: initiallyShowingVoices)
+        _page = State(initialValue: initialPage ?? WSettingsSubpage.page(for: revealing ?? highlighted, in: Self.pages(labels: model.labels, anchors: model.anchors)))
     }
 
     private func on(_ id: String) -> Bool { highlighted == id }
 
+    /// The pages after the first, which keeps the recording notice (#1338).
+    public static func pages(labels l: WMeetingsLabels, anchors a: WMeetingsAnchors) -> [WSettingsSubpage] {
+        [
+            WSettingsSubpage(id: "meetings.page.recording", title: l.recordingPage, summary: l.recordingPageSummary, anchors: [a.autoStart, a.heuristic, a.liveTranscript, a.snapshots]),
+            WSettingsSubpage(id: "meetings.page.alerts", title: l.alertsPage, summary: l.alertsPageSummary, anchors: [a.voices]),
+            WSettingsSubpage(id: "meetings.page.transcription", title: l.transcriptionPage, summary: l.transcriptionPageSummary, anchors: [a.transcription, a.multilingual]),
+        ]
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: theme.space(16)) {
+        WSettingsSubpageStack(sectionTitle: model.labels.sectionTitle, pages: Self.pages(labels: model.labels, anchors: model.anchors), open: $page) {
             noticeCard
-            meetingsCard
-            questionsCard
-            voicesCard
-            calendarsCard
-            transcriptionCard
-            diarizationCard
+        } page: { id in
+            VStack(alignment: .leading, spacing: theme.space(16)) {
+                switch id {
+                case "meetings.page.recording": meetingsCard
+                case "meetings.page.alerts": questionsCard; voicesCard; calendarsCard
+                default: transcriptionCard; diarizationCard
+                }
+            }
+        }
+        // A hit on this section opens its page, or goes back to the first page for the recording notice.
+        .onChange(of: revealing) { _, target in
+            let pages = Self.pages(labels: model.labels, anchors: model.anchors)
+            if let target, model.anchors.all.contains(target) || pages.contains(where: { $0.id == target }) { page = WSettingsSubpage.page(for: target, in: pages) }
         }
         .sheet(isPresented: $showVoices) {
             WRememberedVoicesSheet(model: model, actions: actions, onDone: { showVoices = false })
@@ -145,8 +169,14 @@ public struct WMeetingsSettingsView: View {
     private var awayRows: some View {
         let l = model.labels
         switch model.away {
-        case .available(let enabled):
+        case .available(let enabled, let runsOn):
             WSettingsRow(label: l.awayMode, description: l.awayNote, isOn: enabled, onChange: actions.setAway)
+            if model.awayRemovedFromSync { wNote(l.awayRemovedFromSync) }
+            if model.awayNeedsAccessibility {
+                wNote(l.awayAccessibilityOff)
+                WButton(l.openAccessibilitySettings, kind: .secondary, action: actions.openAccessibilitySettings)
+            }
+            if let runsOn { wNote(l.awayRunsOn(runsOn)) }
             wNote(l.awayZoomSetup)
             wNote(l.awayConsent)
         case .comingSoon:
@@ -163,7 +193,10 @@ public struct WMeetingsSettingsView: View {
                 label: l.liveQuestion, isOn: model.liveQuestion, isEnabled: model.hasNames,
                 disabledReason: model.hasNames ? nil : l.addYourNameFirst, onChange: actions.setLiveQuestion)
             if model.hasNames && model.liveQuestion {
-                WSettingsRow(label: l.alsoEmail, isOn: model.liveQuestionEmail, onChange: actions.setLiveQuestionEmail)
+                WSettingsRow(
+                    label: l.alsoEmail, isOn: model.liveQuestionEmail && !model.localOnlyMode, isEnabled: !model.localOnlyMode,
+                    disabledReason: model.localOnlyMode ? l.alsoEmailLocalOnly : nil, onChange: actions.setLiveQuestionEmail)
+                wNote(l.alertsThroughFocus)
             }
             WSettingsTextFieldRow(
                 label: l.otherNames, description: l.otherNamesNote, text: Binding(get: { model.otherNames }, set: actions.setOtherNames),

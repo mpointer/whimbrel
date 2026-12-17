@@ -21,6 +21,10 @@ use crate::{
     OUTBOX_ROW_TYPE_PROFILE_SUGGESTION, OUTBOX_ROW_TYPE_ROUTINE_RUN,
 };
 
+/// A server row to delete: meeting id, `local_seq`, row type, the earliest it can have been created, the device id it was
+/// sent under.
+pub type ForgottenPushedRow = (i64, i64, String, i64, String);
+
 /// A `meeting_forgotten` row on the wire, and the identity `forgotten_meeting` keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeetingForgotten {
@@ -44,15 +48,15 @@ const SAME_MEETING: &str =
     "origin_device_id = ?1 AND source_meeting_id = ?2 AND (origin_epoch = '' OR ?3 = '' OR origin_epoch = ?3)";
 
 /// Copies meeting `?1`'s delivered outbox rows (its `?2` row, its transcript items' `?3` rows, its live
-/// alerts' `?4` rows and this device's `?5` speaker rows, named `:<meeting>:<speaker>`) into
+/// alerts' `?4` rows and its `?5` speaker rows, named by one of the `?6` prefixes and the speaker) into
 /// `pushed_meeting_row`. `+state` keeps the planner off the state index (delivered rows are never pruned)
 /// and on `(row_type, aggregate_id)`.
-const SNAPSHOT_DELIVERED_ROWS: &str = "INSERT OR IGNORE INTO pushed_meeting_row (meeting_id, local_seq, row_type) \
-     SELECT ?1, local_seq, row_type FROM sync_outbox WHERE +state = 'delivered' AND ( \
+const SNAPSHOT_DELIVERED_ROWS: &str = "INSERT OR IGNORE INTO pushed_meeting_row (meeting_id, local_seq, row_type, device_id) \
+     SELECT ?1, local_seq, row_type, device_id FROM sync_outbox WHERE +state = 'delivered' AND ( \
      (row_type = ?2 AND aggregate_id = CAST(?1 AS TEXT)) \
      OR (row_type = ?3 AND aggregate_id IN (SELECT CAST(id AS TEXT) FROM items WHERE thread_id = ?1 AND kind = 'transcript')) \
      OR (row_type = ?4 AND aggregate_id IN (SELECT CAST(id AS TEXT) FROM live_alert WHERE meeting_id = ?1)) \
-     OR (row_type = ?5 AND aggregate_id IN (SELECT ':' || ?1 || ':' || speaker_id FROM meeting_speaker WHERE meeting_id = ?1)))";
+     OR (row_type = ?5 AND aggregate_id IN (SELECT p.value || speaker_id FROM meeting_speaker, json_each(?6) p WHERE meeting_id = ?1)))";
 
 /// How long before a meeting's start one of its server rows may be stamped (an early join, a scheduled start
 /// later than the recording's). ponytail: a fixed day; an earlier database's row at a reused `local_seq`
@@ -111,6 +115,19 @@ pub(crate) fn ensure_forget_tables(conn: &Connection) -> rusqlite::Result<()> {
             [],
         )?;
     }
+    let has_device = conn
+        .prepare("SELECT 1 FROM pragma_table_info('meeting_server_cleanup') WHERE name = 'device_id'")?
+        .exists([])?;
+    if !has_device {
+        conn.execute("ALTER TABLE meeting_server_cleanup ADD COLUMN device_id TEXT NOT NULL DEFAULT ''", [])?;
+    }
+    // The id each row was sent under; '' for one recorded before this column: the meeting's cleanup says which.
+    let row_has_device = conn
+        .prepare("SELECT 1 FROM pragma_table_info('pushed_meeting_row') WHERE name = 'device_id'")?
+        .exists([])?;
+    if !row_has_device {
+        conn.execute("ALTER TABLE pushed_meeting_row ADD COLUMN device_id TEXT NOT NULL DEFAULT ''", [])?;
+    }
     Ok(())
 }
 
@@ -151,7 +168,25 @@ impl Store {
             )
             .optional()?;
         let now = now_unix_ms();
+        let own_identity = |device_id: String| -> rusqlite::Result<MeetingForgotten> {
+            Ok(MeetingForgotten {
+                origin_device_id: device_id,
+                origin_epoch: Some(self.sync_entity_epoch()?),
+                source_meeting_id: id,
+                forgotten_at_unix_ms: now,
+                source_start_unix_ms: Some(start_unix_ms),
+            })
+        };
+        // Written here, under this id or one the computer had before a restore that was undone.
+        let written_here = own.as_deref() == Some(device_id.as_str()) || self.is_former_device(&device_id)?;
         let identity = match mapped {
+            // A second copy of a meeting this library wrote (builds before the go-back fix): named as itself, or the
+            // delete would take the original from every other computer.
+            Some((origin, source_id, epoch))
+                if written_here && source_id != id && self.held_meeting_seq(&origin, Some(&epoch), source_id)?.is_some() =>
+            {
+                Some(own_identity(device_id)?)
+            }
             Some((origin_device_id, source_meeting_id, epoch)) => Some(MeetingForgotten {
                 origin_device_id,
                 origin_epoch: (!epoch.is_empty()).then_some(epoch),
@@ -159,13 +194,9 @@ impl Store {
                 forgotten_at_unix_ms: now,
                 source_start_unix_ms: Some(start_unix_ms),
             }),
-            None if own.as_deref() == Some(device_id.as_str()) => Some(MeetingForgotten {
-                origin_device_id: device_id,
-                origin_epoch: Some(self.sync_entity_epoch()?),
-                source_meeting_id: id,
-                forgotten_at_unix_ms: now,
-                source_start_unix_ms: Some(start_unix_ms),
-            }),
+            // The original, while its second copy stays: the copy carries the name on, so nothing is told.
+            None if written_here && self.resolve_sync_meeting_map(&device_id, id)?.is_some_and(|copy| copy != id) => None,
+            None if written_here => Some(own_identity(device_id)?),
             None => None,
         };
         let outcome = match (&identity, &own) {
@@ -174,6 +205,17 @@ impl Store {
             (Some(_), Some(_)) => crate::TombstoneOutcome::Queued,
         };
         Ok(self.forget_tx(Some(id), identity.as_ref(), own.as_deref())?.map(|f| (f, outcome)))
+    }
+
+    /// The device id meeting `meeting_id`'s server rows were sent under, when its cleanup recorded one.
+    pub fn server_cleanup_device(&self, meeting_id: i64) -> rusqlite::Result<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT device_id FROM meeting_server_cleanup WHERE meeting_id = ?1 AND device_id <> ''",
+                [meeting_id],
+                |r| r.get(0),
+            )
+            .optional()
     }
 
     /// Deletes meeting `id` on this device only, for a keep-for-N-months expiry (spec 4.3: retention stays per
@@ -221,6 +263,16 @@ impl Store {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
+        // Written here under an id the computer had before: its speaker rows name it by that one.
+        let origin = match origin {
+            None if self.is_former_device(&device_id)? => Some((device_id.clone(), id)),
+            known => known,
+        };
+        // A second copy is paired with its original's name: those rows are the original's.
+        let origin = match origin {
+            Some((device, source)) if self.meeting_named(&device, source)? == Some(id) => Some((device, source)),
+            _ => None,
+        };
         let speakers = origin.as_ref().map_or(own_speakers.clone(), |(d, s)| format!("{d}:{s}:"));
         let by_type: [(&str, &str); 5] = [
             (OUTBOX_ROW_TYPE_MEETING, "aggregate_id = ?1"),
@@ -344,14 +396,37 @@ impl Store {
                 )
                 .optional()?
         } else {
-            self.conn
+            let mapped: Option<i64> = self
+                .conn
                 .query_row(
                     "SELECT local_meeting_id FROM sync_meeting_map WHERE peer_device_id = ?1 AND source_meeting_id = ?2 \
                      AND (origin_epoch = '' OR ?3 = '' OR origin_epoch = ?3)",
                     params![t.origin_device_id, t.source_meeting_id, epoch],
                     |r| r.get(0),
                 )
-                .optional()?
+                .optional()?;
+            // Written here under an id the computer had before (`held_rows`).
+            let held = self
+                .held_meeting_seq(&t.origin_device_id, t.origin_epoch.as_deref(), t.source_meeting_id)?
+                .map(|_| t.source_meeting_id);
+            if let (Some(copy), Some(original)) = (mapped, held) {
+                // A second copy from before the go-back fix goes with it. One that was sent is a meeting of its own, with
+                // a name of its own (`meeting_name_for_author`).
+                if copy != original {
+                    let of_copy = self.forget_tx(Some(copy), Some(t), None)?;
+                    let files = self.forget_tx(Some(original), Some(t), None)?;
+                    return Ok(match (files, of_copy) {
+                        (Some(mut f), Some(c)) => {
+                            f.snapshots_dir = f.snapshots_dir.or(c.snapshots_dir);
+                            f.audio_paths.extend(c.audio_paths);
+                            f.transcript_paths.extend(c.transcript_paths);
+                            Some(f)
+                        }
+                        (f, c) => f.or(c),
+                    });
+                }
+            }
+            held.or(mapped)
         };
         self.forget_tx(local, Some(t), None)
     }
@@ -381,9 +456,22 @@ impl Store {
         local_seq: i64,
         row_type: &str,
     ) -> rusqlite::Result<()> {
+        let own = self.own_device_id().unwrap_or_default();
+        self.record_pushed_meeting_row_as(&own, meeting_id, local_seq, row_type)
+    }
+
+    /// [`Store::record_pushed_meeting_row`] for a row sent under `device_id` (an id the computer had before, or the author
+    /// it was sent for).
+    pub fn record_pushed_meeting_row_as(
+        &self,
+        device_id: &str,
+        meeting_id: i64,
+        local_seq: i64,
+        row_type: &str,
+    ) -> rusqlite::Result<()> {
         self.conn.execute(
-            "INSERT OR IGNORE INTO pushed_meeting_row (meeting_id, local_seq, row_type) VALUES (?1, ?2, ?3)",
-            params![meeting_id, local_seq, row_type],
+            "INSERT OR IGNORE INTO pushed_meeting_row (meeting_id, local_seq, row_type, device_id) VALUES (?1, ?2, ?3, ?4)",
+            params![meeting_id, local_seq, row_type, device_id],
         )?;
         Ok(())
     }
@@ -400,12 +488,17 @@ impl Store {
 
     /// [`Store::record_pushed_meeting_row`] for many rows `(meeting_id, local_seq, row_type)`, in one transaction.
     pub fn record_pushed_meeting_rows(&self, rows: &[(i64, i64, &str)]) -> rusqlite::Result<()> {
+        self.record_pushed_meeting_rows_as(&self.own_device_id().unwrap_or_default(), rows)
+    }
+
+    /// [`Store::record_pushed_meeting_rows`] for rows sent under `device_id`.
+    pub fn record_pushed_meeting_rows_as(&self, device_id: &str, rows: &[(i64, i64, &str)]) -> rusqlite::Result<()> {
         if rows.is_empty() {
             return Ok(());
         }
         let tx = self.conn.unchecked_transaction()?;
         for (meeting_id, local_seq, row_type) in rows {
-            self.record_pushed_meeting_row(*meeting_id, *local_seq, row_type)?;
+            self.record_pushed_meeting_row_as(device_id, *meeting_id, *local_seq, row_type)?;
         }
         tx.commit()
     }
@@ -417,19 +510,21 @@ impl Store {
     /// forget shows up here too.
     ///
     /// Each row comes with its meeting's `not_before_unix_ms`: a server row created earlier can't be this
-    /// meeting's (it is an earlier database's row at a reused `local_seq`), so the delete must skip it.
+    /// meeting's (it is an earlier database's row at a reused `local_seq`), so the delete must skip it. Last, the
+    /// device id it was sent under.
     pub fn forgotten_pushed_meeting_rows(
         &self,
         limit: i64,
-    ) -> rusqlite::Result<Vec<(i64, i64, String, i64)>> {
+    ) -> rusqlite::Result<Vec<ForgottenPushedRow>> {
         // Only meetings this database actually had and deleted (`meeting_server_cleanup`), never re-derived from
         // `forgotten_meeting` by id: a tombstone alone must not reach a meeting it didn't delete here.
         let mut stmt = self.conn.prepare(
-            "SELECT p.meeting_id, p.local_seq, p.row_type, c.not_before_unix_ms FROM meeting_server_cleanup c \
+            "SELECT p.meeting_id, p.local_seq, p.row_type, c.not_before_unix_ms, \
+             COALESCE(NULLIF(p.device_id, ''), NULLIF(c.device_id, ''), ?2) FROM meeting_server_cleanup c \
              JOIN pushed_meeting_row p ON p.meeting_id = c.meeting_id LIMIT ?1",
         )?;
-        let rows = stmt.query_map(params![limit], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        let rows = stmt.query_map(params![limit, self.own_device_id().unwrap_or_default()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?;
         rows.collect()
     }
@@ -480,6 +575,28 @@ impl Store {
         };
         let tx = self.conn.unchecked_transaction()?;
         if let (Some(id), Some(_)) = (local, &files) {
+            let author: Option<String> =
+                tx.query_row("SELECT device_id FROM meeting WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+            let former = match &author {
+                Some(a) => self.is_former_device(a)?,
+                None => false,
+            };
+            // A speaker row is named `<origin>:<source id>:<speaker>`: an empty origin for this device's own meeting, its
+            // recorder's for a pulled one, the old id for one written here before a restore that was undone.
+            let mut prefixes = vec![format!(":{id}:")];
+            prefixes.extend(identity.map(|t| format!("{}:{}:", t.origin_device_id, t.source_meeting_id)));
+            let mut names: Vec<(String, i64)> = tx
+                .prepare("SELECT peer_device_id, source_meeting_id FROM sync_meeting_map WHERE local_meeting_id = ?1")?
+                .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            names.extend(author.iter().filter(|_| former).map(|a| (a.clone(), id)));
+            for (device, source) in names {
+                // Only a name that is this meeting's: a second copy is paired with its original's.
+                if self.meeting_named(&device, source)? == Some(id) {
+                    prefixes.push(format!("{device}:{source}:"));
+                }
+            }
+            let speaker_prefixes = serde_json::to_string(&prefixes).map_err(json_to_sql_error)?;
             // Before the delete: the transcript items' ids name their outbox rows.
             tx.execute(
                 SNAPSHOT_DELIVERED_ROWS,
@@ -488,32 +605,41 @@ impl Store {
                     OUTBOX_ROW_TYPE_MEETING,
                     OUTBOX_ROW_TYPE_ITEMS,
                     OUTBOX_ROW_TYPE_LIVE_ALERT,
-                    OUTBOX_ROW_TYPE_MEETING_SPEAKER
+                    OUTBOX_ROW_TYPE_MEETING_SPEAKER,
+                    speaker_prefixes,
                 ],
             )?;
             // This device's own meeting, deleted here: its server rows are the recorder's to remove (kept, so a
             // row delivered after the forget is removed too; ids are AUTOINCREMENT, never reused).
             if let Some(own) = self.own_device_id() {
                 tx.execute(
-                    "INSERT OR IGNORE INTO meeting_server_cleanup (meeting_id, not_before_unix_ms) \
-                     SELECT id, start_unix_ms - ?3 FROM meeting WHERE id = ?1 AND device_id = ?2",
+                    "INSERT OR IGNORE INTO meeting_server_cleanup (meeting_id, not_before_unix_ms, device_id) \
+                     SELECT id, start_unix_ms - ?3, device_id FROM meeting WHERE id = ?1 AND device_id = ?2",
                     params![id, own, CLEANUP_CLOCK_MARGIN_MS],
                 )?;
+                // So are those it sent under an id it had before a restore that was undone. The tag is this meeting's only
+                // when the tombstone names it: a restored library may hold another meeting of that author under this number.
+                // And those it sent for another author (Start fresh): by their exact keys only, the tag is the author's. While
+                // it is still sending, a row can be on its way that is recorded only once it arrived.
+                let sending = former || self.start_fresh_repush_running()?;
+                if let (Some(author), Some(t)) = (author.filter(|a| *a != own), identity) {
+                    let named = former && t.origin_device_id == author && t.source_meeting_id == id;
+                    tx.execute(
+                        "INSERT OR IGNORE INTO meeting_server_cleanup (meeting_id, not_before_unix_ms, device_id, tag_deleted) \
+                         SELECT id, start_unix_ms - ?2, device_id, ?3 FROM meeting WHERE id = ?1 \
+                         AND (?4 OR EXISTS (SELECT 1 FROM pushed_meeting_row WHERE meeting_id = ?1))",
+                        params![id, CLEANUP_CLOCK_MARGIN_MS, !named, sending],
+                    )?;
+                }
             }
-            // Every unsent row about the meeting. A speaker row is named `<origin>:<source id>:<speaker>`,
-            // with an empty origin for this device's own meeting.
-            let own_speaker_prefix = format!(":{id}:");
-            let speaker_prefix = identity.map_or(own_speaker_prefix.clone(), |t| {
-                format!("{}:{}:", t.origin_device_id, t.source_meeting_id)
-            });
+            // Every unsent row about the meeting.
             tx.execute(
                 "DELETE FROM sync_outbox WHERE state IN ('pending', 'blocked') AND ( \
                  (row_type = ?2 AND aggregate_id = CAST(?1 AS TEXT)) \
                  OR (row_type = ?3 AND aggregate_id IN (SELECT CAST(id AS TEXT) FROM items WHERE thread_id = ?1 AND kind = 'transcript')) \
                  OR (row_type = ?4 AND aggregate_id IN (SELECT CAST(id AS TEXT) FROM live_alert WHERE meeting_id = ?1)) \
                  OR (row_type = ?5 AND aggregate_id IN (SELECT CAST(id AS TEXT) FROM profile_suggestion WHERE source_meeting_id = ?1)) \
-                 OR (row_type = ?6 AND aggregate_id IN (SELECT ?7 || speaker_id FROM meeting_speaker WHERE meeting_id = ?1 \
-                                                        UNION SELECT ?8 || speaker_id FROM meeting_speaker WHERE meeting_id = ?1)))",
+                 OR (row_type = ?6 AND aggregate_id IN (SELECT p.value || speaker_id FROM meeting_speaker, json_each(?7) p WHERE meeting_id = ?1)))",
                 params![
                     id,
                     OUTBOX_ROW_TYPE_MEETING,
@@ -521,8 +647,7 @@ impl Store {
                     OUTBOX_ROW_TYPE_LIVE_ALERT,
                     OUTBOX_ROW_TYPE_PROFILE_SUGGESTION,
                     OUTBOX_ROW_TYPE_MEETING_SPEAKER,
-                    own_speaker_prefix,
-                    speaker_prefix,
+                    speaker_prefixes,
                 ],
             )?;
             // The delivered rows' payloads hold its text. The meeting's, its transcript items', live alerts' and
@@ -550,16 +675,14 @@ impl Store {
                  (row_type = ?2 AND aggregate_id = CAST(?1 AS TEXT)) \
                  OR (row_type = ?3 AND aggregate_id IN (SELECT CAST(id AS TEXT) FROM items WHERE thread_id = ?1 AND kind = 'transcript')) \
                  OR (row_type = ?4 AND aggregate_id IN (SELECT CAST(id AS TEXT) FROM live_alert WHERE meeting_id = ?1)) \
-                 OR (row_type = ?5 AND aggregate_id IN (SELECT ?6 || speaker_id FROM meeting_speaker WHERE meeting_id = ?1 \
-                                                        UNION SELECT ?7 || speaker_id FROM meeting_speaker WHERE meeting_id = ?1)))",
+                 OR (row_type = ?5 AND aggregate_id IN (SELECT p.value || speaker_id FROM meeting_speaker, json_each(?6) p WHERE meeting_id = ?1)))",
                 params![
                     id,
                     OUTBOX_ROW_TYPE_MEETING,
                     OUTBOX_ROW_TYPE_ITEMS,
                     OUTBOX_ROW_TYPE_LIVE_ALERT,
                     OUTBOX_ROW_TYPE_MEETING_SPEAKER,
-                    own_speaker_prefix,
-                    speaker_prefix,
+                    speaker_prefixes,
                 ],
             )?;
             // The people its speakers were: kept unless no other meeting names them (below).
@@ -597,6 +720,15 @@ impl Store {
             )?;
         }
         if let Some(t) = identity {
+            // The last copy of a meeting whose original was deleted here before: the original's server rows go now.
+            if self.is_former_device(&t.origin_device_id)? {
+                tx.execute(
+                    "INSERT OR IGNORE INTO meeting_server_cleanup (meeting_id, not_before_unix_ms, device_id) \
+                     SELECT ?1, ?2 - ?3, ?4 WHERE ?2 IS NOT NULL AND NOT EXISTS (SELECT 1 FROM meeting WHERE id = ?1) \
+                     AND EXISTS (SELECT 1 FROM pushed_meeting_row WHERE meeting_id = ?1)",
+                    params![t.source_meeting_id, t.source_start_unix_ms, CLEANUP_CLOCK_MARGIN_MS, t.origin_device_id],
+                )?;
+            }
             tx.execute(
                 "INSERT OR IGNORE INTO forgotten_meeting (origin_device_id, origin_epoch, source_meeting_id, forgotten_at_unix_ms) \
                  VALUES (?1, ?2, ?3, ?4)",
@@ -1305,7 +1437,8 @@ mod tests {
                     OUTBOX_ROW_TYPE_MEETING,
                     OUTBOX_ROW_TYPE_ITEMS,
                     OUTBOX_ROW_TYPE_LIVE_ALERT,
-                    OUTBOX_ROW_TYPE_MEETING_SPEAKER
+                    OUTBOX_ROW_TYPE_MEETING_SPEAKER,
+                    "[]",
                 ],
                 |r| r.get::<_, String>(3),
             )
@@ -1423,6 +1556,36 @@ mod tests {
             })
             .unwrap();
         assert_eq!(epoch, "");
+    }
+
+    /// Start fresh sends a peer's meeting; it is deleted while its row is on the way, and the row is recorded after.
+    #[test]
+    fn a_row_that_arrives_after_the_forget_during_a_repush_is_still_cleaned_up() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_own_device_id("dev-a");
+        let id = meeting(&store, "dev-b", 5000);
+        store.record_sync_meeting_map_with_epoch("dev-b", 70, id, Some("epoch-b")).unwrap();
+        store.begin_start_fresh_repush().unwrap();
+        store.forget_meeting(id).unwrap().unwrap();
+        store.record_pushed_meeting_row_as("dev-b", id, 9, "meeting").unwrap();
+        let rows = store.forgotten_pushed_meeting_rows(10).unwrap();
+        assert_eq!(rows, [(id, 9, "meeting".to_string(), 5000 - CLEANUP_CLOCK_MARGIN_MS, "dev-b".to_string())]);
+        assert!(store.meetings_awaiting_tag_delete().unwrap().is_empty(), "by its exact key only");
+    }
+
+    /// A restored library gave the old computer's later meeting 2 a free id, and has another meeting under id 2.
+    #[test]
+    fn a_name_finds_the_meeting_it_belongs_to() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_own_device_id("dev-new");
+        store.set_meta("backup:former_device_ids", "[\"dev-a\"]").unwrap();
+        let (one, two, three) = (meeting(&store, "dev-a", 1), meeting(&store, "dev-a", 2), meeting(&store, "dev-a", 3));
+        store.record_sync_meeting_map_with_epoch("dev-a", two, three, None).unwrap();
+        store.record_sync_meeting_map_with_epoch("dev-a", 90, two, None).unwrap();
+        assert_eq!(store.meeting_named("dev-a", one).unwrap(), Some(one), "written here");
+        assert_eq!(store.meeting_named("dev-a", two).unwrap(), Some(three), "paired, not the one that has the number");
+        assert_eq!(store.meeting_named("dev-a", 90).unwrap(), Some(two));
+        assert_eq!(store.meeting_named("dev-b", one).unwrap(), None);
     }
 
     #[test]

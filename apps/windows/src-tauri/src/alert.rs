@@ -89,6 +89,10 @@ pub async fn alert_accept(app: AppHandle, open_app: bool) -> Result<(), CommandE
         } else {
             meetings.start_detected(detected.title.clone(), detected.root_pid)
         };
+        // Recording a calendar meeting tells the Away Mac not to join it (#1283).
+        if let (true, Ok(_), Some(start)) = (detected.source == "calendar", &started, detected.start_unix_ms) {
+            crate::away_presence::note_recording(&state, &detected.title, start, None);
+        }
         crate::tray::refresh(&app);
         if open_app {
             crate::app::show_main_window(&app);

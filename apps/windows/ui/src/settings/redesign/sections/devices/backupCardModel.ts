@@ -20,7 +20,7 @@ export type BackupButtonId =
   | "updateWhimbrel"
   | "seePlus"
   | "saveRecoveryKey"
-  // Later pull requests: restore, test restore and the file backup.
+  // Not built yet: the file backup, confirming a key and downloading.
   | "backUpToFile"
   | "confirmKey"
   | "restore"
@@ -38,6 +38,7 @@ export const IMPLEMENTED_BUTTONS: ReadonlySet<BackupButtonId> = new Set<BackupBu
   "updateWhimbrel",
   "seePlus",
   "saveRecoveryKey",
+  "restore",
 ]);
 
 export interface BackupButton {
@@ -220,7 +221,7 @@ export function makeBackupCard(i: BackupCardView, f: BackupFormat = defaultForma
   if (s.reason === "not_rolled_out") return card(t("Not available"), "neutral", t("Backups are not open to your account yet."));
   if (s.access === "restore_only") {
     const until = s.restorableUntil != null ? dayLabel(s.restorableUntil, f) : "";
-    return card(t("Plan ended"), "warning", t("Your backups are kept until {date}. You can restore or download them.", { date: until }), {
+    return card(t("Plan ended"), "warning", t("Your backups are kept until {date}. You can restore them.", { date: until }), {
       buttons: [seePlus(), button("restore", t("Restore")), button("download", t("Download"))],
     });
   }
@@ -237,11 +238,8 @@ export function makeBackupCard(i: BackupCardView, f: BackupFormat = defaultForma
   if (!i.groupKeyPresent) {
     return card(t("Needs attention"), "problem", t("Can't encrypt backups on this computer. Sign in to sync again."), { error: true });
   }
-  if (s.reconfirmNeeded) {
-    return card(t("Confirm key"), "warning", t("The computer that saved your recovery key was signed out. Confirm or replace your key."), {
-      buttons: [button("confirmKey", t("Confirm key"))],
-    });
-  }
+  // The server also says when the computer that saved the key has been signed out (`reconfirmNeeded`). Confirming a
+  // key is not built, so there is no card for it: a restore would otherwise end on a warning with nothing to press.
   if (!s.recoveryKeyExists || !i.keyConfirmed) {
     return card(t("Setup needed"), "neutral", t("Save your recovery key to turn on backups."), { buttons: [button("saveRecoveryKey", t("Save recovery key"))] });
   }

@@ -66,6 +66,12 @@ struct ClientDeleteReviewView: View {
                     note(String(localized: "Too late to cancel. The delete had already started and finished."))
                 }
                 ClientReceiptView(receipt: r, retryGone: model.retryGone)
+                if let line = Self.backupRemovalLine(model.backupRemoval) {
+                    Text(verbatim: line)
+                        .font(.whimbrelBody(.callout))
+                        .foregroundStyle(Color.whimbrelTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         case .exported(let outcome):
             exported(outcome)
@@ -116,6 +122,7 @@ struct ClientDeleteReviewView: View {
                 Text(verbatim: ClientCopy.reappears)
                     .font(.whimbrelBody(.caption))
                     .foregroundStyle(Color.whimbrelTextSecondary)
+                backupsChoice
             }
         }
     }
@@ -252,8 +259,37 @@ struct ClientDeleteReviewView: View {
         }
     }
 
+    /// The receipt's line about the backups, or nil when none was asked for (Windows `removalReceiptLine`).
+    static func backupRemovalLine(_ outcome: ClientReviewModel.BackupRemoval?) -> String? {
+        switch outcome {
+        case .removed: String(localized: "Your backups were removed. A new backup is starting.")
+        case .queued: String(localized: "The client is deleted. Removing your backups is waiting and will happen when this computer can reach the server.")
+        case .notOn, nil: nil
+        }
+    }
+
+    /// "Remove from backups too" when hosted backups are on (#1307); otherwise the line that says what backups still hold.
+    @ViewBuilder
+    private var backupsChoice: some View {
+        if model.backupsOffered {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Toggle("Remove from backups too", isOn: $model.removeFromBackups)
+                    .toggleStyle(.checkbox)
+                caption("Deletes all your current backups and makes a new one tonight.")
+            }
+        } else {
+            caption("Older backups may still hold this until they expire, up to a year.")
+        }
+    }
+
     private var confirmField: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
+            if model.confirmingRemoval {
+                Text("This deletes every backup you have, not only this client's. Older history is gone for good.")
+                    .font(.whimbrelBody(.callout).bold())
+                    .foregroundStyle(Color.whimbrelWarning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("Type the client's name to confirm: \(model.name)")
                 .font(.whimbrelBody(.callout))
                 .foregroundStyle(Color.whimbrelTextPrimary)
@@ -303,8 +339,10 @@ struct ClientDeleteReviewView: View {
             Spacer()
             switch model.phase {
             case .review where model.mode == .delete:
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Delete client and chosen items", role: .destructive) { Task { await model.delete() } }
+                Button("Cancel") { model.confirmingRemoval ? model.cancelRemovalConfirm() : dismiss() }.keyboardShortcut(.cancelAction)
+                Button(model.confirmingRemoval ? LocalizedStringKey("Delete and remove backups") : LocalizedStringKey("Delete client and chosen items"), role: .destructive) {
+                    Task { await model.delete() }
+                }
                     .buttonStyle(.whimbrelPrimary)
                     .disabled(!model.canDelete)
                 if model.notice == .busy {

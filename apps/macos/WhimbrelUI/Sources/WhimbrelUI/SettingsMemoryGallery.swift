@@ -110,8 +110,8 @@ extension WSettingsWindowGallery {
         }
     }
 
-    private static func memoryPane(_ m: WMemoryPrivacyModel, highlighted: String? = nil) -> AnyView {
-        AnyView(WMemoryPrivacySettingsView(model: m, actions: WMemoryPrivacyActions(), highlighted: highlighted))
+    private static func memoryPane(_ m: WMemoryPrivacyModel, highlighted: String? = nil, page: String? = nil) -> AnyView {
+        AnyView(WMemoryPrivacySettingsView(model: m, actions: WMemoryPrivacyActions(), highlighted: highlighted, initialPage: page))
     }
 
     static func memoryPrivacyCases() -> [WHomeGalleryCase] {
@@ -123,8 +123,13 @@ extension WSettingsWindowGallery {
         let variants: [(String, WGalleryMode, CGFloat)] = [("light", .light, 1), ("dark", .dark, 1), ("high-contrast", .highContrastLight, 1), ("light-2.0", .light, 2)]
         for (suffix, mode, scale) in variants {
             let big: CGFloat = scale > 1 ? 1.9 : 1
-            add("settings-memory-privacy-\(suffix)", mode, scale, width: scale > 1 ? 1400 : 900, height: 3800 * big,
+            // The first page, then each page (#1338).
+            add("settings-memory-privacy-\(suffix)", mode, scale, width: scale > 1 ? 1400 : 900, height: 2180 * big,
                 window("capture", pane: memoryPane(memoryPrivacy(encryption: encryptionModel(.encrypted)))))
+            for (page, h) in [("data", 1300.0), ("cleanup", 460.0), ("hotkey", 260.0)] {
+                add("settings-memory-privacy-page-\(page)-\(suffix)", mode, scale, width: scale > 1 ? 1400 : 900, height: h * big,
+                    window("capture", pane: memoryPane(memoryPrivacy(encryption: encryptionModel(.encrypted)), page: "capture.page." + page)))
+            }
         }
         // The Memory row in each state (the top of the section).
         add("settings-memory-on-light", .light, height: 600, window("capture", pane: memoryPane(memoryPrivacy())))
@@ -245,7 +250,8 @@ extension WSettingsWindowGallery {
                 model: { var m = encryptionModel(.notEncrypted); m.phase = .offeringExport(exportOffered: false); return m }(),
                 actions: WLibraryEncryptionActions(), labels: labels)
         }))
-        add("settings-memory-privacy-narrow-light", .light, width: 520, height: 5200, window("capture", pane: memoryPane(memoryPrivacy(encryption: encryptionModel(.notEncrypted)))))
+        add("settings-memory-privacy-narrow-light", .light, width: 520, height: 2400, window("capture", pane: memoryPane(memoryPrivacy(encryption: encryptionModel(.notEncrypted)))))
+        add("settings-memory-privacy-narrow-data-light", .light, width: 520, height: 1460, window("capture", pane: memoryPane(memoryPrivacy(encryption: encryptionModel(.notEncrypted)), page: "capture.page.data")))
         add("settings-memory-privacy-narrow-dark", .dark, width: 520, height: 1000, window("capture", pane: memoryPane(memoryPrivacy(memory: .pausedUntil("3:10 PM")))))
         return out
     }

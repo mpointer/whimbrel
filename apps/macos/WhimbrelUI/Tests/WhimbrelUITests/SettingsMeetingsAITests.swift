@@ -5,11 +5,156 @@ import Testing
 private let enUS = Locale(identifier: "en_US")
 
 @Suite struct SettingsMeetingsAITests {
+    // MARK: Pages (#1338)
+
+    /// Every search anchor of a section is on its first page (`top`) or on exactly one page, so a hit always lands.
+    private func checkPages(_ pages: [WSettingsSubpage], all: [String], top: [String]) {
+        let onPages = pages.flatMap(\.anchors)
+        #expect(Set(onPages).count == onPages.count, "an anchor is on two pages")
+        #expect(Set(onPages).isDisjoint(with: top), "an anchor is on a page and on the first page")
+        #expect(Set(onPages).union(top) == Set(all), "an anchor is on no page")
+        #expect(Set(pages.map(\.id)).count == pages.count)
+        for page in pages {
+            #expect(!page.title.isEmpty && !page.summary.isEmpty)
+            #expect(!(page.title + page.summary).contains("\u{2014}") && !(page.title + page.summary).contains("\u{2013}"))
+        }
+    }
+
+    @MainActor @Test func everySyncAnchorLandsOnOnePageAndTheDevicesStayFirst() {
+        let m = WSettingsWindowGallery.sync(extras: true)
+        let pages = WSyncDevicesSettingsView.pages(m)
+        let a = m.anchors
+        // Approvals, the code check, this device's name, Sync now and deleting the account never sit behind a click.
+        checkPages(pages, all: a.all, top: [a.overview, a.syncNow, a.name, a.deleteAccount])
+        #expect(WSettingsSubpage.page(for: a.backups, in: pages) == "devices.page.backups")
+        #expect(WSettingsSubpage.page(for: a.syncNow, in: pages) == nil)
+    }
+
+    @MainActor @Test func theBackupsRowSaysTheBackupState() {
+        let m = WSettingsWindowGallery.sync(extras: true, backupProblem: true)
+        let row = WSyncDevicesSettingsView.pages(m).first { $0.id == "devices.page.backups" }
+        #expect(row?.summary == m.backups?.line)
+        #expect(row?.title == m.backups?.heading)
+        // Issue 1392: a problem is drawn as one in the list, not in the grey of a healthy state.
+        #expect(row?.summaryIsProblem == true)
+        let healthy = WSettingsWindowGallery.sync(extras: true)
+        #expect(WSyncDevicesSettingsView.pages(healthy).first { $0.id == "devices.page.backups" }?.summaryIsProblem == false)
+    }
+
+    @MainActor @Test func syncListsOnlyThePagesItHas() {
+        let m = WSettingsWindowGallery.sync()
+        #expect(m.backups == nil && m.tellAFriend == nil)
+        #expect(WSyncDevicesSettingsView.pages(m).map(\.id) == ["devices.page.phone"])
+    }
+
+    @MainActor @Test func thePhoneHasAPageOnlyForTheBetaCard() {
+        // Connected: one line, on the first page.
+        let connected = WSettingsWindowGallery.sync(phone: .connected, extras: true)
+        checkPages(WSyncDevicesSettingsView.pages(connected), all: connected.anchors.all,
+                   top: [connected.anchors.overview, connected.anchors.syncNow, connected.anchors.name, connected.anchors.deleteAccount, connected.anchors.phone])
+        // Loading: nothing to show, so no row that opens an empty page.
+        let loading = WSettingsWindowGallery.sync(phone: .loading, extras: true)
+        #expect(!WSyncDevicesSettingsView.pages(loading).contains { $0.id == "devices.page.phone" })
+        // The beta card without a code to scan: the row does not promise one.
+        #expect(!WSyncLabels().phonePageSummary.lowercased().contains("scan"))
+    }
+
+    @MainActor @Test func everyConnectorsAnchorLandsOnOnePage() {
+        let m = WSettingsWindowGallery.connectors()
+        let pages = WConnectorsSettingsView.pages(m)
+        checkPages(pages, all: m.anchors.all, top: [])
+        // Your own Google client is for Gmail reading, so a search for it opens Gmail, then Advanced.
+        #expect(WSettingsSubpage.page(for: m.anchors.ownClient, in: pages) == "connectors.page.gmail")
+        #expect(WSettingsSubpage.page(for: m.anchors.mcp, in: pages) == "connectors.page.mcp")
+    }
+
+    @MainActor @Test func aServicesRowSaysItsState() {
+        let l = WConnectorsLabels()
+        func service(_ accounts: [WAccountRow]) -> WConnectorModel {
+            WConnectorModel(heading: "Gmail", accounts: accounts, addTitle: "Add", addState: .idle, anchor: "a")
+        }
+        #expect(WConnectorsSettingsView.summary(service([]), l) == l.notConnected)
+        let ok = WAccountRow(email: "a@example.com", isDefault: true, detail: "", reconnect: nil, showsMakeDefault: false, removeQuestion: nil)
+        var stale = WAccountRow(email: "b@example.org", isDefault: false, detail: "", reconnect: "Reconnect needed.", showsMakeDefault: true, removeQuestion: nil)
+        #expect(WConnectorsSettingsView.summary(service([ok]), l) == "a@example.com")
+        #expect(WConnectorsSettingsView.summary(service([ok, stale]), l) == l.reconnectNeededFor("b@example.org"))
+        stale.reconnect = nil
+        #expect(WConnectorsSettingsView.summary(service([ok, stale]), l) == "a@example.com, b@example.org")
+    }
+
+    @MainActor @Test func everyMeetingsAnchorLandsOnOnePageAndTheNoticeStaysFirst() {
+        let m = WSettingsWindowGallery.meetings()
+        checkPages(WMeetingsSettingsView.pages(labels: m.labels, anchors: m.anchors), all: m.anchors.all, top: [m.anchors.recordingNotice])
+        #expect(WSettingsSubpage.page(for: m.anchors.voices, in: WMeetingsSettingsView.pages(labels: m.labels, anchors: m.anchors)) == "meetings.page.alerts")
+        #expect(WSettingsSubpage.page(for: m.anchors.autoStart, in: WMeetingsSettingsView.pages(labels: m.labels, anchors: m.anchors)) == "meetings.page.recording")
+        #expect(WSettingsSubpage.page(for: m.anchors.recordingNotice, in: WMeetingsSettingsView.pages(labels: m.labels, anchors: m.anchors)) == nil)
+        #expect(WSettingsSubpage.page(for: nil, in: WMeetingsSettingsView.pages(labels: m.labels, anchors: m.anchors)) == nil)
+    }
+
+    @MainActor @Test func everyAIAnchorLandsOnOnePageAndLocalOnlyStaysFirst() {
+        let m = WSettingsWindowGallery.ai()
+        checkPages(WAISettingsView.pages(labels: m.labels, anchors: m.anchors), all: m.anchors.all, top: [m.anchors.localOnly])
+        #expect(WSettingsSubpage.page(for: m.anchors.dailyCap, in: WAISettingsView.pages(labels: m.labels, anchors: m.anchors)) == "ai.page.tasks")
+        // A button that sets up AI opens Providers, unless the first page shows "Pick where AI runs".
+        #expect(WAISettingsView.page(for: WAISettingsView.providersPage, model: m) == WAISettingsView.providersPage)
+        #expect(WAISettingsView.page(for: WAISettingsView.providersPage, model: WSettingsWindowGallery.ai(onRamp: true)) == nil)
+        #expect(WAISettingsView.page(for: m.anchors.ollama, model: WSettingsWindowGallery.ai(onRamp: true)) == WAISettingsView.providersPage)
+    }
+
+    @MainActor @Test func everyMemoryAnchorLandsOnOnePageAndPrivacyStaysFirst() {
+        let m = WSettingsWindowGallery.memoryPrivacy()
+        let a = m.anchors
+        // Memory, Never captured, What leaves this Mac and every retention control are never behind a click.
+        checkPages(WMemoryPrivacySettingsView.pages(labels: m.labels, anchors: m.anchors), all: a.all,
+                   top: [a.screenCaptures, a.excludeApps, a.excludeSites, a.storage, a.retention, a.media])
+        #expect(WSettingsSubpage.page(for: a.encryption, in: WMemoryPrivacySettingsView.pages(labels: m.labels, anchors: m.anchors)) == "capture.page.data")
+    }
+
+    @Test func aPageIdOpensThatPage() {
+        let pages = [WSettingsSubpage(id: "x.page.a", title: "A", summary: "a", anchors: ["x.one"])]
+        #expect(WSettingsSubpage.page(for: "x.page.a", in: pages) == "x.page.a")
+        #expect(WSettingsSubpage.page(for: "x.one", in: pages) == "x.page.a")
+        #expect(WSettingsSubpage.page(for: "x.two", in: pages) == nil)
+    }
+
+    @Test func noCopyPointsAtACardOnAnotherPage() {
+        #expect(!WMeetingsLabels().calendarsNote.contains("above"))
+        #expect(!WAILabels().noModelsLoaded.contains("above"))
+    }
+
+    @Test func theBackLinkSaysWhereItGoes() {
+        #expect(WSettingsStrings().backTo("Meetings") == "Back to Meetings")
+    }
+
     @Test func theEmptyTopicsLineOnlyPointsToSuggestionsWhenThereAreSome() {
         let l = WTopicsLabels()
         #expect(l.noTopicsText(hasSuggestions: true).contains("suggestion"))
         #expect(!l.noTopicsText(hasSuggestions: false).contains("suggestion"))
         #expect(l.noTopicsText(hasSuggestions: false) == "No topics yet. Add one.")
+    }
+
+    @Test func theAwayLineNamesTheOtherMacOnlyWhenThereIsOne() {
+        let l = WMeetingsLabels()
+        #expect(l.awayRunsOn("Studio Mac") == "Away Mode runs on Studio Mac.")
+        #expect(WAwayModel.available(enabled: false, runsOn: nil) != .available(enabled: false, runsOn: "Studio Mac"))
+        #expect(WAwayModel.available(enabled: true, runsOn: "Studio Mac") == .available(enabled: true, runsOn: "Studio Mac"))
+    }
+
+    /// #1328: a Mac removed from sync says why Away Mode is paused there.
+    @MainActor @Test func theRemovedFromSyncNoteShowsOnlyOnARemovedMac() {
+        #expect(WSettingsWindowGallery.meetings(away: .available(enabled: true, runsOn: nil), removedFromSync: true).awayRemovedFromSync)
+        #expect(!WSettingsWindowGallery.meetings(away: .available(enabled: true, runsOn: nil)).awayRemovedFromSync)
+        #expect(WMeetingsLabels().awayRemovedFromSync
+            == "This Mac was removed from sync on another device, so Away Mode is paused here. To use it, ask to join sync again in Sync & Devices.")
+    }
+
+    @MainActor @Test func theAccessibilityNoteShowsOnlyWhileAwayModeIsOnAndCantJoin() {
+        #expect(WSettingsWindowGallery.meetings(away: .available(enabled: true, runsOn: nil), accessibility: false).awayNeedsAccessibility)
+        #expect(!WSettingsWindowGallery.meetings(away: .available(enabled: true, runsOn: nil), accessibility: true).awayNeedsAccessibility)
+        #expect(!WSettingsWindowGallery.meetings(away: .available(enabled: false, runsOn: nil), accessibility: false).awayNeedsAccessibility)
+        #expect(!WSettingsWindowGallery.meetings(away: .comingSoon, accessibility: false).awayNeedsAccessibility)
+        #expect(WMeetingsLabels().awayAccessibilityOff
+            == "Away Mode can't join meetings until you allow Whimbrel in System Settings, Privacy & Security, Accessibility.")
     }
 
     // MARK: Key rows
@@ -156,10 +301,10 @@ private let enUS = Locale(identifier: "en_US")
     @Test func theSectionsDeclareEveryAnchorOnce() async {
         await MainActor.run {
             #expect(WSettingsWindowGallery.anchorsMeetings.all.count == 8)
-            #expect(WSettingsWindowGallery.anchorsAI.all.count == 14)
+            #expect(WSettingsWindowGallery.anchorsAI.all.count == 15)
             #expect(WSettingsWindowGallery.anchorsTopics.all.count == 3)
             let all = WSettingsWindowGallery.anchorsMeetings.all + WSettingsWindowGallery.anchorsAI.all + WSettingsWindowGallery.anchorsTopics.all
-            #expect(Set(all).count == 25)
+            #expect(Set(all).count == 26)
             #expect(WSettingsWindowGallery.meetingsAITopicsCases().count > 40)
         }
     }
@@ -169,7 +314,7 @@ private let enUS = Locale(identifier: "en_US")
         let a = WAILabels()
         let t = WTopicsLabels()
         let all = [
-            m.consentNote, m.qualifyingNote, m.heuristicNote, m.checkInNote, m.awayNote, m.liveTranscriptNote, m.snapshotsNote, m.questionsNote,
+            m.consentNote, m.qualifyingNote, m.heuristicNote, m.checkInNote, m.awayNote, m.awayRunsOn("x"), m.awayRemovedFromSync, m.liveTranscriptNote, m.snapshotsNote, m.questionsNote,
             m.addYourNameFirst, m.rememberVoicesNote, m.calendarsNote, m.noCalendars, m.modelFileNote, m.multilingualNote, m.diarizationNote,
             a.intro, a.localOnlyNote, a.onRampIntro, a.onRampNote, a.noModelsLoaded, a.cheapFirstNote, a.imageSearchNote, a.rankEmailNote,
             a.sortTopicsNote, a.titleCheckNote, a.capNote, a.promptsNote, a.removeKeyMessage, a.removeKeyTitle("Anthropic"),

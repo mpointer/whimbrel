@@ -32,7 +32,7 @@ export interface LiveMeetingProps {
   meetingId: number | null;
   /** Another device's meeting: no controls, no banner. Read from the workspace when not given. */
   readOnly?: boolean;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (anchor?: string) => void;
 }
 
 /** The latest lines the right column shows. */

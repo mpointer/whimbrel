@@ -85,6 +85,8 @@ final class LiveAlertDelivery: AlertDelivering {
     private let sendEmail: (String, String) async -> Result<Void, SelfSendError>
     private let setEmailStatus: (Int64, String) async -> Void
     private let emailEnabled: () -> Bool
+    /// Local-only mode keeps alert emails off: they would carry meeting text through Google (#1305).
+    private let localOnly: () -> Bool
     private let userAway: () -> Bool
     private let evidence: ([CoreContextItemRef]) async -> [String]
     private let context: (CoreLiveAlert) async -> [String]
@@ -107,6 +109,7 @@ final class LiveAlertDelivery: AlertDelivering {
         sendEmail: @escaping (String, String) async -> Result<Void, SelfSendError>,
         setEmailStatus: @escaping (Int64, String) async -> Void,
         emailEnabled: @escaping () -> Bool,
+        localOnly: @escaping () -> Bool = { false },
         userAway: @escaping () -> Bool,
         evidence: @escaping ([CoreContextItemRef]) async -> [String],
         context: @escaping (CoreLiveAlert) async -> [String],
@@ -118,6 +121,7 @@ final class LiveAlertDelivery: AlertDelivering {
         self.sendEmail = sendEmail
         self.setEmailStatus = setEmailStatus
         self.emailEnabled = emailEnabled
+        self.localOnly = localOnly
         self.userAway = userAway
         self.evidence = evidence
         self.context = context
@@ -310,7 +314,7 @@ final class LiveAlertDelivery: AlertDelivering {
 
     func alertDetected(_ alert: CoreLiveAlert) {
         post(notice(for: alert, answer: nil))
-        let status = !emailEnabled() ? "off" : !userAway() ? "present" : nil
+        let status = localOnly() ? "local_only" : !emailEnabled() ? "off" : !userAway() ? "present" : nil
         if let status {
             // id -1: the store insert failed, so there's no row to mark.
             if alert.id >= 0 { track { [setEmailStatus] in await setEmailStatus(alert.id, status) } }
@@ -336,6 +340,11 @@ final class LiveAlertDelivery: AlertDelivering {
     /// Sends the alert's email once: whichever of the 60 s timer and the draft comes first.
     private func email(_ alert: CoreLiveAlert, answer: CoreChatAnswer?) async {
         guard emailPending.remove(key(alert)) != nil else { return }
+        // Local-only mode may have been turned on while this email waited for its draft.
+        if localOnly() {
+            if alert.id >= 0 { await setEmailStatus(alert.id, "local_only") }
+            return
+        }
         let link = DeepLink.meetingURL(id: alert.meetingId ?? alert.sourceMeetingId, atCs: alert.atCs, origin: deviceId)
         let body = Self.emailBody(
             alert: alert, answer: answer, meetingURL: link, context: await context(alert), evidence: await evidence(answer?.citations ?? [])
@@ -406,9 +415,10 @@ final class LiveAlertDelivery: AlertDelivering {
     // MARK: - The real notification center
 
     /// Posts `notice` (replacing any with the same identifier). Time-sensitive when the user
-    /// allows it for Whimbrel, otherwise an ordinary notification. The app doesn't carry the
-    /// time-sensitive entitlement yet (it needs a provisioning profile the release build doesn't
-    /// have), so today this is always an ordinary notification.
+    /// allows it for Whimbrel in System Settings, so it gets through a Focus; otherwise an ordinary
+    /// notification. Only the Release build carries the time-sensitive entitlement (#1306,
+    /// `Whimbrel-Release.entitlements`, with the Developer ID profile), so Debug and CI builds
+    /// always post ordinary notifications.
     static func postToNotificationCenter(_ notice: Notice) {
         let center = UNUserNotificationCenter.current()
         Task {

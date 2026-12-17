@@ -1631,6 +1631,40 @@
         }
       }
     },
+    "A message with a link to Whimbrel, for you to copy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eine Nachricht mit einem Link zu Whimbrel zum Kopieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un mensaje con un enlace a Whimbrel para que lo copies"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un message avec un lien vers Whimbrel, à copier"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un message avec un lien vers Whimbrel, à copier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uma mensagem com um link para o Whimbrel, para você copiar"
+          }
+        }
+      }
+    },
     "A monthly budget is a dollar amount, like 25.00, with at most two decimals." : {
       "localizations" : {
         "de" : {
@@ -2239,6 +2273,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Assistentes de IA (MCP)"
+          }
+        }
+      }
+    },
+    "AI requests go only to Ollama on this computer. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "KI-Anfragen gehen nur an Ollama auf diesem Computer. Synchronisierung, Updates, Modelllisten und Downloads sowie verbundene Konten nutzen weiterhin das Netzwerk, auch für E-Mails, die du bestätigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las solicitudes de IA van solo a Ollama en este ordenador. La sincronización, las actualizaciones, las listas y descargas de modelos y las cuentas conectadas siguen usando la red, incluidos los correos que apruebes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les requêtes d’IA vont uniquement à Ollama sur cet ordinateur. La synchronisation, les mises à jour, les listes et téléchargements de modèles et les comptes connectés utilisent toujours le réseau, y compris pour les e-mails que vous approuvez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les requêtes d’IA vont uniquement à Ollama sur cet ordinateur. La synchronisation, les mises à jour, les listes et téléchargements de modèles et les comptes connectés utilisent toujours le réseau, y compris pour les courriels que vous approuvez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As solicitações de IA vão somente para o Ollama neste computador. A sincronização, as atualizações, as listas e downloads de modelos e as contas conectadas continuam usando a rede, inclusive para e-mails que você aprovar."
           }
         }
       }
@@ -4042,6 +4110,40 @@
         }
       }
     },
+    "Alerts and voices" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hinweise und Stimmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertas y voces"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertes et voix"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertes et voix"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertas e vozes"
+          }
+        }
+      }
+    },
     "Aliases, separated by commas" : {
       "localizations" : {
         "de" : {
@@ -5686,6 +5788,40 @@
         }
       }
     },
+    "Ask to Join Again" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Erneut um Beitritt bitten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pedir unirse de nuevo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Demander à rejoindre de nouveau"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Demander à rejoindre de nouveau"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pedir para entrar de novo"
+          }
+        }
+      }
+    },
     "Ask Whimbrel" : {
       "localizations" : {
         "de" : {
@@ -6882,6 +7018,40 @@
         }
       }
     },
+    "Away Mode runs on {device}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Away Mode läuft auf {device}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Away Mode se ejecuta en {device}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Away Mode s'exécute sur {device}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Away Mode s'exécute sur {device}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Away Mode é executado em {device}."
+          }
+        }
+      }
+    },
     "Back" : {
       "localizations" : {
         "de" : {
@@ -6980,6 +7150,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Voltar ao início"
+          }
+        }
+      }
+    },
+    "Back to {section}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zurück zu {section}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volver a {section}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Retour à {section}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Retour à {section}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voltar para {section}"
           }
         }
       }
@@ -7389,6 +7593,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Os backups não estão configurados neste servidor."
+          }
+        }
+      }
+    },
+    "Backups of this computer's library, and restoring them" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups der Bibliothek dieses Computers und ihre Wiederherstellung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copias de seguridad de la biblioteca de este equipo y cómo restaurarlas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes de la bibliothèque de cet ordinateur, et leur restauration"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les sauvegardes de la bibliothèque de cet ordinateur, et leur restauration"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Backups da biblioteca deste computador e como restaurá-los"
           }
         }
       }
@@ -8105,6 +8343,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Áudio da chamada que não pôde ser separado em vozes distintas, por isso não pode receber um nome."
+          }
+        }
+      }
+    },
+    "Calls and recording" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anrufe und Aufnahme"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Llamadas y grabación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Appels et enregistrement"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Appels et enregistrement"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chamadas e gravação"
           }
         }
       }
@@ -10611,6 +10883,40 @@
         }
       }
     },
+    "Choose audio recordings (.m4a, .mp3, .wav)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Audioaufnahmen auswählen (.m4a, .mp3, .wav)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elige grabaciones de audio (.m4a, .mp3, .wav)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisir des enregistrements audio (.m4a, .mp3, .wav)"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisir des enregistrements audio (.m4a, .mp3, .wav)"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escolha gravações de áudio (.m4a, .mp3, .wav)"
+          }
+        }
+      }
+    },
     "Choose folder and export…" : {
       "comment" : "Client controls (X6, Task 11; the Mac's Task 10 wording, with this PC's facts).",
       "localizations" : {
@@ -11975,6 +12281,40 @@
         }
       }
     },
+    "Confirm all names" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alle Namen bestätigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar todos los nombres"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer tous les noms"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer tous les noms"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar todos os nomes"
+          }
+        }
+      }
+    },
     "Confirm deleting stored mail" : {
       "localizations" : {
         "de" : {
@@ -12039,6 +12379,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Confirmar chave"
+          }
+        }
+      }
+    },
+    "Confirm name" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Namen bestätigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar nombre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer le nom"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmer le nom"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmar nome"
           }
         }
       }
@@ -19251,6 +19625,41 @@
         }
       }
     },
+    "Didn't run at {time}. {reason}" : {
+      "comment" : "Automations, on a routine a scheduled check skipped. The first placeholder is when; the second is why, a full sentence.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht ausgeführt um {time}. {reason}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se ejecutó a las {time}. {reason}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non exécutée à {time}. {reason}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non exécutée à {time}. {reason}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi executada às {time}. {reason}"
+          }
+        }
+      }
+    },
     "Digest" : {
       "localizations" : {
         "de" : {
@@ -24335,6 +24744,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Conta do Gmail"
+          }
+        }
+      }
+    },
+    "Gmail accounts, and your own Google Cloud project under Advanced" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gmail-Konten und dein eigenes Google-Cloud-Projekt unter Erweitert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuentas de Gmail y tu propio proyecto de Google Cloud en Avanzado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les comptes Gmail, et votre propre projet Google Cloud sous Avancé"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les comptes Gmail, et votre propre projet Google Cloud sous Avancé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Contas do Gmail e seu próprio projeto do Google Cloud em Avançado"
           }
         }
       }
@@ -30291,6 +30734,40 @@
         }
       }
     },
+    "Local AI assistants that read your Whimbrel data with a token you can revoke" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lokale KI-Assistenten, die deine Whimbrel-Daten mit einem widerrufbaren Token lesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Asistentes de IA locales que leen tus datos de Whimbrel con un token que puedes revocar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Des assistants IA locaux qui lisent vos données Whimbrel avec un jeton que vous pouvez révoquer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Des assistants IA locaux qui lisent vos données Whimbrel avec un jeton que vous pouvez révoquer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Assistentes de IA locais que leem seus dados do Whimbrel com um token que você pode revogar"
+          }
+        }
+      }
+    },
     "Local models may write less well in {language}." : {
       "localizations" : {
         "de" : {
@@ -30597,36 +31074,36 @@
         }
       }
     },
-    "Local-only mode is on: every request goes to Ollama on this PC." : {
+    "Local-only mode is on: every AI request goes to Ollama on this PC." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Der Nur-lokal-Modus ist aktiv: Jede Anfrage geht an Ollama auf diesem PC."
+            "value" : "Der Nur-lokal-Modus ist an: Jede KI-Anfrage geht an Ollama auf diesem PC."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "El modo solo local está activado: todas las solicitudes van a Ollama en este PC."
+            "value" : "El modo solo local está activado: cada solicitud de IA va a Ollama en este PC."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Le mode local uniquement est activé : toutes les requêtes vont à Ollama sur ce PC."
+            "value" : "Le mode local uniquement est activé : chaque requête d’IA va à Ollama sur ce PC."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Le mode local seulement est activé : toutes les requêtes sont envoyées à Ollama sur ce PC."
+            "value" : "Le mode local uniquement est activé : chaque requête d’IA va à Ollama sur ce PC."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "O modo somente local está ativado: todas as solicitações vão para o Ollama neste PC."
+            "value" : "O modo somente local está ativado: cada solicitação de IA vai para o Ollama neste PC."
           }
         }
       }
@@ -33876,6 +34353,40 @@
         }
       }
     },
+    "Model usage, limits and your instructions" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modellnutzung, Limits und deine Anweisungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uso de modelos, límites y tus instrucciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisation des modèles, limites et vos instructions"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisation des modèles, limites et vos instructions"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uso de modelos, limites e suas instruções"
+          }
+        }
+      }
+    },
     "Models" : {
       "localizations" : {
         "de" : {
@@ -34180,6 +34691,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Mais formas de copiar"
+          }
+        }
+      }
+    },
+    "More {section} settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Weitere Einstellungen: {section}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Más ajustes de {section}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Autres paramètres : {section}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Autres réglages : {section}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mais configurações de {section}"
           }
         }
       }
@@ -37255,6 +37800,40 @@
         }
       }
     },
+    "Not connected." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht verbunden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No conectado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non connecté."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non connecté."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não conectado."
+          }
+        }
+      }
+    },
     "Not deleted: sync is on, but this PC has no device identity, so Whimbrel can't tell which of these items your other devices already have. Quit and reopen Whimbrel to try again." : {
       "comment" : "Client controls (X6). Keep-for-N-months review: the expiry was refused because this computer has no sync device identity.",
       "localizations" : {
@@ -39683,6 +40262,40 @@
         }
       }
     },
+    "Noticing calls, auto-start, the live transcript, the still-recording check and slides" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anrufe erkennen, automatischer Start, Live-Transkript, Nachfrage bei laufender Aufnahme und Folien"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Detección de llamadas, inicio automático, transcripción en directo, la comprobación de grabación en curso y diapositivas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Détection des appels, démarrage automatique, transcription en direct, vérification d’enregistrement en cours et diapositives"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Détection des appels, démarrage automatique, transcription en direct, vérification d’enregistrement en cours et diapositives"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Detecção de chamadas, início automático, transcrição ao vivo, verificação de gravação em andamento e slides"
+          }
+        }
+      }
+    },
     "Notion" : {
       "localizations" : {
         "de" : {
@@ -40325,6 +40938,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Com mais de"
+          }
+        }
+      }
+    },
+    "Ollama" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ollama"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ollama"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ollama"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ollama"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ollama"
           }
         }
       }
@@ -44691,6 +45338,40 @@
         }
       }
     },
+    "Providers" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anbieter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Proveedores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fournisseurs"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fournisseurs"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Provedores"
+          }
+        }
+      }
+    },
     "Provisional, about a minute behind" : {
       "localizations" : {
         "de" : {
@@ -44997,6 +45678,40 @@
         }
       }
     },
+    "Question alerts, remembered voices and the Meeting Prep brief" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hinweise bei Fragen, gespeicherte Stimmen und das Meeting-Prep-Briefing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertas de preguntas, voces recordadas y el resumen de Meeting Prep"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertes de questions, voix mémorisées et le dossier Meeting Prep"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertes de questions, voix mémorisées et le dossier Meeting Prep"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alertas de perguntas, vozes memorizadas e o resumo do Meeting Prep"
+          }
+        }
+      }
+    },
     "Question for you" : {
       "localizations" : {
         "de" : {
@@ -45027,6 +45742,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pergunta para você"
+          }
+        }
+      }
+    },
+    "Questions and voices" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fragen und Stimmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Preguntas y voces"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questions et voix"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questions et voix"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Perguntas e vozes"
           }
         }
       }
@@ -45949,6 +46698,40 @@
         }
       }
     },
+    "Reconnect needed: {accounts}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neu verbinden nötig: {accounts}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hace falta volver a conectar: {accounts}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reconnexion nécessaire : {accounts}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reconnexion nécessaire : {accounts}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "É preciso reconectar: {accounts}"
+          }
+        }
+      }
+    },
     "Record" : {
       "localizations" : {
         "de" : {
@@ -46459,6 +47242,40 @@
         }
       }
     },
+    "Recording notice and consent" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aufnahmehinweis und Einwilligung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aviso de grabación y consentimiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avis d’enregistrement et consentement"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avis d’enregistrement et consentement"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aviso de gravação e consentimento"
+          }
+        }
+      }
+    },
     "Recording paused" : {
       "localizations" : {
         "de" : {
@@ -46839,6 +47656,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Gravações com mais de {days} dias: {bytes}. Transcrições, notas e resumos são mantidos."
+          }
+        }
+      }
+    },
+    "Recordings…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aufnahmen…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Grabaciones…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrements…"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrements…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gravações…"
           }
         }
       }
@@ -47996,6 +48847,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Remover {name}"
+          }
+        }
+      }
+    },
+    "Removed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entfernt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eliminado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Retiré"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Retiré"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Removido"
           }
         }
       }
@@ -51249,6 +52134,41 @@
         }
       }
     },
+    "Scheduled routines haven't run since {time}. Whimbrel couldn't check which routines are due. The database said: {detail}. It tries again every minute." : {
+      "comment" : "Automations and the Routines inbox, while the local database refuses the routine check. The first placeholder is when it began; the second is the database's own error, in English.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geplante Routinen sind seit {time} nicht gelaufen. Whimbrel konnte nicht prüfen, welche Routinen fällig sind. Die Datenbank meldete: {detail}. Es versucht es jede Minute erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las rutinas programadas no se ejecutan desde {time}. Whimbrel no pudo comprobar qué rutinas tocan. La base de datos dijo: {detail}. Lo vuelve a intentar cada minuto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées n'ont pas été exécutées depuis {time}. Whimbrel n'a pas pu vérifier quelles routines sont dues. La base de données a répondu : {detail}. Il réessaie chaque minute."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les routines planifiées n'ont pas été exécutées depuis {time}. Whimbrel n'a pas pu vérifier quelles routines sont dues. La base de données a répondu : {detail}. Il réessaie chaque minute."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As rotinas agendadas não são executadas desde {time}. O Whimbrel não conseguiu verificar quais rotinas estão pendentes. O banco de dados disse: {detail}. Ele tenta de novo a cada minuto."
+          }
+        }
+      }
+    },
     "Screen" : {
       "localizations" : {
         "de" : {
@@ -52424,40 +53344,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Enviar feedback…"
-          }
-        }
-      }
-    },
-    "Send nothing to hosted providers." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nichts an gehostete Anbieter senden."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No enviar nada a proveedores en la nube."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "N’envoyer rien aux fournisseurs hébergés."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "N’envoyer rien aux fournisseurs hébergés."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Não enviar nada a provedores hospedados."
           }
         }
       }
@@ -59009,6 +59895,40 @@
         }
       }
     },
+    "Tasks" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aufgaben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tareas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tâches"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tâches"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tarefas"
+          }
+        }
+      }
+    },
     "Tell a friend" : {
       "localizations" : {
         "de" : {
@@ -60507,6 +61427,76 @@
         }
       }
     },
+    "The answer couldn't be saved." : {
+      "comment" : "Why a routine's run is missing, when the database gave no error text.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Antwort konnte nicht gespeichert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo guardar la respuesta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La réponse n'a pas pu être enregistrée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La réponse n'a pas pu être enregistrée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível salvar a resposta."
+          }
+        }
+      }
+    },
+    "The answer couldn't be saved. The database said: {detail}" : {
+      "comment" : "Why a routine's run is missing. The placeholder is the database's own error, in English.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Antwort konnte nicht gespeichert werden. Die Datenbank meldete: {detail}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo guardar la respuesta. La base de datos dijo: {detail}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La réponse n'a pas pu être enregistrée. La base de données a répondu : {detail}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La réponse n'a pas pu être enregistrée. La base de données a répondu : {detail}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível salvar a resposta. O banco de dados disse: {detail}"
+          }
+        }
+      }
+    },
     "The approval failed: {error}" : {
       "localizations" : {
         "de" : {
@@ -61668,6 +62658,40 @@
         }
       }
     },
+    "The iPhone and Android apps, in beta" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Apps für iPhone und Android, in der Beta"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las apps para iPhone y Android, en beta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les applis pour iPhone et Android, en bêta"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les applis pour iPhone et Android, en bêta"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os apps para iPhone e Android, em beta"
+          }
+        }
+      }
+    },
     "The key in Windows Credential Manager does not open this memory database." : {
       "localizations" : {
         "de" : {
@@ -61766,6 +62790,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "A chave foi aceita, mas seus backups não abrem com ela. Fale com o suporte."
+          }
+        }
+      }
+    },
+    "The keyboard shortcut that opens the panel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das Tastenkürzel, das den Bereich öffnet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El atajo de teclado que abre el panel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le raccourci clavier qui ouvre le panneau"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le raccourci clavier qui ouvre le panneau"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O atalho de teclado que abre o painel"
           }
         }
       }
@@ -63474,6 +64532,40 @@
         }
       }
     },
+    "The sync server didn't take the request yet. Try again later." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Sync-Server hat die Anfrage noch nicht angenommen. Versuchen Sie es später erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El servidor de sincronización aún no aceptó la solicitud. Inténtalo de nuevo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le serveur de synchronisation n'a pas encore accepté la demande. Réessayez plus tard."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le serveur de synchronisation n’a pas encore accepté la demande. Réessayez plus tard."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O servidor de sincronização ainda não aceitou o pedido. Tente de novo mais tarde."
+          }
+        }
+      }
+    },
     "The text above will be sent to Anthropic" : {
       "localizations" : {
         "de" : {
@@ -63811,6 +64903,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O arquivo de transcrição está vazio."
+          }
+        }
+      }
+    },
+    "The transcription model and telling speakers apart" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das Transkriptionsmodell und das Unterscheiden von Sprechern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El modelo de transcripción y la distinción entre hablantes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le modèle de transcription et la distinction des intervenants"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le modèle de transcription et la distinction des intervenants"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O modelo de transcrição e a distinção entre falantes"
           }
         }
       }
@@ -65138,6 +66264,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Este PC tem duas chaves de criptografia diferentes de tentativas anteriores, então a criptografia não pode começar. Seus dados não foram alterados. Escreva para hello@whimbrelapp.com para obter ajuda."
+          }
+        }
+      }
+    },
+    "This PC was removed from sync on another device. Ask to join again, then approve this PC on one of your other devices." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dieser PC wurde auf einem anderen Gerät aus der Synchronisierung entfernt. Bitten Sie erneut um Beitritt und genehmigen Sie diesen PC dann auf einem Ihrer anderen Geräte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este PC se quitó de la sincronización desde otro dispositivo. Pide unirte de nuevo y luego aprueba este PC en uno de tus otros dispositivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce PC a été retiré de la synchronisation depuis un autre appareil. Demandez à rejoindre de nouveau, puis approuvez ce PC sur l'un de vos autres appareils."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce PC a été retiré de la synchronisation depuis un autre appareil. Demandez à rejoindre de nouveau, puis approuvez ce PC sur l’un de vos autres appareils."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este PC foi removido da sincronização em outro dispositivo. Peça para entrar de novo e depois aprove este PC em um dos seus outros dispositivos."
           }
         }
       }
@@ -67838,6 +68998,41 @@
         }
       }
     },
+    "Today's AI spending limit is reached. It resets at {time}." : {
+      "comment" : "Why a routine did not run. The placeholder is when the limit resets, in local time.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das heutige KI-Ausgabenlimit ist erreicht. Es wird um {time} zurückgesetzt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se alcanzó el límite de gasto en IA de hoy. Se restablece a las {time}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La limite de dépenses IA du jour est atteinte. Elle se réinitialise à {time}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La limite de dépenses IA du jour est atteinte. Elle se réinitialise à {time}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O limite de gastos com IA de hoje foi atingido. Ele é reiniciado às {time}."
+          }
+        }
+      }
+    },
     "Today's digest" : {
       "localizations" : {
         "de" : {
@@ -68517,6 +69712,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Transcrição {n}"
+          }
+        }
+      }
+    },
+    "Transcription" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transkription"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transcripción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transcription"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transcription"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transcrição"
           }
         }
       }
@@ -70566,6 +71795,40 @@
     "Upgrade to Plus for unlimited devices." : {
       "shouldTranslate" : false
     },
+    "Usage and prompts" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nutzung und Prompts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uso y prompts"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisation et requêtes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilisation et requêtes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uso e prompts"
+          }
+        }
+      }
+    },
     "Use Delete everything again, or quit Whimbrel and remove them by hand." : {
       "localizations" : {
         "de" : {
@@ -71770,6 +73033,40 @@
         }
       }
     },
+    "What is kept, export and delete, and library encryption" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Was gespeichert ist, Export und Löschen und Verschlüsselung der Bibliothek"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lo que se guarda, exportar y eliminar, y el cifrado de la biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce qui est conservé, exporter et supprimer, et le chiffrement de la bibliothèque"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce qui est conservé, exporter et supprimer, et le chiffrement de la bibliothèque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O que é mantido, exportar e excluir, e a criptografia da biblioteca"
+          }
+        }
+      }
+    },
     "What it reads" : {
       "localizations" : {
         "de" : {
@@ -72042,6 +73339,40 @@
         }
       }
     },
+    "Where AI runs" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wo KI läuft"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dónde se ejecuta la IA"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Où l’IA s’exécute"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Où l’IA s’exécute"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Onde a IA é executada"
+          }
+        }
+      }
+    },
     "Where this answer would come from has changed since the button was drawn. Check the button, then ask again." : {
       "localizations" : {
         "de" : {
@@ -72072,6 +73403,74 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "A origem desta resposta mudou desde que o botão foi exibido. Confira o botão e pergunte de novo."
+          }
+        }
+      }
+    },
+    "Which model does what" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Welches Modell was macht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Qué modelo hace qué"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quel modèle fait quoi"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quel modèle fait quoi"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Qual modelo faz o quê"
+          }
+        }
+      }
+    },
+    "Which model does what, small tasks, reply priorities and semantic search" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Welches Modell was macht, kleine Aufgaben, Antwortprioritäten und semantische Suche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Qué modelo hace qué, tareas pequeñas, prioridades de respuesta y búsqueda semántica"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quel modèle fait quoi, petites tâches, priorités de réponse et recherche sémantique"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quel modèle fait quoi, petites tâches, priorités de réponse et recherche sémantique"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Qual modelo faz o quê, tarefas pequenas, prioridades de resposta e busca semântica"
           }
         }
       }
@@ -72140,6 +73539,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O crédito do Whimbrel AI acabou. Adicione crédito em Configurações."
+          }
+        }
+      }
+    },
+    "Whimbrel AI, your own API keys and Ollama" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI, deine eigenen API-Schlüssel und Ollama"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI, tus propias claves de API y Ollama"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI, vos propres clés d’API et Ollama"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI, vos propres clés d’API et Ollama"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI, suas próprias chaves de API e Ollama"
           }
         }
       }
@@ -73439,6 +74872,76 @@
         }
       }
     },
+    "Whimbrel couldn't read this routine's last run." : {
+      "comment" : "Why a routine did not run, when the database gave no error text.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel konnte den letzten Lauf dieser Routine nicht lesen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel no pudo leer la última ejecución de esta rutina."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n'a pas pu lire la dernière exécution de cette routine."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n'a pas pu lire la dernière exécution de cette routine."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel não conseguiu ler a última execução desta rotina."
+          }
+        }
+      }
+    },
+    "Whimbrel couldn't read this routine's last run. The database said: {detail}" : {
+      "comment" : "Why a routine did not run. The placeholder is the database's own error, in English.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel konnte den letzten Lauf dieser Routine nicht lesen. Die Datenbank meldete: {detail}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel no pudo leer la última ejecución de esta rutina. La base de datos dijo: {detail}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n'a pas pu lire la dernière exécution de cette routine. La base de données a répondu : {detail}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n'a pas pu lire la dernière exécution de cette routine. La base de données a répondu : {detail}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel não conseguiu ler a última execução desta rotina. O banco de dados disse: {detail}"
+          }
+        }
+      }
+    },
     "Whimbrel couldn't save a diagnostics file: {error}" : {
       "localizations" : {
         "de" : {
@@ -73741,6 +75244,134 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "O Whimbrel não encontrou o banco de dados de memória nem uma cópia dele. Redefinir guarda à parte o registro da criptografia anterior feito pelo Whimbrel; nada é excluído."
+          }
+        }
+      }
+    },
+    "Whimbrel guessed 1 name in this meeting, marked with ?. Check it, then confirm, to teach Whimbrel this voice." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel hat in diesem Meeting 1 Namen vermutet, markiert mit ?. Prüfen Sie ihn und bestätigen Sie ihn dann, damit Whimbrel diese Stimme lernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel ha supuesto 1 nombre en esta reunión, marcado con ?. Revísalo y luego confírmalo para que Whimbrel aprenda esta voz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel a deviné 1 nom dans cette réunion, marqué d’un ?. Vérifiez-le, puis confirmez-le pour que Whimbrel apprenne cette voix."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel a deviné 1 nom dans cette réunion, marqué d’un ?. Vérifiez-le, puis confirmez-le pour que Whimbrel apprenne cette voix."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel deduziu 1 nome nesta reunião, marcado com ?. Confira e depois confirme para que o Whimbrel aprenda esta voz."
+          }
+        }
+      }
+    },
+    "Whimbrel guessed {count} names in this meeting, marked with ?. Check them, then confirm, to teach Whimbrel these voices." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel hat in diesem Meeting {count} Namen vermutet, markiert mit ?. Prüfen Sie ihn und bestätigen Sie ihn dann, damit Whimbrel diese Stimme lernt."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel hat in diesem Meeting {count} Namen vermutet, markiert mit ?. Prüfen Sie sie und bestätigen Sie sie dann, damit Whimbrel diese Stimmen lernt."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel ha supuesto {count} nombre en esta reunión, marcado con ?. Revísalo y luego confírmalo para que Whimbrel aprenda esta voz."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel ha supuesto {count} nombres en esta reunión, marcados con ?. Revísalos y luego confírmalos para que Whimbrel aprenda estas voces."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel a deviné {count} nom dans cette réunion, marqué d’un ?. Vérifiez-le, puis confirmez-le pour que Whimbrel apprenne cette voix."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel a deviné {count} noms dans cette réunion, marqués d’un ?. Vérifiez-les, puis confirmez-les pour que Whimbrel apprenne ces voix."
+                }
+              }
+            }
+          }
+        },
+        "fr-CA" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel a deviné {count} nom dans cette réunion, marqué d’un ?. Vérifiez-le, puis confirmez-le pour que Whimbrel apprenne cette voix."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Whimbrel a deviné {count} noms dans cette réunion, marqués d’un ?. Vérifiez-les, puis confirmez-les pour que Whimbrel apprenne ces voix."
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "O Whimbrel deduziu {count} nome nesta reunião, marcado com ?. Confira e depois confirme para que o Whimbrel aprenda esta voz."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "O Whimbrel deduziu {count} nomes nesta reunião, marcados com ?. Confira e depois confirme para que o Whimbrel aprenda estas vozes."
+                }
+              }
+            }
           }
         }
       }
@@ -76752,6 +78383,41 @@
         }
       }
     },
+    "Your monthly {provider} budget is used up." : {
+      "comment" : "Why a routine did not run. The placeholder is an AI provider, such as OpenAI.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr monatliches Budget für {provider} ist aufgebraucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu presupuesto mensual de {provider} se agotó."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre budget mensuel {provider} est épuisé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre budget mensuel {provider} est épuisé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seu orçamento mensal de {provider} acabou."
+          }
+        }
+      }
+    },
     "Your next meetings are under Coming up." : {
       "localizations" : {
         "de" : {
@@ -76858,36 +78524,36 @@
         }
       }
     },
-    "Your backups are kept until {date}. You can restore or download them." : {
+    "Your backups are kept until {date}. You can restore them." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Ihre Backups bleiben bis zum {date} erhalten. Sie können sie wiederherstellen oder herunterladen."
+            "value" : "Ihre Backups bleiben bis zum {date} erhalten. Sie können sie wiederherstellen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Tus copias se conservan hasta el {date}. Puedes restaurarlas o descargarlas."
+            "value" : "Tus copias se conservan hasta el {date}. Puedes restaurarlas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Vos sauvegardes sont conservées jusqu’au {date}. Vous pouvez les restaurer ou les télécharger."
+            "value" : "Vos sauvegardes sont conservées jusqu’au {date}. Vous pouvez les restaurer."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Vos sauvegardes sont conservées jusqu’au {date}. Vous pouvez les restaurer ou les télécharger."
+            "value" : "Vos sauvegardes sont conservées jusqu’au {date}. Vous pouvez les restaurer."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Seus backups ficam guardados até {date}. Você pode restaurá-los ou baixá-los."
+            "value" : "Seus backups ficam guardados até {date}. Você pode restaurá-los."
           }
         }
       }
@@ -84417,6 +86083,41 @@
         }
       }
     },
+    "{name} didn't run. {reason}" : {
+      "comment" : "After Run now when nothing ran. The first placeholder is the routine's name; the second is why, a full sentence.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} wurde nicht ausgeführt. {reason}"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} no se ejecutó. {reason}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} ne s'est pas exécutée. {reason}"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} ne s'est pas exécutée. {reason}"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "{name} não foi executada. {reason}"
+          }
+        }
+      }
+    },
     "{name} is already a topic." : {
       "localizations" : {
         "de" : {
@@ -86200,6 +87901,2928 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "← Voltar"
+          }
+        }
+      }
+    },
+    "Keys for {providers}." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schlüssel für {providers}."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Claves de {providers}."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clés pour {providers}."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clés pour {providers}."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chaves de {providers}."
+          }
+        }
+      }
+    },
+    "Whimbrel AI (prepaid credit)." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI (Prepaid-Guthaben)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI (crédito prepago)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI (crédit prépayé)."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI (crédit prépayé)."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel AI (crédito pré-pago)."
+          }
+        }
+      }
+    },
+    "Off (the default)." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aus (Standard)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desactivado (por defecto)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Désactivé (par défaut)."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Désactivé (par défaut)."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desativado (padrão)."
+          }
+        }
+      }
+    },
+    "On: topics and steps." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "An: Themen und Schritte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activado: temas y pasos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activé : sujets et étapes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activé : sujets et étapes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ativado: tópicos e etapas."
+          }
+        }
+      }
+    },
+    "On: topics." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "An: Themen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activado: temas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activé : sujets."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activé : sujets."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ativado: tópicos."
+          }
+        }
+      }
+    },
+    "On: steps." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "An: Schritte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activado: pasos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activé : étapes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activé : étapes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ativado: etapas."
+          }
+        }
+      }
+    },
+    "Key saved. Topics and steps are off." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schlüssel gespeichert. Themen und Schritte sind aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clave guardada. Los temas y los pasos están desactivados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clé enregistrée. Les sujets et les étapes sont désactivés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clé enregistrée. Les sujets et les étapes sont désactivés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chave salva. Tópicos e etapas estão desativados."
+          }
+        }
+      }
+    },
+    "AI providers" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "KI-Anbieter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Proveedores de IA"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fournisseurs d'IA"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fournisseurs d'IA"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Provedores de IA"
+          }
+        }
+      }
+    },
+    "When you ask a question, summarize a meeting, or run a routine with a hosted model." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn Sie eine Frage stellen, ein Meeting zusammenfassen oder eine Routine mit einem gehosteten Modell ausführen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuando haces una pregunta, resumes una reunión o ejecutas una rutina con un modelo alojado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand vous posez une question, résumez une réunion ou lancez une routine avec un modèle hébergé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand vous posez une question, résumez une réunion ou lancez une routine avec un modèle hébergé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quando você faz uma pergunta, resume uma reunião ou executa uma rotina com um modelo hospedado."
+          }
+        }
+      }
+    },
+    "The provider whose key you added receives the text needed for that request, under its own terms. Known secrets are redacted first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Anbieter, dessen Schlüssel Sie hinzugefügt haben, erhält den für diese Anfrage nötigen Text zu seinen eigenen Bedingungen. Bekannte Geheimnisse werden vorher entfernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El proveedor cuya clave agregaste recibe el texto necesario para esa solicitud, bajo sus propios términos. Los secretos conocidos se eliminan antes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le fournisseur dont vous avez ajouté la clé reçoit le texte nécessaire à cette requête, selon ses propres conditions. Les secrets connus sont masqués avant l'envoi."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le fournisseur dont vous avez ajouté la clé reçoit le texte nécessaire à cette requête, selon ses propres conditions. Les secrets connus sont masqués avant l'envoi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O provedor cuja chave você adicionou recebe o texto necessário para essa solicitação, sob os próprios termos. Segredos conhecidos são removidos antes."
+          }
+        }
+      }
+    },
+    "The text of the window you ask about is sent to the model you chose, as in Ask." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Text des Fensters, zu dem Sie fragen, wird wie bei Ask an das von Ihnen gewählte Modell gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El texto de la ventana sobre la que preguntas se envía al modelo que elegiste, como en Ask."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le texte de la fenêtre sur laquelle vous posez une question est envoyé au modèle choisi, comme dans Ask."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le texte de la fenêtre sur laquelle vous posez une question est envoyé au modèle choisi, comme dans Ask."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O texto da janela sobre a qual você pergunta é enviado ao modelo que você escolheu, como no Ask."
+          }
+        }
+      }
+    },
+    "Local-only mode: no AI requests leave this PC." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nur-lokal-Modus: Keine KI-Anfragen verlassen diesen PC."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modo solo local: ninguna solicitud de IA sale de este PC."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mode local uniquement : aucune requête d’IA ne quitte ce PC."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mode local uniquement : aucune requête d’IA ne quitte ce PC."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modo somente local: nenhuma solicitação de IA sai deste PC."
+          }
+        }
+      }
+    },
+    "No hosted keys. Only local models run." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keine gehosteten Schlüssel. Nur lokale Modelle laufen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin claves alojadas. Solo se usan modelos locales."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune clé hébergée. Seuls les modèles locaux sont utilisés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune clé hébergée. Seuls les modèles locaux sont utilisés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sem chaves hospedadas. Apenas modelos locais são usados."
+          }
+        }
+      }
+    },
+    "Sync relay" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sync-Relay"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Relay de sincronización"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Relais de synchro"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Relais de synchro"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Relay de sincronização"
+          }
+        }
+      }
+    },
+    "Continuously, while sync is on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laufend, solange Sync aktiv ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Continuamente, con la sincronización activa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En continu, tant que la synchro est active."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En continu, tant que la synchro est active."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Continuamente, enquanto a sincronização está ativa."
+          }
+        }
+      }
+    },
+    "The relay stores encrypted data it cannot read. It can see your account email and identifier, each device's name, platform, public key and enrollment dates, the type and time of each synced item, and the names of synced settings fields. Never content, never keys." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das Relay speichert verschlüsselte Daten, die es nicht lesen kann. Es sieht E-Mail-Adresse und Kennung Ihres Kontos, Name, Plattform, öffentlichen Schlüssel und Registrierungszeitpunkte jedes Geräts, Typ und Zeitpunkt jedes synchronisierten Elements sowie die Namen synchronisierter Einstellungsfelder. Nie Inhalte, nie Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El relay guarda datos cifrados que no puede leer. Puede ver el correo y el identificador de tu cuenta, el nombre, la plataforma, la clave pública y las fechas de registro de cada dispositivo, el tipo y la hora de cada elemento sincronizado, y los nombres de los campos de ajustes sincronizados. Nunca el contenido, nunca las claves."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le relais stocke des données chiffrées qu'il ne peut pas lire. Il voit l'e-mail et l'identifiant de votre compte, le nom, la plateforme, la clé publique et les dates d'enregistrement de chaque appareil, le type et l'heure de chaque élément synchronisé, et les noms des champs de réglages synchronisés. Jamais le contenu, jamais les clés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le relais stocke des données chiffrées qu'il ne peut pas lire. Il voit le courriel et l'identifiant de votre compte, le nom, la plateforme, la clé publique et les dates d'enregistrement de chaque appareil, le type et l'heure de chaque élément synchronisé, et les noms des champs de réglages synchronisés. Jamais le contenu, jamais les clés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O relay armazena dados criptografados que não consegue ler. Ele vê o e-mail e o identificador da sua conta, o nome, a plataforma, a chave pública e as datas de registro de cada dispositivo, o tipo e a hora de cada item sincronizado, e os nomes dos campos de configurações sincronizados. Nunca o conteúdo, nunca as chaves."
+          }
+        }
+      }
+    },
+    "On, {count} device(s)." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "An, {count} Gerät."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "An, {count} Geräte."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Activado, {count} dispositivo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Activado, {count} dispositivos."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Activé, {count} appareil."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Activé, {count} appareils."
+                }
+              }
+            }
+          }
+        },
+        "fr-CA" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Activé, {count} appareil."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Activé, {count} appareils."
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Ativado, {count} dispositivo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Ativado, {count} dispositivos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Off." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desactivado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Désactivé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Désactivé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desativado."
+          }
+        }
+      }
+    },
+    "Update check" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Update-Prüfung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Búsqueda de actualizaciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Recherche de mises à jour"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Recherche de mises à jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verificação de atualizações"
+          }
+        }
+      }
+    },
+    "When the app starts, then once a day." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beim Start der App, danach einmal täglich."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Al abrir la app y luego una vez al día."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Au lancement de l’app, puis une fois par jour."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Au lancement de l’app, puis une fois par jour."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quando o app abre e depois uma vez por dia."
+          }
+        }
+      }
+    },
+    "A random identifier that changes every week, the platform and the app version, so we can count installs. It is not linked to you, your account or your devices." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eine zufällige Kennung, die sich jede Woche ändert, die Plattform und die App-Version, damit wir Installationen zählen können. Sie ist weder mit Ihnen noch mit Ihrem Konto oder Ihren Geräten verknüpft."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un identificador aleatorio que cambia cada semana, la plataforma y la versión de la app, para contar instalaciones. No está vinculado a ti, a tu cuenta ni a tus dispositivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un identifiant aléatoire qui change chaque semaine, la plateforme et la version de l'app, pour compter les installations. Il n'est lié ni à vous, ni à votre compte, ni à vos appareils."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un identifiant aléatoire qui change chaque semaine, la plateforme et la version de l'app, pour compter les installations. Il n'est lié ni à vous, ni à votre compte, ni à vos appareils."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um identificador aleatório que muda toda semana, a plataforma e a versão do app, para contarmos instalações. Ele não está ligado a você, à sua conta nem aos seus dispositivos."
+          }
+        }
+      }
+    },
+    "Always on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Immer aktiv."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Siempre activo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toujours activé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toujours activé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sempre ativo."
+          }
+        }
+      }
+    },
+    "Always on. It carries nothing about you." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Immer an. Enthält nichts über Sie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Siempre activa. No lleva nada sobre ti."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toujours active. Elle ne contient rien sur vous."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toujours active. Elle ne contient rien sur vous."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sempre ativa. Não leva nada sobre você."
+          }
+        }
+      }
+    },
+    "Google" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        }
+      }
+    },
+    "When a Google account is connected." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn ein Google-Konto verbunden ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuando hay una cuenta de Google conectada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand un compte Google est connecté."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand un compte Google est connecté."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quando uma conta do Google está conectada."
+          }
+        }
+      }
+    },
+    "Google sees the app reading your Gmail and Calendar. The data is stored in your library on this PC. It is only sent on to us if you turn on a feature listed on this page." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Google sieht, dass die App Ihr Gmail und Ihren Google Kalender liest. Die Daten werden in Ihrer Bibliothek auf diesem PC gespeichert. Sie werden nur an uns weitergegeben, wenn Sie eine auf dieser Seite aufgeführte Funktion aktivieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Google ve que la app lee tu Gmail y tu Google Calendar. Los datos se guardan en tu biblioteca en este PC. Solo nos llegan si activas una función que aparece en esta página."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Google voit que l’app lit votre Gmail et votre Google Agenda. Les données sont stockées dans votre bibliothèque sur ce PC. Elles ne nous sont transmises que si vous activez une fonction indiquée sur cette page."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Google voit que l’app lit votre Gmail et votre Google Agenda. Les données sont stockées dans votre bibliothèque sur ce PC. Elles ne nous sont transmises que si vous activez une fonction indiquée sur cette page."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Google vê o app lendo seu Gmail e seu Google Agenda. Os dados ficam na sua biblioteca neste PC. Eles só são enviados para nós se você ativar um recurso listado nesta página."
+          }
+        }
+      }
+    },
+    "No account connected." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kein Konto verbunden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ninguna cuenta conectada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucun compte connecté."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucun compte connecté."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhuma conta conectada."
+          }
+        }
+      }
+    },
+    "When a TypeSafe key is saved and a TypeSafe feature is on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn ein TypeSafe-Schlüssel gespeichert und eine TypeSafe-Funktion aktiviert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuando hay una clave de TypeSafe guardada y una función de TypeSafe activada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand une clé TypeSafe est enregistrée et qu’une fonction TypeSafe est activée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand une clé TypeSafe est enregistrée et qu’une fonction TypeSafe est activée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quando há uma chave do TypeSafe salva e um recurso do TypeSafe ativado."
+          }
+        }
+      }
+    },
+    "TypeSafe receives short excerpts of meetings and screen activity to sort them into topics and find steps. Gmail and Google Calendar items wait until TypeSafe confirms it doesn't train on them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "TypeSafe erhält kurze Auszüge aus Meetings und Bildschirmaktivität, um sie Themen zuzuordnen und Schritte zu finden. Gmail- und Google-Kalender-Elemente warten, bis TypeSafe bestätigt, dass es nicht mit ihnen trainiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "TypeSafe recibe fragmentos breves de reuniones y de la actividad en pantalla para ordenarlos en temas y encontrar pasos. Los elementos de Gmail y Google Calendar esperan hasta que TypeSafe confirme que no entrena con ellos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "TypeSafe reçoit de courts extraits des réunions et de l’activité à l’écran pour les classer par sujet et trouver des étapes. Les éléments Gmail et Google Agenda attendent que TypeSafe confirme qu’il ne s’entraîne pas dessus."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "TypeSafe reçoit de courts extraits des réunions et de l’activité à l’écran pour les classer par sujet et trouver des étapes. Les éléments Gmail et Google Agenda attendent que TypeSafe confirme qu’il ne s’entraîne pas dessus."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O TypeSafe recebe trechos curtos de reuniões e da atividade na tela para organizá-los em tópicos e encontrar etapas. Itens do Gmail e do Google Agenda aguardam até o TypeSafe confirmar que não treina com eles."
+          }
+        }
+      }
+    },
+    "What leaves this PC" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Was diesen PC verlässt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lo que sale de este PC"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce qui sort de ce PC"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ce qui sort de ce PC"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O que sai deste PC"
+          }
+        }
+      }
+    },
+    "Some of these states could not be read just now. Open this page again to try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einige dieser Zustände konnten gerade nicht gelesen werden. Öffnen Sie diese Seite erneut, um es noch einmal zu versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Algunos de estos estados no se pudieron leer ahora. Vuelve a abrir esta página para intentarlo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Certains de ces états n’ont pas pu être lus pour l’instant. Rouvrez cette page pour réessayer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Certains de ces états n’ont pas pu être lus pour l’instant. Rouvrez cette page pour réessayer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alguns destes estados não puderam ser lidos agora. Abra esta página de novo para tentar outra vez."
+          }
+        }
+      }
+    },
+    "Privacy page" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Datenschutzseite"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Página de privacidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Page de confidentialité"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Page de confidentialité"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Página de privacidade"
+          }
+        }
+      }
+    },
+    "Read the full list" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vollständige Liste lesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Leer la lista completa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lire la liste complète"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lire la liste complète"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ler a lista completa"
+          }
+        }
+      }
+    },
+    "Start fresh with this library" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mit dieser Bibliothek neu beginnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Empezar de cero con esta biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir de zéro avec cette bibliothèque"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir à neuf avec cette bibliothèque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Começar do zero com esta biblioteca"
+          }
+        }
+      }
+    },
+    "Start fresh with this library? Your sync copy is replaced by this library. Your other computers are signed out and keep their own libraries. When you sign them in again they download this library and send up anything it is missing. Your backups stay as they are." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mit dieser Bibliothek neu beginnen? Deine Sync-Kopie wird durch diese Bibliothek ersetzt. Deine anderen Computer werden abgemeldet und behalten ihre eigenen Bibliotheken. Wenn du sie wieder anmeldest, laden sie diese Bibliothek herunter und senden alles, was darin fehlt. Deine Backups bleiben, wie sie sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Empezar de cero con esta biblioteca? Tu copia sincronizada se sustituye por esta biblioteca. Se cierra la sesión en tus otros ordenadores, que conservan sus propias bibliotecas. Cuando vuelvas a iniciar sesión en ellos, descargarán esta biblioteca y enviarán lo que le falte. Tus copias de seguridad no cambian."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir de zéro avec cette bibliothèque ? Votre copie synchronisée est remplacée par cette bibliothèque. Vos autres ordinateurs sont déconnectés et gardent leurs propres bibliothèques. Quand vous vous y reconnecterez, ils téléchargeront cette bibliothèque et enverront ce qui lui manque. Vos sauvegardes restent telles quelles."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir à neuf avec cette bibliothèque? Votre copie synchronisée est remplacée par cette bibliothèque. Vos autres ordinateurs sont déconnectés et gardent leurs propres bibliothèques. Quand vous vous y reconnecterez, ils téléchargeront cette bibliothèque et enverront ce qui lui manque. Vos sauvegardes restent telles quelles."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Começar do zero com esta biblioteca? A sua cópia sincronizada é substituída por esta biblioteca. A sessão é terminada nos seus outros computadores, que mantêm as suas próprias bibliotecas. Quando voltar a iniciar sessão neles, transferem esta biblioteca e enviam o que lhe falta. As suas cópias de segurança não mudam."
+          }
+        }
+      }
+    },
+    "Start fresh" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neu beginnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Empezar de cero"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir de zéro"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir à neuf"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Começar do zero"
+          }
+        }
+      }
+    },
+    "Starting fresh…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neubeginn läuft…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Empezando de cero…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Remise à zéro en cours…"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Remise à neuf en cours…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A começar do zero…"
+          }
+        }
+      }
+    },
+    "Start fresh is only offered for 30 days after you restore on this computer." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neu beginnen ist nur 30 Tage lang nach der Wiederherstellung auf diesem Computer möglich."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Empezar de cero solo se ofrece durante 30 días después de restaurar en este ordenador."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir de zéro n'est proposé que pendant 30 jours après une restauration sur cet ordinateur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Repartir à neuf n'est offert que pendant 30 jours après une restauration sur cet ordinateur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Começar do zero só está disponível durante 30 dias depois de restaurar neste computador."
+          }
+        }
+      }
+    },
+    "Another computer is starting fresh right now. Try again in a few minutes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein anderer Computer beginnt gerade neu. Versuch es in ein paar Minuten noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otro ordenador está empezando de cero ahora mismo. Vuelve a intentarlo en unos minutos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un autre ordinateur repart de zéro en ce moment. Réessayez dans quelques minutes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un autre ordinateur repart à neuf en ce moment. Réessayez dans quelques minutes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Outro computador está a começar do zero neste momento. Tente novamente dentro de alguns minutos."
+          }
+        }
+      }
+    },
+    "Whimbrel could not start fresh. Nothing was changed. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel konnte nicht neu beginnen. Es wurde nichts geändert. Versuch es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel no pudo empezar de cero. No se ha cambiado nada. Vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n'a pas pu repartir de zéro. Rien n'a été modifié. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Whimbrel n'a pas pu repartir à neuf. Rien n'a été modifié. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Whimbrel não conseguiu começar do zero. Nada foi alterado. Tente novamente."
+          }
+        }
+      }
+    },
+    "Your sync copy was replaced, but this computer could not finish getting ready to send its library. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deine Sync-Kopie wurde ersetzt, aber dieser Computer konnte das Senden seiner Bibliothek nicht fertig vorbereiten. Versuch es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu copia sincronizada se sustituyó, pero este ordenador no terminó de prepararse para enviar su biblioteca. Vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre copie synchronisée a été remplacée, mais cet ordinateur n'a pas pu finir de se préparer à envoyer sa bibliothèque. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre copie synchronisée a été remplacée, mais cet ordinateur n'a pas pu finir de se préparer à envoyer sa bibliothèque. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A sua cópia sincronizada foi substituída, mas este computador não conseguiu terminar de se preparar para enviar a biblioteca. Tente novamente."
+          }
+        }
+      }
+    },
+    "language, locale, translate, write notes in, start at sign-in, startup, check for updates, update, version" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sprache, gebietsschema, region, übersetzen, notizen schreiben in, beim anmelden starten, autostart, systemstart, nach updates suchen, aktualisieren, update, version"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "idioma, configuración regional, traducir, escribir notas en, iniciar al iniciar sesión, inicio, buscar actualizaciones, actualizar, versión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "langue, paramètres régionaux, région, traduire, écrire notes dans, démarrer à la connexion, démarrage, rechercher mises à jour, mettre à jour, mise à jour, version"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "langue, paramètres régionaux, région, traduire, écrire notes dans, démarrer à la connexion, démarrage, rechercher mises à jour, mettre à jour, mise à jour, version"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "idioma, localidade, região, traduzir, escrever notas em, iniciar com o login, inicialização, verificar atualizações, atualizar, atualização, versão"
+          }
+        }
+      }
+    },
+    "dark mode, light mode, theme, skin, gallery, colors, make a skin, look" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dunkelmodus, dark mode, hellmodus, light mode, design, theme, skin, galerie, farben, skin erstellen, aussehen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "modo oscuro, modo claro, tema, skin, galería, colores, crear skin, apariencia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mode sombre, mode clair, thème, skin, galerie, couleurs, créer skin, apparence"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mode sombre, mode clair, thème, skin, galerie, couleurs, créer skin, apparence"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "modo escuro, modo claro, tema, skin, galeria, cores, criar skin, aparência"
+          }
+        }
+      }
+    },
+    "version, build, data folder, logs" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "version, build, datenordner, protokolle, logs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "versión, compilación, build, carpeta de datos, registros, logs"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "version, build, dossier de données, journaux, logs"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "version, build, dossier de données, journaux, logs"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "versão, build, compilação, pasta de dados, registros, logs"
+          }
+        }
+      }
+    },
+    "about me, personalize, context, name, role, learned facts, suggestions" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "über mich, personalisieren, anpassen, kontext, name, rolle, gelernte fakten, vorschläge"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "acerca de mí, sobre mí, personalizar, contexto, nombre, rol, hechos aprendidos, sugerencias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "à propos de moi, personnaliser, contexte, nom, rôle, faits appris, suggestions"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "à propos de moi, personnaliser, contexte, nom, rôle, faits appris, suggestions"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sobre mim, personalizar, contexto, nome, função, papel, fatos aprendidos, sugestões"
+          }
+        }
+      }
+    },
+    "plus, cloud, subscription, refund, invoice, cancel, upgrade, price, payment" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "plus, cloud, abo, abonnement, erstattung, rückerstattung, rechnung, abbrechen, kündigen, upgrade, preis, zahlung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "plus, nube, cloud, suscripción, reembolso, factura, cancelar, mejorar plan, upgrade, precio, pago"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "plus, cloud, nuage, abonnement, remboursement, facture, annuler, résilier, upgrade, mise à niveau, prix, paiement"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "plus, cloud, nuage, abonnement, remboursement, facture, annuler, résilier, upgrade, mise à niveau, prix, paiement"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "plus, nuvem, cloud, assinatura, reembolso, fatura, nota fiscal, cancelar, upgrade, fazer upgrade, preço, pagamento"
+          }
+        }
+      }
+    },
+    "cancel, refund, invoice, payment method, stripe, billing portal" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "abbrechen, kündigen, erstattung, rückerstattung, rechnung, zahlungsmethode, stripe, abrechnungsportal"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cancelar, reembolso, factura, método de pago, stripe, portal de facturación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "annuler, résilier, remboursement, facture, moyen de paiement, stripe, portail de facturation"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "annuler, résilier, remboursement, facture, moyen de paiement, stripe, portail de facturation"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cancelar, reembolso, fatura, nota fiscal, forma de pagamento, stripe, portal de cobrança, portal de faturamento"
+          }
+        }
+      }
+    },
+    "allowance, credit, plus ai, hosted ai" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kontingent, guthaben, kredit, plus ki, gehostete ki"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "asignación, cupo, crédito, plus ia, ia alojada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "allocation, forfait, crédit, plus ia, ia hébergée"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "allocation, forfait, crédit, plus ia, ia hébergée"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "franquia, cota, crédito, plus ia, ia hospedada"
+          }
+        }
+      }
+    },
+    "screen text, ocr, privacy, pause, capture, show screen captures" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bildschirmtext, ocr, datenschutz, privatsphäre, pausieren, pause, erfassen, aufnahme, bildschirmaufnahmen anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "texto de pantalla, ocr, privacidad, pausar, captura, mostrar capturas de pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "texte écran, ocr, confidentialité, pause, suspendre, capture, afficher captures écran"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "texte écran, ocr, confidentialité, pause, suspendre, capture, afficher captures écran"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "texto da tela, ocr, privacidade, pausar, captura, mostrar capturas de tela"
+          }
+        }
+      }
+    },
+    "offline, private, no cloud, privacy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "offline, privat, keine cloud, datenschutz, privatsphäre"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sin conexión, offline, privado, sin nube, privacidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hors ligne, privé, sans cloud, confidentialité"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hors ligne, privé, sans cloud, confidentialité"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "offline, sem conexão, privado, sem nuvem, privacidade"
+          }
+        }
+      }
+    },
+    "privacy, sent, cloud, relay, providers, typesafe, update check, google" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "datenschutz, privatsphäre, gesendet, cloud, relay, anbieter, typesafe, update prüfung, google"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "privacidad, enviados, nube, cloud, relé, relay, proveedores, typesafe, comprobar actualizaciones, google"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "confidentialité, envoyés, cloud, nuage, relais, relay, fournisseurs, typesafe, vérification mises à jour, google"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "confidentialité, envoyés, cloud, nuage, relais, relay, fournisseurs, typesafe, vérification mises à jour, google"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "privacidade, enviados, nuvem, cloud, relay, retransmissão, provedores, typesafe, verificação de atualização, google"
+          }
+        }
+      }
+    },
+    "shortcut, keyboard, global, ask" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tastenkombination, tastenkürzel, tastatur, global, fragen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "atajo, teclado, global, preguntar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "raccourci, clavier, global, demander, question"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "raccourci, clavier, global, demander, question"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "atalho, teclado, global, perguntar"
+          }
+        }
+      }
+    },
+    "free up space, disk, space, compress, recordings, audio, media" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "speicherplatz freigeben, festplatte, datenträger, speicherplatz, platz, komprimieren, aufnahmen, audio, medien"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "liberar espacio, disco, espacio, comprimir, grabaciones, audio, medios, multimedia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "libérer espace, disque, espace, compresser, enregistrements, audio, médias"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "libérer espace, disque, espace, compresser, enregistrements, audio, médias"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "liberar espaço, disco, espaço, comprimir, gravações, áudio, mídia"
+          }
+        }
+      }
+    },
+    "encrypt, passphrase, database, protect, password, recovery key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "verschlüsseln, passphrase, datenbank, schützen, passwort, kennwort, wiederherstellungsschlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cifrar, encriptar, frase de contraseña, frase de paso, base de datos, proteger, contraseña, clave de recuperación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "chiffrer, phrase secrète, phrase de passe, base de données, protéger, mot de passe, clé de récupération"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "chiffrer, phrase secrète, phrase de passe, base de données, protéger, mot de passe, clé de récupération"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "criptografar, frase secreta, frase de senha, banco de dados, proteger, senha, chave de recuperação"
+          }
+        }
+      }
+    },
+    "foreign files, unknown files, data folder" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "fremde dateien, unbekannte dateien, datenordner"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "archivos ajenos, archivos desconocidos, carpeta de datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "fichiers étrangers, fichiers inconnus, dossier de données"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "fichiers étrangers, fichiers inconnus, dossier de données"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "arquivos externos, arquivos desconhecidos, pasta de dados"
+          }
+        }
+      }
+    },
+    "vault, notes, markdown, export" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vault, tresor, notizen, markdown, exportieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vault, bóveda, notas, markdown, exportar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vault, coffre, notes, markdown, exporter"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vault, coffre, notes, markdown, exporter"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vault, cofre, notas, markdown, exportar"
+          }
+        }
+      }
+    },
+    "erase, wipe, remove data, reset" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "löschen, wipe, daten entfernen, zurücksetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "borrar, limpiar, eliminar datos, restablecer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "effacer, supprimer, supprimer données, réinitialiser"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "effacer, supprimer, supprimer données, réinitialiser"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "apagar, limpar, remover dados, redefinir, restaurar"
+          }
+        }
+      }
+    },
+    "consent, notice, tell people, reminder, what to say" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "einwilligung, zustimmung, hinweis, leute informieren, erinnerung, was sagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "consentimiento, aviso, avisar a otros, recordatorio, qué decir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "consentement, avis, prévenir les gens, rappel, quoi dire"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "consentement, avis, prévenir les gens, rappel, quoi dire"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "consentimento, aviso, avisar as pessoas, lembrete, o que dizer"
+          }
+        }
+      }
+    },
+    "recording, auto-start, calendar, live transcript, snapshots, slides, detection, still recording" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aufnahme, autostart, kalender, live transkript, snapshots, folien, erkennung, nimmt noch auf"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "grabación, inicio automático, calendario, transcripción en vivo, instantáneas, snapshots, diapositivas, detección, sigue grabando"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "enregistrement, démarrage automatique, calendrier, agenda, transcription en direct, instantanés, snapshots, diapositives, détection, enregistrement en cours"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "enregistrement, démarrage automatique, calendrier, agenda, transcription en direct, instantanés, snapshots, diapositives, détection, enregistrement en cours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gravação, início automático, calendário, agenda, transcrição ao vivo, snapshots, instantâneos, slides, apresentação, detecção, ainda gravando"
+          }
+        }
+      }
+    },
+    "question alerts, asks me, other names, voices, speaker, meeting prep" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "frage benachrichtigungen, fragt mich, andere namen, stimmen, sprecher, meeting vorbereitung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "alertas de preguntas, me pregunta, otros nombres, voces, hablante, preparación de reunión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "alertes questions, me demande, autres noms, voix, locuteur, intervenant, préparation réunion"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "alertes questions, me demande, autres noms, voix, locuteur, intervenant, préparation réunion"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "alertas de perguntas, me pergunta, outros nomes, vozes, falante, locutor, preparação de reunião"
+          }
+        }
+      }
+    },
+    "transcription, whisper, model, quality, speed, accuracy, diarization, download" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "transkription, whisper, modell, qualität, geschwindigkeit, genauigkeit, sprechererkennung, diarisierung, herunterladen, download"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "transcripción, whisper, modelo, calidad, velocidad, precisión, diarización, descargar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "transcription, whisper, modèle, qualité, vitesse, précision, diarisation, télécharger"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "transcription, whisper, modèle, qualité, vitesse, précision, diarisation, télécharger"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "transcrição, whisper, modelo, qualidade, velocidade, precisão, diarização, baixar, download"
+          }
+        }
+      }
+    },
+    "offline, private, ollama, no cloud, privacy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "offline, privat, ollama, keine cloud, datenschutz, privatsphäre"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sin conexión, offline, privado, ollama, sin nube, privacidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hors ligne, privé, ollama, sans cloud, confidentialité"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hors ligne, privé, ollama, sans cloud, confidentialité"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "offline, sem conexão, privado, ollama, sem nuvem, privacidade"
+          }
+        }
+      }
+    },
+    "allowance, credit, balance, plus, prepaid, top up" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kontingent, guthaben, kredit, kontostand, plus, prepaid, vorausbezahlt, aufladen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "asignación, cupo, crédito, saldo, plus, prepago, recargar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "allocation, forfait, crédit, solde, plus, prépayé, recharger"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "allocation, forfait, crédit, solde, plus, prépayé, recharger"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "franquia, cota, crédito, saldo, plus, pré pago, recarregar"
+          }
+        }
+      }
+    },
+    "Whimbrel AI" : {
+      "shouldTranslate" : false
+    },
+    "local model, small local model, ollama, remote ollama" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lokales modell, kleines lokales modell, ollama, remote ollama, ollama extern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "modelo local, modelo local pequeño, ollama, ollama remoto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "modèle local, petit modèle local, ollama, ollama distant"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "modèle local, petit modèle local, ollama, ollama distant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "modelo local, modelo local pequeno, ollama, ollama remoto"
+          }
+        }
+      }
+    },
+    "prompts, custom, tune, reset" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prompts, benutzerdefiniert, eigene, anpassen, feinabstimmen, zurücksetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prompts, instrucciones, personalizado, ajustar, restablecer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prompts, invites, personnalisé, ajuster, réinitialiser"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prompts, invites, personnalisé, ajuster, réinitialiser"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prompts, comandos, personalizado, ajustar, redefinir, restaurar"
+          }
+        }
+      }
+    },
+    "cost, tokens, spending, spend today, daily cap, budget" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kosten, tokens, ausgaben, heutige ausgaben, tageslimit, budget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "costo, coste, tokens, gastos, gasto de hoy, límite diario, presupuesto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "coût, jetons, tokens, dépenses, dépense du jour, plafond quotidien, limite quotidienne, budget"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "coût, jetons, tokens, dépenses, dépense du jour, plafond quotidien, limite quotidienne, budget"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "custo, tokens, gastos, gasto de hoje, limite diário, orçamento"
+          }
+        }
+      }
+    },
+    "reply priorities, email priority, rank, reply" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "antwortprioritäten, email priorität, rang, rangfolge, antworten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prioridades de respuesta, prioridad de correo, clasificar, ranking, responder"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "priorités de réponse, priorité email, classer, classement, répondre"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "priorités de réponse, priorité email, classer, classement, répondre"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prioridades de resposta, prioridade de email, classificar, ranking, responder"
+          }
+        }
+      }
+    },
+    "embeddings, search model, index" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "embeddings, suchmodell, index"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "embeddings, modelo de búsqueda, índice"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "embeddings, modèle de recherche, index, indexation"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "embeddings, modèle de recherche, index, indexation"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "embeddings, modelo de busca, índice, indexação"
+          }
+        }
+      }
+    },
+    "customers, projects, products, clients, add topic, aliases" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kunden, projekte, produkte, clients, thema hinzufügen, aliase, alias"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "clientes, proyectos, productos, añadir tema, alias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "clients, projets, produits, ajouter sujet, alias"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "clients, projets, produits, ajouter sujet, alias"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "clientes, projetos, produtos, adicionar tópico, apelidos, aliases"
+          }
+        }
+      }
+    },
+    "my name, nicknames, steps" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mein name, spitznamen, schritte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mi nombre, apodos, pasos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mon nom, surnoms, étapes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mon nom, surnoms, étapes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "meu nome, apelidos, etapas"
+          }
+        }
+      }
+    },
+    "iphone, android, mobile, phone, beta, qr" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iphone, android, mobil, handy, telefon, beta, qr"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iphone, android, móvil, teléfono, beta, qr"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iphone, android, mobile, téléphone, bêta, beta, qr"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iphone, android, mobile, téléphone, bêta, beta, qr"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iphone, android, celular, mobile, telefone, beta, qr"
+          }
+        }
+      }
+    },
+    "share, recommend, invite, link, copy message, friend" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "teilen, empfehlen, einladen, link, verknüpfung, nachricht kopieren, freund"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "compartir, recomendar, invitar, enlace, vincular, copiar mensaje, amigo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "partager, recommander, inviter, lien, copier message, ami"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "partager, recommander, inviter, lien, copier message, ami"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "compartilhar, recomendar, convidar, link, vincular, copiar mensagem, amigo"
+          }
+        }
+      }
+    },
+    "sign in, google, account, approve, turn on sync" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "anmelden, google, konto, account, genehmigen, sync aktivieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iniciar sesión, google, cuenta, aprobar, activar sincronización"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "connexion, se connecter, google, compte, approuver, activer synchronisation"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "connexion, se connecter, google, compte, approuver, activer synchronisation"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "entrar, fazer login, google, conta, aprovar, ativar sincronização"
+          }
+        }
+      }
+    },
+    "devices, rename, device name, revoke, approve" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "geräte, umbenennen, gerätename, widerrufen, genehmigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dispositivos, renombrar, cambiar nombre, nombre del dispositivo, revocar, aprobar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "appareils, renommer, nom appareil, révoquer, approuver"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "appareils, renommer, nom appareil, révoquer, approuver"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dispositivos, renomear, nome do dispositivo, revogar, aprovar"
+          }
+        }
+      }
+    },
+    "backup, restore, recovery key, back up now, history" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "backup, sicherung, wiederherstellen, wiederherstellungsschlüssel, jetzt sichern, verlauf"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "copia de seguridad, respaldo, restaurar, clave de recuperación, respaldar ahora, copia de seguridad ahora, historial"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sauvegarde, restaurer, clé de récupération, sauvegarder maintenant, historique"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sauvegarde, restaurer, clé de récupération, sauvegarder maintenant, historique"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "backup, cópia de segurança, restaurar, chave de recuperação, fazer backup agora, histórico"
+          }
+        }
+      }
+    },
+    "google calendar, calendar, accounts, connect, add account" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "google kalender, kalender, konten, verbinden, konto hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "google calendar, calendario, cuentas, conectar, añadir cuenta, agregar cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "google agenda, calendrier, agenda, comptes, connecter, ajouter compte"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "google agenda, calendrier, agenda, comptes, connecter, ajouter compte"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "google agenda, calendário, agenda, contas, conectar, adicionar conta"
+          }
+        }
+      }
+    },
+    "email, mail, google" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "email, mail, google"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "correo, email, google"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "email, courriel, courrier, mail, google"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "email, courriel, courrier, mail, google"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "email, correio eletrônico, correio, google"
+          }
+        }
+      }
+    },
+    "Gmail" : {
+      "shouldTranslate" : false
+    },
+    "oauth, client id, client secret" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "oauth, client id, client secret, clientgeheimnis"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "oauth, id de cliente, client id, secreto de cliente, client secret"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "oauth, id client, client id, secret client, client secret"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "oauth, id client, client id, secret client, client secret"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "oauth, id do cliente, client id, segredo do cliente, client secret"
+          }
+        }
+      }
+    },
+    "claude desktop, token, server, assistant, revoke" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "claude desktop, token, server, assistent, widerrufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "claude desktop, token, servidor, asistente, revocar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "claude desktop, jeton, token, serveur, assistant, révoquer"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "claude desktop, jeton, token, serveur, assistant, révoquer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "claude desktop, token, servidor, assistente, revogar"
+          }
+        }
+      }
+    },
+    "Name confirmed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Name bestätigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nombre confirmado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nom confirmé."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nom confirmé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nome confirmado."
+          }
+        }
+      }
+    },
+    "Names confirmed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Namen bestätigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nombres confirmados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noms confirmés."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noms confirmés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nomes confirmados."
+          }
+        }
+      }
+    },
+    "default provider, model, routing, which ai, llm, openrouter model" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "standardanbieter, modell, routing, weiterleitung, welche ki, llm, openrouter modell"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "proveedor predeterminado, modelo, enrutamiento, routing, qué ia, llm, modelo de openrouter"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "fournisseur par défaut, modèle, routage, quelle ia, llm, modèle openrouter"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "fournisseur par défaut, modèle, routage, quelle ia, llm, modèle openrouter"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "provedor padrão, modelo, roteamento, qual ia, llm, modelo do openrouter"
+          }
+        }
+      }
+    },
+    "retention, delete old, keep, history, days, purge, expire, screen text, meetings and recordings, conversations" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aufbewahrung, alte löschen, behalten, verlauf, tage, bereinigen, löschen, ablaufen, bildschirmtext, meetings und aufnahmen, unterhaltungen, gespräche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "retención, borrar antiguos, eliminar antiguos, conservar, mantener, historial, días, purgar, depurar, caducar, vencer, texto de pantalla, reuniones y grabaciones, conversaciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "conservation, rétention, supprimer anciens, conserver, garder, historique, jours, purger, expirer, texte écran, réunions et enregistrements, conversations"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "conservation, rétention, supprimer anciens, conserver, garder, historique, jours, purger, expirer, texte écran, réunions et enregistrements, conversations"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "retenção, excluir antigos, apagar antigos, manter, guardar, histórico, dias, limpar, purgar, expirar, texto da tela, reuniões e gravações, conversas"
+          }
+        }
+      }
+    },
+    "api key, anthropic, claude, openai, gpt, google, gemini, openrouter, key, budget, monthly budget, image search, brave search" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "api schlüssel, anthropic, claude, openai, gpt, google, gemini, openrouter, schlüssel, budget, monatsbudget, bildersuche, brave search"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "api key, clave api, anthropic, claude, openai, gpt, google, gemini, openrouter, clave, presupuesto, presupuesto mensual, búsqueda de imágenes, brave search"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "api key, clé api, anthropic, claude, openai, gpt, google, gemini, openrouter, clé, budget, budget mensuel, recherche d’images, brave search"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "api key, clé api, anthropic, claude, openai, gpt, google, gemini, openrouter, clé, budget, budget mensuel, recherche d’images, brave search"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "api key, chave api, anthropic, claude, openai, gpt, google, gemini, openrouter, chave, orçamento, orçamento mensal, busca de imagens, brave search"
           }
         }
       }

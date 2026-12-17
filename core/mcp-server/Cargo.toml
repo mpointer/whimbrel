@@ -21,12 +21,13 @@ rmcp = { version = "3", features = ["transport-streamable-http-server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 # The in-flight limit holds its places in a response body stream (limits.rs).
 futures-core = "0.3"
 chrono = "0.4"
-# Wipes the database key read from stdin once it is handed to the store.
-zeroize = "1"
+# Wipes the database key read from stdin once it is handed to the store. `serde`: the relay
+# private key in the admin channel's PUT body deserializes straight into `Zeroizing<String>`.
+zeroize = { version = "1", features = ["serde"] }
 # Auth middleware (Task 3): a standalone tower::Layer/Service wrapping the axum::Router
 # that Task 4 nests the StreamableHttpService under (see auth.rs's module doc for why
 # this is possible without touching rmcp's own request dispatch).
@@ -35,8 +36,20 @@ tower = "0.5"
 http = "1"
 # Token hashing (generate_token/hash_secret/verify_secret) moved to core/memory's
 # token.rs (Task 5) so core/ffi can share it without depending on this crate; this
-# crate now uses those functions via `memory::token` (re-exported from auth.rs), so
-# rand/hex/subtle/sha2 are no longer direct dependencies here.
+# crate now uses those functions via `memory::token` (re-exported from auth.rs).
+# Cloud app sign-in (src/remote): random codes and tokens from the OS CSPRNG, the PKCE S256
+# check, base64url encoding and redirect URI parsing. Versions match the rest of core/.
+rand = "0.8"
+sha2 = "0.10"
+base64 = "0.22"
+url = "2"
+# The admin channel (admin.rs): the app hands the tunnel its certificate, key and ticket, and
+# the admin secret is compared in constant time. Versions match core/memory.
+mcp-relay-client = { path = "../mcp-relay-client" }
+# The label rule the relay and the Worker use, so a PUT with a bad label is refused here.
+relay-proto = { path = "../relay-proto" }
+hex = "0.4"
+subtle = "2"
 
 [[bin]]
 name = "whimbrel-mcp-server"
@@ -53,3 +66,8 @@ rusqlite = "0.32"
 # unifies this crate's feature set across [dependencies]/[dev-dependencies] for test
 # builds, so this doesn't create a second, conflicting `rmcp` resolution.
 rmcp = { version = "3", features = ["client", "reqwest", "transport-streamable-http-client-reqwest"] }
+# admin.rs's tunnel tests start the relay in-process, as core/mcp-relay-client's tests do. The
+# relay is its own Cargo workspace (relay/); it is only a path dependency of these tests.
+whimbrel-relay = { path = "../../relay" }
+ed25519-dalek = "2"
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }

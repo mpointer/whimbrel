@@ -21,10 +21,37 @@ enum ZoomMeetingReader {
         if shows("Sign in to join") { return .signInRequired }
         let meeting = windows.filter { ZoomLeaver.isMeetingWindowTitle($0.title) }
         guard !meeting.isEmpty else { return .notOpen }
+        // Zoom 7 names its toolbar buttons by identifier ("audio", "video"), whatever their label says and
+        // whether or not the toolbar is showing. Read those first (#1289): Zoom 7 labels the mic "Unmute my
+        // audio", which the older exact labels below never matched, so a muted join read as "not muted".
+        let audio = meeting.compactMap { toolbarLabel($0, identifier: "audio") }.first
+        let video = meeting.compactMap { toolbarLabel($0, identifier: "video") }.first
         let buttons = meeting.flatMap { buttonLabels($0) }
-        let micMuted = buttons.contains { ["Unmute", "Unmute me"].contains($0) } && !buttons.contains { ["Mute", "Mute me"].contains($0) }
-        let videoOff = buttons.contains("Start video") || meeting.flatMap(labels).contains { $0.contains("currently off") && $0.hasPrefix("Video") }
+        let micMuted: Bool
+        if let audio {
+            micMuted = micIsOff(toolbarLabel: audio)
+        } else {
+            // Older Zoom, matched on the Participants panel's labels (the fixtures recorded with it open).
+            micMuted = buttons.contains { ["Unmute", "Unmute me"].contains($0) } && !buttons.contains { ["Mute", "Mute me"].contains($0) }
+        }
+        let videoOff = video.map { $0.lowercased().hasPrefix("start video") }
+            ?? (buttons.contains("Start video") || meeting.flatMap(labels).contains { $0.contains("currently off") && $0.hasPrefix("Video") })
         return .inMeeting(micMuted: micMuted, videoOff: videoOff)
+    }
+
+    /// Pure: whether the toolbar's audio button says the mic is off. "Unmute…" means muted. "Join audio"
+    /// means no audio is connected, so the mic can't be heard either. Anything else ("Mute my audio", or a
+    /// label this doesn't know) reads as live, so Away Mode leaves rather than stay with the mic possibly on.
+    static func micIsOff(toolbarLabel: String) -> Bool {
+        let l = toolbarLabel.trimmingCharacters(in: .whitespaces).lowercased()
+        return l.hasPrefix("unmute") || l.hasPrefix("join audio")
+    }
+
+    /// The label of the first button with this accessibility identifier: its description, else its title.
+    static func toolbarLabel(_ node: AXNodeSnapshot, identifier: String) -> String? {
+        if node.role == "AXButton", node.identifier == identifier { return node.description ?? node.title ?? "" }
+        for child in node.children { if let hit = toolbarLabel(child, identifier: identifier) { return hit } }
+        return nil
     }
 
     /// The live state of Zoom's windows; `.notOpen` when Zoom isn't running or can't be read.
@@ -40,6 +67,7 @@ enum ZoomMeetingReader {
     static let loggedLabels: Set<String> = [
         "mute", "unmute", "mute me", "unmute me", "start video", "stop video", "join audio", "leave", "end",
         "mute audio", "unmute audio", "leave meeting", "end meeting",
+        "mute my audio", "unmute my audio",
     ]
 
     static func keptLabels(_ labels: [String]) -> [String] {
@@ -52,8 +80,12 @@ enum ZoomMeetingReader {
     static func observation(from windows: [AXNodeSnapshot]) -> String {
         let meeting = windows.filter { ZoomLeaver.isMeetingWindowTitle($0.title) }
         let buttons = meeting.flatMap { buttonLabels($0) }
+        // The toolbar buttons Away Mode reads, by identifier: "-" when Zoom has none.
+        let toolbar = ["audio", "video", "leave"].map { id in
+            "\(id)=\(meeting.compactMap { toolbarLabel($0, identifier: id) }.first.map { keptLabels([$0]).first ?? "other" } ?? "-")"
+        }.joined(separator: " ")
         return "state=\(state(from: windows)) windows=\(windows.count) meetingWindows=\(meeting.count) "
-            + "buttons=\(buttons.count) controls=[\(keptLabels(buttons).joined(separator: ", "))]"
+            + "buttons=\(buttons.count) controls=[\(keptLabels(buttons).joined(separator: ", "))] \(toolbar)"
     }
 
     /// Titles of Zoom's menu bar items, a few levels deep. Read only when a log line is written.

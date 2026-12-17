@@ -60,6 +60,12 @@ public struct WAutomationsSettingsView: View {
                     style: .menu, onSelect: { actions.setModel(routine.id, $0) })
             }
             if let cloud = routine.cloud { cloudRows(routine, cloud) }
+            if let skip = routine.skipNote {
+                Text(skip).wFont(.secondary).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, theme.space(10))
+                    .padding(.horizontal, theme.space(14))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if routine.runNow != nil || routine.isCustom { routineButtons(routine) }
         }
     }

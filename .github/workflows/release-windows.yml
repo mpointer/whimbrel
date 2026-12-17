@@ -102,6 +102,31 @@ jobs:
           AZURE_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
         run: ./apps/windows/scripts/setup-signing.ps1
+      # Tauri signs only the NSIS plugins its own installer script uses (NSISdl, StartMenu, System, nsDialogs,
+      # nsis_tauri_utils). nsis/hooks.nsh also calls nsExec (#1263), whose DLL then shipped unsigned and failed
+      # the v0.9.96 run. Sign it in Tauri's NSIS cache before the build copies the plugins in. Tauri checks only
+      # NSIS.exe's and nsis_tauri_utils.dll's hashes there, so the signed copy stays. Add a plugin here when the
+      # hooks start using one; verify-signed.ps1 fails the run if one is missed.
+      - name: Windows signing - NSIS plugins Tauri doesn't sign
+        if: vars.WINDOWS_SIGNING == 'on'
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
+        run: |
+          $plugins = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'tauri\NSIS\Plugins\x86-unicode'
+          if (-not (Test-Path -LiteralPath $plugins)) {
+            Write-Host "::warning::No Tauri NSIS cache at $plugins yet, so its extra plugins can't be signed before this build."
+            exit 0
+          }
+          foreach ($name in @('nsExec.dll')) {
+            $dll = Join-Path $plugins $name
+            if (-not (Test-Path -LiteralPath $dll)) { throw "No $name in $plugins" }
+            if ((Get-AuthenticodeSignature -LiteralPath $dll).Status -eq 'Valid') { Write-Host "$name is already signed"; continue }
+            ./apps/windows/scripts/sign-file.ps1 -Path $dll
+            $status = (Get-AuthenticodeSignature -LiteralPath $dll).Status
+            if ($status -ne 'Valid') { throw "$name is still not signed ($status)" }
+            Write-Host "Signed $name"
+          }
       - name: Build the MCP server program (the installer carries it)
         run: ./apps/windows/scripts/prepare-sidecar.ps1 -ForBundle
       - name: Stage Node and the connectors (the installer carries them)

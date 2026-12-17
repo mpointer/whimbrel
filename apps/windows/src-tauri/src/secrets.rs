@@ -53,6 +53,14 @@ pub mod accounts {
     /// restored library kept, or Cancel at the picker). Sync does not start on the placeholder library meanwhile: the old
     /// computer's unpushed rows must go up from the restored library first (Mac: `recoveryRestoreHold`).
     pub const SYNC_RECOVERY_HOLD: &str = "recovery-restore-hold";
+    /// The sync database URL this library was last ready for (not a secret; kept per computer, outside the library a
+    /// restore replaces). A sign-in that gets another URL means another computer did "Start fresh with this library":
+    /// this one then re-sends its rows and pulls every peer again (Mac: `lastSyncDatabaseUrl`).
+    pub const SYNC_DATABASE_URL: &str = "sync-database-url";
+    /// The request id of a "Start fresh" not yet finished, so a retry after a lost reply gets the same database back.
+    pub const SYNC_START_FRESH_REQUEST: &str = "sync-start-fresh-request";
+    /// The sync server said this PC was removed from sync (#1341); kept so a relaunch knows.
+    pub const SYNC_REMOVED: &str = "sync-removed";
 }
 
 /// `CRED_MAX_CREDENTIAL_BLOB_SIZE` for a generic credential.

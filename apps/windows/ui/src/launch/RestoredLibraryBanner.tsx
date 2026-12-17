@@ -10,6 +10,7 @@ import { bannerBody, type BannerButtonId } from "./restoredBannerModel";
 
 const ACTION: Partial<Record<BannerButtonId, BannerAction>> = {
   confirmKeep: { kind: "keep" },
+  confirmStartFresh: { kind: "startFresh" },
   goBack: { kind: "goBack" },
   restart: { kind: "restart" },
   dismiss: { kind: "dismiss" },
@@ -20,6 +21,8 @@ export function RestoredLibraryBanner() {
   const [view, setView] = useState<BannerView | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmingStartFresh, setConfirmingStartFresh] = useState(false);
+  const [startingFresh, setStartingFresh] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -35,20 +38,28 @@ export function RestoredLibraryBanner() {
   const press = useCallback(async (id: BannerButtonId) => {
     if (id === "keep") return setConfirming(true);
     if (id === "cancelKeep") return setConfirming(false);
+    if (id === "startFresh") return setConfirmingStartFresh(true);
+    if (id === "cancelStartFresh") return setConfirmingStartFresh(false);
     const action = ACTION[id];
     if (!action) return;
     setBusy(true);
+    if (id === "confirmStartFresh") {
+      // The banner goes back to the choice, with "Starting fresh…" and its buttons off, while the server works.
+      setConfirmingStartFresh(false);
+      setStartingFresh(true);
+    }
     try {
       setView(await restoredLibraryDo(action));
     } catch {
       setView((v) => (v ? { ...v, failed: true } : v));
     } finally {
       setConfirming(false);
+      setStartingFresh(false);
       setBusy(false);
     }
   }, []);
 
-  const body = bannerBody(view, { confirming, busy, locale });
+  const body = bannerBody(view, { confirming, busy, locale, confirmingStartFresh, startingFresh });
   if (!body) return null;
   return (
     <WBanner

@@ -1,0 +1,83 @@
+<!--
+{
+  "title": "Local-only mode: send AI requests to Ollama only",
+  "description": "Local-only mode sends every Whimbrel AI request to Ollama on your computer. See what it turns off and what still uses the network.",
+  "schema": ["software"],
+  "priority": 0.6,
+  "ogType": "article",
+  "crumbs": [{ "name": "Features", "path": "/#features" }, { "name": "Local-only mode", "path": "/features/local-only-mode/" }],
+  "faq": [
+    { "q": "Does Local-only mode make the whole app offline?", "a": "No. It stops hosted AI requests and question alert emails. Sync, updates, model lists and downloads, and connected accounts are separate and keep working. To stop sync, turn it off in Settings." },
+    { "q": "Does a request ever go to another computer?", "a": "Not on its own. Whimbrel uses Ollama on this computer. Ollama's cloud models run on Ollama's servers, so Local-only mode refuses them." },
+    { "q": "Can I run Ollama on another computer at home?", "a": "Not as a Whimbrel setting yet. Some people forward this computer's Ollama address to Ollama on another computer they own. If you do, requests travel over your network without encryption, and Whimbrel can't tell that they left this computer." },
+    { "q": "Is the quality the same?", "a": "Not necessarily. A model on your computer is usually smaller than the hosted models, and its answers can differ." },
+    { "q": "Does it work on Windows?", "a": "Yes. The Windows app has the same mode, and it sends every AI request to Ollama on that PC." },
+    { "q": "What about my recordings and transcripts?", "a": "Local-only mode does not change where they are stored. It is about where AI requests go." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Mac and Windows</p>
+    <h1>Local-only mode sends your AI requests to Ollama on your computer.</h1>
+    <p class="lede">Turn on Local-only mode and Whimbrel sends every AI request to the Ollama model on your computer, whichever provider you picked. It does not call a hosted AI provider. It is not an offline mode: sync, updates, model lists and downloads, and connected accounts still use the network. This page says what it covers and what it doesn't.</p>
+    <div class="hero-actions" style="justify-content:center">
+      <a class="btn btn-primary btn-lg" href="/download/?platform=mac#register" data-platform-link="mac">Download for Mac</a>
+      <a class="btn btn-ghost btn-lg" href="/download/?platform=windows#register" data-platform-link="windows">Download for Windows</a>
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>What it is.</h2>
+    </div>
+    <div class="feature-grid">
+      <article class="card feature"><h3>One switch</h3><p>Settings, AI, "Local-only mode". It is off until you turn it on. While it is on, Ask, summaries, digests and routines use Ollama only.</p></article>
+      <article class="card feature"><h3>No quiet fallback</h3><p>If you have no local model, Ask tells you so. It does not fall back to a hosted one.</p></article>
+      <article class="card feature"><h3>Follows your account</h3><p>The setting is part of settings sync, so turning it on on one computer turns it on for your other computers on sync.</p></article>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>What it turns off.</h2>
+    <p>While Local-only mode is on, Whimbrel does not use:</p>
+    <ul>
+      <li>the hosted providers you added keys for (Anthropic, OpenAI, Google, OpenRouter);</li>
+      <li>Whimbrel AI, which sends text through Whimbrel's server to Anthropic;</li>
+      <li>image search and image generation in the skin chat;</li>
+      <li>TypeSafe reply ranking and the TypeSafe meeting title check;</li>
+      <li>hosted models for Whimbrel Cloud routines. A cloud routine shows why it can't run;</li>
+      <li>question alert emails (Mac), which would send meeting text through Gmail. The alert still shows on the Mac, and your email choice comes back when Local-only mode is off.</li>
+    </ul>
+    <p>Background summaries of email threads and screen activity run only when a local model is allowed. They never fall back to a hosted model.</p>
+
+    <h2>What still uses the network.</h2>
+    <ul>
+      <li><strong>Sync and backups</strong>, if you turn sync on. Synced items and backups are encrypted before they leave your computer. The sync server can see your account email, each device's name, the type and time of each synced item, and the names of synced settings. If you turn on cloud routines, the cloud runner is given the keys it needs to run them.</li>
+      <li><strong>Updates.</strong> The app checks updates.whimbrelapp.com when it starts and once a day, and downloads new versions. The check sends a random identifier that changes every week, the platform and the app version, so we can count installs. You can turn the count off.</li>
+      <li><strong>Model lists.</strong> Once a day the app reads a short list of suggested models from updates.whimbrelapp.com. When you open a model menu or refresh models, it asks each AI provider you added a key for which models it offers. Your key goes with that request; no meeting or memory text does.</li>
+      <li><strong>Model downloads.</strong> Transcription, search and local AI models come from huggingface.co or github.com. Once a model is on your computer, it runs there.</li>
+      <li><strong>Connected accounts</strong>, if you connect them: Gmail, Google Calendar, and Outlook on the Mac. The app reads your mail and calendar from Google or Microsoft, and sends an email only when you approve it.</li>
+      <li><strong>Sign-in and billing</strong>, if you use sync: your Google sign-in, and Stripe in your browser when you pay.</li>
+    </ul>
+
+    <h2>Check it yourself.</h2>
+    <p>Settings shows whether Local-only mode is on, and its description says what still uses the network. Settings, Your data lists each channel that sends data, with this computer's state next to it.</p>
+    <p><a href="/features/local-ai/">Local AI for meeting notes →</a> &nbsp; <a href="/privacy/">Privacy →</a></p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Questions about Local-only mode</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+{{> cta}}

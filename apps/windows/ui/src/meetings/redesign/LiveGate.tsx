@@ -13,7 +13,7 @@ import { useRecordingContext } from "./recordingContext";
 
 /** Home, or the live screen while a meeting starts, records, pauses, resumes or is being processed (the stage shows on the
  *  screen's bar until it finishes, then Home comes back). */
-export function LiveOrHome({ home, onOpenSettings }: { home: ReactNode; onOpenSettings?: () => void }) {
+export function LiveOrHome({ home, onOpenSettings }: { home: ReactNode; onOpenSettings?: (anchor?: string) => void }) {
   const shared = useRecordingContext();
   const own = useRecording(!shared);
   const rec = shared ?? own;
@@ -52,7 +52,7 @@ export function MeetingPane({
   /** Open the finished note's transcript at this line (a search result or an Ask source). */
   initialLine?: number;
   children: ReactNode;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (anchor?: string) => void;
   onBack?: () => void;
   onChanged?: () => void;
   /** Told whether the finished note is showing, which wants the whole width (the Meetings tab then hides its list). */

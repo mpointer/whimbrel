@@ -5,13 +5,14 @@
 import { useEffect, useRef, useState } from "react";
 import { profileSuggestions } from "../../api";
 import { t } from "../../l10n";
-import { WSettingsLayout, WSettingsNav, WSettingsSearchResults, type WSettingsNavItem } from "../../system";
+import { isSettingsBackKey, settingsPageRowId, WSettingsBackLink, WSettingsLayout, WSettingsNav, WSettingsSearchResults, type WSettingsNavItem } from "../../system";
 import { SETTINGS_SEARCH_ENTRIES, type SettingsSearchEntry } from "../settingsSearch";
 import type { SettingsSectionId } from "../settingsSections";
 import { JumpContext } from "./jump";
-import { jumpNotice, type JumpNotice } from "./jumpNotice";
+import { pageFor, pageTitle, sectionPages } from "./pages";
+import { jumpNotice, jumpStep, type JumpNotice } from "./jumpNotice";
 import { REDESIGN_SECTIONS, redesignSectionTitle, sectionPickerLabel } from "./sections";
-import { REDESIGN_SEARCH_ENTRIES, searchRedesign } from "./search";
+import { REDESIGN_SEARCH_ENTRIES, searchRedesign, searchTitle } from "./search";
 import { ConnectorsSection } from "./sections/ConnectorsSection";
 import { McpTokenHost } from "./sections/connectors/McpTokenHost";
 import { DevicesSection } from "./sections/DevicesSection";
@@ -32,6 +33,8 @@ const BADGE_REFRESH_MS = 30_000;
 const JUMP_MS = 2500;
 /** How long to wait for a card to load before giving up on finding the row. */
 const FIND_MS = 3000;
+/** What the person does that ends the wait for a late card: after it, focus and scroll are theirs. */
+const USER_MOVES = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 /** How long the "not shown" hint stays under the search field. */
 const NOTICE_MS = 6000;
 
@@ -83,14 +86,28 @@ export function RedesignedSettings(props: {
   onSection: (id: SettingsSectionId) => void;
   onRetentionSaved: () => void;
   onOpenAutomations: () => void;
+  /** A setting a button elsewhere asked for (a search registry id), with a new seq for each ask. */
+  anchor?: { id: string; seq: number } | null;
 }) {
-  const { section, onSection, onRetentionSaved, onOpenAutomations } = props;
+  const { section, onSection, onRetentionSaved, onOpenAutomations, anchor } = props;
   const [pending, setPending] = useState(0);
   const [query, setQuery] = useState("");
   const [jump, setJump] = useState<string | null>(null);
   const [notice, setNotice] = useState<JumpNotice | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
+  // The open page and the section it belongs to (issue 1338). A page of another section is not open here.
+  const [pageState, setPageState] = useState<{ section: SettingsSectionId; id: string } | null>(null);
+  const page = pageState && pageState.section === section && sectionPages(section).some((p) => p.id === pageState.id) ? pageState.id : null;
+  const openTitle = pageTitle(section, page);
+  // The page Back left, so focus goes back to its row in the list.
+  const leftPage = useRef<string | null>(null);
+  // Ends the wait for a late card (below). A search jump ends it too: the jump brings its own row into view.
+  const stopWait = useRef<(() => void) | null>(null);
+  const setPage = (id: string | null) => {
+    if (id === null) leftPage.current = page;
+    setPageState(id === null ? null : { section, id });
+  };
   const results = searchRedesign(query);
   const searching = query.trim() !== "";
 
@@ -101,30 +118,113 @@ export function RedesignedSettings(props: {
     return () => clearInterval(timer);
   }, [section]);
 
-  // Choosing a section moves focus to its heading, so a screen reader starts there. Not on the first draw, and not
-  // when a search result is about to move focus to its own row.
+  // A section opened from elsewhere (the nav, a hand-off from another tab) starts on its first page.
+  useEffect(() => {
+    if (pageState && pageState.section !== section) setPageState(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section]);
+
+  // Choosing a section or a page moves focus to its heading, so a screen reader starts there, and an opened page starts
+  // at its top. Back puts focus on the row of the page it left. Not on the first draw, and not when a search result is
+  // about to move focus to its own row.
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
+    const left = leftPage.current;
+    leftPage.current = null;
+    if (jump) return;
+    const backRow = () => (left ? document.getElementById(settingsPageRowId(left))?.querySelector<HTMLElement>("button") : null) ?? null;
+    const toRow = (row: HTMLElement) => {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView?.({ block: "nearest" });
+    };
+    if (left && page === null) {
+      const row = backRow();
+      if (row) {
+        toRow(row);
+        return;
+      }
+    }
     // Arrowing the picker (a select in a narrow window) must not pull focus away from it.
-    if (!jump && document.activeElement?.tagName !== "SELECT") heading.current?.focus({ preventScroll: true });
+    if (document.activeElement?.tagName !== "SELECT") heading.current?.focus({ preventScroll: true });
+    // An opened page starts at its top: the Back link, above the title, below the sticky bar (its scroll-margin). Scrolling
+    // the title itself to the top hid Back on a page long enough to scroll that far (the AI pages).
+    const toTop = () => (content.current?.querySelector<HTMLElement>(".w-sback") ?? heading.current)?.scrollIntoView?.({ block: "start" });
+    if (page !== null) toTop();
+    // Some cards draw after this runs, once their command answers (Backups: its row on the first page, its card on its
+    // page). For a short while, watch them come in: Back moves focus from the heading to the row once the row is drawn,
+    // and an opened page that was too short to scroll to its top goes there once it is long enough. Only while focus is
+    // still on the heading, and until the person scrolls, types or clicks (issue 1338).
+    const root = content.current;
+    if (!root || (page === null && !left) || typeof MutationObserver === "undefined") return;
+    const watch = new MutationObserver(() => {
+      // Only while focus is still where this put it: on the heading.
+      if (document.activeElement !== heading.current) return stop();
+      if (page === null) {
+        const row = backRow();
+        if (!row) return;
+        toRow(row);
+        stop();
+      } else toTop();
+    });
+    const stop = () => {
+      if (stopWait.current === stop) stopWait.current = null;
+      watch.disconnect();
+      clearTimeout(timer);
+      for (const type of USER_MOVES) window.removeEventListener(type, stop, true);
+    };
+    const timer = setTimeout(stop, FIND_MS);
+    for (const type of USER_MOVES) window.addEventListener(type, stop, true);
+    watch.observe(root, { childList: true, subtree: true });
+    stopWait.current = stop;
+    return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section]);
+  }, [section, page]);
+
+  // Alt+Left goes back from an open page, as in File Explorer.
+  useEffect(() => {
+    if (page === null) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (!isSettingsBackKey(ev)) return;
+      // Not while a dialog is open (Delete everything, a new MCP token): the key belongs to it.
+      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      ev.preventDefault();
+      // Leave the field first, as a click on Back does, so a half-typed value is saved the same way.
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      setPage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, section]);
 
   // A search result: open its section, then bring the row (or the card) into view. Cards load first, so look again
   // each frame until it is there. A row marks itself through `useJump`; a card gets focus on its heading. The mark is
   // kept for JUMP_MS from the moment the row first exists, not from the click, so a slow card does not lose it.
   useEffect(() => {
     if (!jump) return;
+    stopWait.current?.();
     const started = Date.now();
     let frame = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const title = REDESIGN_SEARCH_ENTRIES.find((e) => e.id === jump)?.title ?? "";
+    let hinted = false;
+    let moved = false;
+    const acted = () => {
+      moved = true;
+      // After the hint, acting ends the late watch, so a row that draws now takes no focus (issue 1355).
+      if (!hinted) return;
+      setNotice(null);
+      setJump(null);
+    };
+    for (const type of USER_MOVES) window.addEventListener(type, acted, true);
+    const target = REDESIGN_SEARCH_ENTRIES.find((e) => e.id === jump);
+    const title = target ? searchTitle(target) : "";
     const look = () => {
       const el = document.getElementById(jump);
-      if (el) {
+      const step = jumpStep(!!el, Date.now() - started, moved, FIND_MS, NOTICE_MS);
+      if (step === "open" && el) {
         setNotice(jumpNotice(true, title));
         if (el.classList.contains("w-scard")) {
           const h = el.querySelector<HTMLElement>("h2, h3, h4");
@@ -135,17 +235,23 @@ export function RedesignedSettings(props: {
         timer = setTimeout(() => setJump(null), JUMP_MS);
         return;
       }
-      if (Date.now() - started < FIND_MS) frame = requestAnimationFrame(look);
-      else {
-        // The section is open but this row is not drawn in this state (a Free plan has no Manage, a signed-out Mac no device name).
-        setNotice(jumpNotice(false, title));
+      if (step === "stop") {
         setJump(null);
+        return;
       }
+      if (step === "hint" && !hinted) {
+        // The section is open but this row is not drawn in this state (a Free plan has no Manage, a signed-out Mac no
+        // device name), or its card is still loading: say so, and keep looking for a while.
+        hinted = true;
+        setNotice(jumpNotice(false, title));
+      }
+      frame = requestAnimationFrame(look);
     };
     frame = requestAnimationFrame(look);
     return () => {
       cancelAnimationFrame(frame);
       if (timer) clearTimeout(timer);
+      for (const type of USER_MOVES) window.removeEventListener(type, acted, true);
     };
   }, [jump]);
 
@@ -170,15 +276,28 @@ export function RedesignedSettings(props: {
     return () => watch.disconnect();
   }, [section]);
 
-  const open = (id: string) => {
-    const entry: SettingsSearchEntry | undefined = results.find((r) => r.id === id);
-    if (!entry || !KNOWN_ANCHORS.has(id)) return;
-    onSection(entry.section);
-    setQuery("");
+  // Open a section, and with an anchor the page that draws that setting, then bring it into view (issue 1338).
+  const goTo = (id: SettingsSectionId, to?: string) => {
+    onSection(id);
+    const target = to ? pageFor(id, to) : null;
+    setPageState(target ? { section: id, id: target } : null);
     setJump(null);
     setNotice(null);
     // A new value even for the same row, so a second search for it marks it again.
-    setTimeout(() => setJump(id), 0);
+    if (to && KNOWN_ANCHORS.has(to)) setTimeout(() => setJump(to), 0);
+  };
+
+  // A button in another tab asked for a setting (App passes it with the section).
+  useEffect(() => {
+    if (anchor) goTo(section, anchor.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor?.seq]);
+
+  const open = (id: string) => {
+    const entry: SettingsSearchEntry | undefined = results.find((r) => r.id === id);
+    if (!entry || !KNOWN_ANCHORS.has(id)) return;
+    setQuery("");
+    goTo(entry.section, id);
   };
 
   const items: WSettingsNavItem[] = REDESIGN_SECTIONS.map((id) => ({
@@ -216,13 +335,23 @@ export function RedesignedSettings(props: {
       )}
       {searching ? (
         <WSettingsSearchResults
-          results={results.map((r) => ({ id: r.id, title: r.title, section: redesignSectionTitle(r.section) }))}
+          results={results.map((r) => ({ id: r.id, title: searchTitle(r), section: redesignSectionTitle(r.section) }))}
           onOpen={open}
           summary={t("{n} settings found", { n: String(results.length) })}
           label={t("Search settings")}
         />
       ) : (
-        <WSettingsNav label={t("Settings")} selectLabel={sectionPickerLabel()} items={items} selected={section} onSelect={(id) => onSection(id as SettingsSectionId)} />
+        <WSettingsNav
+          label={t("Settings")}
+          selectLabel={sectionPickerLabel()}
+          items={items}
+          selected={section}
+          onSelect={(id) => {
+            // Choosing a section in the list, even the one shown, opens its first page.
+            setPageState(null);
+            onSection(id as SettingsSectionId);
+          }}
+        />
       )}
     </>
   );
@@ -231,13 +360,14 @@ export function RedesignedSettings(props: {
     <div className="rs-frame">
       <WSettingsLayout nav={nav}>
         <div className="rs-content" data-settings-section={section} ref={content}>
+          {openTitle !== null && <WSettingsBackLink sectionTitle={redesignSectionTitle(section)} onBack={() => setPage(null)} />}
           <h2 className="rs-title" tabIndex={-1} ref={heading} id={`settings-${section}-title`}>
-            {redesignSectionTitle(section)}
+            {openTitle ?? redesignSectionTitle(section)}
           </h2>
           {/* Above the section switch: a new MCP token's dialog (and the notice after a token nobody copied) must outlive a change of section. */}
           <McpTokenHost />
           <JumpContext.Provider value={jump}>
-            <SectionBody section={section} onSection={onSection} onRetentionSaved={onRetentionSaved} onOpenAutomations={onOpenAutomations} />
+            <SectionBody section={section} onSection={goTo} onRetentionSaved={onRetentionSaved} onOpenAutomations={onOpenAutomations} page={page} onPage={setPage} />
           </JumpContext.Provider>
         </div>
       </WSettingsLayout>

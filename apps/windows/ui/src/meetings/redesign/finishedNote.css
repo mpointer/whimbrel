@@ -24,6 +24,13 @@
   margin: 0;
   color: var(--color-text-secondary);
 }
+/* Guessed names above the transcript (issue 1284): the line, then its Confirm button under it. */
+.th-fin-guesses {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--w-space-sm);
+}
 
 /* ---- The header bar ---- */
 .th-fin-bar {

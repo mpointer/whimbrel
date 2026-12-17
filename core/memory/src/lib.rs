@@ -29,6 +29,8 @@ pub use embedding::{
 pub mod background_gate;
 pub mod backup_io;
 pub mod calendar_flags;
+pub mod held_rows;
+pub mod start_fresh;
 pub mod capture_search;
 pub mod cards;
 pub mod find;
@@ -77,6 +79,7 @@ pub use fs_atomic::move_no_replace;
 mod keyed;
 pub mod keyed_migrate;
 pub mod conversation_text;
+pub mod mcp_oauth;
 pub use keyed::{db_file_state, DbFileState, DbKey, KeyedOpenError, KeyedOpenOptions, KEYED_HMAC_ALGORITHM, KEYED_PAGE_SIZE};
 mod open_registry;
 pub use open_registry::open_in_this_process;
@@ -1041,6 +1044,17 @@ pub enum SyncableRow {
     },
 }
 
+impl SyncableRow {
+    pub fn local_seq(&self) -> i64 {
+        match self {
+            Self::CaptureItem { local_seq, .. }
+            | Self::Meeting { local_seq, .. }
+            | Self::TranscriptSegment { local_seq, .. }
+            | Self::Item { local_seq, .. } => *local_seq,
+        }
+    }
+}
+
 /// One searchable transcript line — FR-MEM-1/FR-CHAT-1 follow-on, the `transcript_segment`
 /// table `docs/04-architecture.md` originally speced (minus `end_cs`/`channel`, neither
 /// of which exist anywhere in the actual transcription pipeline's data — see this plan's
@@ -1104,6 +1118,8 @@ impl MeetingTrigger {
 #[serde(rename_all = "snake_case")]
 pub enum AwayOutcome {
     Attended,
+    /// Older builds only: stayed and recorded although the chat notice wasn't posted. Still read for meetings
+    /// already saved; no longer written (#1303).
     ChatNotPosted,
     Removed,
     WaitingRoom,
@@ -1118,6 +1134,20 @@ pub enum AwayOutcome {
     ScreenLocked,
     AppFailed,
     MissedOverlap,
+    /// Left because the user joined on another device; the recording (2 minutes or more) was kept.
+    UserJoinedElsewhere,
+    /// Couldn't get in: Away Mode needs the Accessibility permission to read Zoom, and it was off. Nothing opened.
+    AccessibilityNeeded,
+    /// Left early: Whimbrel couldn't record the meeting audio (it never started, or it stopped and didn't come
+    /// back). An Away meeting records no microphone, so there is nothing to fall back to. Audio recorded before
+    /// it stopped is kept.
+    AudioFailed,
+    /// Left: the recording notice couldn't be posted in the meeting chat. The recording was stopped before any
+    /// transcript and deleted; this row has no audio.
+    ChatNotPostedLeft,
+    /// Left early: the recording stopped before the meeting ended (the user pressed Stop, or a recording limit
+    /// such as the 4-hour cap ended it). What was recorded is kept and transcribed (#1324).
+    RecordingEndedEarly,
 }
 
 impl AwayOutcome {
@@ -1135,6 +1165,11 @@ impl AwayOutcome {
             AwayOutcome::ScreenLocked => "screen_locked",
             AwayOutcome::AppFailed => "app_failed",
             AwayOutcome::MissedOverlap => "missed_overlap",
+            AwayOutcome::UserJoinedElsewhere => "user_joined_elsewhere",
+            AwayOutcome::AccessibilityNeeded => "accessibility_needed",
+            AwayOutcome::AudioFailed => "audio_failed",
+            AwayOutcome::ChatNotPostedLeft => "chat_not_posted_left",
+            AwayOutcome::RecordingEndedEarly => "recording_ended_early",
         }
     }
 
@@ -1152,6 +1187,11 @@ impl AwayOutcome {
             "screen_locked" => AwayOutcome::ScreenLocked,
             "app_failed" => AwayOutcome::AppFailed,
             "missed_overlap" => AwayOutcome::MissedOverlap,
+            "user_joined_elsewhere" => AwayOutcome::UserJoinedElsewhere,
+            "accessibility_needed" => AwayOutcome::AccessibilityNeeded,
+            "audio_failed" => AwayOutcome::AudioFailed,
+            "chat_not_posted_left" => AwayOutcome::ChatNotPostedLeft,
+            "recording_ended_early" => AwayOutcome::RecordingEndedEarly,
             _ => return None,
         })
     }
@@ -2606,6 +2646,25 @@ impl Store {
                 created_at_unix_ms INTEGER NOT NULL,
                 revoked_at_unix_ms INTEGER
             );
+            -- Local only, never synced or backed up: cloud app sign-in codes and tokens (hashed).
+            CREATE TABLE IF NOT EXISTS mcp_oauth_code (
+                code_hash TEXT PRIMARY KEY,
+                client_id INTEGER NOT NULL,
+                code_challenge TEXT NOT NULL,
+                redirect_uri TEXT NOT NULL,
+                scopes TEXT NOT NULL,
+                expires_at_unix_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS mcp_oauth_token (
+                token_hash TEXT PRIMARY KEY,
+                client_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                family TEXT NOT NULL,
+                expires_at_unix_ms INTEGER NOT NULL,
+                used_at_unix_ms INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS idx_mcp_oauth_code_client ON mcp_oauth_code(client_id);
+            CREATE INDEX IF NOT EXISTS idx_mcp_oauth_token_client ON mcp_oauth_token(client_id);
             CREATE TABLE IF NOT EXISTS mcp_daily_digest_cache (
                 day TEXT PRIMARY KEY,
                 digest_json TEXT NOT NULL,
@@ -2697,6 +2756,7 @@ impl Store {
         }
         Self::ensure_conversation_exchange_model_column(conn)?;
         Self::ensure_conversation_scope_columns(conn)?;
+        Self::ensure_mcp_client_token_remote_columns(conn)?;
         Self::ensure_conversation_exchange_ask_columns(conn)?;
         if legacy {
             Self::ensure_capture_item_local_seq_column(conn)?;
@@ -3249,8 +3309,26 @@ impl Store {
         Ok(())
     }
 
-    /// Adds `model` (the model that answered) to a `conversation_exchange` table that
-    /// predates it. Older exchanges keep NULL.
+    /// Cloud app sign-ins reuse `mcp_client_token` rows. Existing rows read as `local`.
+    fn ensure_mcp_client_token_remote_columns(conn: &Connection) -> rusqlite::Result<()> {
+        let existing: Vec<String> = conn
+            .prepare("PRAGMA table_info(mcp_client_token)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (name, decl) in [
+            ("kind", "TEXT NOT NULL DEFAULT 'local'"),
+            ("redirect_uris", "TEXT"),
+            ("approved_at_unix_ms", "INTEGER"),
+            ("token_endpoint_auth_method", "TEXT"),
+            ("client_secret_hash", "TEXT"),
+        ] {
+            if !existing.iter().any(|c| c == name) {
+                conn.execute(&format!("ALTER TABLE mcp_client_token ADD COLUMN {name} {decl}"), [])?;
+            }
+        }
+        Ok(())
+    }
+
     /// Adds the nullable `scope_kind`/`scope_id` columns to `conversation`; NULL reads as
     /// "everything".
     fn ensure_conversation_scope_columns(conn: &Connection) -> rusqlite::Result<()> {
@@ -3271,6 +3349,8 @@ impl Store {
         Ok(())
     }
 
+    /// Adds `model` (the model that answered) to a `conversation_exchange` table that
+    /// predates it. Older exchanges keep NULL.
     fn ensure_conversation_exchange_model_column(conn: &Connection) -> rusqlite::Result<()> {
         let has_model = conn
             .prepare("PRAGMA table_info(conversation_exchange)")?
@@ -4289,7 +4369,7 @@ impl Store {
             .unwrap_or(0))
     }
 
-    /// Every row `device_id` originated with `local_seq > since_local_seq`, across all
+    /// Every row `device_id` wrote (one author: see [`Store::push_authors`]) with `local_seq > since_local_seq`, across all
     /// three syncable tables, ready to encrypt and push. Only `completed`/`cancelled`
     /// meetings are included (a meeting still `recording` is never pushed).
     pub fn unpushed_rows(
@@ -4304,7 +4384,7 @@ impl Store {
             // the capture's `items` row: `title` is the window title, `body_text` the text. A capture
             // held only in `capture_item` (the quarantined ones) has no `items` row and is not sent.
             "SELECT local_seq, ts_unix_ms, COALESCE(app_bundle_id, ''), COALESCE(title, ''), url, body_text, COALESCE(hash, 0), source \
-             FROM items WHERE kind = 'capture' AND device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2",
+             FROM items WHERE kind = 'capture' AND device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2",
         )?;
         let capture_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::CaptureItem {
@@ -4328,7 +4408,7 @@ impl Store {
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
              summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
-             FROM meeting WHERE device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled')",
+             FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled')",
             crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL
         ))?;
         // As the push paths: an unreadable epoch never fails a round, the row just goes without it.
@@ -4381,7 +4461,7 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT t.local_seq, m.local_seq, m.id, t.start_cs, t.speaker_label, t.text \
              FROM transcript_segment t JOIN meeting m ON m.id = t.meeting_id \
-             WHERE m.device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND t.local_seq IS NOT NULL AND t.local_seq > ?2 AND m.local_seq IS NOT NULL AND m.status IN ('completed', 'cancelled')",
+             WHERE m.device_id = ?1 AND t.local_seq IS NOT NULL AND t.local_seq > ?2 AND m.local_seq IS NOT NULL AND m.status IN ('completed', 'cancelled')",
         )?;
         let segment_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::TranscriptSegment {
@@ -4441,7 +4521,7 @@ impl Store {
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
              summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
-             FROM meeting WHERE device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled'){}{}",
+             FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled'){}{}",
             crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL,
             owned,
             if skip_outbox_owned { "" } else { " AND ?3 = ?3" }
@@ -4530,7 +4610,7 @@ impl Store {
 
         let mut stmt = self.conn.prepare(
             "SELECT local_seq, kind, source, ts_unix_ms, actors, title, body_text, refs, flags, hash, external_id, app_bundle_id, url \
-             FROM items WHERE device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND local_seq IS NOT NULL AND local_seq > ?2 AND kind IN ('capture', 'calendar_event')",
+             FROM items WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND kind IN ('capture', 'calendar_event')",
         )?;
         let non_thread_rows = stmt.query_map(params![device_id, since_local_seq], |row| {
             Ok(SyncableRow::Item {
@@ -4566,7 +4646,7 @@ impl Store {
             "SELECT items.local_seq, items.thread_id, items.source, items.ts_unix_ms, items.actors, items.title, items.body_text, \
              items.refs, items.flags, items.hash, items.external_id, items.app_bundle_id, items.url, meeting.local_seq \
              FROM items JOIN meeting ON meeting.id = items.thread_id \
-             WHERE items.device_id IN (SELECT ?1 UNION SELECT value FROM json_each(COALESCE((SELECT value FROM kv_meta WHERE key = 'backup:former_device_ids'), '[]'))) AND items.local_seq IS NOT NULL AND items.local_seq > ?2 \
+             WHERE items.device_id = ?1 AND items.local_seq IS NOT NULL AND items.local_seq > ?2 \
              AND items.kind = 'transcript' AND meeting.status IN ('completed', 'cancelled'){owned}"
         ))?;
         let thread_rows = stmt.query_map(params![device_id, since_local_seq, floor], |row| {
@@ -10632,6 +10712,16 @@ impl Store {
         )
     }
 
+    /// Whether a spend-cap event for `route` was recorded at or after `since_unix_ms`. Lets a caller that
+    /// is refused every minute (a due routine) record the refusal once a day instead.
+    pub fn spend_cap_event_recorded_since(&self, route: &str, since_unix_ms: i64) -> rusqlite::Result<bool> {
+        self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM spend_cap_event WHERE route = ?1 AND ts_unix_ms >= ?2)",
+            params![route, since_unix_ms],
+            |row| row.get(0),
+        )
+    }
+
     pub fn record_spend_cap_event(&self, e: &NewSpendCapEvent) -> rusqlite::Result<()> {
         self.conn.execute(
             "INSERT INTO spend_cap_event (user_id, cap_cents, spent_cents, route, would_block, ts_unix_ms) \
@@ -10821,7 +10911,7 @@ impl Store {
     pub fn list_mcp_client_tokens(&self) -> rusqlite::Result<Vec<McpClientToken>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, token_hash, token_salt, scopes, created_at_unix_ms, revoked_at_unix_ms \
-             FROM mcp_client_token ORDER BY created_at_unix_ms DESC",
+             FROM mcp_client_token WHERE kind = 'local' ORDER BY created_at_unix_ms DESC",
         )?;
         let rows = stmt.query_map([], Self::row_to_mcp_client_token)?;
         rows.collect()
@@ -10840,11 +10930,14 @@ impl Store {
 
     pub fn revoke_mcp_client_token(&self, id: i64) -> rusqlite::Result<()> {
         let now = chrono::Utc::now().timestamp_millis();
-        self.conn.execute(
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute(
             // A second revoke keeps the first one's time.
             "UPDATE mcp_client_token SET revoked_at_unix_ms = coalesce(revoked_at_unix_ms, ?1) WHERE id = ?2",
             params![now, id],
         )?;
+        mcp_oauth::delete_oauth_rows_in(&tx, id)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -15322,6 +15415,9 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM spend_cap_event", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 1);
+        assert!(store.spend_cap_event_recorded_since("ask", 5_000).unwrap());
+        assert!(!store.spend_cap_event_recorded_since("ask", 5_001).unwrap(), "only at or after since");
+        assert!(!store.spend_cap_event_recorded_since("routine:1", 0).unwrap(), "only that route");
     }
 
     #[test]
@@ -15430,6 +15526,11 @@ mod tests {
             (AwayOutcome::CameraOn, "camera_on"),
             (AwayOutcome::MicNotMuted, "mic_not_muted"),
             (AwayOutcome::NotMuted, "not_muted"),
+            (AwayOutcome::AccessibilityNeeded, "accessibility_needed"),
+            (AwayOutcome::AudioFailed, "audio_failed"),
+            (AwayOutcome::ChatNotPostedLeft, "chat_not_posted_left"),
+            (AwayOutcome::RecordingEndedEarly, "recording_ended_early"),
+            (AwayOutcome::ChatNotPosted, "chat_not_posted"),
         ] {
             assert_eq!(outcome.as_str(), text);
             assert_eq!(AwayOutcome::from_str(text), Some(outcome));
@@ -15438,6 +15539,25 @@ mod tests {
             assert_eq!(store.get_meeting(id).unwrap().unwrap().away_outcome, Some(outcome));
         }
         assert_eq!(AwayOutcome::from_str("something_newer"), None, "an unknown value reads as none");
+    }
+
+    #[test]
+    fn away_outcome_user_joined_elsewhere_round_trips() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store
+            .insert_meeting(&new_meeting(
+                "Standup",
+                1000,
+                MeetingTrigger::Away,
+                MeetingStatus::Recording,
+            ))
+            .unwrap();
+        let outcome = AwayOutcome::UserJoinedElsewhere;
+        assert_eq!(outcome.as_str(), "user_joined_elsewhere");
+        assert_eq!(AwayOutcome::from_str("user_joined_elsewhere"), Some(outcome));
+        assert_eq!(serde_json::to_value(outcome).unwrap(), "user_joined_elsewhere");
+        store.set_meeting_away_outcome(id, outcome, 5000).unwrap();
+        assert_eq!(store.get_meeting(id).unwrap().unwrap().away_outcome, Some(outcome));
     }
 
     #[test]
@@ -16734,6 +16854,84 @@ mod tests {
             SyncableRow::CaptureItem { item, .. } => assert_eq!(item.text, "own item"),
             other => panic!("expected CaptureItem, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn push_all_authors_offers_pulled_rows_under_their_own_author() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert_capture_item(&item("com.a", "own item", 1, 1000)).unwrap();
+        store
+            .apply_synced_capture_item(
+                "peer-device",
+                500,
+                &AppliedCaptureItem {
+                    ts_unix_ms: 2000,
+                    app_bundle_id: "com.b".into(),
+                    window_title: "Peer".into(),
+                    url: None,
+                    text: "peer item".into(),
+                    hash: 2,
+                    source: Some("ax".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(store.push_authors("test-device").unwrap(), ["test-device"]);
+        store.set_meta("backup:push_all_authors", "1").unwrap();
+        let authors = store.push_authors("test-device").unwrap();
+        assert_eq!(authors, ["test-device", "peer-device"]);
+        let texts: Vec<String> = authors
+            .iter()
+            .flat_map(|author| store.unpushed_rows(author, 0).unwrap())
+            .filter_map(|r| match r {
+                SyncableRow::CaptureItem { item, .. } => Some(item.text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        assert!(texts.contains(&"peer item".to_string()));
+    }
+
+    #[test]
+    fn push_all_authors_offers_a_pulled_meeting_and_item_once_each() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .apply_synced_meeting("peer-device", 7, None, &keep_media_peer_meeting(None))
+            .unwrap();
+        store
+            .apply_synced_item(
+                "peer-device",
+                8,
+                None,
+                &AppliedItem {
+                    kind: "calendar_event".to_string(),
+                    source: Some("google".to_string()),
+                    ts_unix_ms: 1000,
+                    actors: None,
+                    title: Some("Standup".to_string()),
+                    body_text: "peer event".to_string(),
+                    refs: None,
+                    flags: None,
+                    hash: None,
+                    external_id: Some("ev-1".to_string()),
+                    app_bundle_id: None,
+                    url: None,
+                },
+            )
+            .unwrap();
+        let count = |store: &Store| {
+            let authors = store.push_authors("test-device").unwrap();
+            let rows: Vec<_> = authors.iter().flat_map(|a| store.unpushed_rows(a, 0).unwrap()).collect();
+            let meetings = rows.iter().filter(|r| matches!(r, SyncableRow::Meeting { .. })).count();
+            let items = authors
+                .iter()
+                .flat_map(|a| store.unpushed_item_rows(a, 0).unwrap())
+                .filter(|r| matches!(r, SyncableRow::Item { .. }))
+                .count();
+            (meetings, items)
+        };
+        assert_eq!(count(&store), (0, 0), "off: a peer's rows stay home");
+        store.set_meta("backup:push_all_authors", "1").unwrap();
+        assert_eq!(count(&store), (1, 1), "on: each pulled row goes once, no duplicate");
     }
 
     #[test]

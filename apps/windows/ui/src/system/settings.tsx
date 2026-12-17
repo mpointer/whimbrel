@@ -1259,9 +1259,14 @@ export interface WSettingsLinkRowProps extends WSettingsRowCommon {
   linkText?: string;
   /** Section: the jump. External: called first, and may stop the browser opening (to hand the address to the app). */
   onPress?: () => void;
+  /** Section: the description is a state that needs attention, so it shows as a status chip (glyph, border, words). */
+  descriptionTone?: WAttentionTone;
 }
 
-export function WSettingsLinkRow({ kind, href, linkText, onPress, ...common }: WSettingsLinkRowProps) {
+/** The tones a row's description can take when it says something needs attention. Normal states stay plain text. */
+export type WAttentionTone = Extract<WStatusTone, "warning" | "problem">;
+
+export function WSettingsLinkRow({ kind, href, linkText, onPress, descriptionTone, ...common }: WSettingsLinkRowProps) {
   const { ids, described } = useRowIds(common);
   if (kind === "section") {
     return (
@@ -1277,7 +1282,7 @@ export function WSettingsLinkRow({ kind, href, linkText, onPress, ...common }: W
               <span className="w-setting-label">{common.label}</span>
               {common.description ? (
                 <span className="w-setting-desc" id={ids.desc}>
-                  {common.description}
+                  {descriptionTone ? <WStatusChip tone={descriptionTone}>{common.description}</WStatusChip> : common.description}
                 </span>
               ) : null}
             </span>
@@ -1325,6 +1330,70 @@ export function WSettingsLinkRow({ kind, href, linkText, onPress, ...common }: W
       }
     />
   );
+}
+
+/* ---- Pages inside a section (issue 1338) ---- */
+
+/** One of a section's pages after the first: its name and one line saying what is on it (or its live state). */
+export interface WSettingsPageLink {
+  id: string;
+  title: string;
+  summary: string;
+  /** Set while the summary is a live state that needs attention (a failed download, a warning): it shows as a status chip. */
+  tone?: WAttentionTone;
+}
+
+/** The id of the row that opens page `id`, so Back can put focus on it again. */
+export const settingsPageRowId = (id: string) => `settings-page-row-${id}`;
+
+export interface WSettingsPageListProps {
+  /** Names the list for a screen reader ("More Meetings settings"). */
+  label: string;
+  pages: readonly WSettingsPageLink[];
+  onOpen: (id: string) => void;
+}
+
+/** Under a section's first page: one row per page, each a button that opens it. Draws nothing when there are none. */
+export function WSettingsPageList({ label, pages, onOpen }: WSettingsPageListProps) {
+  if (pages.length === 0) return null;
+  return (
+    <nav className="w-scard w-spages" aria-label={label}>
+      <div className="w-scard-rows">
+        {pages.map((p) => (
+          <WSettingsLinkRow
+            key={p.id}
+            id={settingsPageRowId(p.id)}
+            kind="section"
+            label={p.title}
+            description={p.summary}
+            descriptionTone={p.tone}
+            onPress={() => onOpen(p.id)}
+          />
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+export interface WSettingsBackLinkProps {
+  /** The section's name, shown after the arrow. */
+  sectionTitle: string;
+  onBack: () => void;
+}
+
+/** Above an open page: back to the section's first page. Alt+Left does the same (the frame listens for it). */
+export function WSettingsBackLink({ sectionTitle, onBack }: WSettingsBackLinkProps) {
+  return (
+    <button type="button" className="w-sback" onClick={onBack} aria-label={t("Back to {section}", { section: sectionTitle })} aria-keyshortcuts="Alt+ArrowLeft">
+      <WIcon name="chevronLeft" size={16} />
+      <span>{sectionTitle}</span>
+    </button>
+  );
+}
+
+/** True for the key that goes back from an open page: Alt+Left, as in File Explorer and the browser. */
+export function isSettingsBackKey(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): boolean {
+  return e.key === "ArrowLeft" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 }
 
 /* ---- Read-only values ---- */

@@ -6,6 +6,7 @@ import {
   WInlineConfirm,
   WMoreMenu,
   WNoticeBox,
+  WSettingsBackLink,
   WSettingsCard,
   WSettingsChoiceRow,
   WSettingsControlRow,
@@ -16,6 +17,7 @@ import {
   WSettingsListRow,
   WSettingsNav,
   WSettingsNote,
+  WSettingsPageList,
   WSettingsNumberRow,
   WSettingsProgressRow,
   WSettingsRow,
@@ -109,6 +111,33 @@ export function SettingsGallery() {
 
   return (
     <main className="g-main">
+      <Group shot="pages" title="Settings parts: pages inside a section (issue 1338)">
+        <Case label="First page: the privacy card, then the list of the section's other pages (Transcription shows a live problem)" wide>
+          <div className="g-stack">
+            <WSettingsCard headingLevel={3} title="Recording notice and consent">
+              <WSettingsToggleRow label="Remind me to tell people I'm recording" checked onToggle={noop} />
+            </WSettingsCard>
+            <WSettingsPageList
+              label="More Meetings settings"
+              onOpen={noop}
+              pages={[
+                { id: "a", title: "Calls and recording", summary: "Noticing calls, auto-start, the live transcript, the still-recording check and slides" },
+                { id: "b", title: "Alerts and voices", summary: "Question alerts, remembered voices and the Meeting Prep brief" },
+                { id: "c", title: "Transcription", summary: "Download needed" },
+              ]}
+            />
+          </div>
+        </Case>
+        <Case label="An open page: Back (Alt+Left) above the page's name" wide>
+          <div className="g-stack">
+            <WSettingsBackLink sectionTitle="Meetings" onBack={noop} />
+            <h2 className="g-h2">{"Alerts and voices"}</h2>
+            <WSettingsCard headingLevel={3} title="Questions and voices">
+              <WSettingsToggleRow label="Remember people's voices" checked={false} onToggle={noop} />
+            </WSettingsCard>
+          </div>
+        </Case>
+      </Group>
       <Group shot="nav" title="Settings parts: section list, search results">
         <Case label="Layout wide: section list, one Tab stop, Up and Down move" wide>
           <div className="g-frame g-frame-wide">

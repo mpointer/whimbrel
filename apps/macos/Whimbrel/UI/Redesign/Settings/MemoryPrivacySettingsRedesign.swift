@@ -109,6 +109,7 @@ enum MemoryPrivacyAdapter {
             l.memoryExplainer, l.showScreenCapturesCaption, l.neverIntro, l.appsHelp, l.yourDataIntro, l.exportNotice, l.deleteRowHelp, l.keepingIntro,
             l.applyNowHelp, l.mediaIntro, l.cleanupIntro, l.pausedHint, l.exportFirstBody, l.fastSearchHelp, l.encrypting, l.periodNotSaved,
             orphanNotice, duplicateNotice, noAudioNotice, duplicateConfirm(2), l.applyConfirmTitle, l.applyConfirmMessage([.init(kind: .screenText, days: 30)]), l.applyNowNothing,
+            l.dataPageSummary, l.cleanupPageSummary, l.hotkeyPageSummary,
         ] + retentionAsks.flatMap { [l.askTitle($0), l.askMessage($0), l.askConfirm($0)] } + LibraryCopyRedesign.all
     }
 
@@ -125,6 +126,12 @@ enum MemoryPrivacyAdapter {
 
     static func labels() -> WMemoryPrivacyLabels {
         var l = WMemoryPrivacyLabels()
+        l.sectionTitle = SettingsRedesign.title(.capture)
+        l.dataPage = String(localized: "Your data")
+        l.dataPageSummary = String(localized: "Where your data is, export and delete, and library encryption", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
+        l.cleanupPageSummary = String(localized: "Scans for leftover recording files, duplicate meetings and meetings without audio", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
+        l.hotkeyPage = String(localized: "Hotkey panel")
+        l.hotkeyPageSummary = String(localized: "The keyboard shortcut that opens the panel", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
         l.memoryHeading = String(localized: "Memory", comment: "Label next to a time range on a block that lists what Whimbrel saw in that time.")
         l.memoryExplainer = String(localized: "Memory saves the text of the window you are working in, with its title, its app and, in a browser, the page address, so you can search for it and ask about it later. If a window gives almost no text, Whimbrel tries to read it from a picture of the window and keeps only the text. It saves nothing from apps you list under Never captured, or from listed sites in browsers that show Whimbrel the page address.", comment: "Settings: one sentence saying what Memory saves.")
         l.pause = String(localized: "Pause", comment: "Button on the recording bar that pauses a recording.")
@@ -930,9 +937,11 @@ struct MemoryPrivacySettingsRedesignView: View {
     @EnvironmentObject var appState: AppState
     let openAISettings: () -> Void
     let highlighted: String?
+    /// The search hit to show: its page opens first (#1338).
+    var reveal: String?
 
     var body: some View {
-        MemoryPrivacySettingsRedesignBody(appState: appState, openAISettings: openAISettings, highlighted: highlighted)
+        MemoryPrivacySettingsRedesignBody(appState: appState, openAISettings: openAISettings, highlighted: highlighted, reveal: reveal)
     }
 }
 
@@ -940,6 +949,7 @@ private struct MemoryPrivacySettingsRedesignBody: View {
     @ObservedObject var appState: AppState
     let openAISettings: () -> Void
     let highlighted: String?
+    let reveal: String?
     @StateObject private var runtime: MemoryPrivacyRuntime
     @StateObject private var freeUp: FreeUpRedesignModel
     @StateObject private var box: LibraryEncryptionBox
@@ -955,10 +965,11 @@ private struct MemoryPrivacySettingsRedesignBody: View {
     @AppStorage(VaultSettings.failedKey) private var vaultFailed = false
     @State private var tickAnchor = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60)
 
-    init(appState: AppState, openAISettings: @escaping () -> Void, highlighted: String?) {
+    init(appState: AppState, openAISettings: @escaping () -> Void, highlighted: String?, reveal: String?) {
         _appState = ObservedObject(wrappedValue: appState)
         self.openAISettings = openAISettings
         self.highlighted = highlighted
+        self.reveal = reveal
         _runtime = StateObject(wrappedValue: MemoryPrivacyRuntime(appState: appState))
         _freeUp = StateObject(wrappedValue: FreeUpRedesignModel(appState: appState))
         _box = StateObject(wrappedValue: LibraryEncryptionBox(live: EncryptionSettingsPane.live))
@@ -1053,7 +1064,7 @@ private struct MemoryPrivacySettingsRedesignBody: View {
                 refusal: runtime.hotkeyRefusal ?? { if case .failed = hotkey.status { return String(localized: "Another app already uses this shortcut") } else { return nil } }(),
                 canReset: hotkey.shortcut != HotkeyService.defaultShortcut),
             anchors: SettingsAnchorID.memoryPrivacy)
-        return WMemoryPrivacySettingsView(model: model, actions: actions(), highlighted: highlighted)
+        return WMemoryPrivacySettingsView(model: model, actions: actions(), highlighted: highlighted, revealing: reveal)
     }
 
     /// Each modifier is its own key cap; the key name is the last one.
@@ -1094,7 +1105,7 @@ private struct MemoryPrivacySettingsRedesignBody: View {
             WOutboundRow(
                 id: row.id.rawValue, title: row.title, state: row.state, when: row.when, sees: row.sees,
                 spend: row.channel == .providers ? YourData.spendLine(runtime.usageTotals) : nil, active: row.active)
-        }
+        } + (appState.mcpRelay.access.showsCard ? [CloudAppsCardModel.outboundRow(isOn: appState.mcpRelay.active, labels: CloudAppsCopy.labels())] : [])
     }
 
     private func deleteModel() -> WDeleteEverythingModel {

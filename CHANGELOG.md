@@ -4,6 +4,84 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.98] - 2026-12-17
+
+### Mac and Windows
+- Ask on a meeting now does what you ask of it, such as "Make me sound smart" or suggesting questions, instead of saying it could not find an answer, and it knows who was invited.
+- New installs could not finish downloading their models ("Couldn't download models"), because one model file changed where Whimbrel downloads it from. Whimbrel now downloads that file from its own server.
+- After you restored a backup and then went back to what you had, meetings and other items could appear twice. They no longer do. Second copies that are already there stay until you delete them.
+- After going back, a change to an older meeting now updates it on your other computers instead of adding a second copy there. Deleting one now removes it everywhere.
+
+### Mac
+- Meetings: when Whimbrel has guessed speaker names (shown with ?), the meeting note says how many and offers "Confirm all names", so their voices are learned. Before, only the old meeting view had that button.
+- A Mac that was removed from sync on another device can now ask to join again from Settings, Sync & Devices. One of your other devices then approves it, as with a new Mac. Before, it could never get back into sync.
+- A Mac you removed from sync on another device no longer keeps joining meetings as the Away device. Away Mode pauses on that Mac, and Settings says why.
+- After a restore, Settings, Backups no longer shows a "Confirm key" warning that had no button. It shows the normal backup status until confirming or replacing a key is built.
+- Settings, Meetings: the help under "Detect meetings with no calendar entry" now says it also notices Google Meet, Teams and Zoom calls in Safari, Chrome, Edge, Arc or Brave. It used to say meetings in a browser tab were not covered.
+- Manage on a connected Gmail, Google Calendar, Outlook or AI apps (MCP) integration opens that connector's own page in Settings, not the Connectors list.
+- In Settings, Sync & Devices, a Backups problem now shows in red in the list of pages, so it no longer looks like a healthy state.
+- Settings: Sync & Devices and Connectors now open on a short first page with a list of pages, like Meetings, AI and Memory & Privacy. Your devices, approvals and Sync now stay on the Sync & Devices first page. The Backups row shows the backup status. Each connector has its own page, and your own Google Cloud project is on the Gmail page.
+- Settings: Meetings, AI and Memory & Privacy now open on a short first page with a list of pages, as in System Settings. The recording notice, Local-only mode, Memory, Never captured and What leaves this Mac stay on the first page. Search still lands on the right row, and buttons that send you to AI settings open its Providers page.
+- Settings, Memory & Privacy: Keeping data and Recordings and slide images are back on the first page, so how long data is kept is never behind a click. The page that was Keeping and cleanup is now Clean up.
+- Settings search finds more rows: the retention periods for screen text, meetings and conversations, the audio and image shrinking periods, each provider's monthly budget and Sync to devices, the OpenRouter model, and the image search key. Searches of one or two letters match only the start of a word, and results that match at the start of a word come first.
+- Settings search finds settings by their name and keywords in the app's language (German, Spanish, French, Portuguese), and shows results in that language. English words keep working.
+
+### Windows
+- Meetings: when Whimbrel has guessed speaker names (shown with ?), the transcript says how many and offers "Confirm all names", so their voices are learned.
+- Settings search finds more rows: the retention periods for screen text, meetings and conversations, each provider's monthly budget, the image search key, and the OpenRouter model. Searches of one or two letters match only the start of a word, and results that match at the start of a word come first.
+- Settings search finds settings by their name and keywords in the app's language (German, Spanish, French, Portuguese), and shows results in that language. English words keep working.
+- A PC that was removed from sync can ask to join again from Settings, then be approved on another of your devices.
+- Meetings, Import, Recordings brings in an audio file from your phone or another recorder (.m4a, .mp3 or .wav) and transcribes it on this PC like a meeting you recorded. The audio stays on this PC.
+- In Settings, What leaves this PC lists your Google addresses one per line. An address no longer breaks at a hyphen unless it is wider than the whole row.
+- Meetings: "Sign in to Whimbrel" opens the AI Providers page, where you sign in, and "Choose a model" opens the AI Tasks page, where the preferred provider is chosen. Both used to stop on the first AI page.
+- Settings: a status chip on a page row that wraps to several lines, at large text in a narrow window, now has room above and below its words and less rounded corners.
+- The notes above Record now have more room between lines.
+- Restore your library from a backup with your recovery key, on a new computer or over the library this one has. You can go back to what you had for 30 days.
+- Settings: a page row that needs attention now shows its state as a status chip with a warning or error sign, as Settings cards do. That covers a transcription download that is needed or failed, an Ollama or model warning, a Google account that needs reconnecting, the assistant server not running after a failure, and backups in trouble. Normal states stay plain text.
+- Settings, Sync & Devices and Connectors are shorter. Sync & Devices keeps sync and your devices on its first page, with pages for the phone beta, Backups and Tell a friend; the Backups row shows its status. Connectors lists Google Calendar, Gmail and AI assistants, each with its state, such as who needs reconnecting.
+- The Google AI Studio billing switch is now with the Google key in Settings, AI, Providers.
+- Settings, Sync & Devices: going back from Backups puts focus on the Backups row again, and the Backups page opens at its top at large text sizes. Settings search finds Backups.
+- Settings, Memory & Privacy, Meetings and AI are shorter: each opens on a first page with its privacy settings and lists its other pages below. Memory, Never captured, Keeping data, the recording notice and consent reminder, and Local-only mode stay on the first pages. A search result opens the page that holds the setting, and Alt+Left goes back.
+- Settings: budget bars have an outlined track, so an empty one no longer looks full in high-contrast themes.
+- Settings search no longer leaves "That setting isn't shown right now." over a card that was slow to load.
+- Settings, Sync & Devices: the button under the Backups card is inset like the rest of the card.
+- After restoring a library, you can choose "Start fresh with this library": your sync copy is replaced by this library, and your other computers are signed out and keep their own libraries.
+- When another computer has started fresh, signing in here keeps this library and sends up anything the new sync copy is missing.
+- With no calendar connected, Home now offers Start recording beside Connect a calendar, and the tray menu has Start recording when nothing is recording.
+- Settings, Memory & Privacy: a new "What leaves this PC" card on the first page, as on the Mac. It lists AI providers, the sync relay, the update check, Google and TypeSafe: when each sends, what the other side can see, and this PC's state today, with a link to the full list on the privacy page.
+
+## [0.9.97] - 2026-12-12
+
+### Mac and Windows
+- Local-only mode's description now says what still uses the network: sync, updates, model lists and downloads, and connected accounts.
+
+### Mac
+- If Away Mode is on for more than one of your Macs, only one of them joins for you. Turning it on asks before moving it from another Mac, and Settings shows which Mac it runs on.
+- Away Mode stays out of a meeting you're in on another Mac or Windows PC. If you join after it has, it leaves, and keeps what it recorded when that is 2 minutes or more.
+- Right-click an upcoming meeting and choose "Don't join this one for me" to have Away Mode skip it, from any of your Macs.
+- Away Mode records the meeting's audio only. It no longer turns on this Mac's microphone, so it doesn't record the room around an unattended Mac.
+- Away Mode keeps recording past the hourly "Still recording?" check and through quiet stretches; it ends when the Zoom meeting does. If the recording stops early anyway, Whimbrel leaves the meeting and marks it "Left early: the recording stopped before the meeting ended".
+- Away Mode posts its chat notice only after the meeting audio is recording. If the audio can't be recorded, Away Mode leaves the meeting and marks it "Left early: Whimbrel couldn't record the meeting audio". Any audio recorded before that is kept.
+- If Away Mode can't post its recording notice in the meeting chat (for example, the host turned chat off), it stops recording, leaves the meeting and deletes what it recorded, before any transcript or summary is made. The meeting is marked "Left: couldn't post the recording notice in the chat" and you get the usual missed-meeting follow-up.
+- Away Mode checks the Accessibility permission before it joins. When the permission is off it does not open Zoom, and the meeting says "Couldn't get in: Away Mode needs the Accessibility permission", with a button that opens the setting. Settings shows the same note under the Away Mode switch while it is on and the permission is off. Before, the meeting said Zoom didn't open.
+- Away Mode now recognises Zoom 7's mic, camera and Leave controls. It no longer leaves a meeting it joined muted with the camera off as "couldn't confirm your mic was muted".
+- If you join a meeting on another device soon after Away Mode joined it for you, Away Mode no longer deletes an earlier recording of that meeting along with its own short one.
+- Away Mode: a short recording it deletes after you join on another device now waits for its summary to finish first, and leaves no "summary failed" note behind.
+- Away Mode: if you quit while it is deleting a short recording, the recording is kept with the label "left for another device".
+- Away Mode: turning it on in Settings while another Mac runs it still asks "Move it to this Mac?" if you close Settings during the check. The question shows the next time Settings opens.
+- Away Mode's settings checks no longer run alongside the regular settings sync, and none run when the app opens without its library.
+- Local-only mode now turns off question alert emails, which would send meeting text through Gmail. The alert still shows on the Mac, and your email choice comes back when Local-only mode is off.
+- Delete this client can also remove your backups. With hosted backups on, tick "Remove from backups too": Whimbrel asks once more, deletes every current backup (not only this client's) and starts a new one. Without it, the delete says older backups may still hold the client until they expire, up to a year.
+- Automations says why a scheduled routine didn't run: the spending limit (and when it resets), a provider's monthly budget, the model that didn't answer, or the database's error. The line clears once the routine runs. Run now gives the same reason, and when the routine check fails, the note adds what the database said.
+- Question alerts can get through a Focus or Do Not Disturb. Allow Time Sensitive Notifications for Whimbrel in System Settings, Notifications. Settings, Meetings says how.
+- Settings → Sync & Devices lists this Mac first, marked "This Mac", then your other devices by when they last synced. Removed devices no longer show.
+- When you approve a Mac, Windows PC or Android phone that you reinstalled or signed in to again, its old entry is removed. Old iPhone entries still need removing by hand.
+
+### Windows
+- When you approve a PC, Mac or Android phone that you reinstalled or signed in to again, its old entry is removed. Old iPhone entries still need removing by hand.
+- When you're on a Zoom call for a meeting on your calendar, or record that meeting, this PC tells your Away Mode Mac, so it doesn't join for you. Settings → Sync & Devices shows which Mac runs Away Mode.
+- Automations says why a scheduled routine didn't run: the spending limit (and when it resets), a provider's monthly budget, the model that didn't answer, or the database's error. The line clears once the routine runs. Run now gives the same reason, and when the routine check fails, the note adds what the database said.
+
 ## [0.9.96] - 2026-12-10
 
 ### Mac and Windows

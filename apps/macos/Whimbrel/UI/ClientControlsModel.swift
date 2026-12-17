@@ -209,6 +209,9 @@ final class ClientReviewModel: ObservableObject, Identifiable {
         case busy
     }
 
+    /// What "Remove from backups too" did after the delete (#1307). `notOn`: hosted backups were not on after all.
+    enum BackupRemoval: Equatable { case removed, queued, notOn }
+
     struct ExportOutcome: Equatable {
         let folder: String
         let media: ClientExportDone.Media?
@@ -227,7 +230,7 @@ final class ClientReviewModel: ObservableObject, Identifiable {
     @Published private(set) var inventory: ClientInventory?
     /// Possible matches the user ticked. Empty to start: nothing that only names the client is deleted unless ticked.
     @Published private(set) var ticked: Set<ClientItemRef> = []
-    @Published var confirmText = ""
+    @Published var confirmText = "" { didSet { confirmingRemoval = false } }
     /// Also delete the export folders Whimbrel recorded for this client. Off unless the user ticks it.
     @Published var deleteExports = false
     /// Export only: audio and slide images too (off by default, because of size).
@@ -235,13 +238,42 @@ final class ClientReviewModel: ObservableObject, Identifiable {
     @Published private(set) var notice: Notice?
     /// A partial delete whose client record is already gone: nothing is left to run again.
     @Published private(set) var retryGone = false
+    /// Hosted backups are on for this Mac and the account keeps them, so "Remove from backups too" is offered.
+    @Published private(set) var backupsOffered = false
+    /// Off unless the user ticks it, and only ever honoured while it is offered.
+    @Published var removeFromBackups = false { didSet { confirmingRemoval = false } }
+    /// The Delete press with the box ticked asked its second question; nothing is deleted until that is answered.
+    @Published private(set) var confirmingRemoval = false
+    /// What the backup removal did, for the receipt; nil when none was asked for.
+    @Published private(set) var backupRemoval: BackupRemoval?
+    private let removeBackups: () async -> BackupRemoval
 
-    init(key: String, name: String, mode: Mode, hasDeviceIdentity: Bool, bridge: ClientControlsBridge) {
+    init(
+        key: String, name: String, mode: Mode, hasDeviceIdentity: Bool, bridge: ClientControlsBridge,
+        removeBackups: @escaping () async -> BackupRemoval = { .notOn }
+    ) {
         self.key = key
         self.name = name
         self.mode = mode
         self.hasDeviceIdentity = hasDeviceIdentity
         self.bridge = bridge
+        self.removeBackups = removeBackups
+    }
+
+    func setBackupsOffered(_ on: Bool) {
+        backupsOffered = on
+        if !on {
+            removeFromBackups = false
+            confirmingRemoval = false
+        }
+    }
+
+    /// Whether the delete will also remove the backups.
+    var removesBackups: Bool { backupsOffered && removeFromBackups }
+
+    /// Back from the second question: nothing is deleted, the review shows as it was.
+    func cancelRemovalConfirm() {
+        confirmingRemoval = false
     }
 
     var isRunning: Bool { phase == .running || phase == .waiting }
@@ -297,6 +329,12 @@ final class ClientReviewModel: ObservableObject, Identifiable {
 
     func delete() async {
         guard canDelete else { return }
+        // Removing every backup cannot be undone: the first press asks, the second deletes.
+        if removesBackups && !confirmingRemoval {
+            confirmingRemoval = true
+            return
+        }
+        confirmingRemoval = false
         confirmed = true
         await runDelete()
     }
@@ -398,6 +436,8 @@ final class ClientReviewModel: ObservableObject, Identifiable {
             phase = .review
         case .success(let receipt):
             lastReceipt = receipt
+            // Only after the local delete went through (a partial one too: something was deleted).
+            if removesBackups { backupRemoval = await removeBackups() }
             phase = .receipt(receipt)
         case .failure(.selectionChanged):
             // Nothing was touched. Show the list as it is now and ask again: the user confirms the new list.

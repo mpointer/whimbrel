@@ -208,12 +208,8 @@ enum BackupCardModel {
             return card(
                 String(localized: "Needs attention"), .problem, String(localized: "Can't encrypt backups on this computer. Sign in to sync again."), error: true)
         }
-        if s.recoveryKey.reconfirmNeeded {
-            return card(
-                String(localized: "Confirm key"), .warning,
-                String(localized: "The computer that saved your recovery key was signed out. Confirm or replace your key."),
-                [button(.confirmKey, String(localized: "Confirm key"))])
-        }
+        // The server also says when the computer that saved the key has been signed out (`reconfirmNeeded`). Confirming
+        // or replacing a key is not built (issue 1383), so there is no card for it: the warning had nothing to press.
         if !s.recoveryKey.exists || !i.keyConfirmed {
             return card(
                 String(localized: "Setup needed"), .neutral, String(localized: "Save your recovery key to turn on backups."),

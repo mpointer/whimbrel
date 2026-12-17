@@ -293,7 +293,11 @@ pub fn tooltip_redesigned(recording: Option<String>, memory: String, sync_proble
 /// What the recording means for the right-click menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordingMenu {
+    /// Nothing recording, and a recording can start: Start recording.
     None,
+    /// Nothing recording, and no recording can start (no memory database): no recording item, as the page disables its
+    /// Start for the same reason.
+    Unavailable,
     Recording,
     Paused,
 }
@@ -307,9 +311,9 @@ pub enum PauseChoice {
 }
 
 /// The ids of the items the redesign adds above the existing ones, in order: the memory line (disabled), then Pause memory
-/// with its three choices or Resume memory, then (while a meeting records) Pause or Resume recording and Stop recording.
-/// A "-" is a separator. Pause memory is offered only while memory is on and Resume only during a timed pause: with memory
-/// off, stopped, or paused for another reason the line alone is shown.
+/// with its three choices or Resume memory, then Start recording, or (while a meeting records) Pause or Resume recording and
+/// Stop recording. A "-" is a separator. Pause memory is offered only while memory is on and Resume only during a timed
+/// pause: with memory off, stopped, or paused for another reason no memory choice is shown.
 pub fn memory_menu_ids(memory: MemoryState, recording: RecordingMenu) -> Vec<&'static str> {
     let mut ids = vec!["memory-state"];
     match memory {
@@ -318,7 +322,10 @@ pub fn memory_menu_ids(memory: MemoryState, recording: RecordingMenu) -> Vec<&'s
         MemoryState::Paused | MemoryState::Off | MemoryState::Stopped => {}
     }
     match recording {
-        RecordingMenu::None => {}
+        // Nothing recording: Start recording, the one way to begin from the tray (with no calendar, Today's Start
+        // recording is the only other, #1400).
+        RecordingMenu::None => ids.push("recording-start"),
+        RecordingMenu::Unavailable => {}
         RecordingMenu::Recording => ids.extend(["recording-pause", "recording-stop"]),
         RecordingMenu::Paused => ids.extend(["recording-resume", "recording-stop"]),
     }
@@ -523,7 +530,8 @@ pub fn refresh(app: &AppHandle) -> TrayStatus {
     // The menu's memory and recording items follow the same state. Decided under the lock and applied after it is
     // released, like the icon. A change of words alone (the memory line, or "tomorrow at" after midnight) is made in place on
     // the line's item, so an open menu is left alone; only a change of which items there are replaces the whole menu.
-    let ids = memory_menu_ids(memory, recording_menu(recording_started_unix_ms.is_some(), recording_paused));
+    let can_start = can_start_recording(app);
+    let ids = memory_menu_ids(memory, recording_menu(can_start, recording_started_unix_ms.is_some(), recording_paused));
     let text = memory_text(memory, now_ms, clock_time, same_local_day);
     let plan = {
         let last = MENU_SHOWN.lock().unwrap();
@@ -556,7 +564,7 @@ pub fn refresh(app: &AppHandle) -> TrayStatus {
         }
         MenuPlan::Rebuild => {
             if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                let rebuilt = menu_for(app, memory, recording_menu(recording_started_unix_ms.is_some(), recording_paused), now_ms);
+                let rebuilt = menu_for(app, memory, recording_menu(can_start, recording_started_unix_ms.is_some(), recording_paused), now_ms);
                 match rebuilt {
                     Ok(menu) => {
                         let memory_item = memory_line_item(&menu);
@@ -625,8 +633,9 @@ fn memory_line_item(menu: &Menu<tauri::Wry>) -> Option<MenuItem<tauri::Wry>> {
     })
 }
 
-fn recording_menu(recording: bool, paused: bool) -> RecordingMenu {
+fn recording_menu(can_start: bool, recording: bool, paused: bool) -> RecordingMenu {
     match (recording, paused) {
+        (false, _) if !can_start => RecordingMenu::Unavailable,
         (false, _) => RecordingMenu::None,
         (true, false) => RecordingMenu::Recording,
         (true, true) => RecordingMenu::Paused,
@@ -642,7 +651,12 @@ fn menu_state(app: &AppHandle) -> (MemoryState, RecordingMenu, i64) {
     let started = recording.as_ref().and_then(|r| r.started_unix_ms).is_some();
     let paused = recording.as_ref().is_some_and(|r| r.paused);
     let now_ms = chrono::Utc::now().timestamp_millis();
-    (memory_state(capture, resume_at, now_ms), recording_menu(started, paused), now_ms)
+    (memory_state(capture, resume_at, now_ms), recording_menu(state.meetings().is_ok(), started, paused), now_ms)
+}
+
+/// Whether "Start recording" would start one: false with no memory database (`AppState::meetings` refuses then).
+fn can_start_recording(app: &AppHandle) -> bool {
+    app.state::<AppState>().meetings().is_ok()
 }
 
 /// The right-click menu, in the current language.
@@ -675,6 +689,7 @@ fn menu_for(app: &AppHandle, memory: MemoryState, recording: RecordingMenu, now_
                 menu.append(&choices)?;
             }
             "resume-memory" => menu.append(&MenuItem::with_id(app, id, tr("Resume memory", &[]), true, None::<&str>)?)?,
+            "recording-start" => menu.append(&MenuItem::with_id(app, id, tr("Start recording", &[]), true, None::<&str>)?)?,
             "recording-pause" => menu.append(&MenuItem::with_id(app, id, tr("Pause recording", &[]), true, None::<&str>)?)?,
             "recording-resume" => menu.append(&MenuItem::with_id(app, id, tr("Resume recording", &[]), true, None::<&str>)?)?,
             "recording-stop" => menu.append(&MenuItem::with_id(app, id, tr("Stop recording", &[]), true, None::<&str>)?)?,
@@ -742,6 +757,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             "pause-1h" => pause_memory(app, PauseChoice::OneHour),
             "pause-tomorrow" => pause_memory(app, PauseChoice::UntilTomorrow),
             "resume-memory" => resume_memory(app),
+            "recording-start" => recording_action(app, RecordingAction::Start),
             "recording-pause" => recording_action(app, RecordingAction::Pause),
             "recording-resume" => recording_action(app, RecordingAction::Resume),
             "recording-stop" => recording_action(app, RecordingAction::Stop),
@@ -819,18 +835,20 @@ fn resume_memory(app: &AppHandle) {
 /// What a recording item of the menu does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RecordingAction {
+    Start,
     Pause,
     Resume,
     Stop,
 }
 
-/// "Pause recording", "Resume recording" and "Stop recording": the commands the popup's buttons call
-/// (`meeting_record_pause`, `meeting_record_resume`, `meeting_record_stop`). They run off the main thread, as they do
+/// "Start recording", "Pause recording", "Resume recording" and "Stop recording": the commands the page's and the popup's
+/// buttons call (`meeting_record_start`, `meeting_record_pause`, `meeting_record_resume`, `meeting_record_stop`). They run off the main thread, as they do
 /// from the page, and refresh the tray themselves.
 fn recording_action(app: &AppHandle, action: RecordingAction) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = match action {
+            RecordingAction::Start => crate::commands::meetings::meeting_record_start(app).await,
             RecordingAction::Pause => crate::commands::meetings::meeting_record_pause(app).await,
             RecordingAction::Resume => crate::commands::meetings::meeting_record_resume(app).await,
             RecordingAction::Stop => crate::commands::meetings::meeting_record_stop(app).await,
@@ -1250,6 +1268,7 @@ mod tests {
         // The id is unique among the menu's own ids, so the click handler cannot mistake it.
         let mut ids = menu_tail_ids().to_vec();
         ids.extend(memory_menu_ids(MemoryState::On, RecordingMenu::Recording));
+        ids.push("recording-start");
         ids.extend(["pause-15m", "pause-1h", "pause-tomorrow"]);
         ids.retain(|id| *id != "-");
         let before = ids.len();
@@ -1262,11 +1281,12 @@ mod tests {
     fn the_menu_items_per_state() {
         use MemoryState::*;
         use RecordingMenu as R;
-        assert_eq!(memory_menu_ids(On, R::None), ["memory-state", "pause-memory", "-"]);
-        assert_eq!(memory_menu_ids(PausedUntil(9), R::None), ["memory-state", "resume-memory", "-"]);
+        // Nothing recording: Start recording, so a person with no calendar can still begin (#1400).
+        assert_eq!(memory_menu_ids(On, R::None), ["memory-state", "pause-memory", "recording-start", "-"]);
+        assert_eq!(memory_menu_ids(PausedUntil(9), R::None), ["memory-state", "resume-memory", "recording-start", "-"]);
         // Off, stopped and paused for another reason offer no pause or resume: the line says why.
         for memory in [Off, Stopped, Paused] {
-            assert_eq!(memory_menu_ids(memory, R::None), ["memory-state", "-"]);
+            assert_eq!(memory_menu_ids(memory, R::None), ["memory-state", "recording-start", "-"]);
         }
         assert_eq!(memory_menu_ids(On, R::Recording), ["memory-state", "pause-memory", "recording-pause", "recording-stop", "-"]);
         assert_eq!(memory_menu_ids(Off, R::Paused), ["memory-state", "recording-resume", "recording-stop", "-"]);
@@ -1282,10 +1302,13 @@ mod tests {
 
     #[test]
     fn a_recording_menu_follows_recording_and_pause() {
-        assert_eq!(recording_menu(false, false), RecordingMenu::None);
-        assert_eq!(recording_menu(false, true), RecordingMenu::None);
-        assert_eq!(recording_menu(true, false), RecordingMenu::Recording);
-        assert_eq!(recording_menu(true, true), RecordingMenu::Paused);
+        assert_eq!(recording_menu(true, false, false), RecordingMenu::None);
+        assert_eq!(recording_menu(true, false, true), RecordingMenu::None);
+        assert_eq!(recording_menu(true, true, false), RecordingMenu::Recording);
+        assert_eq!(recording_menu(true, true, true), RecordingMenu::Paused);
+        // No memory database: nothing to start, so no Start recording (#1400).
+        assert_eq!(recording_menu(false, false, false), RecordingMenu::Unavailable);
+        assert_eq!(memory_menu_ids(MemoryState::Off, RecordingMenu::Unavailable), ["memory-state", "-"]);
     }
 
     fn at(y: i32, m: u32, d: u32, h: u32, min: u32) -> NaiveDateTime {

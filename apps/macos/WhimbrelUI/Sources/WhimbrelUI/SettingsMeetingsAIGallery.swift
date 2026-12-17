@@ -13,21 +13,22 @@ extension WSettingsWindowGallery {
     static let anchorsAI = WAIAnchors(
         localOnly: "ai.localOnly", whimbrelAI: "ai.whimbrelAI", anthropicKey: "ai.anthropicKey", openaiKey: "ai.openaiKey", googleKey: "ai.googleKey",
         openrouterKey: "ai.openrouterKey", ollama: "ai.ollama", provider: "ai.provider", model: "ai.model", dailyCap: "ai.dailyCap", spend: "ai.spend",
-        usage: "ai.usage", typesafe: "ai.typesafe", prompts: "ai.prompts")
+        usage: "ai.usage", typesafe: "ai.typesafe", prompts: "ai.prompts", imageSearch: "ai.imageSearch")
     static let anchorsTopics = WTopicsAnchors(list: "topics.list", add: "topics.add", names: "topics.names")
 
     // MARK: Meetings
 
     static func meetings(
-        noticeOn: Bool = true, hasNames: Bool = true, away: WAwayModel = .available(enabled: false), calendars: Bool = true,
-        download: WModelDownloadState = .none, voices: [WVoicePerson] = [], modelMissing: Bool = false, screenRecording: Bool = true
+        noticeOn: Bool = true, hasNames: Bool = true, away: WAwayModel = .available(enabled: false, runsOn: nil), calendars: Bool = true,
+        download: WModelDownloadState = .none, voices: [WVoicePerson] = [], modelMissing: Bool = false, screenRecording: Bool = true,
+        accessibility: Bool = true, removedFromSync: Bool = false
     ) -> WMeetingsModel {
         WMeetingsModel(
             noticeEnabled: noticeOn, noticeCustomText: "", noticeDefaultText: "I'm recording this meeting with Whimbrel, on my own computer, for my notes.",
             autoStart: true, leadMinutes: 5, heuristic: false, checkInHours: 2,
             checkInOptions: [WChoice(id: "0", title: "Off"), WChoice(id: "1", title: "1 hour"), WChoice(id: "2", title: "2 hours"), WChoice(id: "3", title: "3 hours"), WChoice(id: "4", title: "4 hours")],
             away: away, liveTranscript: true, snapshots: true, screenRecordingGranted: screenRecording, readingSize: 13,
-            hasNames: hasNames, liveQuestion: hasNames, liveQuestionEmail: false, otherNames: "Sam, Sammy", rememberVoices: true, voices: voices,
+            hasNames: hasNames, liveQuestion: hasNames, liveQuestionEmail: false, accessibilityGranted: accessibility, awayRemovedFromSync: removedFromSync, otherNames: "Sam, Sammy", rememberVoices: true, voices: voices,
             calendars: calendars ? [
                 WCalendarChoice(id: "work", title: "Work", isOn: true), WCalendarChoice(id: "home", title: "Home", isOn: false),
                 WCalendarChoice(id: "club", title: "Rowing club", isOn: false),
@@ -45,8 +46,8 @@ extension WSettingsWindowGallery {
             anchors: anchorsMeetings)
     }
 
-    private static func meetingsPane(_ m: WMeetingsModel, highlighted: String? = nil) -> AnyView {
-        AnyView(WMeetingsSettingsView(model: m, actions: WMeetingsActions(), highlighted: highlighted))
+    private static func meetingsPane(_ m: WMeetingsModel, highlighted: String? = nil, page: String? = nil) -> AnyView {
+        AnyView(WMeetingsSettingsView(model: m, actions: WMeetingsActions(), highlighted: highlighted, initialPage: page))
     }
 
     // MARK: AI
@@ -101,7 +102,7 @@ extension WSettingsWindowGallery {
                 useLocalCaption: localOnly ? "Local-only mode is on, so the local model is always used." : "Off skips Ollama entirely. Turn it off on a Mac that does not run Ollama, so calls stop trying to reach it first.",
                 models: WModelListStatus(text: "3 models available"), missingChoice: nil, remoteGoogleData: false),
             cheapFirst: true,
-            imageSearchKey: WKeyRowModel(title: "Image Search Key (Brave Search)", isSaved: false),
+            imageSearchKey: WKeyRowModel(title: "Image Search Key (Brave Search)", isSaved: false, anchor: "ai.imageSearch"),
             typeSafe: WTypeSafeModel(
                 key: WKeyRowModel(title: "TypeSafe API Key", isSaved: has("typesafe"), placeholder: has("typesafe") ? "sk-\u{2026}" : ""),
                 hasKey: has("typesafe"), rankEmail: false, rankRejected: false, sortTopics: has("typesafe"),
@@ -127,8 +128,8 @@ extension WSettingsWindowGallery {
             anchors: anchorsAI)
     }
 
-    private static func aiPane(_ m: WAIModel, highlighted: String? = nil, removing: String? = nil) -> AnyView {
-        AnyView(WAISettingsView(model: m, actions: WAIActions(), highlighted: highlighted, initiallyRemoving: removing))
+    private static func aiPane(_ m: WAIModel, highlighted: String? = nil, removing: String? = nil, page: String? = nil) -> AnyView {
+        AnyView(WAISettingsView(model: m, actions: WAIActions(), highlighted: highlighted, initiallyRemoving: removing, initialPage: page))
     }
 
     // MARK: Topics
@@ -168,34 +169,64 @@ extension WSettingsWindowGallery {
 
     /// Each picture's height, fitted to its content when the pictures were last made.
     static let fittedHeights: [String: CGFloat] = [
+        "settings-ai-key-saved-dark": 2370,
+        "settings-ai-key-saved-light": 2370,
+        "settings-ai-google-no-budget-light": 2333,
+        "settings-ai-page-providers-dark": 2347,
+        "settings-ai-page-providers-high-contrast": 2347,
+        "settings-ai-page-providers-light": 2347,
+        "settings-ai-dark": 406,
+        "settings-ai-high-contrast": 422,
+        "settings-ai-highlight-cap-light": 1109,
+        "settings-ai-key-error-light": 2216,
+        "settings-ai-light": 406,
+        "settings-ai-light-2.0": 797,
+        "settings-ai-local-only-dark": 358,
+        "settings-ai-local-only-light": 406,
+        "settings-ai-narrow-light": 2577,
+        "settings-ai-no-keys-light": 606,
+        "settings-ai-page-providers-light-2.0": 4065,
+        "settings-ai-page-tasks-dark": 1100,
+        "settings-ai-page-tasks-high-contrast": 1100,
+        "settings-ai-page-tasks-light": 1100,
+        "settings-ai-page-tasks-light-2.0": 1905,
+        "settings-ai-page-usage-dark": 716,
+        "settings-ai-page-usage-high-contrast": 716,
+        "settings-ai-page-usage-light": 716,
+        "settings-ai-page-usage-light-2.0": 1308,
+        "settings-meetings-away-no-accessibility-light": 921,
+        "settings-meetings-away-other-light": 893,
+        "settings-meetings-away-removed-from-sync-light": 900,
+        "settings-meetings-dark": 495,
+        "settings-meetings-download-failed-dark": 795,
+        "settings-meetings-download-light": 761,
+        "settings-meetings-high-contrast": 495,
+        "settings-meetings-highlight-voices-light": 829,
+        "settings-meetings-light": 495,
+        "settings-meetings-light-2.0": 959,
+        "settings-meetings-narrow-light": 627,
+        "settings-meetings-narrow-page-light": 1093,
+        "settings-meetings-no-names-light": 644,
+        "settings-meetings-no-names-recording-light": 731,
+        "settings-meetings-notice-off-light": 354,
+        "settings-meetings-page-alerts-dark": 829,
+        "settings-meetings-page-alerts-high-contrast": 829,
+        "settings-meetings-page-alerts-light": 829,
+        "settings-meetings-page-alerts-light-2.0": 1478,
+        "settings-meetings-page-recording-dark": 849,
+        "settings-meetings-page-recording-high-contrast": 849,
+        "settings-meetings-page-recording-light": 849,
+        "settings-meetings-page-recording-light-2.0": 1469,
+        "settings-meetings-page-transcription-dark": 687,
+        "settings-meetings-page-transcription-high-contrast": 690,
+        "settings-meetings-page-transcription-light": 687,
+        "settings-meetings-page-transcription-light-2.0": 1260,
         "settings-ai-budget-invalid-dark": 162,
         "settings-ai-budget-invalid-light": 217,
-        "settings-ai-dark": 4043,
-        "settings-ai-high-contrast": 4059,
-        "settings-ai-highlight-cap-light": 4004,
-        "settings-ai-key-error-light": 3969,
-        "settings-ai-key-saved-dark": 4027,
-        "settings-ai-key-saved-light": 4027,
-        "settings-ai-light-2.0": 6757,
-        "settings-ai-light": 4043,
-        "settings-ai-local-only-dark": 3889,
-        "settings-ai-local-only-light": 3937,
-        "settings-ai-narrow-light": 4388,
-        "settings-ai-no-keys-light": 3819,
         "settings-ai-remove-confirm-dark": 203,
         "settings-ai-remove-confirm-light": 203,
         "settings-ai-usage-light": 248,
         "settings-ai-usage-narrow-dark": 312,
-        "settings-meetings-dark": 2340,
-        "settings-meetings-download-failed-dark": 2457,
-        "settings-meetings-download-light": 2414,
-        "settings-meetings-high-contrast": 2343,
-        "settings-meetings-highlight-voices-light": 2340,
-        "settings-meetings-light-2.0": 3831,
-        "settings-meetings-light": 2340,
-        "settings-meetings-narrow-light": 2761,
-        "settings-meetings-no-names-light": 2073,
-        "settings-meetings-notice-off-light": 576,
         "settings-meetings-voices-sheet-empty-dark": 204,
         "settings-meetings-voices-sheet-light": 321,
         "settings-topics-dark": 1069,
@@ -222,16 +253,27 @@ extension WSettingsWindowGallery {
         for (suffix, mode, scale) in variants {
             let big: CGFloat = scale > 1 ? 1.9 : 1
             let wide: CGFloat = scale > 1 ? 1400 : 900
-            add("settings-meetings-\(suffix)", mode, scale, width: wide, height: 2500 * big, window("meetings", pane: meetingsPane(meetings(voices: []))))
-            add("settings-ai-\(suffix)", mode, scale, width: wide, height: 4300 * big, window("ai", pane: aiPane(ai(keys: ["anthropic", "typesafe"], onRamp: false, localModel: .installed))))
+            // Each section's first page, then each of its pages (#1338).
+            add("settings-meetings-\(suffix)", mode, scale, width: wide, height: 760 * big, window("meetings", pane: meetingsPane(meetings(voices: []))))
+            for (page, h) in [("recording", 1150.0), ("alerts", 900.0), ("transcription", 1000.0)] {
+                add("settings-meetings-page-\(page)-\(suffix)", mode, scale, width: wide, height: h * big, window("meetings", pane: meetingsPane(meetings(voices: []), page: "meetings.page." + page)))
+            }
+            let aiSample = ai(keys: ["anthropic", "typesafe"], onRamp: false, localModel: .installed)
+            add("settings-ai-\(suffix)", mode, scale, width: wide, height: 700 * big, window("ai", pane: aiPane(aiSample)))
+            for (page, h) in [("providers", 2800.0), ("tasks", 1500.0), ("usage", 1000.0)] {
+                add("settings-ai-page-\(page)-\(suffix)", mode, scale, width: wide, height: h * big, window("ai", pane: aiPane(aiSample, page: "ai.page." + page)))
+            }
             add("settings-topics-\(suffix)", mode, scale, width: wide, height: 1900 * big, window("topics", pane: topicsPane(topics())))
         }
         // Meetings states.
-        add("settings-meetings-notice-off-light", .light, height: 560, window("meetings", pane: meetingsPane(meetings(noticeOn: false))))
-        add("settings-meetings-no-names-light", .light, height: 2200, window("meetings", pane: meetingsPane(meetings(hasNames: false, away: .comingSoon, calendars: false, screenRecording: false))))
-        add("settings-meetings-download-light", .light, height: 2500, window("meetings", pane: meetingsPane(meetings(download: .downloading(fraction: 0.42)))))
-        add("settings-meetings-download-failed-dark", .dark, height: 2500, window("meetings", pane: meetingsPane(meetings(download: .failed, modelMissing: true))))
-        add("settings-meetings-highlight-voices-light", .light, height: 2500, window("meetings", pane: meetingsPane(meetings(), highlighted: "meetings.voices")))
+        add("settings-meetings-notice-off-light", .light, height: 760, window("meetings", pane: meetingsPane(meetings(noticeOn: false))))
+        add("settings-meetings-no-names-light", .light, height: 900, window("meetings", pane: meetingsPane(meetings(hasNames: false, away: .comingSoon, calendars: false, screenRecording: false), page: "meetings.page.alerts")))
+        add("settings-meetings-away-other-light", .light, height: 1150, window("meetings", pane: meetingsPane(meetings(away: .available(enabled: false, runsOn: "Studio Mac")), page: "meetings.page.recording")))
+        add("settings-meetings-away-removed-from-sync-light", .light, height: 1150, window("meetings", pane: meetingsPane(meetings(away: .available(enabled: true, runsOn: nil), removedFromSync: true), page: "meetings.page.recording")))
+        add("settings-meetings-away-no-accessibility-light", .light, height: 1150, window("meetings", pane: meetingsPane(meetings(away: .available(enabled: true, runsOn: nil), accessibility: false), page: "meetings.page.recording")))
+        add("settings-meetings-download-light", .light, height: 1000, window("meetings", pane: meetingsPane(meetings(download: .downloading(fraction: 0.42)), page: "meetings.page.transcription")))
+        add("settings-meetings-download-failed-dark", .dark, height: 1000, window("meetings", pane: meetingsPane(meetings(download: .failed, modelMissing: true), page: "meetings.page.transcription")))
+        add("settings-meetings-highlight-voices-light", .light, height: 900, window("meetings", pane: meetingsPane(meetings(), highlighted: "meetings.voices")))
         add("settings-meetings-voices-sheet-light", .light, height: 460, AnyView(Panel {
             WRememberedVoicesSheet(
                 model: meetings(voices: [WVoicePerson(id: "a", name: "Alex Chen"), WVoicePerson(id: "b", name: "Priya Nair"), WVoicePerson(id: "c", name: "Jordan Lee")]),
@@ -240,17 +282,20 @@ extension WSettingsWindowGallery {
         add("settings-meetings-voices-sheet-empty-dark", .dark, height: 320, AnyView(Panel {
             WRememberedVoicesSheet(model: meetings(), actions: WMeetingsActions(), onDone: {})
         }))
-        add("settings-meetings-narrow-light", .light, width: 520, height: 2900, window("meetings", pane: meetingsPane(meetings())))
+        add("settings-meetings-narrow-light", .light, width: 520, height: 1000, window("meetings", pane: meetingsPane(meetings())))
+        add("settings-meetings-narrow-page-light", .light, width: 520, height: 1500, window("meetings", pane: meetingsPane(meetings(), page: "meetings.page.recording")))
+        add("settings-meetings-no-names-recording-light", .light, height: 1150, window("meetings", pane: meetingsPane(meetings(hasNames: false, away: .comingSoon, calendars: false, screenRecording: false), page: "meetings.page.recording")))
+        add("settings-ai-no-keys-usage-light", .light, height: 1000, window("ai", pane: aiPane(ai(onRamp: true, signedIn: false, usageEmpty: true), page: "ai.page.usage")))
 
         // AI states.
-        add("settings-ai-no-keys-light", .light, height: 4200, window("ai", pane: aiPane(ai(onRamp: true, signedIn: false, usageEmpty: true))))
-        add("settings-ai-key-saved-light", .light, height: 4200, window("ai", pane: aiPane(ai(keys: ["anthropic"], keyStatus: ["anthropic": .info("Saved. Checking the key\u{2026}")]))))
-        add("settings-ai-key-saved-dark", .dark, height: 4200, window("ai", pane: aiPane(ai(keys: ["anthropic"], keyStatus: ["anthropic": .info("12 models available. The key works.")]))))
-        add("settings-ai-google-no-budget-light", .light, height: 4300, window("ai", pane: aiPane(ai(keys: ["google"]))))
-        add("settings-ai-key-error-light", .light, height: 4200, window("ai", pane: aiPane(ai(keys: ["openai"], keyStatus: ["openai": .problem("That key was refused by the provider. Check it and try again.")]))))
-        add("settings-ai-local-only-light", .light, height: 4200, window("ai", pane: aiPane(ai(localOnly: true, localModel: .installed))))
-        add("settings-ai-local-only-dark", .dark, height: 4200, window("ai", pane: aiPane(ai(localOnly: true))))
-        add("settings-ai-highlight-cap-light", .light, height: 4300, window("ai", pane: aiPane(ai(keys: ["anthropic"]), highlighted: "ai.dailyCap")))
+        add("settings-ai-no-keys-light", .light, height: 900, window("ai", pane: aiPane(ai(onRamp: true, signedIn: false, usageEmpty: true))))
+        add("settings-ai-key-saved-light", .light, height: 2800, window("ai", pane: aiPane(ai(keys: ["anthropic"], keyStatus: ["anthropic": .info("Saved. Checking the key\u{2026}")]), page: WAISettingsView.providersPage)))
+        add("settings-ai-key-saved-dark", .dark, height: 2800, window("ai", pane: aiPane(ai(keys: ["anthropic"], keyStatus: ["anthropic": .info("12 models available. The key works.")]), page: WAISettingsView.providersPage)))
+        add("settings-ai-google-no-budget-light", .light, height: 2800, window("ai", pane: aiPane(ai(keys: ["google"]), page: WAISettingsView.providersPage)))
+        add("settings-ai-key-error-light", .light, height: 2800, window("ai", pane: aiPane(ai(keys: ["openai"], keyStatus: ["openai": .problem("That key was refused by the provider. Check it and try again.")]), page: WAISettingsView.providersPage)))
+        add("settings-ai-local-only-light", .light, height: 700, window("ai", pane: aiPane(ai(localOnly: true, localModel: .installed))))
+        add("settings-ai-local-only-dark", .dark, height: 700, window("ai", pane: aiPane(ai(localOnly: true))))
+        add("settings-ai-highlight-cap-light", .light, height: 1500, window("ai", pane: aiPane(ai(keys: ["anthropic"]), highlighted: "ai.dailyCap")))
         add("settings-ai-remove-confirm-light", .light, height: 360, AnyView(Panel {
             WConfirm(
                 title: "Remove your Anthropic key?", message: "Anything that uses it stops working until you save a key again.", confirmTitle: "Remove",
@@ -287,7 +332,7 @@ extension WSettingsWindowGallery {
                 WUsageTable(days: ai().usage.days, emptyText: "No model calls yet.", label: "Model usage")
             }
         }))
-        add("settings-ai-narrow-light", .light, width: 520, height: 4600, window("ai", pane: aiPane(ai(keys: ["anthropic"]))))
+        add("settings-ai-narrow-light", .light, width: 520, height: 2800, window("ai", pane: aiPane(ai(keys: ["anthropic"]), page: WAISettingsView.providersPage)))
 
         // Topics states.
         add("settings-topics-empty-light", .light, height: 1000, window("topics", pane: topicsPane(topics(empty: true, steps: false))))

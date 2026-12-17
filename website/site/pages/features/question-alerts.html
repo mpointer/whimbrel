@@ -1,0 +1,81 @@
+<!--
+{
+  "title": "Question alerts for meetings you are recording",
+  "description": "While Whimbrel records a meeting, it alerts you when someone asks you a direct question, with a draft answer and the sources behind it.",
+  "schema": ["software"],
+  "priority": 0.6,
+  "ogType": "article",
+  "crumbs": [{ "name": "Features", "path": "/#features" }, { "name": "Question alerts", "path": "/features/question-alerts/" }],
+  "faq": [
+    { "q": "Does it work on Windows?", "a": "Yes. Detection and the alert work on Windows. The Windows app does not email the alert." },
+    { "q": "Will it alert on everything with my name in it?", "a": "No. A mention that is not a direct question to you is not meant to alert. The model can still be wrong both ways: it can miss a question, or flag one that was not for you." },
+    { "q": "Does it work in a meeting I don't record?", "a": "No. It reads the live transcript of a meeting Whimbrel is recording." },
+    { "q": "Can it tell who asked?", "a": "Sometimes. Live lines are labelled only by channel, so the alert says \"Question for you\" unless the model can name the asker from what was said." },
+    { "q": "Does the alert show on my screen when I share it?", "a": "It can. Whimbrel does not hide notifications or its alert window from screen sharing. Turn on Do Not Disturb, or turn alerts off, before you present." },
+    { "q": "Does it answer for me?", "a": "No. Nothing is posted into the meeting. The draft is for you to read, and you answer yourself." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Mac and Windows</p>
+    <h1>Know when someone in a meeting asks you something.</h1>
+    <p class="lede">While Whimbrel records a meeting, it listens to the live transcript for a direct question or request aimed at you. When it finds one, it shows an alert with the question and a draft answer written from your own meetings, email and notes, with the sources listed. It is on once your name is in your profile, and you can turn it off in Settings, Meetings.</p>
+    <div class="hero-actions" style="justify-content:center">
+      <a class="btn btn-primary btn-lg" href="/download/?platform=mac#register" data-platform-link="mac">Download for Mac</a>
+      <a class="btn btn-ghost btn-lg" href="/download/?platform=windows#register" data-platform-link="windows">Download for Windows</a>
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>Where the alert shows.</h2>
+    </div>
+    <div class="feature-grid">
+      <article class="card feature"><h3>On the Mac</h3><p>A notification. Clicking it opens the meeting at the moment of the question. To get alerts during a Focus, allow Time Sensitive Notifications for Whimbrel in System Settings, Notifications.</p></article>
+      <article class="card feature"><h3>On Windows</h3><p>A small window at the top right of the screen. It stays until you open the meeting or dismiss it.</p></article>
+      <article class="card feature"><h3>On your other computers</h3><p>With sync on, an alert from one computer also shows on your others when they sync, if it is less than 30 minutes old.</p></article>
+      <article class="card feature"><h3>On the meeting page</h3><p>"Questions for you" lists each alert with its draft answer and sources. It keeps updating for 30 minutes after the meeting.</p></article>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>What sets off an alert.</h2>
+    <ul>
+      <li>Someone else in the meeting says your name, or a name you added under "Other names people call you". A request to "you" right after your name (such as "can you" or "what do you think") also counts if it comes within a minute.</li>
+      <li>Whimbrel then asks your AI model to judge the lines around it, including the two minutes before. An alert goes out only when the model rates it a direct question or assignment to you, with high confidence.</li>
+      <li>It is built to alert on "Sam, thoughts?" and to leave alone "Can anyone take this?", "Someone should follow up with Sam", and a question to you that someone else answers first.</li>
+      <li>Only the other side's audio is checked, not your own microphone. In a recording that picked up the room through the microphone only, every line is checked.</li>
+      <li>One alert per question: the same question again within five minutes does not alert again. There are at most six alerts per meeting. After that, one notice says how many more were found, and the meeting page lists them.</li>
+    </ul>
+
+    <h2>The draft answer.</h2>
+    <p>The draft is written from Whimbrel's memory of your meetings, email, documents and screen history, the same memory Ask uses, and each claim cites its source. The alert does not wait for it: the alert goes out first and is updated when the draft is ready. The draft is a starting point, so check it before you repeat it in a meeting.</p>
+
+    <h2>Email, on the Mac.</h2>
+    <p>The Mac can also email the alert to your own Gmail address. It sends only when "Also email me" is on, a Gmail account is connected with permission to send, and you are away: in an Away Mode meeting, or with no keyboard or mouse input for 5 minutes. The email goes to your connected account and no one else. While Local-only mode is on, alerts are not emailed, because the email would send meeting text through Gmail.</p>
+
+    <h2>What it needs, and what it sends.</h2>
+    <ul>
+      <li>Your name in Settings, Profile. With no name, alerts stay off.</li>
+      <li>Live transcription. While alerts are on, Whimbrel keeps the live transcript running in meetings, even if "Live transcript during meetings" is off. When live transcription pauses (for example, in Low Power Mode), alerts pause too.</li>
+      <li>The lines that name you, and the minutes before them, go to the AI model you use for Ask. With a hosted provider, that text goes to that provider. With Local-only mode or a local model, it goes to Ollama on your computer. While a meeting from a client you excluded from hosted models is recording, the question is not sent to a hosted model.</li>
+    </ul>
+    <p><a href="/features/meeting-notes/">More on meeting notes →</a> &nbsp; <a href="/features/local-only-mode/">Local-only mode →</a></p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Questions about question alerts</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+{{> cta}}

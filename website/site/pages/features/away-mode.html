@@ -1,0 +1,85 @@
+<!--
+{
+  "title": "Away Mode for Zoom meetings on Mac",
+  "description": "On Mac, Away Mode joins Zoom meetings you can't make, muted with the camera off, records the meeting audio, and posts a note in the chat saying so.",
+  "schema": ["software"],
+  "priority": 0.6,
+  "ogType": "article",
+  "crumbs": [{ "name": "Features", "path": "/#features" }, { "name": "Away Mode", "path": "/features/away-mode/" }],
+  "faq": [
+    { "q": "Does it work on Windows?", "a": "No. Away Mode runs on a Mac. The Windows app does not join meetings for you. It does tell your Away Mode Mac when you are on the Zoom call for a calendar meeting, or recording it, so the Mac doesn't join that one." },
+    { "q": "Does it work with Google Meet, Microsoft Teams or Webex?", "a": "No. It joins Zoom meetings only, and only meetings on a calendar you connected to Whimbrel. A meeting Whimbrel only detects, with no calendar entry, is not joined." },
+    { "q": "Will people know it is recording?", "a": "It posts a message to everyone in the meeting chat once the meeting audio is recording. If it can't post the message (for example, the host turned chat off), it stops recording, leaves, and deletes what it recorded before any transcript or summary is made. Whether people read the message is out of Whimbrel's hands." },
+    { "q": "Is the chat message the same as consent?", "a": "No. It is a notice. Some places require everyone's consent before a meeting is recorded. Check the rules where you and the people you meet are." },
+    { "q": "Does it record the room around my Mac?", "a": "No. Away Mode records the meeting's audio only. It does not turn on this Mac's microphone." },
+    { "q": "What if I join the meeting myself?", "a": "If you are already on the call or recording it, on this Mac or on another Mac or Windows PC of yours, Away Mode stays out. If you join after it has, it leaves. It keeps what it recorded when that is 2 minutes or more." },
+    { "q": "What if I have Away Mode on more than one Mac?", "a": "Only one Mac joins for you. Turning it on asks before moving it from another Mac, and Settings shows which Mac it runs on." },
+    { "q": "Can I skip one meeting?", "a": "Yes. Right-click the upcoming meeting and choose \"Don't join this one for me\". It works from any of your Macs." },
+    { "q": "Can it break?", "a": "Yes. It reads Zoom's window, so a change to Zoom's layout or wording can stop it from confirming that the mic and camera are off. When that happens it leaves and saves a missed meeting. It does not stay in with a live mic." }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Mac only</p>
+    <h1>Away Mode joins a Zoom meeting you can't make, and tells the meeting it is recording.</h1>
+    <p class="lede">Away Mode is a Mac setting, off until you turn it on. Whimbrel then joins the Zoom meetings on your calendar that you can't attend, muted with the camera off. It records the meeting's audio and posts a message in the meeting chat saying so.</p>
+    <div class="hero-actions" style="justify-content:center">
+      <a class="btn btn-primary btn-lg" href="/download/?platform=mac#register" data-platform-link="mac">Download for Mac</a>
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>What it does.</h2>
+    </div>
+    <div class="feature-grid">
+      <article class="card feature"><h3>Joins muted, camera off</h3><p>It joins Zoom meetings from your calendar that you did not organize and did not decline, in the Zoom desktop app. It records only after Zoom shows the microphone muted and the camera off.</p></article>
+      <article class="card feature"><h3>Records the meeting audio only</h3><p>It records what the meeting sounds like, not this Mac's microphone, so it does not record the room around an unattended Mac.</p></article>
+      <article class="card feature"><h3>Says so in the chat</h3><p>Once the audio is recording, it posts one message to everyone in the meeting chat. If it can't post it, it stops, leaves and deletes the recording.</p></article>
+      <article class="card feature"><h3>Leaves when the meeting ends</h3><p>It stays until the meeting ends, or until five minutes after the scheduled end. The meeting is saved like any other recording: transcript, summary, and a page you can search and ask about.</p></article>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>What it says to the meeting.</h2>
+    <p>Whimbrel posts one message to everyone in the meeting chat. If your name is set in Whimbrel's profile, it reads: "[Your name] can't make it live. Their Whimbrel notes app is capturing this meeting so they can catch up." With no name set, it reads: "I can't make it live. My Whimbrel notes app is capturing this meeting so I can catch up."</p>
+    <p>The message is in English, and there is no setting to turn it off. It is a notice, not consent. Some places require everyone's consent before a meeting is recorded, so check the rules where you and the people you meet are. Whimbrel's Settings say the same.</p>
+
+    <h2>When it can't get in, or has to leave.</h2>
+    <p>Whimbrel does not record when it can't confirm that your microphone and camera are off. It leaves and saves a missed meeting with no audio. Each meeting it handles is labelled in the Meetings list and on the meeting page, for example:</p>
+    <ul>
+      <li>Couldn't get in: Zoom didn't open, needed a passcode or a sign-in, this Mac was locked, or not admitted from the waiting room. It waits up to 10 minutes after the start for the waiting room.</li>
+      <li>Couldn't get in: Away Mode needs the Accessibility permission. The meeting page has a button that opens the setting.</li>
+      <li>Left: couldn't confirm the mic and camera were off, or your camera was on.</li>
+      <li>Left: couldn't post the recording notice in the chat. The recording is deleted.</li>
+      <li>Left early: Whimbrel couldn't record the meeting audio (any audio recorded before that is kept), or the recording stopped before the meeting ended.</li>
+      <li>Left: you joined on another device. Missed: another meeting was on at the same time. Removed from the meeting.</li>
+    </ul>
+    <p>For a missed meeting, Whimbrel adds a to-do to ask the organizer for the recording. If it knows the organizer's email address and you did not organize the meeting, it also drafts that email. The draft waits in your approvals inbox, and nothing is sent until you approve it.</p>
+
+    <h2>What you need.</h2>
+    <ul>
+      <li>A Mac with Whimbrel running, unlocked, and signed in to Zoom. Away Mode keeps the Mac awake while it is on.</li>
+      <li>The Zoom desktop app. Whimbrel reads Zoom's window to see whether the mic and camera are off, through the macOS Accessibility permission. It checks the permission before it joins. The labels it reads are Zoom's English ones.</li>
+      <li>In Zoom's settings: turn on "Automatically join audio by computer", "Always mute my microphone when joining" and "Turn off my video when joining", and turn off "Always show video preview dialog".</li>
+      <li>A calendar connected to Whimbrel, with the meeting on it.</li>
+    </ul>
+    <p>Turn it on in Settings, Meetings. <a href="/features/meeting-notes/">More on meeting notes →</a></p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Questions about Away Mode</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+{{> cta}}

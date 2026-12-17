@@ -166,6 +166,107 @@ final class ClientControlsModelTests: XCTestCase {
         return m
     }
 
+    // MARK: Remove from backups too (#1307)
+
+    private func backupsReview(_ bridge: FakeClientBridge, removed: ClientReviewModel.BackupRemoval, calls: @escaping () -> Void) async -> ClientReviewModel {
+        let m = ClientReviewModel(key: "acme", name: "Acme Ltd", mode: .delete, hasDeviceIdentity: true, bridge: bridge, removeBackups: {
+            calls()
+            return removed
+        })
+        await m.load()
+        return m
+    }
+
+    func testTheBackupsBoxIsHonouredOnlyWhileOffered() async {
+        let bridge = FakeClientBridge()
+        bridge.inventories = [.success(inventory())]
+        let m = await review(bridge)
+        m.removeFromBackups = true
+        XCTAssertFalse(m.removesBackups, "not offered: never honoured")
+        m.setBackupsOffered(true)
+        m.removeFromBackups = true
+        XCTAssertTrue(m.removesBackups)
+        m.setBackupsOffered(false)
+        XCTAssertFalse(m.removeFromBackups)
+        XCTAssertFalse(m.removesBackups)
+    }
+
+    func testRemovingBackupsAsksFirstAndDeletesOnTheSecondPress() async {
+        let bridge = FakeClientBridge()
+        bridge.inventories = [.success(inventory())]
+        bridge.deletes = [.success(receipt())]
+        var removals = 0
+        let m = await backupsReview(bridge, removed: .removed) { removals += 1 }
+        m.setBackupsOffered(true)
+        m.removeFromBackups = true
+        m.confirmText = "Acme Ltd"
+        await m.delete()
+        XCTAssertTrue(m.confirmingRemoval)
+        XCTAssertEqual(m.phase, .review)
+        XCTAssertTrue(bridge.deleteCalls.isEmpty, "nothing is deleted on the first press")
+        await m.delete()
+        XCTAssertFalse(m.confirmingRemoval)
+        XCTAssertEqual(bridge.deleteCalls.count, 1)
+        XCTAssertEqual(removals, 1)
+        XCTAssertEqual(m.backupRemoval, .removed)
+        XCTAssertEqual(m.phase, .receipt(receipt()))
+        XCTAssertEqual(ClientDeleteReviewView.backupRemovalLine(m.backupRemoval), "Your backups were removed. A new backup is starting.")
+    }
+
+    func testCancellingTheSecondQuestionDeletesNothing() async {
+        let bridge = FakeClientBridge()
+        bridge.inventories = [.success(inventory())]
+        bridge.deletes = [.success(receipt())]
+        var removals = 0
+        let m = await backupsReview(bridge, removed: .removed) { removals += 1 }
+        m.setBackupsOffered(true)
+        m.removeFromBackups = true
+        m.confirmText = "Acme Ltd"
+        await m.delete()
+        m.cancelRemovalConfirm()
+        XCTAssertFalse(m.confirmingRemoval)
+        XCTAssertTrue(bridge.deleteCalls.isEmpty)
+        XCTAssertEqual(removals, 0)
+        // Changing the box or the name also withdraws the question.
+        await m.delete()
+        m.removeFromBackups = false
+        XCTAssertFalse(m.confirmingRemoval)
+    }
+
+    func testAFailedDeleteNeverRemovesBackups() async {
+        let bridge = FakeClientBridge()
+        bridge.inventories = [.success(inventory())]
+        bridge.deletes = [.failure(.failed)]
+        var removals = 0
+        let m = await backupsReview(bridge, removed: .removed) { removals += 1 }
+        m.setBackupsOffered(true)
+        m.removeFromBackups = true
+        m.confirmText = "Acme Ltd"
+        await m.delete()
+        await m.delete()
+        XCTAssertEqual(removals, 0)
+        XCTAssertNil(m.backupRemoval)
+    }
+
+    func testAQueuedRemovalSaysSoAndAnUntickedBoxSaysNothing() async {
+        XCTAssertEqual(
+            ClientDeleteReviewView.backupRemovalLine(.queued),
+            "The client is deleted. Removing your backups is waiting and will happen when this computer can reach the server.")
+        XCTAssertNil(ClientDeleteReviewView.backupRemovalLine(.notOn))
+        XCTAssertNil(ClientDeleteReviewView.backupRemovalLine(nil))
+        let bridge = FakeClientBridge()
+        bridge.inventories = [.success(inventory())]
+        bridge.deletes = [.success(receipt())]
+        var removals = 0
+        let m = await backupsReview(bridge, removed: .queued) { removals += 1 }
+        m.setBackupsOffered(true)
+        m.confirmText = "Acme Ltd"
+        await m.delete()
+        XCTAssertEqual(removals, 0, "the box was not ticked")
+        XCTAssertNil(m.backupRemoval)
+        XCTAssertEqual(m.phase, .receipt(receipt()))
+    }
+
     // MARK: Brief tests
 
     func testConfirmRequiresExactName() async {

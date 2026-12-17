@@ -32,6 +32,11 @@ final class RestoredLibraryBannerModel: ObservableObject {
 
     @Published private(set) var shown: Shown = .none
     @Published var confirmingKeep = false
+    /// Start fresh with this library (c6): asked, running, and what went wrong last. Nil steps hide the button.
+    @Published var confirmingStartFresh = false
+    @Published private(set) var startingFresh = false
+    @Published private(set) var startFreshMessage: String?
+    var startFreshSteps: (() -> StartFreshSteps?)?
 
     private let engine: RestoreSwapEngine
     private let root: URL
@@ -78,6 +83,19 @@ final class RestoredLibraryBannerModel: ObservableObject {
         refresh()
     }
 
+    /// "Start fresh with this library" was confirmed. On success the banner closes like Keep; on a failure it says what
+    /// happened and the person may try again (the same request id is reused).
+    func startFresh() async {
+        confirmingStartFresh = false
+        guard !startingFresh, let steps = startFreshSteps?() else { return }
+        startingFresh = true
+        startFreshMessage = nil
+        let outcome = await runStartFresh(steps)
+        startingFresh = false
+        startFreshMessage = StartFreshCopy.message(for: outcome)
+        refresh()
+    }
+
     /// "Go back to what I had": the next launch puts the old library back.
     func goBack() {
         _ = engine.act(root: root, now: now(), .goBack)
@@ -109,13 +127,22 @@ struct RestoredLibraryBannerView: View {
                 Text(RestoredLibraryCopy.banner(until: model.date(until))).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer()
-                    Button(RestoredLibraryCopy.goBack) { model.goBack() }
-                    Button(RestoredLibraryCopy.keep) { model.confirmingKeep = true }.keyboardShortcut(.defaultAction)
+                    if model.startingFresh { Text(StartFreshCopy.working).foregroundStyle(.secondary) }
+                    if model.startFreshSteps != nil {
+                        Button(StartFreshCopy.button) { model.confirmingStartFresh = true }.disabled(model.startingFresh)
+                    }
+                    Button(RestoredLibraryCopy.goBack) { model.goBack() }.disabled(model.startingFresh)
+                    Button(RestoredLibraryCopy.keep) { model.confirmingKeep = true }.keyboardShortcut(.defaultAction).disabled(model.startingFresh)
                 }
+                if let message = model.startFreshMessage { Text(message).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             }
             .alert(RestoredLibraryCopy.keepConfirm, isPresented: $model.confirmingKeep) {
                 Button(LibraryRestoreCopy.cancel, role: .cancel) {}
                 Button(RestoredLibraryCopy.keepButton) { model.keep() }
+            }
+            .alert(StartFreshCopy.confirm, isPresented: $model.confirmingStartFresh) {
+                Button(LibraryRestoreCopy.cancel, role: .cancel) {}
+                Button(StartFreshCopy.confirmButton) { Task { await model.startFresh() } }
             }
         case .restartToGoBack:
             card {

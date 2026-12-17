@@ -31,6 +31,21 @@
 //! The key is read straight from fd 0 (the standard input handle on Windows), never
 //! through std's buffered `Stdin`, into a local buffer that is wiped after use.
 //!
+//! ## The admin channel (`--admin-secret-on-stdin`)
+//!
+//! With this flag the app writes a 32-byte admin secret to stdin after the key (the key comes
+//! first, and only for an encrypted file), then closes it. A missing or short secret refuses to
+//! start with one line on stderr. The server then also listens on an ephemeral loopback port for
+//! the app's control requests (`mcp_server::admin`), prints it as one stdout line,
+//! `WHIMBREL_ADMIN_PORT=<n>`, before the "listening" line, sweeps the pairing window every
+//! second, and on SIGTERM or SIGINT stops the relay tunnel before it exits. Without the flag,
+//! stdin, stdout and shutdown are exactly as they were before the channel existed.
+//!
+//! `--no-local-endpoint` (only with `--admin-secret-on-stdin`) keeps the local MCP endpoint closed: nothing binds
+//! `--listen`, and only the admin channel and the relay tunnel it starts serve. The Mac app passes it when cloud apps
+//! are on and "Enable MCP Server" is off, so turning on cloud apps never reopens the local server. Without the flag,
+//! nothing changes (the Windows app passes neither flag). On its own it refuses to start: there would be nothing to serve.
+//!
 //! `--listen <addr>` binds somewhere other than `127.0.0.1:4319` (tests use port 0). Only
 //! loopback addresses are accepted (`127.0.0.1:<port>`, `[::1]:<port>`); anything else
 //! refuses to start.
@@ -60,12 +75,15 @@
 //! src/lib.rs`'s `open_in_memory` doc comment), so this is a real, already-established
 //! fallback, not a new special case.
 
+use mcp_server::admin::{admin_router, spawn_sweeper, Admin, RemoteParts, SWEEP_EVERY};
 use mcp_server::build_router_with_filter_store;
+use mcp_server::remote::{Pairing, RemoteCallLog};
+use std::future::IntoFuture;
 use memory::{db_file_state, DbFileState, DbKey, KeyedOpenError, KeyedOpenOptions, Store};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Matches the UI-layer convention for the local Ollama model name (`RoutingSettings.swift`,
 /// `MeetingDetailView.swift`, `TimelineView.swift` all default to this same string) — not a
@@ -75,6 +93,9 @@ use zeroize::Zeroize;
 const DEFAULT_OLLAMA_MODEL: &str = "gemma4:12b";
 
 const LISTEN_ADDR: &str = "127.0.0.1:4319";
+
+/// The admin channel's listener: loopback, on a port the OS picks.
+const ADMIN_LISTEN_ADDR: &str = "127.0.0.1:0";
 
 fn resolve_db_path(
     args: impl IntoIterator<Item = String>,
@@ -195,7 +216,8 @@ fn open_database<R: Read>(
     stdin: impl FnOnce() -> Option<R>,
     stdin_is_terminal: bool,
 ) -> Result<Store, String> {
-    open_databases(db_path, models_dir, stdin, stdin_is_terminal, 1)?
+    open_databases(db_path, models_dir, stdin, stdin_is_terminal, 1, false)?
+        .stores
         .pop()
         .ok_or_else(|| "internal error: no store was opened".to_string())
 }
@@ -204,36 +226,110 @@ fn open_database<R: Read>(
 /// once (stdin can be read only once). The second connection is the exclusion filter's own
 /// (see `build_router_with_filter_store`): it must be opened the same way as the first, or an
 /// encrypted database would open for the tools and fail for the filter.
+/// The flag that turns the admin channel on (see `mcp_server::admin`).
+const ADMIN_FLAG: &str = "--admin-secret-on-stdin";
+/// Keeps the local MCP endpoint closed; only with `ADMIN_FLAG`.
+const NO_LOCAL_FLAG: &str = "--no-local-endpoint";
+
+/// Reads exactly 32 secret bytes from `input` into a buffer that is wiped on drop.
+/// `Err(n)`: input ended after `n` bytes. Never reads past the 32nd byte.
+fn read_secret(mut input: impl Read) -> Result<Zeroizing<[u8; 32]>, usize> {
+    let mut buf = Zeroizing::new([0u8; 32]);
+    let mut got = 0;
+    while got < buf.len() {
+        match input.read(&mut buf[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    if got < buf.len() {
+        return Err(got);
+    }
+    Ok(buf)
+}
+
+/// Which part of stdin came up short, and after how many of its bytes.
+#[derive(Debug, PartialEq)]
+enum StdinShort {
+    Key(usize),
+    Secret(usize),
+}
+
+/// The key and the secret read from one stdin, in the order the app writes them: the 32-byte
+/// database key (only when `key`), then the 32-byte admin secret (only when `secret`). Never
+/// reads past what it asked for.
+type StdinParts = (Option<DbKey>, Option<Zeroizing<[u8; 32]>>);
+
+fn read_stdin_parts(mut input: impl Read, key: bool, secret: bool) -> Result<StdinParts, StdinShort> {
+    let key = if key { Some(read_key(&mut input).map_err(StdinShort::Key)?) } else { None };
+    let secret = if secret { Some(read_secret(&mut input).map_err(StdinShort::Secret)?) } else { None };
+    Ok((key, secret))
+}
+
+/// What `open_databases` opened, and the admin secret when the flag asked for one.
+struct Opened {
+    stores: Vec<Store>,
+    admin_secret: Option<Zeroizing<[u8; 32]>>,
+}
+
 fn open_databases<R: Read>(
     db_path: &Path,
     models_dir: &Path,
     stdin: impl FnOnce() -> Option<R>,
     stdin_is_terminal: bool,
     count: usize,
-) -> Result<Vec<Store>, String> {
+    want_secret: bool,
+) -> Result<Opened, String> {
+
     let shown = db_path.display();
     let state = db_file_state(db_path).map_err(|e| format!("cannot read the database at {shown}: {e}"))?;
-    match state {
-        DbFileState::Missing => Err(format!(
-            "no database at {shown}: open Whimbrel first (the MCP server never creates the database)"
-        )),
-        DbFileState::Empty | DbFileState::Damaged => {
-            Err(format!("the database at {shown} is damaged (empty or truncated); not opening it"))
+    let encrypted = match state {
+        DbFileState::Missing => {
+            return Err(format!(
+                "no database at {shown}: open Whimbrel first (the MCP server never creates the database)"
+            ))
         }
-        DbFileState::Plain => (0..count)
-            .map(|_| Store::open(db_path, models_dir).map_err(|e| format!("cannot open the database at {shown}: {e}")))
-            .collect(),
-        DbFileState::NotPlain => {
-            if stdin_is_terminal {
-                return Err(format!(
-                    "the database at {shown} is encrypted and needs its 32-byte key on stdin, but stdin is a terminal; start the server from Whimbrel"
-                ));
-            }
-            let key = stdin().map_or(Err(0), read_key).map_err(|got| {
+        DbFileState::Empty | DbFileState::Damaged => {
+            return Err(format!("the database at {shown} is damaged (empty or truncated); not opening it"))
+        }
+        DbFileState::Plain => false,
+        DbFileState::NotPlain => true,
+    };
+    // Stdin is read once, and only when something is expected on it: the key for an encrypted
+    // file, then the admin secret with the flag. Without the flag a plain file never reads it.
+    let (key, admin_secret) = if encrypted || want_secret {
+        if stdin_is_terminal {
+            return Err(if encrypted {
                 format!(
-                    "the database at {shown} is encrypted, and no key arrived on stdin ({got} of 32 bytes); start the server from Whimbrel"
+                    "the database at {shown} is encrypted and needs its 32-byte key on stdin, but stdin is a terminal; start the server from Whimbrel"
                 )
-            })?;
+            } else {
+                format!("{ADMIN_FLAG} needs the 32-byte admin secret on stdin, but stdin is a terminal; start the server from Whimbrel")
+            });
+        }
+        let parts = match stdin() {
+            Some(input) => read_stdin_parts(input, encrypted, want_secret),
+            None if encrypted => Err(StdinShort::Key(0)),
+            None => Err(StdinShort::Secret(0)),
+        };
+        parts.map_err(|short| match short {
+            StdinShort::Key(got) => format!(
+                "the database at {shown} is encrypted, and no key arrived on stdin ({got} of 32 bytes); start the server from Whimbrel"
+            ),
+            StdinShort::Secret(got) => format!(
+                "{ADMIN_FLAG} was given, but no admin secret arrived on stdin ({got} of 32 bytes); start the server from Whimbrel"
+            ),
+        })?
+    } else {
+        (None, None)
+    };
+    let stores = match key {
+        None => (0..count)
+            .map(|_| Store::open(db_path, models_dir).map_err(|e| format!("cannot open the database at {shown}: {e}")))
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(key) => {
             (0..count)
                 .map(|_| {
                     Store::open_keyed(db_path, models_dir, &key, &KeyedOpenOptions::default()).map_err(|e| match e {
@@ -246,9 +342,10 @@ fn open_databases<R: Read>(
                         KeyedOpenError::Other(e) => format!("cannot open the encrypted database at {shown}: {e}"),
                     })
                 })
-                .collect()
+                .collect::<Result<Vec<_>, _>>()?
         }
-    }
+    };
+    Ok(Opened { stores, admin_secret })
 }
 
 fn resolve_models_dir(flag: Option<String>) -> PathBuf {
@@ -295,12 +392,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(1);
         }
     };
+    let want_admin = std::env::args().skip(1).any(|a| a == ADMIN_FLAG);
+    let local_endpoint = !std::env::args().skip(1).any(|a| a == NO_LOCAL_FLAG);
+    if !local_endpoint && !want_admin {
+        eprintln!("{NO_LOCAL_FLAG} needs {ADMIN_FLAG}: without the local endpoint there is nothing else to serve");
+        std::process::exit(1);
+    }
     let is_terminal = std::io::stdin().is_terminal();
-    let (store, filter_store) = match open_databases(&db_path, &models_dir, raw_stdin, is_terminal, 2).map(|mut v| {
+    let (store, filter_store, admin_secret) = match open_databases(&db_path, &models_dir, raw_stdin, is_terminal, 2, want_admin).map(|o| {
+        let mut v = o.stores;
         let filter = v.pop();
-        (v.pop(), filter)
+        (v.pop(), filter, o.admin_secret)
     }) {
-        Ok((Some(store), Some(filter))) => (store, filter),
+        Ok((Some(store), Some(filter), secret)) => (store, filter, secret),
         Ok(_) => {
             eprintln!("internal error: the database was not opened");
             std::process::exit(1);
@@ -325,20 +429,97 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // applied to the outer `Router`) is shared with `tests/real_client_integration.rs`
     // via `mcp_server::build_router` so the real test can never silently drift from the
     // real router this binary actually serves — see `build_router`'s doc comment.
-    let app = build_router_with_filter_store(Arc::clone(&store), filter_store, llm_client);
+    let app = build_router_with_filter_store(Arc::clone(&store), Arc::clone(&filter_store), Arc::clone(&llm_client));
 
-    let listener = match tokio::net::TcpListener::bind(listen_addr).await {
-        Ok(listener) => listener,
+    // Without the local endpoint nothing binds the local port (and the local router is never served).
+    let listener = if local_endpoint {
+        match tokio::net::TcpListener::bind(listen_addr).await {
+            Ok(listener) => Some(listener),
+            Err(e) => {
+                // One plain line on stderr; the app shows it next to the toggle.
+                eprintln!("{}", bind_failure_message(&listen_value, &e));
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
+    let bound = listener.as_ref().and_then(|l| l.local_addr().ok()).map(|a| a.to_string()).unwrap_or(listen_value);
+    let Some(secret) = admin_secret else {
+        // Checked above: without the admin channel the local endpoint is always on.
+        let Some(listener) = listener else { unreachable!("--no-local-endpoint without the admin channel") };
+        // Without the flag: exactly as before the admin channel existed.
+        println!("Whimbrel MCP server listening on http://{bound}/mcp");
+        axum::serve(listener, app).await?;
+        return Ok(());
+    };
+
+    // The admin channel: its own ephemeral loopback port, printed before the "listening" line
+    // so the app has it by the time it sees that the server is up.
+    let admin_listener = match tokio::net::TcpListener::bind(ADMIN_LISTEN_ADDR).await {
+        Ok(l) => l,
         Err(e) => {
-            // One plain line on stderr; the app shows it next to the toggle.
-            eprintln!("{}", bind_failure_message(&listen_value, &e));
+            eprintln!("{}", bind_failure_message(ADMIN_LISTEN_ADDR, &e));
             std::process::exit(1);
         }
     };
-    let bound = listener.local_addr().map(|a| a.to_string()).unwrap_or(listen_value);
-    println!("Whimbrel MCP server listening on http://{bound}/mcp");
-    axum::serve(listener, app).await?;
-    Ok(())
+    let admin_port = admin_listener.local_addr()?.port();
+    // One pairing window and one recent-calls ring for the process, shared by the admin channel
+    // and every remote router it builds.
+    let pairing = Arc::new(Pairing::with_system_clock(Arc::clone(&store)));
+    let parts = RemoteParts { store, filter_store, llm_client };
+    let admin = Arc::new(Admin::new(secret, parts, Arc::clone(&pairing), RemoteCallLog::new()));
+    let admin_app = admin_router(Arc::clone(&admin), admin_port);
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(admin_listener, admin_app).await {
+            eprintln!("[mcp-server] the admin channel stopped: {e}");
+        }
+    });
+    // Ends with the process, as the runtime does.
+    spawn_sweeper(pairing, SWEEP_EVERY);
+
+    println!("WHIMBREL_ADMIN_PORT={admin_port}");
+    match listener {
+        Some(listener) => {
+            println!("Whimbrel MCP server listening on http://{bound}/mcp");
+            tokio::select! {
+                served = axum::serve(listener, app).into_future() => served?,
+                () = shutdown_signal() => {}
+            }
+        }
+        None => {
+            drop(app);
+            println!("Whimbrel MCP server listening for the relay only (local endpoint off)");
+            shutdown_signal().await;
+        }
+    }
+    // Close the tunnel before the process goes, so the relay drops this computer's name at once.
+    admin.stop_relay();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // Exit here rather than wait for the runtime to drain blocking work a tool call started.
+    std::process::exit(0);
+}
+
+/// SIGTERM or SIGINT (Ctrl+C on Windows): how the app stops this process. Only listened for
+/// with the admin flag; without it the process ends on a signal as it always has.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = int.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -416,5 +597,69 @@ mod tests {
             resolve_db_path(args(&["--db"]), Some(String::new()), home),
             PathBuf::from("/Users/me/Library/Application Support/Whimbrel/core-memory.sqlite")
         );
+    }
+
+    fn plain_db(dir: &Path) -> PathBuf {
+        let plain = dir.join("plain.sqlite");
+        drop(Store::open(&plain, dir).unwrap());
+        plain
+    }
+
+    #[test]
+    fn without_the_flag_stdin_is_read_as_today() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = plain_db(dir.path());
+        // A plain database never touches stdin, and nothing is taken as a secret.
+        let never = || -> Option<&[u8]> { panic!("stdin read for a plain database without the flag") };
+        let opened = open_databases(&plain, dir.path(), never, false, 2, false).unwrap();
+        assert_eq!(opened.stores.len(), 2);
+        assert!(opened.admin_secret.is_none());
+        // An encrypted one reads exactly the 32 key bytes and nothing after them.
+        let encrypted = dir.path().join("enc.sqlite");
+        std::fs::write(&encrypted, (0..8192u32).map(|i| (i.wrapping_mul(31) % 251) as u8 | 0x80).collect::<Vec<_>>()).unwrap();
+        let sent = [3u8; 72];
+        let mut input: &[u8] = &sent;
+        let err = open_databases(&encrypted, dir.path(), || Some(&mut input), false, 2, false).err().unwrap();
+        assert!(!err.contains("secret"), "{err}");
+        assert_eq!(input.len(), 40, "only the key was read");
+    }
+
+    #[test]
+    fn with_the_flag_a_plain_database_reads_only_the_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = plain_db(dir.path());
+        let mut sent = [0u8; 40];
+        for (i, b) in sent.iter_mut().enumerate() {
+            *b = i as u8 + 1;
+        }
+        let mut input: &[u8] = &sent;
+        let opened = open_databases(&plain, dir.path(), || Some(&mut input), false, 2, true).unwrap();
+        assert_eq!(opened.stores.len(), 2);
+        assert_eq!(opened.admin_secret.as_deref().map(|s| &s[..]), Some(&sent[..32]), "the first 32 bytes are the secret");
+        assert_eq!(input.len(), 8, "never reads past the secret");
+        // Encrypted: the key comes first, then the secret.
+        let mut key_then_secret = [7u8; 64];
+        key_then_secret[32..].copy_from_slice(&[9u8; 32]);
+        let (key, secret) = read_stdin_parts(&key_then_secret[..], true, true).ok().unwrap();
+        assert!(key.is_some());
+        assert_eq!(secret.as_deref(), Some(&[9u8; 32]));
+        // With the flag, a terminal on stdin refuses at once.
+        let never = || -> Option<&[u8]> { panic!("read a terminal") };
+        let err = open_databases(&plain, dir.path(), never, true, 1, true).err().unwrap();
+        assert!(err.contains("terminal"), "{err}");
+    }
+
+    #[test]
+    fn with_the_flag_a_short_secret_is_refused_in_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = plain_db(dir.path());
+        for sent in [&b""[..], &[5u8; 31][..]] {
+            let mut input: &[u8] = sent;
+            let err = open_databases(&plain, dir.path(), || Some(&mut input), false, 1, true).err().unwrap();
+            assert!(err.contains("admin secret") && err.contains(&format!("{} of 32", sent.len())), "{err}");
+            assert!(!err.contains(char::from(10)));
+        }
+        let err = open_databases(&plain, dir.path(), || None::<&[u8]>, false, 1, true).err().unwrap();
+        assert!(err.contains("admin secret"), "{err}");
     }
 }

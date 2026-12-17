@@ -45,7 +45,7 @@ const suggestion: SuggestionView = { id: 7, text: "Leads the platform team", cre
 async function open(v: ProfileView = view(), s: SuggestionView[] = [suggestion]) {
   h.answers.profile_get = v;
   h.answers.profile_suggestions = s;
-  const tree = new Tree(() => <ProfileSection onSection={() => {}} onRetentionSaved={() => {}} onOpenAutomations={() => {}} />).render();
+  const tree = new Tree(() => <ProfileSection onSection={() => {}} onRetentionSaved={() => {}} onOpenAutomations={() => {}} page={null} onPage={() => {}} />).render();
   await tree.settle();
   h.calls = [];
   return tree;
@@ -69,7 +69,7 @@ describe("Profile section: the same reads and commands as the old card", () => {
   it("reads the profile and the suggestions once, and draws the card with its anchor", async () => {
     h.answers.profile_get = view();
     h.answers.profile_suggestions = [];
-    const tree = new Tree(() => <ProfileSection onSection={() => {}} onRetentionSaved={() => {}} onOpenAutomations={() => {}} />).render();
+    const tree = new Tree(() => <ProfileSection onSection={() => {}} onRetentionSaved={() => {}} onOpenAutomations={() => {}} page={null} onPage={() => {}} />).render();
     await tree.settle();
     expect(h.calls.map((c) => c[0]).sort()).toEqual(["profile_get", "profile_suggestions"]);
     expect(tree.one((n) => n.tag === "section" && n.props.id === "profile.profile", "profile card")).toBeTruthy();

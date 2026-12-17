@@ -244,6 +244,7 @@ export const syncStatus = () => invoke<SyncView>("sync_status");
 export const syncSignIn = () => invoke<SyncView>("sync_sign_in");
 export const syncCancelSignIn = () => invoke<SyncView>("sync_cancel_sign_in");
 export const syncCheckAgain = () => invoke<SyncView>("sync_check_again");
+export const syncRequestJoinAgain = () => invoke<SyncView>("sync_request_join_again");
 // Cloud v1: the plan, and Stripe's checkout and portal (opened in the browser by the shell).
 export const syncRefreshPlan = () => invoke<SyncView>("sync_refresh_plan");
 export const syncUpgrade = (interval: "month" | "year") => invoke<SyncView>("sync_upgrade", { interval });
@@ -381,6 +382,8 @@ export const providerModels = (provider: Provider) => invoke<string[]>("provider
 export const keyCheck = (provider: Provider) => invoke<KeyCheckView>("key_check", { provider });
 export const usageRows = (days?: number) => invoke<UsageRowView[]>("usage_rows", { days });
 /** Opens an https URL in the default browser (a provider's key page or data policy). */
+/** The name of the device Away Mode runs on (a Mac), or null when none is chosen or its name isn't known. */
+export const awayDeviceLabel = () => invoke<string | null>("away_device_label");
 export const openExternal = (url: string) => invoke<void>("open_external", { url });
 
 export const captureSettings = () => invoke<CaptureSettings>("capture_settings");
@@ -482,6 +485,7 @@ export const meetingTotal = () => invoke<number>("meeting_total");
 /** Import (W-1.6): each opens a picker and resolves null when it's cancelled. */
 export const importTranscripts = () => invoke<ImportView | null>("import_transcripts");
 export const importMarkdownFolder = () => invoke<ImportView | null>("import_markdown_folder");
+export const importRecordings = () => invoke<ImportView | null>("import_recordings");
 export const meetingWorkspace = (id: number) => invoke<WorkspaceView | null>("meeting_workspace", { id });
 /** "Re-summarize with Whimbrel" (#805): Whimbrel AI only, no fallback; fails with why. */
 export const meetingResummarizeWhimbrel = (id: number, keepEdits: boolean) => invoke<void>("meeting_resummarize_whimbrel", { id, keepEdits });
@@ -801,7 +805,7 @@ export const backupRecoverySaveFile = (passphrase: string) => invoke<RecoveryFil
 export const backupRecoveryCopy = () => invoke<boolean>("backup_recovery_copy");
 export const backupRecoveryConfirm = (typed: string[]) => invoke<RecoveryConfirmed>("backup_recovery_confirm", { typed });
 export const backupRecoveryCancel = () => invoke<void>("backup_recovery_cancel");
-/** Restore my library on a new computer (ships dark: `enabled` is false in release builds). The words and the passphrase go
+/** Restore my library. The words and the passphrase go
  *  in and never come back; the view holds none. */
 export const backupRestoreEntry = (existing = false) => invoke<boolean>("backup_restore_entry", { existing });
 export const backupRestoreDo = (action: RestoreAction, existing = false) => invoke<RestoreReply>("backup_restore_do", { action, existing });

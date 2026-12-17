@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { importMarkdownFolder, importTranscripts, meetingList, meetingTotal } from "../api";
+import { importMarkdownFolder, importRecordings, importTranscripts, meetingList, meetingTotal } from "../api";
 import { describeError, isCommandError } from "../errors";
 import type { ImportView, MeetingRow } from "../generated/types";
 import { t, useL10n } from "../l10n";
@@ -26,7 +26,7 @@ function message(e: unknown): string {
 }
 
 /** The Meetings tab: record, the meeting list, and the selected meeting's workspace. */
-export function MeetingsView({ open, onOpenSettings }: { open?: { seq: number; meetingId: number | null } | null; onOpenSettings?: () => void } = {}) {
+export function MeetingsView({ open, onOpenSettings }: { open?: { seq: number; meetingId: number | null } | null; onOpenSettings?: (anchor?: string) => void } = {}) {
   const [rows, setRows] = useState<MeetingRow[]>([]);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
@@ -196,6 +196,9 @@ export function MeetingsView({ open, onOpenSettings }: { open?: { seq: number; m
             <div className="toolbar">
               <button className="mode" disabled={importing} onClick={() => runImport(importTranscripts)}>
                 {t("Transcripts…")}
+              </button>
+              <button className="mode" disabled={importing} onClick={() => runImport(importRecordings)}>
+                {t("Recordings…")}
               </button>
               <button className="mode" disabled={importing} onClick={() => runImport(importMarkdownFolder)}>
                 {t("Markdown Folder…")}

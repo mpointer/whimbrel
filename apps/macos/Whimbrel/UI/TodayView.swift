@@ -77,6 +77,7 @@ struct TodayView: View {
                 if let source = appState.allUpcomingMeetings.first(where: { $0.id == event.id }) {
                     appState.startCapture(for: source)
                 } else {
+                    appState.noteSyncedMeetingStarted(id: event.id)
                     appState.startManualMeeting()
                 }
             },

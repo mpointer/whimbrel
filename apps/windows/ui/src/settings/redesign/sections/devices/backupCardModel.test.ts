@@ -115,8 +115,8 @@ describe("the plan", () => {
   it("plan ended: until when the backups are kept", () => {
     const c = makeBackupCard(view({ status: { access: "restore_only", restorableUntil: Date.UTC(2026, 11, 29) } }), f)!;
     expect([c.statusText, c.tone]).toEqual(["Plan ended", "warning"]);
-    expect(c.line).toBe("Your backups are kept until 29 Dec. You can restore or download them.");
-    expect(ids(c)).toEqual(["seePlus"]);
+    expect(c.line).toBe("Your backups are kept until 29 Dec. You can restore them.");
+    expect(ids(c)).toEqual(["seePlus", "restore"]);
   });
 });
 
@@ -125,10 +125,9 @@ describe("setting up", () => {
     const c = makeBackupCard(view({ groupKeyPresent: false }), f)!;
     expect([c.statusText, c.tone, c.lineIsError, c.line]).toEqual(["Needs attention", "problem", true, "Can't encrypt backups on this computer. Sign in to sync again."]);
   });
-  it("the computer that saved the key was signed out", () => {
+  it("the computer that saved the key was signed out: the normal card, since confirming a key is not built", () => {
     const c = makeBackupCard(view({ status: { reconfirmNeeded: true } }), f)!;
-    expect([c.statusText, c.tone]).toEqual(["Confirm key", "warning"]);
-    expect(c.line).toBe("The computer that saved your recovery key was signed out. Confirm or replace your key.");
+    expect(c).toEqual(makeBackupCard(view(), f));
   });
   it("no recovery key yet, or not confirmed on this computer: Setup needed", () => {
     for (const v of [view({ status: { recoveryKeyExists: false } }), view({ keyConfirmed: false })]) {
@@ -181,7 +180,7 @@ describe("when nothing is running", () => {
     const c = makeBackupCard(view(), f)!;
     expect([c.statusText, c.tone]).toEqual(["Up to date", "good"]);
     expect(c.line).toBe("Last backup today at 03:12. 0.4 GB stored.");
-    expect(ids(c)).toEqual(["backUpNow"]);
+    expect(ids(c)).toEqual(["backUpNow", "restore"]);
   });
   it("healthy yesterday", () => {
     expect(makeBackupCard(view({ lastVerifiedMs: TODAY_0312 - DAY }), f)!.line).toBe("Last backup yesterday at 03:12. 0.4 GB stored.");

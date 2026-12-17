@@ -133,9 +133,12 @@ describe("rows and results", () => {
   });
 
   it("say what Run now did", () => {
-    expect(runNowMessage("Promises", { outcome: "ran", count: 1 })).toBe("Ran Promises. The result is in History.");
-    expect(runNowMessage("Promises", { outcome: "ran", count: 0 })).toBe("Promises didn't run. The spend cap or a budget stopped it.");
-    expect(runNowMessage("Promises", { outcome: "recording" })).toBe("A meeting is recording. Routines wait until it ends.");
+    expect(runNowMessage("Promises", { outcome: "ran", count: 1 }, "en-US")).toBe("Ran Promises. The result is in History.");
+    expect(runNowMessage("Promises", { outcome: "ran", count: 0 }, "en-US")).toBe("Promises didn't run. The spend cap or a budget stopped it.");
+    expect(runNowMessage("Promises", { outcome: "ran", count: 0, skipped: { reason: "budgetSpent", provider: "openai" } }, "en-US")).toBe(
+      "Promises didn't run. Your monthly OpenAI budget is used up.",
+    );
+    expect(runNowMessage("Promises", { outcome: "recording" }, "en-US")).toBe("A meeting is recording. Routines wait until it ends.");
   });
 
   it("never offer a custom routine as a starter", () => {

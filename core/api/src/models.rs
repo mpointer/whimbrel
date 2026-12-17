@@ -54,7 +54,12 @@ pub const WHISPER_MULTILINGUAL_URL: &str =
 const WHISPER_TURBO_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin";
 const SEGMENTATION_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
-const EMBEDDING_MODEL_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx";
+/// Our own copy (server-updates, R2 `models/files/`). Upstream replaced its file on 2026-12-07
+/// (sherpa-onnx #4417: new normalization metadata, so its voice embeddings differ), which broke
+/// every new install's download; voice prints sync between devices, so all of them must keep
+/// using this file until a planned switch. The upstream file is watched by `upstream_watch`.
+const EMBEDDING_MODEL_URL: &str = "https://updates.whimbrelapp.com/models/files/wespeaker_en_voxceleb_resnet34_LM.onnx";
+const EMBEDDING_MODEL_UPSTREAM_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx";
 const SEGMENTATION_ARCHIVE_MEMBER: &str = "sherpa-onnx-pyannote-segmentation-3-0/model.onnx";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -399,6 +404,39 @@ fn extract_member(archive: &Path, member: &str, scratch: &Path) -> Option<PathBu
     None
 }
 
+/// Upstream files we no longer download but want to hear about: each `sha256` is the last
+/// version someone reviewed. The weekly check (`.github/workflows/model-files-check.yml`)
+/// fails when one changes, so a new upstream version is looked at before anyone adopts it.
+pub fn upstream_watch(dir: &Path) -> Vec<ModelSpec> {
+    vec![ModelSpec {
+        name: "Speaker embedding model (upstream)",
+        url: EMBEDDING_MODEL_UPSTREAM_URL.to_string(),
+        destination: dir.join("upstream-wespeaker.onnx"),
+        min_bytes: 5_000_000,
+        weight: 1.0,
+        archive_member: None,
+        // sherpa-onnx #4417 (2026-12-07); reviewed 2026-12-13, not adopted.
+        sha256: Some("ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b"),
+        timeout: DOWNLOAD_TIMEOUT,
+    }]
+}
+
+/// Every file the apps download or that `upstream_watch` follows, each with its pinned hash,
+/// for the weekly check. Destinations are under `dir`.
+pub fn all_pinned_files(dir: &Path) -> Vec<ModelSpec> {
+    let mut specs = manifest(&ModelDestinations {
+        whisper_model_path: dir.join("whisper.bin"),
+        segmentation_model_path: dir.join("segmentation.onnx"),
+        embedding_model_path: dir.join("embedding.onnx"),
+        whisper_multilingual_path: Some(dir.join("whisper-base.bin")),
+    });
+    specs.extend(embedding_manifest(&dir.join("search")));
+    specs.push(turbo_spec(dir.join("turbo.bin")));
+    specs.push(local_model_spec(dir.join("local.gguf")));
+    specs.extend(upstream_watch(dir));
+    specs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -700,5 +738,23 @@ mod tests {
         assert_eq!(last.destination, PathBuf::from("/m/ggml-base.bin"));
         assert_eq!(last.min_bytes, 100_000_000);
         assert_eq!(last.timeout, m[0].timeout);
+    }
+
+    /// The weekly check: downloads every pinned file and compares its hash. Network and
+    /// several GB, so ignored; run with `cargo test -p api --lib upstream_files -- --ignored`.
+    #[test]
+    #[ignore]
+    fn upstream_files_still_match_their_pins() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let failures: Vec<String> = all_pinned_files(dir.path())
+            .iter()
+            .filter_map(|spec| {
+                let result = install_if_missing(spec, &cancel);
+                let _ = std::fs::remove_file(&spec.destination);
+                result.err().map(|e| format!("{} ({}): {e}", spec.name, spec.url))
+            })
+            .collect();
+        assert!(failures.is_empty(), "MODEL FILES CHANGED OR UNREACHABLE:\n{}", failures.join("\n"));
     }
 }

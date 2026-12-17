@@ -229,4 +229,23 @@ final class SpeakerNamesTests: XCTestCase {
         XCTAssertFalse(MeetingDetailLogic.confirmAllOffered(names: ["Speaker 2": sure]))
         XCTAssertFalse(MeetingDetailLogic.confirmAllOffered(names: [:]))
     }
+
+    func testGuessedNamesAreCountedByPersonAndWorded() {
+        let sam = CoreDisplayLabel(label: "Sam", guess: true, personKey: "sam@a.com")
+        let ana = CoreDisplayLabel(label: "Ana", guess: true, personKey: "ana@a.com")
+        let sure = CoreDisplayLabel(label: "Lee", guess: false, personKey: "lee@a.com")
+        let unnamed = CoreDisplayLabel(label: "Speaker 4", guess: true, personKey: nil)
+        // Two speakers guessed as Sam are one name; confirmed and unnamed speakers are not counted.
+        XCTAssertEqual(MeetingDetailLogic.guessedNameCount(names: ["Speaker 1": sam, "Speaker 2": sam, "Speaker 3": sure, "Speaker 4": unnamed]), 1)
+        XCTAssertEqual(MeetingDetailLogic.guessedNameCount(names: ["Speaker 1": sam, "Speaker 2": ana]), 2)
+        XCTAssertEqual(MeetingDetailLogic.guessedNameCount(names: ["Speaker 3": sure]), 0)
+        XCTAssertEqual(
+            MeetingDetailLogic.guessedNamesLine(count: 1),
+            "Whimbrel guessed 1 name in this meeting, marked with ?. Check it, then confirm, to teach Whimbrel this voice.")
+        XCTAssertEqual(
+            MeetingDetailLogic.guessedNamesLine(count: 3),
+            "Whimbrel guessed 3 names in this meeting, marked with ?. Check them, then confirm, to teach Whimbrel these voices.")
+        XCTAssertEqual(MeetingDetailLogic.confirmGuessesTitle(count: 1), "Confirm name")
+        XCTAssertEqual(MeetingDetailLogic.confirmGuessesTitle(count: 2), "Confirm all names")
+    }
 }

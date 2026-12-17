@@ -2,10 +2,11 @@
   "name": "Whimbrel",
   "url": "https://whimbrelapp.com",
   "renameNote": "",
-  "tagline": "In Local-only mode, your client calls stay on your computer",
+  "tagline": "In Local-only mode, AI requests stay on your computer",
   "description": "Whimbrel is a private AI memory for Mac and Windows that records meetings without a bot, keeps a page for every client, and stores recordings on your computer, not on our servers.",
   "ogImage": "/assets/og-image.png",
-  "sameAs": [],
+  "sameAs": ["https://github.com/mpointer/whimbrel", "https://discord.gg/fetZZA8Ax"],
+  "githubUrl": "https://github.com/mpointer/whimbrel",
   "pricingNote": "Free and open source (Apache 2.0).",
   "turnstileSiteKey": "",
   "requirements": {

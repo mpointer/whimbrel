@@ -72,6 +72,11 @@ final class AudioCaptureService: NSObject, ObservableObject {
     /// Frames in the system-audio file, padding included (despite the name). Copied from
     /// the writer; kept separately so it survives the writer being dropped on degrade.
     private var systemAudioBytesWritten = 0
+    /// Whether this recording opened the microphone (see `start(includeMicrophone:)`).
+    private(set) var recordsMicrophone = true
+    /// System audio is open and real audio has reached its file: the recording is under way. False while it
+    /// starts, after it failed, and before any start.
+    var systemAudioArrived: Bool { systemAudioActive && systemAudioBytesWritten > 0 }
     /// The system file's timeline, like the mic's: a reopen pads the gap from here.
     private var systemStartedAt = Date()
     private var lastSystemBufferAt = Date()
@@ -114,14 +119,19 @@ final class AudioCaptureService: NSObject, ObservableObject {
         micAudioFileURL = nil
     }
 
-    func start() async {
+    /// `includeMicrophone` false records the system audio alone and never opens the microphone (an Away
+    /// meeting, #1302: nobody speaks for the user there, so the mic would only record the room). Without a
+    /// microphone there is nothing to fall back to, so the failure texts say Away Mode left instead.
+    func start(includeMicrophone: Bool = true) async {
         let epoch = epochs.begin()
+        recordsMicrophone = includeMicrophone
         degradedReason = nil
         micDegradedReason = nil
         if isPaused { isPaused = false }
         if isResuming { isResuming = false }
         recordingStartedAt = Date()
-        recordingOnBuiltInSpeakers = AudioOutputRouteChecker.isUsingBuiltInSpeakers()
+        // The warning is about the mic picking up the speakers: with no mic there is nothing to warn about.
+        recordingOnBuiltInSpeakers = includeMicrophone && AudioOutputRouteChecker.isUsingBuiltInSpeakers()
         // Reset per-session system-audio state up front: a previous session's URL
         // surviving into a session that degrades before creating its own file would make
         // AppState.stopCapture() record the *previous* meeting's audio path against this
@@ -138,7 +148,8 @@ final class AudioCaptureService: NSObject, ObservableObject {
         // Stopped, or superseded by a newer start, while the system stream opened: the microphone must not
         // start, and startSystemAudio already published nothing.
         guard epochs.owns(epoch) else { return }
-        startMicrophone(timestamp: timestamp)
+        if includeMicrophone { startMicrophone(timestamp: timestamp) }
+        // Always, with or without the microphone: the timer also runs the system check and the length and disk limits.
         healthTimer = Timer.scheduledCoalescedTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 // While paused no buffer should arrive, so the stall restarts and the device check are held.
@@ -478,7 +489,9 @@ final class AudioCaptureService: NSObject, ObservableObject {
             Task {
                 await reopenSystemAudio(
                     reason: "no buffers for 5 s",
-                    failure: String(localized: "System audio stopped arriving. The recording keeps the audio captured before that; the rest is microphone only.")
+                    failure: recordsMicrophone
+                        ? String(localized: "System audio stopped arriving. The recording keeps the audio captured before that; the rest is microphone only.")
+                        : String(localized: "System audio stopped arriving. The recording keeps the audio captured before that. Away Mode left the meeting.")
                 )
             }
         }
@@ -490,7 +503,8 @@ final class AudioCaptureService: NSObject, ObservableObject {
     /// system-audio stream is treated as "unavailable, likely in use elsewhere" and we
     /// degrade to mic-only rather than losing the meeting recording entirely.
     private func describeSystemAudioFailure(_ error: Error) -> String {
-        "System audio capture unavailable (\(error.localizedDescription)). Another process may already be capturing system audio. Falling back to microphone only."
+        let fallback = recordsMicrophone ? "Falling back to microphone only." : "Away Mode left the meeting."
+        return "System audio capture unavailable (\(error.localizedDescription)). Another process may already be capturing system audio. \(fallback)"
     }
 
     /// Confirms real audio actually arrives after a stream reports itself started —
@@ -511,7 +525,9 @@ final class AudioCaptureService: NSObject, ObservableObject {
             self.stream = nil
             self.setSystemOutput(nil, nil)
             self.systemAudioActive = false
-            self.degradedReason = String(localized: "System audio started but no audio arrived after 5 seconds. Falling back to microphone only.")
+            self.degradedReason = self.recordsMicrophone
+                ? String(localized: "System audio started but no audio arrived after 5 seconds. Falling back to microphone only.")
+                : String(localized: "System audio started but no audio arrived after 5 seconds. Away Mode left the meeting.")
             self.cleanUpEmptySystemAudioFile(at: fileURL)
         }
     }
@@ -831,7 +847,9 @@ extension AudioCaptureService: SCStreamOutput {
                 self.systemAudioActive = false
                 self.systemAudioWatchdogTask?.cancel()
                 self.systemAudioWatchdogTask = nil
-                self.degradedReason = String(localized: "System audio format mismatch — falling back to microphone only.")
+                self.degradedReason = self.recordsMicrophone
+                    ? String(localized: "System audio format mismatch — falling back to microphone only.")
+                    : String(localized: "System audio format mismatch. Away Mode left the meeting.")
                 if let stream = self.stream {
                     self.stream = nil
                     Task { try? await stream.stopCapture() }
@@ -926,4 +944,10 @@ extension AudioCaptureService: SCStreamDelegate {
             await self.reopenSystemAudio(reason: error.localizedDescription, failure: self.describeSystemAudioFailure(error))
         }
     }
+}
+
+/// Which tracks a recording gets. An Away meeting records the meeting's system audio only and never opens
+/// this Mac's microphone (#1302): nobody speaks for the user there, so the mic would only record the room.
+enum CaptureTracks {
+    static func includesMicrophone(trigger: CoreMeetingTrigger) -> Bool { trigger != .away }
 }

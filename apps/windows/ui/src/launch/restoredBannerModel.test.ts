@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BannerView, Shown } from "../generated/types";
 import { bannerBody, dayText } from "./restoredBannerModel";
 
-const view = (shown: Shown, extra: Partial<BannerView> = {}): BannerView => ({ shown, recording: false, failed: false, ...extra });
+const view = (shown: Shown, extra: Partial<BannerView> = {}): BannerView => ({ shown, recording: false, failed: false, canStartFresh: false, startFreshProblem: null, ...extra });
 const o = { confirming: false, busy: false, locale: "en" };
 const DAY = 86_400_000;
 const JAN_5 = Date.UTC(2027, 0, 5, 12);
@@ -64,5 +64,37 @@ describe("the banner after a restore over an existing library", () => {
 
   it("formats the day for the language", () => {
     expect(dayText(JAN_5 + DAY, "de")).not.toBe(dayText(JAN_5 + DAY, "en"));
+  });
+});
+
+describe("Start fresh with this library", () => {
+  const choose: Shown = { kind: "choose", untilMs: JAN_5 };
+  const can = view(choose, { canStartFresh: true });
+
+  it("is offered first among the choices, only when sync is set up", () => {
+    expect(bannerBody(can, o)!.buttons.map((b) => b.id)).toEqual(["startFresh", "goBack", "keep"]);
+    expect(bannerBody(view(choose), o)!.buttons.map((b) => b.id)).toEqual(["goBack", "keep"]);
+    expect(bannerBody(view({ kind: "restartToGoBack" }, { canStartFresh: true }), o)!.buttons.map((b) => b.id)).toEqual(["restart"]);
+  });
+
+  it("asks first, saying what happens to the other computers and the backups", () => {
+    const b = bannerBody(can, { ...o, confirmingStartFresh: true })!;
+    expect(b.text).toContain("Your other computers are signed out and keep their own libraries.");
+    expect(b.text).toContain("Your backups stay as they are.");
+    expect(b.buttons.map((x) => x.id)).toEqual(["cancelStartFresh", "confirmStartFresh"]);
+  });
+
+  it("says it is working, with every choice off", () => {
+    const b = bannerBody(can, { ...o, busy: true, startingFresh: true })!;
+    expect(b.note).toBe("Starting fresh\u2026");
+    expect(b.buttons.every((x) => x.disabled)).toBe(true);
+  });
+
+  it("says why it did not finish", () => {
+    const note = (startFreshProblem: BannerView["startFreshProblem"]) => bannerBody(view(choose, { canStartFresh: true, startFreshProblem }), o)!.note;
+    expect(note("notAvailable")).toBe("Start fresh is only offered for 30 days after you restore on this computer.");
+    expect(note("busy")).toBe("Another computer is starting fresh right now. Try again in a few minutes.");
+    expect(note("nothingChanged")).toBe("Whimbrel could not start fresh. Nothing was changed. Try again.");
+    expect(note("unfinished")).toContain("Your sync copy was replaced");
   });
 });

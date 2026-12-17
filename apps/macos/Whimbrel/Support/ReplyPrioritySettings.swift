@@ -51,7 +51,7 @@ final class ReplyPrioritySettings: ObservableObject {
     }
 
     /// The key to score with, or nil when the feature is off, has no key, or Local-only
-    /// mode ("hosted providers are never called") is on.
+    /// mode (no AI request leaves this Mac) is on.
     func activeKey(localOnly: Bool) -> String? {
         guard enabled, hasKey, !localOnly else { return nil }
         return loadKey()

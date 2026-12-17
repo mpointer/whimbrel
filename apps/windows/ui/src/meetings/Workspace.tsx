@@ -72,7 +72,7 @@ export function useAutosave(
   }, [value, onError, stored]);
 }
 
-export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId: number; onChanged: () => void; onOpenSettings?: () => void }) {
+export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId: number; onChanged: () => void; onOpenSettings?: (anchor?: string) => void }) {
   const [view, setView] = useState<WorkspaceView | null>(null);
   const noStore = useNoStore();
   const [notes, setNotes] = useState<string | null>(null);
@@ -539,7 +539,7 @@ export function FallbackNotice({
   canResummarize: boolean;
   error: string | null;
   onResummarize: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (anchor?: string) => void;
 }) {
   const { t } = useL10n();
   useEffect(() => {
@@ -556,7 +556,7 @@ export function FallbackNotice({
         {signedIn != null &&
           (fallbackAction(signedIn) === "signIn" ? (
             onOpenSettings && (
-              <button className="mode" onClick={onOpenSettings}>
+              <button className="mode" onClick={() => onOpenSettings("ai.whimbrelAI")}>
                 {t("Sign in to Whimbrel")}
               </button>
             )

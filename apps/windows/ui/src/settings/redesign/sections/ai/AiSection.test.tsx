@@ -87,8 +87,10 @@ vi.mock("../../../searchModelDownload", () => ({
 }));
 
 const { AiSection } = await import("../AiSection");
+const { pageFor, sectionPages } = await import("../../pages");
+const { modelWarningLine, ollamaWarningLine } = await import("../../../aiModel");
 
-const props = { onSection: () => {}, onRetentionSaved: () => {}, onOpenAutomations: () => {} };
+const props = { onSection: () => {}, onRetentionSaved: () => {}, onOpenAutomations: () => {}, onPage: () => {} };
 const call = (node: TNode, prop: string, ...args: unknown[]) => (node.props[prop] as (...a: unknown[]) => void)(...args);
 const change = (node: TNode, value: string) => call(node, "onChange", { target: { value } });
 
@@ -101,8 +103,9 @@ function everything(tree: Tree): string {
   return parts.join("\n");
 }
 
-async function open(): Promise<Tree> {
-  const tree = new Tree(() => <AiSection {...props} />).render();
+/** The section on one of its pages (issue 1338): the first page (null), or ai.page.providers, ai.page.tasks, ai.page.usage. */
+async function open(page: string | null = null): Promise<Tree> {
+  const tree = new Tree(() => <AiSection {...props} page={page} />).render();
   return tree.settle();
 }
 
@@ -152,18 +155,70 @@ describe("Local-only mode comes first", () => {
     expect(h.setRoutingSettings).toHaveBeenCalledWith({ ...h.state.routing, localOnly: true });
   });
 
-  it("has every anchor of the section in the page once", async () => {
-    const tree = await open();
-    for (const id of ["ai.localOnly", "ai.provider", "ai.whimbrelAI", "ai.keys", "ai.instructions", "ai.usage", "ai.typesafe", "ai.semanticSearch"]) {
-      expect(tree.all((n) => n.props.id === id), id).toHaveLength(1);
+  it("draws every anchor of the section once, on the page pages.ts says (issue 1338)", async () => {
+    for (const page of [null, ...sectionPages("ai").map((p) => p.id)]) {
+      const tree = await open(page);
+      for (const id of ["ai.localOnly", "ai.provider", "ai.ollama", "ai.whimbrelAI", "ai.keys", "ai.instructions", "ai.usage", "ai.typesafe", "ai.semanticSearch"]) {
+        expect(tree.all((n) => n.props.id === id), `${id} on ${page}`).toHaveLength(pageFor("ai", id) === page ? 1 : 0);
+      }
     }
+  });
+
+  it("lists the other pages under Local-only mode, each with its name and what is on it", async () => {
+    const tree = await open();
+    for (const p of sectionPages("ai")) {
+      expect(tree.has(p.title())).toBe(true);
+      expect(tree.has(p.summary())).toBe(true);
+    }
+  });
+
+  it("shows the Ollama and model warnings on the Providers and Tasks rows, in place of what is on them", async () => {
+    const ollama = { model: "llama", fallback: "gpt" };
+    const model = { provider: "openai" as const, model: "o1", using: "o2" };
+    h.state = { ...h.make(), ollamaWarning: ollama, modelWarnings: [model] } as unknown as ReturnType<typeof h.make>;
+    const tree = await open();
+    expect(tree.has(ollamaWarningLine(ollama))).toBe(true);
+    expect(tree.has(modelWarningLine(model))).toBe(true);
+    const [providers, tasks] = ["ai.page.providers", "ai.page.tasks"].map((id) => sectionPages("ai").find((p) => p.id === id)!);
+    expect(tree.has(providers.summary())).toBe(false);
+    expect(tree.has(tasks.summary())).toBe(false);
+  });
+
+  it("drops a model warning from the Tasks row once that model is no longer picked", async () => {
+    const model = { provider: "openai" as const, model: "not-picked", using: "o2" };
+    h.state = { ...h.make(), modelWarnings: [model] } as unknown as ReturnType<typeof h.make>;
+    const tree = await open();
+    expect(tree.has(modelWarningLine(model))).toBe(false);
+  });
+});
+
+describe("the Google billing switch (issue 1338)", () => {
+  const BILLING = "My Google AI Studio project has billing on";
+  it("is on Providers, in the Google key's group, and not on Tasks", async () => {
+    h.state = { ...h.make(), keys: [...h.make().keys, { provider: "google", masked: null, syncEnabled: false }] } as unknown as ReturnType<typeof h.make>;
+    const providers = await open("ai.page.providers");
+    const tasks = await open("ai.page.tasks");
+    expect(providers.has(BILLING)).toBe(true);
+    expect(tasks.has(BILLING)).toBe(false);
+    let group: TNode | undefined = providers.one((n) => n.tag === "h4" && text(n) === "Google", "the Google group");
+    while (group && !String(group.props.className ?? "").split(" ").includes("w-scard")) group = group.parent;
+    expect(group && text(group)).toContain(BILLING);
+    expect(group && text(group)).not.toContain("OpenAI API key");
+  });
+
+  it("is still on Providers when there is no Google group, and writes the same routing", async () => {
+    const providers = await open("ai.page.providers");
+    expect(providers.has(BILLING)).toBe(true);
+    const sw = providers.one((n) => n.props.role === "switch" && text(providers.one((m) => m.props.id === n.props["aria-labelledby"])) === BILLING, "the billing switch");
+    call(sw, "onClick");
+    expect(h.setRoutingSettings).toHaveBeenCalledWith({ ...h.state.routing, googleAiBillingConfirmed: true });
   });
 });
 
 describe("a saved key is never drawn", () => {
   it("is not in the page on first read (the shell's masked form is not shown either)", async () => {
     h.state.imageSearchKey = SECRET;
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     expect(everything(tree)).not.toContain(SECRET);
     // It says a key is held, and offers Replace and Remove.
     expect(tree.all((n) => n.tag === "button" && text(n).trim() === "Replace").length).toBeGreaterThan(0);
@@ -175,7 +230,7 @@ describe("a saved key is never drawn", () => {
       h.state.keys = h.state.keys.map((k) => (k.provider === provider ? { ...k, masked: SECRET } : k));
       return Promise.resolve(h.state.keys);
     });
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const field = tree.field("Anthropic API key");
     expect(field.props.type).toBe("password");
     change(field, `  ${SECRET} `);
@@ -187,13 +242,13 @@ describe("a saved key is never drawn", () => {
     expect(everything(tree)).not.toContain(SECRET);
     expect(tree.has("Key works.")).toBe(true);
     // After a reload the shell answers with the key held: still not drawn.
-    const again = await open();
+    const again = await open("ai.page.providers");
     expect(everything(again)).not.toContain(SECRET);
   });
 
   it("Replace, then Save: a refused save keeps what was typed; a taken one closes the box and the key is nowhere in the page", async () => {
     const NEW = "sk-new-example-not-a-key";
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const isOpen = () => {
       try {
         tree.field("OpenAI API key");
@@ -224,7 +279,7 @@ describe("a saved key is never drawn", () => {
 
   it("Return in the box saves it too, and only a non-empty value", async () => {
     h.setApiKey.mockResolvedValue(h.state.keys);
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const field = tree.field("Anthropic API key");
     press(field, "Enter", { tag: "input", type: "password" });
     expect(h.setApiKey).not.toHaveBeenCalled();
@@ -236,7 +291,7 @@ describe("a saved key is never drawn", () => {
 
   it("the remove question names the provider, and says the key also goes from other computers only when sync is on for it", async () => {
     h.state.keys = h.state.keys.map((k) => (k.provider === "openai" ? { ...k, syncEnabled: true } : k));
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     call(tree.all((n) => n.tag === "button" && text(n).trim() === "Remove")[0], "onClick");
     tree.render();
     expect(tree.one((n) => n.props.role === "group" && String(n.props["aria-label"]).startsWith("Remove the")).props["aria-label"]).toBe(
@@ -246,7 +301,7 @@ describe("a saved key is never drawn", () => {
 
   it("Remove asks first, then calls the same command with no key", async () => {
     h.setApiKey.mockResolvedValue(h.state.keys.map((k) => ({ ...k, masked: null })));
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const removes = () => tree.all((n) => n.tag === "button" && text(n).trim() === "Remove");
     call(removes()[0], "onClick");
     tree.render();
@@ -260,7 +315,7 @@ describe("a saved key is never drawn", () => {
 
 describe("number rows keep the old rules", () => {
   it("a bad monthly budget says why and calls nothing", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const field = () => tree.field("Monthly budget");
     for (const bad of ["abc", "-3", "1.234"]) {
       change(field(), bad);
@@ -273,7 +328,7 @@ describe("number rows keep the old rules", () => {
   });
 
   it("a good budget writes dollars; 0 clears it", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const field = () => tree.field("Monthly budget");
     change(field(), "12.5");
     tree.render();
@@ -290,7 +345,7 @@ describe("number rows keep the old rules", () => {
   });
 
   it("ticking No budget asks first, and Cancel leaves the budget alone", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const tick = () => tree.one((n) => n.tag === "input" && n.props.type === "checkbox" && n.parent?.tag === "label" && text(n.parent).includes("No budget"), "No budget");
     call(tick(), "onChange", { target: { checked: true } });
     tree.render();
@@ -306,7 +361,7 @@ describe("number rows keep the old rules", () => {
   });
 
   it("money rows refuse 1,000 instead of saving 1.00", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     const field = () => tree.field("Monthly budget");
     change(field(), "1,000");
     tree.render();
@@ -321,7 +376,7 @@ describe("number rows keep the old rules", () => {
   });
 
   it("the daily cap choice changes only on Space or Return: an arrow moves focus and writes nothing", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.usage");
     const group = tree.one((n) => n.props.role === "radiogroup" && n.props["aria-label"] === "Your daily cap");
     const builtin = group.children.find((c) => typeof c !== "string" && text(c).trim() === "Built-in") as TNode;
     press(builtin, "ArrowLeft");
@@ -331,7 +386,7 @@ describe("number rows keep the old rules", () => {
   });
 
   it("a daily cap: built-in writes null, off writes 0, a bad amount writes nothing", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.usage");
     const radio = (group: string, label: string) =>
       tree.one((n) => n.tag === "button" && n.props.role === "radio" && text(n).trim() === label && n.parent?.props["aria-label"] === group, `${label} of ${group}`);
     call(radio("Your daily cap", "Off"), "onClick");
@@ -362,7 +417,7 @@ describe("number rows keep the old rules", () => {
 
 describe("typing 0 as a daily cap amount", () => {
   it.each(["0", "0.00", "$0"])("%s asks the no-daily-limit question first; Cancel keeps the cap, Confirm turns it off", async (typed) => {
-    const tree = await open();
+    const tree = await open("ai.page.usage");
     const amount = () => tree.field("App-wide daily cap amount");
     change(amount(), typed);
     tree.render();
@@ -387,14 +442,14 @@ describe("typing 0 as a daily cap amount", () => {
 
 describe("a provider's month against its budget", () => {
   it("under budget: the bar and the amount, no problem chip", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     expect(tree.has("$2.50 of $10.00 (25%)")).toBe(true);
     expect(tree.has("Over budget")).toBe(false);
     expect(tree.all((n) => String(n.props.className ?? "").includes("w-progress-over"))).toHaveLength(0);
   });
   it("at or over budget: a problem chip with words, and the bar says so too", async () => {
     h.state.usage.monthByProvider = [{ provider: "openai", cents: 1200 }];
-    const tree = await open();
+    const tree = await open("ai.page.providers");
     expect(tree.has("$12.00 of $10.00 (120%)")).toBe(true);
     expect(tree.has("Over budget")).toBe(true);
     expect(tree.has("This month's spending has reached the budget.")).toBe(true);
@@ -405,7 +460,7 @@ describe("a provider's month against its budget", () => {
 
 describe("the model box belongs to its provider", () => {
   it("after a blank-model refusal, switching provider shows the new provider's own model and no stale error", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.tasks");
     const box = () => tree.field("Ollama (on this PC) model");
     change(box(), "");
     tree.render();
@@ -422,7 +477,7 @@ describe("the model box belongs to its provider", () => {
 
 describe("the instructions", () => {
   it("save the summary text through the same command only when it changed", async () => {
-    const tree = await open();
+    const tree = await open("ai.page.usage");
     const field = () => tree.field("Every summary");
     call(field(), "onBlur");
     expect(h.setSummaryInstructions).not.toHaveBeenCalled();
@@ -438,10 +493,10 @@ describe("the words", () => {
   it("name the section AI and show no banned name", async () => {
     h.state.keys = h.state.keys.map((k) => ({ ...k, masked: null }));
     const tree = await open();
-    const all = tree.text();
+    const pages = await Promise.all(sectionPages("ai").map((p) => open(p.id)));
+    const all = [tree, ...pages].map((x) => x.text()).join("\n");
     expect(hasBannedPhrase(all)).toBe(false);
     expect(all).toContain("API keys");
-    expect(tree.all((n) => /^h[2-4]$/.test(n.tag)).map((n) => text(n))).toContain("AI");
     // With nothing set up, the on-ramp says what works without a model, in the new names.
     expect(tree.has("Pick where AI runs.")).toBe(true);
     expect(all).not.toMatch(/capture/i);

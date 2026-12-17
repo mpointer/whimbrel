@@ -144,20 +144,40 @@ cat > "$SCRATCH/ExportOptions.plist" << EOF
 </plist>
 EOF
 
+# The archive is signed for development before export re-signs it with Developer ID. With the
+# time-sensitive entitlement that needs a development profile, which needs a registered Mac:
+# -allowProvisioningDeviceRegistration registers this one on the team the first time (#1306).
+# Both flags need the team's Apple ID in Xcode's Accounts settings.
 echo "==> Archiving (Release configuration)..."
 xcodebuild archive \
   -project Whimbrel.xcodeproj \
   -scheme Whimbrel \
   -configuration Release \
-  -archivePath "$ARCHIVE_PATH"
+  -archivePath "$ARCHIVE_PATH" \
+  -allowProvisioningUpdates \
+  -allowProvisioningDeviceRegistration
 
 echo "==> Exporting (single pass -- this exact .app gets notarized and stapled)..."
 xcodebuild -exportArchive \
   -archivePath "$ARCHIVE_PATH" \
   -exportPath "$EXPORT_PATH" \
-  -exportOptionsPlist "$SCRATCH/ExportOptions.plist"
+  -exportOptionsPlist "$SCRATCH/ExportOptions.plist" \
+  -allowProvisioningUpdates
 
 APP_PATH="$EXPORT_PATH/Whimbrel.app"
+
+# The Release build carries the time-sensitive notification entitlement (#1306). It is restricted,
+# so the app launches only with a Developer ID provisioning profile that includes it. Stop here,
+# before notarizing, if either is missing: a build without the profile would not open for anyone.
+APP_ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP_PATH" 2>/dev/null || true)"
+if [[ "$APP_ENTITLEMENTS" != *"com.apple.developer.usernotifications.time-sensitive"* ]]; then
+    echo "error: the exported app is missing the time-sensitive notification entitlement." >&2
+    exit 1
+fi
+if [ ! -f "$APP_PATH/Contents/embedded.provisionprofile" ]; then
+    echo "error: the exported app has no embedded provisioning profile. Turn on Time Sensitive Notifications for the App ID and check Xcode's signing account." >&2
+    exit 1
+fi
 NOTARIZE_ZIP="$SCRATCH/Whimbrel-for-notarization.zip"
 ditto -c -k --keepParent "$APP_PATH" "$NOTARIZE_ZIP"
 

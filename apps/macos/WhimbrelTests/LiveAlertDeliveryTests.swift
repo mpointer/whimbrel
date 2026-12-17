@@ -19,7 +19,8 @@ final class LiveAlertDeliveryTests: XCTestCase {
     }
 
     private func makeDelivery(
-        emailEnabled: Bool = true, away: Bool = true, alertsEnabled: Bool = true, sleep: ((UInt64) async -> Void)? = nil
+        emailEnabled: Bool = true, away: Bool = true, alertsEnabled: Bool = true, localOnly: (() -> Bool)? = nil,
+        sleep: ((UInt64) async -> Void)? = nil
     ) -> LiveAlertDelivery {
         LiveAlertDelivery(
             deviceId: "mac-1",
@@ -31,6 +32,7 @@ final class LiveAlertDeliveryTests: XCTestCase {
             },
             setEmailStatus: { [unowned self] id, status in statuses.append((id, status)) },
             emailEnabled: { emailEnabled },
+            localOnly: localOnly ?? { false },
             userAway: { away },
             evidence: { refs in refs.map { "Item \($0.id) · Nov 1, 2026" } },
             context: { _ in ["3:20  Them: Thanks, Sam.", "3:22  Them: So the numbers..."] },
@@ -205,6 +207,37 @@ final class LiveAlertDeliveryTests: XCTestCase {
         await delivery.settle()
         XCTAssertTrue(sent.isEmpty)
         XCTAssertEqual(statuses.map(\.1), ["off"])
+    }
+
+    func testLocalOnlyRecordsLocalOnlySendsNothingButStillNotifies() async {
+        let delivery = makeDelivery(localOnly: { true })
+        delivery.alertDetected(alert())
+        delivery.alertDrafted(alert(), answer: nil)
+        await delivery.settle()
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(statuses.map(\.1), ["local_only"])
+        XCTAssertFalse(posted.isEmpty)
+    }
+
+    func testLocalOnlyTurnedOnDuringTheWaitSendsNothing() async {
+        var localOnly = false
+        let delivery = makeDelivery(localOnly: { localOnly }, sleep: { _ in localOnly = true })
+        delivery.alertDetected(alert())
+        await delivery.settle()
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(statuses.map(\.1), ["local_only"])
+    }
+
+    func testEmailsResumeWhenLocalOnlyIsTurnedOff() async {
+        var localOnly = true
+        let delivery = makeDelivery(localOnly: { localOnly })
+        delivery.alertDetected(alert(id: 7))
+        await delivery.settle()
+        localOnly = false
+        delivery.alertDetected(alert(id: 8))
+        await delivery.settle()
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(statuses.map(\.1), ["local_only", "sent"])
     }
 
     func testAtTheMacRecordsPresentAndSendsNothingButStillNotifies() async {

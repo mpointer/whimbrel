@@ -1,7 +1,6 @@
 //! Restore my library on a new computer (spec section 9.2, backups phase 3 task d3): the key, the sign-out notice, the
-//! enrolment, the picker, the dry run and the download into a staged library. It stops at "Restore is ready": switching
-//! to the staged library on a restart is task c4's swap, which is not built yet, so the entry ships dark (see
-//! `commands::backup_restore`).
+//! enrolment, the picker, the dry run and the download into a staged library. It stops at "Restore is ready": the next
+//! launch switches to the staged library (see `commands::backup_restore`).
 //!
 //! The words, the file text, the passphrase, the sync key and the tokens live only in this session's memory while the
 //! screen is open ([`Session::clear_secrets`] drops them) and wipe themselves on drop. Nothing here logs them, and the

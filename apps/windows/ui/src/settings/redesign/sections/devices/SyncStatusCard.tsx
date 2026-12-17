@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { syncCancelSignIn, syncCheckAgain, syncDevices, syncSignIn, syncUpgrade } from "../../../../api";
+import { syncCancelSignIn, syncCheckAgain, syncDevices, syncRequestJoinAgain, syncSignIn, syncUpgrade } from "../../../../api";
 import type { DeviceView, SyncView } from "../../../../generated/types";
 import { t, useL10n } from "../../../../l10n";
 import { WButton, WInlineConfirm, WNoticeBox, WSettingsCard, WSettingsControlRow, WSettingsList, WSettingsListRow, WSettingsNote, WSettingsStatusRow } from "../../../../system";
@@ -16,7 +16,8 @@ const PENDING_REFRESH_MS = 30_000;
 export function SyncStatusCard({ sync }: { sync: SyncStatus }) {
   const { locale } = useL10n();
   const { view, error, busy, act } = sync;
-  const action = view ? primaryAction(view.state) : "none";
+  // Removed from sync: signing in again is refused, so the one button asks to join instead (issue 1341).
+  const action = !view ? "none" : view.removed ? "join" : primaryAction(view.state);
   const notes = view ? [contentLine(view, locale), indexingLine(view), settingsLine(view, locale)].filter((l): l is string => l !== null) : [];
   return (
     <WSettingsCard id="devices.sync" title={t("Sync")} headingLevel={3} loading={!view} error={error}>
@@ -26,9 +27,13 @@ export function SyncStatusCard({ sync }: { sync: SyncStatus }) {
             label={t("Status")}
             live
             description={view.message ?? undefined}
-            status={{ tone: syncTone(view.state), children: stateLabel(view.state) }}
+            status={{ tone: syncTone(view.state), children: view.removed ? t("Removed") : stateLabel(view.state) }}
             action={
-              action === "signIn" ? (
+              action === "join" ? (
+                <WButton variant="primary" disabled={busy} onClick={() => act(syncRequestJoinAgain)}>
+                  {t("Ask to Join Again")}
+                </WButton>
+              ) : action === "signIn" ? (
                 <WButton variant="primary" disabled={busy} onClick={() => act(syncSignIn)}>
                   {t("Enable Sync (sign in with Google)")}
                 </WButton>
@@ -43,6 +48,7 @@ export function SyncStatusCard({ sync }: { sync: SyncStatus }) {
               ) : undefined
             }
           />
+          {view.joinError && <WNoticeBox tone="error">{view.joinError}</WNoticeBox>}
           {notes.map((line) => (
             <WSettingsNote key={line}>{line}</WSettingsNote>
           ))}

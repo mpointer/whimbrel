@@ -8,36 +8,76 @@ import SwiftUI
 public struct WAISettingsView: View {
     @Environment(\.wTheme) private var theme
     @State private var removing: String?
+    @State private var page: String?
     let model: WAIModel
     let actions: WAIActions
     let highlighted: String?
+    /// A search hit to show: its page opens first.
+    let revealing: String?
 
-    public init(model: WAIModel, actions: WAIActions, highlighted: String? = nil, initiallyRemoving: String? = nil) {
+    public init(
+        model: WAIModel, actions: WAIActions, highlighted: String? = nil, revealing: String? = nil, initiallyRemoving: String? = nil,
+        initialPage: String? = nil
+    ) {
         self.model = model
         self.actions = actions
         self.highlighted = highlighted
+        self.revealing = revealing
         _removing = State(initialValue: initiallyRemoving)
+        _page = State(initialValue: initialPage ?? Self.page(for: revealing ?? highlighted, model: model))
     }
 
     private func on(_ id: String) -> Bool { highlighted == id }
 
+    /// The pages after the first, which keeps Local-only mode (#1338).
+    /// Where buttons that set up AI land: Providers, or the first page while it shows "Pick where AI runs".
+    public static let providersPage = "ai.page.providers"
+
+    public static func pages(labels l: WAILabels, anchors a: WAIAnchors) -> [WSettingsSubpage] {
+        [
+            WSettingsSubpage(id: providersPage, title: l.providersPage, summary: l.providersPageSummary,
+                             anchors: [a.whimbrelAI, a.anthropicKey, a.openaiKey, a.googleKey, a.openrouterKey, a.ollama]),
+            WSettingsSubpage(id: "ai.page.tasks", title: l.tasksPage, summary: l.tasksPageSummary, anchors: [a.typesafe, a.provider, a.model, a.dailyCap, a.spend, a.imageSearch]),
+            WSettingsSubpage(id: "ai.page.usage", title: l.usagePage, summary: l.usagePageSummary, anchors: [a.usage, a.prompts]),
+        ]
+    }
+
+    /// The page that shows `target`. While the first page shows "Pick where AI runs", a request for Providers stays there.
+    public static func page(for target: String?, model: WAIModel) -> String? {
+        if target == providersPage, model.onRamp != nil { return nil }
+        return WSettingsSubpage.page(for: target, in: pages(labels: model.labels, anchors: model.anchors))
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: theme.space(16)) {
-            localOnlyCard
-            if let onRamp = model.onRamp { onRampCard(onRamp) }
-            whimbrelCard
-            ForEach(model.providers) { providerCard($0) }
-            if model.includesOtherComputers {
-                Text(model.labels.includesOtherComputers).wFont(.secondary).foregroundStyle(theme.textSecondary)
-                    .padding(.horizontal, theme.space(14))
+        WSettingsSubpageStack(sectionTitle: model.labels.sectionTitle, pages: Self.pages(labels: model.labels, anchors: model.anchors), open: $page) {
+            // Someone with no AI set up sees where to start without opening a page. The Providers hand-off then lands on
+            // the top of this page (the anchor sits on Local-only, so that card is never scrolled away).
+            if let onRamp = model.onRamp {
+                localOnlyCard.wAnchor(Self.providersPage)
+                onRampCard(onRamp)
+            } else {
+                localOnlyCard
             }
-            ollamaCard
-            smallTasksCard
-            imageSearchCard
-            typeSafeCard
-            routingCard
-            usageCard
-            promptsCard
+        } page: { id in
+            VStack(alignment: .leading, spacing: theme.space(16)) {
+                switch id {
+                case Self.providersPage:
+                    whimbrelCard
+                    ForEach(model.providers) { providerCard($0) }
+                    if model.includesOtherComputers {
+                        Text(model.labels.includesOtherComputers).wFont(.secondary).foregroundStyle(theme.textSecondary)
+                            .padding(.horizontal, theme.space(14))
+                    }
+                    ollamaCard
+                case "ai.page.tasks": smallTasksCard; imageSearchCard; typeSafeCard; routingCard
+                default: usageCard; promptsCard
+                }
+            }
+        }
+        // A hit on this section opens its page, or goes back to the first page for Local-only mode.
+        .onChange(of: revealing) { _, target in
+            let isPage = Self.pages(labels: model.labels, anchors: model.anchors).contains { $0.id == target }
+            if let target, model.anchors.all.contains(target) || isPage { page = Self.page(for: target, model: model) }
         }
         .sheet(isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             if let id = removing {
