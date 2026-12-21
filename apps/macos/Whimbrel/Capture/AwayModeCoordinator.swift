@@ -61,9 +61,13 @@ enum AwayCaptureAudio: Equatable {
     case failed
 
     /// `ours` false: the app already ended or replaced this capture, which is not an audio failure.
-    static func of(ours: Bool, startBegan: Bool, systemActive: Bool, arrived: Bool, degraded: Bool, paused: Bool) -> AwayCaptureAudio {
+    /// `startBegan` is the app's in-flight start flag, which the app clears once the start finishes; after that,
+    /// `startFinished` is what says the audio start is behind us (0.9.97 and 0.9.98 read only the flag, so every
+    /// Away capture looked never started and left after `audioConfirmTimeout`).
+    static func of(ours: Bool, startBegan: Bool, startFinished: Bool, systemActive: Bool, arrived: Bool, degraded: Bool,
+                   paused: Bool) -> AwayCaptureAudio {
         guard ours else { return .recording }
-        guard startBegan else { return .starting }
+        guard startBegan || startFinished else { return .starting }
         if !systemActive { return degraded ? .failed : .starting }
         if arrived || paused { return .recording }
         return .starting
@@ -372,7 +376,7 @@ final class AwayModeCoordinator {
         Self.log.notice("joined: mic muted and camera off confirmed, starting capture")
         guard let meetingId = await env.startCapture(m) else { return .finished(await leaveAndMiss(m, .appFailed)) }
         // The notice says Whimbrel is capturing: post it only once the meeting audio really is.
-        guard await audioConfirmed() else { return .finished(await audioFailed(m, meetingId: meetingId)) }
+        guard await audioConfirmed() else { return .finished(await discardUnannounced(m, meetingId: meetingId, outcome: .audioFailed)) }
         let captureStartedAt = env.now
         // Nobody in the meeting was told: stop, delete what was recorded, and leave (#1303).
         guard await env.chat.post(Self.chatMessage(profileName: env.profileName)) else {
@@ -464,7 +468,13 @@ final class AwayModeCoordinator {
     /// The recording stops before any transcript and its audio goes at once; then the row is forgotten and a
     /// missed-meeting row with no audio takes its place. If the forget fails, the row stays with the outcome.
     private func noticeNotPosted(_ m: QualifyingMeeting, meetingId: Int64) async -> AwayOutcome {
-        let outcome = AwayOutcome.chatNotPostedLeft
+        await discardUnannounced(m, meetingId: meetingId, outcome: .chatNotPostedLeft)
+    }
+
+    /// Gave up before the chat notice went up (it failed, or the meeting audio never started): nobody in the
+    /// meeting was told, so nothing recorded is kept or transcribed (#1303, Mike 2026-12-18). Stop, leave,
+    /// forget the capture, and leave a missed-meeting row with the outcome.
+    private func discardUnannounced(_ m: QualifyingMeeting, meetingId: Int64, outcome: AwayOutcome) async -> AwayOutcome {
         let stopped = env.endCaptureUnannounced()
         let left = await env.leaver.leave()
         let forgotten = await env.forgetCapture(meetingId: meetingId)
@@ -476,8 +486,8 @@ final class AwayModeCoordinator {
         }
         return await missed(m, outcome)
     }
-    /// The meeting audio can't be recorded: stop, leave, and mark this capture's own row (it keeps any audio
-    /// recorded before the failure). Never falls back to the microphone.
+    /// The meeting audio stopped after the notice went up: stop, leave, and mark this capture's own row (it keeps
+    /// the audio recorded before the failure). Never falls back to the microphone.
     private func audioFailed(_ m: QualifyingMeeting, meetingId: Int64) async -> AwayOutcome {
         env.endCapture()
         let left = await env.leaver.leave()

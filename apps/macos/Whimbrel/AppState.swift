@@ -4646,6 +4646,7 @@ extension AppState {
             AwayCaptureAudio.of(
                 ours: meetingId != nil && app.activeMeetingId == meetingId,
                 startBegan: app.audioStartBegan,
+                startFinished: !app.isStartingMeeting,
                 systemActive: app.audio.systemAudioActive,
                 arrived: app.audio.systemAudioArrived,
                 degraded: app.audio.degradedReason != nil,
@@ -4674,7 +4675,7 @@ extension AppState {
             }
             // Already ended while the notice was posted: its part was held, so delete it unheard.
             if app.discardHeldAwayTranscription(meetingId: meetingId) { return true }
-            // Neither: still starting (can't be, the audio was confirmed) or a part that never had audio.
+            // Neither: still starting, or a part that never had audio.
             app.releaseAwayNoticeHold()
             return false
         }

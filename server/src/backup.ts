@@ -12,7 +12,6 @@
 import type { KVNamespace, R2Bucket } from "@cloudflare/workers-types";
 import { isEmailAllowed, isOpenSignIn } from "./allowlist";
 import { EMAIL_FROM, EMAIL_REPLY_TO, sendEmail } from "./email";
-import { isCloud } from "./limits";
 import { tolerateMissingBackupTables, type AccountRecord, type SqlExecutor, type SqlRow } from "./accounts";
 
 const MINUTE = 60 * 1000;
@@ -86,14 +85,19 @@ export interface BackupBucket {
 
 export type BackupAccess = "full" | "restore_only" | "none";
 
+/** An end date still ahead: a paid period, or a free row with one, which is a trial or a gift. */
+function hasPlanTime(account: Pick<AccountRecord, "planUntilUnixMs">, now: number): boolean {
+  return account.planUntilUnixMs != null && account.planUntilUnixMs > now;
+}
+
 /** The one place that decides what a plan unlocks for backups (spec section 10). `full`: upload and
- * restore (Plus, or legacy Cloud with no tier: both are "a paid period that has not ended"). `restore_only`:
- * a plan that ended less than 30 days ago keeps restore and download. `none`: Free, or a lapse past 30 days.
+ * restore (any account whose plan end is still ahead: Plus, legacy Cloud, a trial or a gift). `restore_only`:
+ * a plan that ended less than 30 days ago keeps restore and download. `none`: no end date, or a lapse past 30 days.
  * A lapse is either a paid row whose period ended or the free row the webhook writes with the end time in
  * `plan_until`, so both read the same column. Never looks at the device: callers refuse revoked devices
  * and the headless runner before they get here. */
 export function backupAccess(account: Pick<AccountRecord, "plan" | "planUntilUnixMs">, now: number, limits: BackupLimits = BACKUP_LIMITS): BackupAccess {
-  if (isCloud(account, now)) return "full";
+  if (hasPlanTime(account, now)) return "full";
   const until = account.planUntilUnixMs;
   if (until != null && now < until + limits.lapseGraceMs) return "restore_only";
   return "none";
@@ -758,6 +762,15 @@ export async function runPurges(db: SqlExecutor, bucket: BackupBucket, now: numb
   return finished;
 }
 
+/** Whether nothing of this account's backups is hosted any more (what `runLapseDeletion` leaves behind). */
+export async function backupsRemoved(db: SqlExecutor, accountId: string): Promise<boolean> {
+  const rows = await db.execute(
+    "SELECT 1 AS ok FROM backup_snapshot WHERE account_id = ? UNION ALL SELECT 1 FROM backup_series WHERE account_id = ? LIMIT 1",
+    [accountId, accountId],
+  );
+  return rows.length === 0;
+}
+
 /** Plans that ended more than 30 days ago lose their hosted snapshots. The recovery blob stays (Free gets
  * one). Chunks go with the next GC pass, since nothing references them any more. */
 export async function runLapseDeletion(db: SqlExecutor, now: number, limits: BackupLimits = BACKUP_LIMITS): Promise<number> {
@@ -765,12 +778,20 @@ export async function runLapseDeletion(db: SqlExecutor, now: number, limits: Bac
     "SELECT ba.account_id AS id FROM backup_account ba JOIN account a ON a.id = ba.account_id WHERE (EXISTS (SELECT 1 FROM backup_snapshot s WHERE s.account_id = ba.account_id) OR EXISTS (SELECT 1 FROM backup_series r WHERE r.account_id = ba.account_id)) AND NOT (a.plan = 'cloud' AND a.plan_until_unix_ms > ?) AND a.plan_until_unix_ms IS NOT NULL AND a.plan_until_unix_ms + ? <= ? LIMIT ?",
     [now, limits.lapseGraceMs, now, limits.lapseAccountsPerRun],
   );
+  // The list above goes stale while the loop runs, so each account is checked again in the same transaction as its
+  // deletes: a renewal that lands in between keeps everything.
+  const stillLapsed = "account_id = ? AND EXISTS (SELECT 1 FROM account a WHERE a.id = ? AND NOT (a.plan = 'cloud' AND a.plan_until_unix_ms > ?) AND a.plan_until_unix_ms IS NOT NULL AND a.plan_until_unix_ms + ? <= ?)";
+  let deleted = 0;
   for (const r of rows) {
-    await db.execute("DELETE FROM backup_snapshot WHERE account_id = ?", [r.id]);
-    await db.execute("DELETE FROM backup_series WHERE account_id = ?", [r.id]);
-    await db.execute("UPDATE backup_account SET last_gc_at_unix_ms = 0, last_backup_at_unix_ms = NULL WHERE account_id = ?", [r.id]);
+    const params = [r.id, r.id, now, limits.lapseGraceMs, now];
+    const [, , updated] = await db.batch([
+      { sql: `DELETE FROM backup_snapshot WHERE ${stillLapsed}`, params },
+      { sql: `DELETE FROM backup_series WHERE ${stillLapsed}`, params },
+      { sql: `UPDATE backup_account SET last_gc_at_unix_ms = 0, last_backup_at_unix_ms = NULL WHERE ${stillLapsed} RETURNING account_id`, params },
+    ]);
+    deleted += updated.length;
   }
-  return rows.length;
+  return deleted;
 }
 
 /** Retention and garbage collection for the accounts longest without a pass, a bounded number a run. */
@@ -942,7 +963,7 @@ export async function seriesDevices(db: SqlExecutor, accountId: string): Promise
  * nothing is stamped. The log carries ids only. */
 export async function runWarnings(db: SqlExecutor, apiKey: string, now: number, fetcher: typeof fetch, limits: BackupLimits = BACKUP_LIMITS): Promise<number> {
   const rows = await db.execute(
-    "SELECT ba.account_id AS id, a.email AS email, a.plan AS plan, a.plan_until_unix_ms AS until, ba.last_backup_at_unix_ms AS last_backup, ba.stale7_notified_at_unix_ms AS s7, ba.stale30_notified_at_unix_ms AS s30, ba.lapse_notified_at_unix_ms AS lapse, ba.lapse_final_notified_at_unix_ms AS final FROM backup_account ba JOIN account a ON a.id = ba.account_id WHERE a.deleting_since_unix_ms IS NULL AND EXISTS (SELECT 1 FROM backup_snapshot s WHERE s.account_id = ba.account_id AND s.retired_at_unix_ms IS NULL AND s.verified_at_unix_ms IS NOT NULL) AND ((a.plan = 'cloud' AND a.plan_until_unix_ms > ? AND ba.last_backup_at_unix_ms IS NOT NULL AND ((ba.last_backup_at_unix_ms <= ? AND ba.last_backup_at_unix_ms > ? AND COALESCE(ba.stale7_notified_at_unix_ms, 0) <= ba.last_backup_at_unix_ms) OR (ba.last_backup_at_unix_ms <= ? AND COALESCE(ba.stale30_notified_at_unix_ms, 0) <= ba.last_backup_at_unix_ms))) OR (NOT (a.plan = 'cloud' AND a.plan_until_unix_ms > ?) AND a.plan_until_unix_ms IS NOT NULL AND a.plan_until_unix_ms + ? > ? AND (COALESCE(ba.lapse_notified_at_unix_ms, 0) <= a.plan_until_unix_ms OR (a.plan_until_unix_ms + ? - ? <= ? AND COALESCE(ba.lapse_final_notified_at_unix_ms, 0) <= a.plan_until_unix_ms)))) ORDER BY ba.account_id LIMIT ?",
+    "SELECT ba.account_id AS id, a.email AS email, a.plan_until_unix_ms AS until, ba.last_backup_at_unix_ms AS last_backup, ba.stale7_notified_at_unix_ms AS s7, ba.stale30_notified_at_unix_ms AS s30, ba.lapse_notified_at_unix_ms AS lapse, ba.lapse_final_notified_at_unix_ms AS final FROM backup_account ba JOIN account a ON a.id = ba.account_id WHERE a.deleting_since_unix_ms IS NULL AND EXISTS (SELECT 1 FROM backup_snapshot s WHERE s.account_id = ba.account_id AND s.retired_at_unix_ms IS NULL AND s.verified_at_unix_ms IS NOT NULL) AND ((a.plan_until_unix_ms > ? AND ba.last_backup_at_unix_ms IS NOT NULL AND ((ba.last_backup_at_unix_ms <= ? AND ba.last_backup_at_unix_ms > ? AND COALESCE(ba.stale7_notified_at_unix_ms, 0) <= ba.last_backup_at_unix_ms) OR (ba.last_backup_at_unix_ms <= ? AND COALESCE(ba.stale30_notified_at_unix_ms, 0) <= ba.last_backup_at_unix_ms))) OR (NOT (a.plan_until_unix_ms > ?) AND a.plan_until_unix_ms IS NOT NULL AND a.plan_until_unix_ms + ? > ? AND (COALESCE(ba.lapse_notified_at_unix_ms, 0) <= a.plan_until_unix_ms OR (a.plan_until_unix_ms + ? - ? <= ? AND COALESCE(ba.lapse_final_notified_at_unix_ms, 0) <= a.plan_until_unix_ms)))) ORDER BY ba.account_id LIMIT ?",
     [now, now - 7 * DAY, now - 30 * DAY, now - 30 * DAY, now, limits.lapseGraceMs, now, limits.lapseGraceMs, 7 * DAY, now, limits.warnAccountsPerRun],
   );
   let sent = 0;
@@ -958,7 +979,7 @@ export async function runWarnings(db: SqlExecutor, apiKey: string, now: number, 
       } else console.error("backup cron: warning not sent for account", id);
     };
     try {
-      const full = isCloud({ plan: r.plan as "free" | "cloud", planUntilUnixMs: until }, now);
+      const full = hasPlanTime({ planUntilUnixMs: until }, now);
       if (full) {
         const last = nOrNull(r.last_backup);
         if (last == null) continue;

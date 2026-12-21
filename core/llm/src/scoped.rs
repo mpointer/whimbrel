@@ -59,6 +59,15 @@ pub fn gather_and_assemble_context_scoped(
         }));
     }
 
+    let bounds = scope.filter();
+    if bounds.allows(memory::find::FindKind::Episode) {
+        let (start, end) = (bounds.start_unix_ms.unwrap_or(i64::MIN), bounds.end_unix_ms.unwrap_or(i64::MAX));
+        keyword_hits.extend(store.search_episodes(query, start, end, context_limit)?.into_iter().map(|e| {
+            let ts = e.end_ts_unix_ms;
+            (ContextItem::Episode(e), ts)
+        }));
+    }
+
     let mut semantic_hits: Vec<(ContextItem, i64)> = Vec::new();
     semantic_hits.extend(store.scoped_capture_hits(query, true, scope, context_limit)?.into_iter().map(|c| {
         let ts = c.ts_unix_ms;
@@ -81,7 +90,7 @@ pub fn gather_and_assemble_context_scoped(
             (ContextItem::RoutineRun(r), ts)
         })
         .collect();
-    let episodes = store.scoped_episodes(scope, 10)?;
+    let episodes = crate::without_hidden(store, store.scoped_episodes(scope, 10)?);
     let threads = store.scoped_waiting_threads(scope, 10)?;
     Ok(assemble_filtered(query, now_unix_ms, keyword_hits, semantic_hits, routine_runs, episodes, threads, filter, &unscoped))
 }
@@ -138,7 +147,7 @@ pub fn gather_and_assemble_context_for_window_scoped(
             (ContextItem::RoutineRun(r), ts)
         })
         .collect();
-    let episodes = store.scoped_episodes(&eff, 10)?;
+    let episodes = crate::without_hidden(store, store.scoped_episodes(&eff, 10)?);
     let threads = store.scoped_waiting_threads(&eff, 10)?;
     Ok(assemble_filtered("", now_unix_ms, keyword_hits, semantic_hits, routine_runs, episodes, threads, filter, &unscoped))
 }

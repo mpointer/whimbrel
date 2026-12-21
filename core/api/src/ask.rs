@@ -530,11 +530,12 @@ pub(crate) fn answer_scoped_by(
     let cal = schedule_question(routing, query).filter(|_| bound.is_empty());
     let skip_memory = cal.as_ref().is_some_and(|q| !q.wants_memory());
     let retrieval_query = retrieval_query_for(query, cal.as_ref());
+    let day_budget = llm::day_ask::day_ask_budget_tokens(plan.chain.iter().map(|l| l.provider));
     let assemble = |f: &llm::ContextFilter| -> ApiResult<(Vec<llm::ContextItem>, Option<String>, Option<UsedRange>)> {
         if skip_memory {
             Ok((Vec::new(), None, None))
         } else {
-            assemble_ask_context_scoped(store, &retrieval_query, context_limit, f, &bound)
+            assemble_ask_context_scoped(store, &retrieval_query, context_limit, day_budget, f, &bound)
         }
     };
     if plan.rerouted {
@@ -572,7 +573,7 @@ pub(crate) fn answer_scoped_by(
     }
     let hosted = crate::exclusion::chain_is_hosted(&chain);
     // Hosted links answer from memory without excluded material; on-device links from all of it.
-    let open = llm::ContextFilter::none();
+    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store));
     let (hosted_context, label, range) = assemble(if hosted { &filter } else { &open })?;
     let local_context = if hosted && filter.is_active() && !skip_memory && chain.iter().any(|l| !llm::is_hosted(l.provider, &l.model)) {
         Some(assemble(&open)?.0)
@@ -602,7 +603,7 @@ pub(crate) fn answer_scoped_by(
     // the client's as far as any later hosted call goes, and the outcome says so.
     let used = local_context.as_ref().filter(|_| !answered_hosted).unwrap_or(&hosted_context);
     let calendar_excluded = !answered_hosted && calendar_holds_excluded(cal.as_ref(), &filter);
-    if !answered_hosted && filter.is_active() && (filter.is_closed() || calendar_excluded || used.iter().any(|i| !filter.keeps(i))) {
+    if !answered_hosted && filter.is_active() && (filter.is_closed() || calendar_excluded || open.noted(used) || used.iter().any(|i| !filter.keeps(i))) {
         mark_local_only(store, &answer.text);
         return Ok((answer, ExclusionOutcome::LocalOnly, AnsweredBy::of(entry), refs, range));
     }
@@ -655,7 +656,7 @@ fn assemble_ask_context(
     filter: &llm::ContextFilter,
 ) -> (Vec<llm::ContextItem>, Option<String>) {
     let bound = store.scope_ctx(&FindFilter::default()).unwrap();
-    let (items, label, _) = assemble_ask_context_scoped(store, query, context_limit, filter, &bound).unwrap();
+    let (items, label, _) = assemble_ask_context_scoped(store, query, context_limit, llm::day_ask::day_ask_budget_tokens([]), filter, &bound).unwrap();
     (items, label)
 }
 
@@ -681,6 +682,7 @@ fn assemble_ask_context_scoped(
     store: &memory::Store,
     query: &str,
     context_limit: usize,
+    day_budget_tokens: usize,
     filter: &llm::ContextFilter,
     scope: &memory::find::ScopeCtx<'_>,
 ) -> ApiResult<(Vec<llm::ContextItem>, Option<String>, Option<UsedRange>)> {
@@ -704,17 +706,8 @@ fn assemble_ask_context_scoped(
     match day {
         Some(scope) => {
             let (start, end) = llm::date_scope_bounds(scope, now);
-            // Ask's dated window reads added items too; the routines' window does not.
-            let items = llm::gather_and_assemble_context_for_window_with_added(
-                store,
-                "",
-                now,
-                start,
-                end,
-                context_limit,
-                true,
-                filter,
-            );
+            // The whole day, as the recap reads it, and what it holds about the question.
+            let items = llm::day_ask::gather_day_ask_context(store, query, now, start, end, context_limit, day_budget_tokens, filter).map_err(read_failed)?;
             Ok((items, Some(llm::format_date_scope_label(scope, start)), Some(UsedRange { start_unix_ms: Some(start), end_unix_ms: Some(end) })))
         }
         None => Ok((
@@ -1076,7 +1069,7 @@ fn prepare_ask_scoped_in(
         StreamDecision::Refuse { .. } => return Err(crate::exclusion::refused()),
         StreamDecision::Stream { hosted, .. } => hosted,
     };
-    let open = llm::ContextFilter::none();
+    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store));
     let retrieval_filter = if hosted { &filter } else { &open };
     // A schedule question (the shell sent a calendar and the question is about the schedule) reads the
     // calendar, not memory, unless it also asks for what memory holds. Not for a topic Ask or one bounded
@@ -1086,7 +1079,8 @@ fn prepare_ask_scoped_in(
         None if cal.as_ref().is_some_and(|q| !q.wants_memory()) => (Vec::new(), None, None),
         None => {
             let bound = store.scope_ctx(&scope.filter).map_err(read_failed)?;
-            assemble_ask_context_scoped(store, &retrieval_query_for(query, cal.as_ref()), context_limit, retrieval_filter, &bound)?
+            let day_budget = llm::day_ask::day_ask_budget_tokens([provider_for_streamed_answer(routing)]);
+            assemble_ask_context_scoped(store, &retrieval_query_for(query, cal.as_ref()), context_limit, day_budget, retrieval_filter, &bound)?
         }
         Some(keep) => {
             let (items, label) = assemble_ask_context_in_scope(store, query, context_limit, retrieval_filter, keep);
@@ -1136,7 +1130,7 @@ fn prepare_ask_scoped_in(
         crate::exclusion::mark_local_only(&prompt);
         ExclusionOutcome::LocalOnly
     } else {
-        note_local_stream(&filter, carries, &context, &prompt)
+        note_local_stream(&filter, carries || open.noted(&context), &context, &prompt)
     };
     let prepare_id = llm::streaming::new_run_id();
     let cal_text = calendar_part.as_ref().map(|p| p.text.as_str()).unwrap_or_default();
@@ -2164,7 +2158,7 @@ mod tests {
         let keep = |i: &llm::ContextItem| item_in_topic(&store, topic.topic_id, i);
         let (items, _) = assemble_ask_context_in_scope(&store, "roadmap", 10, &llm::ContextFilter::none(), &keep);
         assert!(items.iter().all(|i| !matches!(i, llm::ContextItem::McpItem(_))));
-        let (open, _, _) = assemble_ask_context_scoped(&store, "roadmap", 10, &llm::ContextFilter::none(), &store.scope_ctx(&Default::default()).unwrap()).unwrap();
+        let (open, _, _) = assemble_ask_context_scoped(&store, "roadmap", 10, llm::day_ask::day_ask_budget_tokens([]), &llm::ContextFilter::none(), &store.scope_ctx(&Default::default()).unwrap()).unwrap();
         assert!(open.iter().any(|i| matches!(i, llm::ContextItem::McpItem(_))), "unscoped, the item is found");
     }
 

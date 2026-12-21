@@ -3058,7 +3058,7 @@ fn the_daily_briefs_events_are_matched_by_calendar_id() {
 
 /// Calls that build or send a prompt a hosted model can receive, or that feed retrieval into
 /// one. Each site below names the test that proves it keeps an excluded client's material out.
-const CALLERS: [&str; 42] = [
+const CALLERS: [&str; 44] = [
     "build_chain_for(",
     "build_chain(",
     "build_chain_for_routine(",
@@ -3075,6 +3075,8 @@ const CALLERS: [&str; 42] = [
     "gather_and_assemble_context_for_window_in_scope(",
     // Ask's dated window with the items local MCP clients added (bridge phase 1).
     "gather_and_assemble_context_for_window_with_added(",
+    // Ask's whole-day retrieval: the recap's reader and the bounded one, both through the filter.
+    "gather_day_ask_context(",
     "routines::run_daily_brief(",
     "routines::run_eod_recap(",
     "routines::run_weekly_digest(",
@@ -3090,6 +3092,7 @@ const CALLERS: [&str; 42] = [
     "llm_client.as_ref()",
     // A retrieval that chose to keep everything: only for prompts that stay on this computer.
     "ContextFilter::none()",
+    "ContextFilter::noting(",
     // An MCP tool: every one returns stored material to outside AI tools.
     "#[tool(",
     // Fix round 1, M3: the whimbrel stream, Ask used as a building block, the TypeSafe title check.
@@ -3153,7 +3156,9 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     // The Windows Find page's sourced Ask (redesign only): the same two calls through the shell's own routing.
     ("apps/windows/src-tauri/src/commands/find.rs", "ask::answer_sourced(", 1, "every_blocking_ask_hands_a_hosted_link_none_of_the_clients_material"),
     ("apps/windows/src-tauri/src/commands/find.rs", "ask::prepare_ask_sourced(", 1, "every_streamed_ask_hands_a_hosted_stream_none_of_the_clients_material"),
-    ("core/api/src/ask.rs", "gather_and_assemble_context_for_window_with_added(", 1, "ask_never_sends_excluded_text"),
+    ("core/api/src/ask.rs", "gather_day_ask_context(", 1, "ask_never_sends_excluded_text"),
+    ("core/llm/src/day_ask.rs", "gather_recap_context(", 1, "ask_never_sends_excluded_text"),
+    ("core/llm/src/day_ask.rs", "gather_and_assemble_context_scoped(", 1, "ask_never_sends_excluded_text"),
     ("core/api/src/ask.rs", "gather_and_assemble_context_in_scope(", 1, "a_topic_ask_hands_a_hosted_stream_none_of_the_clients_material"),
     ("core/api/src/ask.rs", "gather_and_assemble_context_for_window_in_scope(", 1, "a_topic_ask_hands_a_hosted_stream_none_of_the_clients_material"),
     ("core/api/src/window_ask.rs", "gather_and_assemble_context(", 1, "window_ask_never_sends_excluded_text"),
@@ -3193,8 +3198,10 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     // Retrieval that keeps everything, only where the prompt stays on this computer: Ask's
     // local-only and on-device links, a stream to a local model (its prompt is then marked
     // local-only), an all-local chain, an on-device Ollama job, unpaid (local) step reads.
-    ("core/api/src/ask.rs", "ContextFilter::none()", 3, "request_naming_client_goes_local_only"),
-    ("core/api/src/window_ask.rs", "ContextFilter::none()", 1, "window_ask_never_sends_excluded_text"),
+    ("core/api/src/ask.rs", "ContextFilter::none()", 1, "request_naming_client_goes_local_only"),
+    // Lets everything through on this computer, and notes what a hosted prompt may not hold.
+    ("core/api/src/ask.rs", "ContextFilter::noting(", 2, "an_answer_from_an_excerpt_is_local_only_when_the_cut_part_holds_a_client_contacts_address"),
+    ("core/api/src/window_ask.rs", "ContextFilter::noting(", 1, "window_ask_never_sends_excluded_text"),
     ("core/api/src/exclusion.rs", "ContextFilter::none()", 1, "routines_never_send_excluded_text"),
     ("core/api/src/jobs.rs", "ContextFilter::none()", 1, "unattended_jobs_never_send_excluded_text"),
     ("core/api/src/topic_steps.rs", "ContextFilter::none()", 2, "topics_steps_never_send_excluded_text_and_excluded_sources_do_not_stall_the_queue"),
@@ -3213,7 +3220,7 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     // The retrieval eval (a developer tool) retrieves as a hosted Ask does.
     ("core/eval/src/main.rs", "build_chain_for(", 1, "ask_never_sends_excluded_text"),
     ("core/eval/src/retrieval.rs", "gather_and_assemble_context(", 1, "ask_never_sends_excluded_text"),
-    ("core/eval/src/retrieval.rs", "gather_and_assemble_context_for_window(", 1, "ask_never_sends_excluded_text"),
+    ("core/eval/src/retrieval.rs", "gather_day_ask_context(", 1, "ask_never_sends_excluded_text"),
     // Merge 3: meeting Ask's part-by-part reading (blocking and streamed) and the forced re-summary.
     ("core/api/src/ask.rs", "gather_findings(", 2, "meeting_ask_map_step_never_sends_excluded_text"),
     ("core/api/src/ask.rs", "streamed_link(", 1, "meeting_ask_map_step_never_sends_excluded_text"),
@@ -3240,6 +3247,7 @@ const EXERCISES: &[(&str, &str)] = &[
     ("meeting_ask_and_titles_never_send_excluded_text", "answer_meeting_with(|generate_conversation_title_with(|prepare_meeting_ask(|assert_reached(&fx.c, \"ask\")|assert_reached(&fx.c, \"conversation_title\")"),
     ("a_topic_ask_hands_a_hosted_stream_none_of_the_clients_material", "prepare_ask_in_topic("),
     ("ask_never_sends_excluded_text", "ask(|prepare_ask(|prepare_ask_for(|assert_reached(&fx.c, \"ask\")"),
+    ("an_answer_from_an_excerpt_is_local_only_when_the_cut_part_holds_a_client_contacts_address", "prepare_ask(|answer_detailed(|prepare_window_ask("),
     ("window_ask_never_sends_excluded_text", "prepare_window_ask(|prepare_window_ask_for("),
     ("live_question_never_sends_excluded_text", "detect_with(|assert_reached(&fx.c, \"live_question\")"),
     ("digest_never_sends_excluded_text", "daily_digest_with(|assert_reached(&fx.c, \"digest\")"),
@@ -3383,6 +3391,7 @@ const HOSTED_SINKS: &[&str] = &[
     "gather_and_assemble_context_in_scope",
     "gather_and_assemble_context_for_window_in_scope",
     "gather_and_assemble_context_for_window_with_added",
+    "gather_day_ask_context",
     "generate_image",
     "search_images",
 ];
@@ -3770,6 +3779,70 @@ fn an_ask_question_holding_a_client_contacts_address_stays_on_this_computer() {
         let p = prepare(&fx, other, &[], &routing).unwrap();
         assert!(p.prompt.contains("carol@example.com"), "{entry}");
         crate::ask::discard_ask(&p.prepare_id);
+    }
+}
+
+/// Retrieval cuts a long item to the part that answers. An answer made on this computer from a cut item is still the client's when
+/// the part that was cut holds a client contact's address: it is local-only, so it never rides to a hosted model later.
+#[test]
+fn an_answer_from_an_excerpt_is_local_only_when_the_cut_part_holds_a_client_contacts_address() {
+    let now = crate::util::now_unix_ms();
+    let pad = "form text ".repeat(800);
+    // (whether the summary of a meeting today holds the text, rather than a capture, the address it ends with)
+    for (case, (in_meeting, address, outcome)) in [
+        (false, CONTACT, ExclusionOutcome::LocalOnly),
+        (false, "carol@example.com", ExclusionOutcome::Allowed),
+        (true, CONTACT, ExclusionOutcome::LocalOnly),
+        (true, "carol@example.com", ExclusionOutcome::Allowed),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.db");
+        let s = crate::test_store::open(&path, dir.path());
+        let c = crate::test_store::raw(&path);
+        let client = s.create_seed_topic("Zephyrine", &[], None).unwrap();
+        s.set_client_control(&client.key, &memory::topics::client_controls::ClientControl { exclude_hosted: true, keep_months: None }).unwrap();
+        let filed = meeting(&s, "Zephyrine sync", &[CONTACT], now - 100 * 86_400_000, &[], "");
+        file(&c, client.topic_id, "meeting", filed);
+        let source = c.query_row("SELECT id FROM topic_source WHERE ref_id = ?1 AND kind = 'meeting'", [filed], |r| r.get::<_, i64>(0)).unwrap();
+        c.execute("INSERT INTO entity (kind, key, display, updated_at_unix_ms) VALUES ('person', ?1, 'Wile', 1)", [format!("email:{CONTACT}")]).unwrap();
+        c.execute("INSERT INTO entity_mention (entity_id, source_id) VALUES (?1, ?2)", rusqlite::params![c.last_insert_rowid(), source]).unwrap();
+        assert!(crate::exclusion::context_filter(&s).names_client(CONTACT), "the fixture's contact is known");
+        // Said differently in each case, so no two prompts are the same text: prompts are marked local-only by their text.
+        let text = format!("The plover number is 4471, case {case}. {pad} Sent by {address}");
+        if in_meeting {
+            meeting(&s, "Plover", &[], now - 1_000, &[], &text);
+        } else {
+            let item = memory::NewCaptureItem {
+                device_id: "d".into(),
+                ts_unix_ms: now - 1_000,
+                app_bundle_id: "com.apple.mail".into(),
+                window_title: "Plover".into(),
+                url: None,
+                text,
+                hash: 1,
+                source: "ax".into(),
+            };
+            s.insert_capture_item(&item).unwrap();
+        }
+        for q in ["What is the plover number?", "What is the plover number today?"] {
+            let p = crate::ask::prepare_ask(&s, q, 5, &[], &RoutingConfig::default()).unwrap();
+            assert!(p.prompt.contains("4471"), "{q}: {address}");
+            if address == CONTACT {
+                assert!(!p.prompt.contains(CONTACT), "{q}: the address is in the part that was cut");
+            }
+            assert_eq!(p.exclusion, outcome, "streamed, {q}: {address}, meeting {in_meeting}");
+            crate::ask::discard_ask(&p.prepare_id);
+            let (h, l) = (Log::default(), Log::default());
+            let a = recording_links(&h, &l, || crate::ask::answer_detailed(&s, q, "gemma-test", 5, &[], &RoutingConfig::default())).unwrap();
+            assert_eq!((h.count(), l.count(), a.exclusion), (0, 1, outcome), "blocking, {q}: {address}, meeting {in_meeting}");
+        }
+        let window = crate::window_ask::WindowInput { app_name: "Notes".into(), title: "List".into(), text: "Things to check".into(), is_selection: false };
+        let p = crate::window_ask::prepare_window_ask(&s, &window, "What is the plover number?", &[], &RoutingConfig::default()).unwrap();
+        assert!(p.prompt.contains("4471"));
+        assert_eq!(crate::exclusion::is_local_only(&p.prompt), outcome == ExclusionOutcome::LocalOnly, "window: {address}, meeting {in_meeting}");
     }
 }
 

@@ -4,6 +4,24 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.99] - 2026-12-21
+
+### Mac and Windows
+- Ask about today or yesterday now reads the whole day: every meeting's summary, your activity through the day, and excerpts of what was said and on screen. Before, it read mostly the last few minutes.
+- Ask now searches all of your activity, not only the latest, finds the matching part of a long page, and no longer passes over an older answer because it is old.
+- Library search no longer ignores a word you typed because it is a common word in another language, such as "EIN".
+- A trial or gifted plan now includes hosted backups until its end date.
+- After a plan ends, Whimbrel says your backups were deleted only once they really have been.
+- Renewing a lapsed plan just as the nightly cleanup runs no longer risks losing your hosted backups.
+
+### Mac
+- Ask no longer uses the summary of an episode you hid with "Hide episode". The screen text from that time can still be found. To remove it, use "Forget this activity range".
+- Away Mode no longer leaves a meeting about 10 seconds after joining. Since 0.9.97 it wrongly decided that the meeting audio had not started.
+- If Away Mode can't record the meeting audio before it has told the meeting that it is recording, it now deletes what it recorded and leaves, as it already does when it can't post that notice.
+
+### Website
+- Addresses without the trailing slash (like /pricing) now move permanently to the page, so search engines index the page instead of the redirect.
+
 ## [0.9.98] - 2026-12-17
 
 ### Mac and Windows

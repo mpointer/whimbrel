@@ -45,7 +45,7 @@ Rule: one primary cluster per page, no two pages targeting the same query (keywo
 
 - **Static HTML**, served from Cloudflare's edge. No client-side rendering, so crawlers get the full content on the first request. The Worker only runs for `/api/*`.
 - **Core Web Vitals**: system font stacks (no web-font fetch), one CSS and one deferred JS file, both fingerprinted and cached for a year; the demo video uses `preload="none"` with a poster. Measured mobile CLS on `/download/` is 0.
-- **Canonical URLs** on every page, trailing-slash URLs (`/features/meeting-notes/`); the non-slash form redirects.
+- **Canonical URLs** on every page, trailing-slash URLs (`/features/meeting-notes/`); the non-slash form 301s (the Worker turns the asset store's 307 into a 301, since Bing does not index through a temporary redirect).
 - **`sitemap.xml`**: generated, indexable pages only, `lastmod` from each page's last git commit.
 - **`llms.txt`**: a plain-markdown summary of the product and its main pages for AI assistants (`site/static/llms.txt`, per llmstxt.org). Every claim in it must also be on a page; update it when the facts change (platforms, license, pricing).
 - **`robots.txt`**: blocks `/api/` and the thank-you/unavailable pages, which are also `noindex`.

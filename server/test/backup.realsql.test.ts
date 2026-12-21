@@ -741,6 +741,33 @@ it("warning_emails_go_once_per_gap_and_once_per_lapse_through_the_injected_fetch
   expect(none.warned).toBe(0);
 });
 
+it("a_free_account_with_an_end_date_still_ahead_is_a_trial_or_gift_with_full_backup_access", async () => {
+  expect(backupAccess({ plan: "free", planUntilUnixMs: NOW + DAY }, NOW)).toBe("full");
+  expect(backupAccess({ plan: "free", planUntilUnixMs: NOW }, NOW)).toBe("restore_only");
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await w.db.execute("UPDATE account SET plan = 'free', plan_tier = NULL, plan_until_unix_ms = ?", [NOW + 400 * DAY]);
+  expect((await begin(w, { manual: true })).res.status).toBe(200);
+  // Warned as a paying account is (a week without a backup), never as one whose plan ended.
+  const sent: string[] = [];
+  const fetcher = (async (_url: string, init: RequestInit) => {
+    sent.push((JSON.parse(String(init.body)) as { subject: string }).subject);
+    return new Response("{}", { status: 200 });
+  }) as unknown as typeof fetch;
+  expect(await runWarnings(w.db, "re_test", NOW + 8 * DAY, fetcher, LIMITS)).toBe(1);
+  expect(sent).toEqual(["Your Whimbrel backup is a week old"]);
+});
+
+it("backups_are_said_to_be_deleted_only_once_the_nightly_job_has_removed_them", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  w.now = NOW + 60 * DAY; // 40 days after the plan ended
+  const message = async () => ((await (await handleBackupStatus(json(authBody()), w.env, w.db, w.now)).json()) as { message: string }).message;
+  expect(await message()).toBe("Your plan ended more than 30 days ago, so your hosted backups are scheduled for deletion.");
+  expect(await runLapseDeletion(w.db, w.now, LIMITS)).toBe(1);
+  expect(await message()).toBe("Your plan ended more than 30 days ago, so your hosted backups were deleted.");
+});
+
 it("a_failed_send_is_not_stamped_so_it_is_retried", async () => {
   const w = await world("plus");
   await uploadSnapshot(w, [1]);
@@ -1486,6 +1513,28 @@ it("lapse_deletion_never_touches_an_account_with_no_plan_end_but_does_delete_a_l
   await w.db.execute("UPDATE account SET plan = 'cloud', plan_until_unix_ms = ?", [w.now - 31 * DAY]);
   expect(await runLapseDeletion(w.db, w.now, LIMITS)).toBe(1);
   expect(await countRows(w, "backup_snapshot")).toBe(0);
+});
+
+it("lapse_deletion_keeps_the_backups_of_an_account_renewed_after_it_was_picked", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  const later = NOW + 60 * DAY; // 40 days after the plan ended, so the job picks it
+  let renewed = false;
+  const db: SqlExecutor = {
+    execute: async (sql, params) => {
+      const rows = await w.db.execute(sql, params);
+      if (!renewed && sql.startsWith("SELECT ba.account_id")) {
+        renewed = true;
+        await w.db.execute("UPDATE account SET plan = 'cloud', plan_until_unix_ms = ?", [later + 30 * DAY]);
+      }
+      return rows;
+    },
+    batch: (stmts) => w.db.batch(stmts),
+  };
+  expect(await runLapseDeletion(db, later, LIMITS)).toBe(0);
+  expect(renewed).toBe(true);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+  expect(await countRows(w, "backup_series")).toBe(1);
 });
 
 // ---------------------------------------------------------------------------------------------

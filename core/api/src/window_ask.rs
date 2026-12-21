@@ -272,7 +272,7 @@ fn prepare_with(
     if carries && hosted {
         return Err(crate::exclusion::refused().into());
     }
-    let open = llm::ContextFilter::none();
+    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store));
     let context = llm::gather_and_assemble_context(store, query, now_unix_ms(), 5, true, true, if hosted { &filter } else { &open });
     // Limited Use: Gmail threads only for a streamed provider that may receive them.
     let may_receive_google = crate::routing::streamed_may_receive_google_data(provider, call);
@@ -287,7 +287,7 @@ fn prepare_with(
     let exclusion = if hosted {
         crate::exclusion::ExclusionOutcome::after_hosted(true, &filter)
     } else {
-        crate::ask::note_local_stream(&filter, carries, &context, &prompt)
+        crate::ask::note_local_stream(&filter, carries || open.noted(&context), &context, &prompt)
     };
     let destination = if carries { Destination::LocalOnly } else { destination(routing) };
 

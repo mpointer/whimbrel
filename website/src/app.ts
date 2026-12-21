@@ -1,4 +1,5 @@
 import { handleAdminLeads } from "./admin";
+import { holidayBannerOn, withoutHolidayBanner } from "./holiday";
 import { leadExists, parseLead, PLATFORMS, recordDownload, upsertLead, type Contact, type LeadInput, type Platform } from "./leads";
 import { handleBeta, handleReview } from "./beta";
 import { platformOf, resolveRelease, type DownloadTarget } from "./downloads";
@@ -334,7 +335,15 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext, 
   }
 
   if (pathname.startsWith("/api/")) return Response.json({ error: "not found" }, { status: 404 });
-  return env.ASSETS.fetch(request);
+  const page = await env.ASSETS.fetch(request);
+  // The asset store sends /pricing (and /pricing.html) to /pricing/ with a 307. Search engines
+  // keep the old address for a temporary redirect (Bing: "not indexed: redirect"), and these
+  // moves are permanent, so say so. 308 keeps the method for anything that isn't a read.
+  if (page.status === 307 && page.headers.has("location")) {
+    const status = request.method === "GET" || request.method === "HEAD" ? 301 : 308;
+    return new Response(null, { status, headers: { location: page.headers.get("location")! } });
+  }
+  return holidayBannerOn() ? page : withoutHolidayBanner(page);
 }
 
 // ---- email preferences (design §3) --------------------------------------------------------

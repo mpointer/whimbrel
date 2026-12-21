@@ -3,8 +3,8 @@
     "seed": 20261104,
     "profile": "full",
     "embedder": "fake",
-    "now_unix_ms": 1794052800000,
-    "git_sha": "e1749aa9",
+    "now_unix_ms": 1797537600000,
+    "git_sha": "0aa4a1324",
     "counts": {
       "meetings": 40,
       "transcript_lines": 1015,
@@ -23,49 +23,49 @@
         "hit_rate": 0.0,
         "partial_hit_rate": 0.0,
         "mrr": 0.0,
-        "mean_items": 44.56
+        "mean_items": 34.64
       },
       "changed": {
         "questions": 16,
         "hit_rate": 0.875,
         "partial_hit_rate": 0.875,
-        "mrr": 0.11244125939849625,
-        "mean_items": 44.625
+        "mrr": 0.3430330086580087,
+        "mean_items": 34.75
       },
       "changed_earlier": {
         "questions": 16,
         "hit_rate": 0.25,
         "partial_hit_rate": 0.25,
-        "mrr": 0.015119949494949495,
-        "mean_items": 44.625
+        "mrr": 0.020920138888888887,
+        "mean_items": 34.75
       },
       "dated": {
         "questions": 18,
-        "hit_rate": 0.7777777777777778,
-        "partial_hit_rate": 0.7777777777777778,
-        "mrr": 0.12710664962367144,
-        "mean_items": 66.94444444444444
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.5157407407407407,
+        "mean_items": 93.94444444444444
       },
       "email": {
         "questions": 35,
-        "hit_rate": 0.6,
-        "partial_hit_rate": 0.8,
-        "mrr": 0.16010513296227585,
-        "mean_items": 49.285714285714285
+        "hit_rate": 0.8,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.4714965986394557,
+        "mean_items": 46.542857142857144
       },
       "multi": {
         "questions": 18,
         "hit_rate": 0.0,
         "partial_hit_rate": 1.0,
-        "mrr": 0.15172619681386001,
-        "mean_items": 45.0
+        "mrr": 0.625,
+        "mean_items": 35.0
       },
       "single": {
         "questions": 13,
         "hit_rate": 1.0,
         "partial_hit_rate": 1.0,
-        "mrr": 0.06973707451968322,
-        "mean_items": 44.69230769230769
+        "mrr": 0.37402597402597404,
+        "mean_items": 34.76923076923077
       }
     }
   },
@@ -77,49 +77,49 @@
         "hit_rate": 0.0,
         "partial_hit_rate": 0.0,
         "mrr": 0.0,
-        "mean_items": 44.8
+        "mean_items": 34.64
       },
       "changed": {
         "questions": 16,
         "hit_rate": 0.3125,
         "partial_hit_rate": 0.3125,
-        "mrr": 0.04285714285714286,
-        "mean_items": 44.6875
+        "mrr": 0.0609375,
+        "mean_items": 34.6875
       },
       "changed_earlier": {
         "questions": 16,
         "hit_rate": 0.5,
         "partial_hit_rate": 0.5,
-        "mrr": 0.03406723484848485,
-        "mean_items": 44.6875
+        "mrr": 0.058627830502830505,
+        "mean_items": 34.6875
       },
       "dated": {
         "questions": 18,
-        "hit_rate": 0.7777777777777778,
-        "partial_hit_rate": 0.7777777777777778,
-        "mrr": 0.12710664962367144,
-        "mean_items": 66.94444444444444
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.43941798941798943,
+        "mean_items": 94.11111111111111
       },
       "email": {
         "questions": 35,
-        "hit_rate": 0.7714285714285715,
-        "partial_hit_rate": 0.8,
-        "mrr": 0.15068130282415992,
-        "mean_items": 49.4
+        "hit_rate": 0.9714285714285714,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.21830891330891333,
+        "mean_items": 46.31428571428572
       },
       "multi": {
         "questions": 18,
         "hit_rate": 0.0,
         "partial_hit_rate": 0.9444444444444444,
-        "mrr": 0.10769765716270406,
-        "mean_items": 44.77777777777778
+        "mrr": 0.18338343755010425,
+        "mean_items": 34.833333333333336
       },
       "single": {
         "questions": 13,
         "hit_rate": 0.6923076923076923,
         "partial_hit_rate": 0.6923076923076923,
-        "mrr": 0.04230898201722,
-        "mean_items": 44.61538461538461
+        "mrr": 0.08251193251193249,
+        "mean_items": 34.61538461538461
       }
     }
   }

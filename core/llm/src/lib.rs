@@ -8,6 +8,7 @@
 use chrono::TimeZone;
 use memory::{CaptureItem, MeetingSnapshotHit, MeetingTranscriptSegment, ThreadEmailMessage};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// One retrieved context item going into a chat prompt — either a screen-text capture
 /// or a meeting transcript segment. Kept as a tagged enum (not a shared/blended struct)
@@ -173,6 +174,7 @@ pub enum ContextItemRef {
 mod backoff;
 pub mod limited_use;
 pub mod calendar_ask;
+pub mod day_ask;
 mod ledger;
 mod routing;
 mod summary_sources;
@@ -1169,6 +1171,85 @@ pub fn thread_with_matching_email(hit: memory::EmailThreadHit) -> memory::Thread
     thread
 }
 
+/// How far a question's words lift an item that holds them ([`match_shares`]), against one that holds none.
+const MATCH_WEIGHT: f64 = 4.0;
+/// How much of a full match's score age cannot take away. Without it a two-month-old exact answer scored e^-8 and sank under
+/// anything from this morning; with it the newer of two equal matches still leads.
+const MATCH_AGE_FLOOR: f64 = 0.6;
+/// The most of the budget one long capture may take, as a divisor: it is cut to the part that matches the question.
+const LONG_CAPTURE_SHARE: usize = 3;
+
+/// The lower-case words of `text`.
+fn words_of(text: &str) -> HashSet<&str> {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect()
+}
+
+/// For each of `items`, the share (0 to 1) of the question's `terms` it holds, a term few of the items hold counting for more.
+fn match_shares(items: &[(ContextItem, i64, f64)], terms: &[String]) -> Vec<f64> {
+    if terms.is_empty() {
+        return vec![0.0; items.len()];
+    }
+    let held: Vec<Vec<bool>> = items
+        .iter()
+        .map(|(item, ..)| {
+            let title = match item {
+                ContextItem::Capture(c) => c.window_title.clone(),
+                other => other.display_label(),
+            };
+            let text = format!("{title} {}", item.text()).to_lowercase();
+            let words = words_of(&text);
+            terms.iter().map(|t| memory::find::holds_word(&words, t)).collect()
+        })
+        .collect();
+    let weights: Vec<f64> = (0..terms.len())
+        .map(|i| (1.0 + items.len() as f64 / held.iter().filter(|h| h[i]).count().max(1) as f64).ln())
+        .collect();
+    let total: f64 = weights.iter().sum();
+    held.iter().map(|h| h.iter().zip(&weights).filter(|(h, _)| **h).map(|(_, w)| w).sum::<f64>() / total).collect()
+}
+
+/// `text` cut to about `max` bytes around the place that holds the most of `terms`; its start when none is in it.
+fn excerpt_around(text: &str, terms: &[String], max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    // (start byte, which term) of every word that is one of the terms.
+    let mut hits: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    for piece in text.split(|c: char| !c.is_alphanumeric()) {
+        if !piece.is_empty() {
+            let word = piece.to_lowercase();
+            let one = HashSet::from([word.as_str()]);
+            hits.extend(terms.iter().enumerate().filter(|(_, t)| memory::find::holds_word(&one, t)).map(|(i, _)| (at, i)));
+        }
+        at += piece.len();
+        at += text[at..].chars().next().map_or(0, char::len_utf8);
+    }
+    // The window opens a little before its first hit, so the words that lead up to it are kept.
+    let lead = max / 4;
+    let mut best = (0, 0);
+    for (i, (start, _)) in hits.iter().enumerate() {
+        let held: HashSet<usize> = hits[i..].iter().take_while(|(p, _)| *p < start + max - lead).map(|(_, t)| *t).collect();
+        if held.len() > best.0 {
+            best = (held.len(), start.saturating_sub(lead));
+        }
+    }
+    let boundary = |mut i: usize| {
+        while !text.is_char_boundary(i) {
+            i -= 1;
+        }
+        i
+    };
+    let start = boundary(best.1.min(text.len() - max));
+    let end = boundary((start + max).min(text.len()));
+    format!("{}{}{}", if start > 0 { "… " } else { "" }, text[start..end].trim(), if end < text.len() { " …" } else { "" })
+}
+
+/// Ranks what the searches found and packs it, then recent episodes and waiting threads, into the context budget.
+///
+/// With a `query`, an item is lifted by how much of the question it holds ([`match_shares`]) and a strong match keeps most of its
+/// score however old it is; a capture too long for its share of the budget is cut to the part that matches. With none (a window
+/// read for a routine) the order is rank and recency alone, and an item that does not fit is left out.
 pub fn assemble_context(
     query: &str,
     now_unix_ms: i64,
@@ -1178,13 +1259,18 @@ pub fn assemble_context(
     episodes: &[memory::Episode],
     threads: &[memory::Thread],
 ) -> Vec<ContextItem> {
-    let _ = query; // reserved for future L2 semantic filtering (a later slice); unused this slice
-
-    let mut l1: Vec<(ContextItem, f64)> = rrf_fuse(&[keyword_hits, semantic_hits, routine_runs])
+    let terms = memory::find::keyword_words(query);
+    let fused = rrf_fuse(&[keyword_hits, semantic_hits, routine_runs]);
+    let shares = match_shares(&fused, &terms);
+    let mut l1: Vec<(ContextItem, f64)> = fused
         .into_iter()
-        .map(|(item, ts, rrf_score)| {
-            let tau = tau_ms_for(&item);
-            (item, decayed_score(rrf_score, ts, now_unix_ms, tau))
+        .zip(shares)
+        .map(|((item, ts, rrf_score), share)| {
+            // Squared, so holding one common word of four says little.
+            let matched = share * share;
+            let fresh = decayed_score(1.0, ts, now_unix_ms, tau_ms_for(&item));
+            let kept = fresh + (1.0 - fresh) * MATCH_AGE_FLOOR * matched;
+            (item, rrf_score * (1.0 + MATCH_WEIGHT * matched) * kept)
         })
         .collect();
     // Score ties broken by ContextItemRef ascending -- HashMap iteration order in
@@ -1197,7 +1283,8 @@ pub fn assemble_context(
     });
 
     let mut l2: Vec<(ContextItem, f64)> = Vec::new();
-    l2.extend(episodes.iter().map(|e| {
+    // For a question, an episode with no summary yet says nothing.
+    l2.extend(episodes.iter().filter(|e| terms.is_empty() || e.summary.is_some()).map(|e| {
         (
             ContextItem::Episode(e.clone()),
             decayed_score(1.0, e.end_ts_unix_ms, now_unix_ms, RECENCY_TAU_EPISODE_MS),
@@ -1229,9 +1316,12 @@ pub fn assemble_context(
     // A thread found through its email is in l1 and may also be a waiting thread in l2;
     // the first (l1) copy carries the matching message, so later copies are skipped.
     let mut packed = std::collections::HashSet::new();
-    for (item, _score) in l1.into_iter().chain(l2.into_iter()) {
+    for (mut item, _score) in l1.into_iter().chain(l2.into_iter()) {
         if !packed.insert(item.citation_ref()) {
             continue;
+        }
+        if let (ContextItem::Capture(c), false) = (&mut item, terms.is_empty()) {
+            c.text = excerpt_around(&c.text, &terms, budget_chars / LONG_CAPTURE_SHARE);
         }
         let len = item.prompt_text().len();
         if len > remaining_chars {
@@ -1269,6 +1359,12 @@ fn added_hits(short: &mut bool, limit: usize, hits: Result<Vec<memory::AddedItem
             (ContextItem::McpItem(a), ts)
         })
         .collect()
+}
+
+/// `episodes` without the ones the person hid: a question is not answered from them. None when which are hidden cannot be read.
+pub(crate) fn without_hidden(store: &memory::Store, episodes: Vec<memory::Episode>) -> Vec<memory::Episode> {
+    let Ok(hidden) = store.list_hidden_episodes("") else { return Vec::new() };
+    episodes.into_iter().filter(|e| !hidden.contains(&e.id)).collect()
 }
 
 /// Records whether one search leg came back short of `limit`.
@@ -1376,8 +1472,19 @@ fn gather_scoped(
         // What a meeting's summary says: a fact it covered across many lines is in no one line.
         // A leg over every summary, not a recent window, so it says nothing about `short`.
         let summaries = store.search_meeting_summaries(query, context_limit.min(MEETING_SUMMARY_HITS_MAX)).unwrap_or_default();
+        // The search hands back the start of a long summary.
+        summaries.iter().for_each(|(t, _)| filter.note_meeting(store, t.meeting_id));
         keyword_hits.extend(summaries.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)));
     }
+    // Every episode, not only the recent ones added below as background.
+    keyword_hits.extend(
+        leg(&mut short, context_limit, store.search_episodes(query, i64::MIN, i64::MAX, context_limit).unwrap_or_default())
+            .into_iter()
+            .map(|e| {
+                let ts = e.end_ts_unix_ms;
+                (ContextItem::Episode(e), ts)
+            }),
+    );
 
     // Email reaches Ask as its thread, carrying the message that matched. Message text is
     // its own gate: a caller without email access still gets waiting threads' summaries.
@@ -1429,7 +1536,7 @@ fn gather_scoped(
         })
         .collect();
 
-    let episodes = store.recent_episodes(10).unwrap_or_default();
+    let episodes = without_hidden(store, store.recent_episodes(10).unwrap_or_default());
     let threads = store.threads_needing_attention(10).unwrap_or_default();
 
     let items = assemble_filtered(query, now_unix_ms, keyword_hits, semantic_hits, routine_runs, episodes, threads, filter, scope);

@@ -77,6 +77,9 @@ fn read(store: &memory::Store) -> Option<(Vec<String>, memory::topics::exclusion
 pub struct ContextFilter {
     mode: Mode,
     left_out: RefCell<HashSet<ContextItemRef>>,
+    /// For a prompt that stays on this computer: what would decide for a hosted one, and the inputs it refused
+    /// ([`Self::noting`]).
+    noting: Option<Box<(ContextFilter, RefCell<HashSet<String>>)>>,
 }
 
 enum Mode {
@@ -90,12 +93,50 @@ enum Mode {
 impl ContextFilter {
     /// Lets everything through: for a prompt that stays on this computer.
     pub fn none() -> Self {
-        Self { mode: Mode::Open, left_out: RefCell::default() }
+        Self { mode: Mode::Open, left_out: RefCell::default(), noting: None }
     }
 
     /// Leaves everything out: the exclusion setting cannot be read.
     pub fn closed() -> Self {
-        Self { mode: Mode::Closed, left_out: RefCell::default() }
+        Self { mode: Mode::Closed, left_out: RefCell::default(), noting: None }
+    }
+
+    /// Lets everything through, as [`Self::none`] does, and notes what `hosted` would leave out. Retrieval cuts a long item
+    /// after it is checked, so an address in the part that was cut is no longer in the item a caller holds: [`Self::noted`]
+    /// answers from the whole item. An excerpt of a meeting counts as its meeting.
+    pub fn noting(hosted: ContextFilter) -> Self {
+        Self { noting: hosted.is_active().then(|| Box::new((hosted, RefCell::default()))), ..Self::none() }
+    }
+
+    /// Whether any of `items`, retrieved with this filter ([`Self::noting`]), was cut from material a hosted prompt may not hold.
+    pub fn noted(&self, items: &[ContextItem]) -> bool {
+        self.noting.as_ref().is_some_and(|n| items.iter().any(|i| n.1.borrow().contains(&input_ref_of(i))))
+    }
+
+    /// Notes `item` without deciding anything: for a whole item that was cut before [`Self::keeps`] sees it.
+    pub(crate) fn note(&self, item: &ContextItem) {
+        if let Some(n) = self.noting.as_ref().filter(|n| !n.0.keeps(item)) {
+            n.1.borrow_mut().insert(input_ref_of(item));
+        }
+    }
+
+    /// Notes meeting `id` by its whole summary and notes, for a caller that holds a cut of them. A meeting that cannot be read is
+    /// noted.
+    pub(crate) fn note_meeting(&self, store: &memory::Store, id: i64) {
+        let Some(n) = &self.noting else { return };
+        let item = |title: String, text: String| {
+            ContextItem::Transcript(memory::MeetingTranscriptSegment { id: -id, meeting_id: id, meeting_title: title, start_cs: 0, speaker_label: "summary".to_string(), text })
+        };
+        match store.get_meeting(id) {
+            Ok(Some(m)) => {
+                let mut text = [m.summary_tldr, m.notes].into_iter().flatten().collect::<Vec<_>>();
+                text.extend([m.summary_decisions, m.summary_action_items, m.summary_open_questions].into_iter().flatten());
+                self.note(&item(m.title, text.join("\n")));
+            }
+            _ => {
+                n.1.borrow_mut().insert(input_ref_of(&item(String::new(), String::new())));
+            }
+        }
     }
 
     /// The filter for hosted prompts, read from `store` now: one predicate for every path
@@ -106,7 +147,7 @@ impl ContextFilter {
         match read(store) {
             Some((terms, material)) if !material.is_empty() => {
                 let set = ExclusionSet::new(terms);
-                Self { mode: Mode::Excluding { set, material }, left_out: RefCell::default() }
+                Self { mode: Mode::Excluding { set, material }, left_out: RefCell::default(), noting: None }
             }
             Some(_) => Self::none(),
             None => Self::closed(),
@@ -162,6 +203,7 @@ impl ContextFilter {
 
     /// Whether `item` may go into a hosted prompt. Records the ones it may not.
     pub fn keeps(&self, item: &ContextItem) -> bool {
+        self.note(item);
         let keep = match &self.mode {
             Mode::Open => true,
             Mode::Closed => false,

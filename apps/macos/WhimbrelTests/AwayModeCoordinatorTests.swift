@@ -355,9 +355,10 @@ final class AwayModeCoordinatorTests: XCTestCase {
     }
 
     func test_capture_audio_reading() {
-        func of(ours: Bool = true, began: Bool = true, active: Bool = true, arrived: Bool = false, degraded: Bool = false,
-                paused: Bool = false) -> AwayCaptureAudio {
-            AwayCaptureAudio.of(ours: ours, startBegan: began, systemActive: active, arrived: arrived, degraded: degraded, paused: paused)
+        func of(ours: Bool = true, began: Bool = true, finished: Bool = false, active: Bool = true, arrived: Bool = false,
+                degraded: Bool = false, paused: Bool = false) -> AwayCaptureAudio {
+            AwayCaptureAudio.of(ours: ours, startBegan: began, startFinished: finished, systemActive: active, arrived: arrived,
+                                degraded: degraded, paused: paused)
         }
         XCTAssertEqual(of(arrived: true), .recording)
         XCTAssertEqual(of(), .starting, "open, no audio yet")
@@ -367,6 +368,22 @@ final class AwayModeCoordinatorTests: XCTestCase {
         XCTAssertEqual(of(active: false, degraded: true, paused: true), .failed, "a resume that couldn't reopen it")
         XCTAssertEqual(of(paused: true), .recording)
         XCTAssertEqual(of(ours: false, active: false, degraded: true), .recording, "the app ended it: not an audio failure")
+        // The app clears its in-flight start flag when the start finishes, and the coordinator only reads the audio
+        // after that: the finished start must count, or every Away capture reads as never started (0.9.97-0.9.98).
+        XCTAssertEqual(of(began: false, finished: true, arrived: true), .recording, "start finished, audio arriving")
+        XCTAssertEqual(of(began: false, finished: true), .starting, "start finished, no audio yet")
+        XCTAssertEqual(of(began: false, finished: true, active: false, degraded: true), .failed)
+        XCTAssertEqual(of(began: false, finished: false, arrived: true), .starting, "the start not yet begun")
+    }
+
+    /// The real app passes whether its start has finished; the flag it clears at that moment can't be the only input.
+    func test_capture_audio_reads_the_finished_start_from_the_app() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Whimbrel/AppState.swift")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let start = try XCTUnwrap(text.range(of: "func captureAudio() -> AwayCaptureAudio {"))
+        let body = text[start.upperBound...].prefix(600)
+        XCTAssertTrue(body.contains("startFinished: !app.isStartingMeeting"), "captureAudio must pass the finished start")
     }
 
     func test_chat_notice_waits_for_the_meeting_audio() async {
@@ -379,17 +396,24 @@ final class AwayModeCoordinatorTests: XCTestCase {
         XCTAssertEqual(env.fakeLeaver.leaves, 0)
     }
 
-    func test_audio_that_never_starts_posts_nothing_and_leaves() async {
+    /// Nobody was told yet, so what was recorded is deleted unheard, as when the notice can't be posted
+    /// (Mike, 2026-12-18): a missed row with no audio carries the outcome.
+    func test_audio_that_never_starts_posts_nothing_discards_and_leaves() async {
         let env = FakeAwayEnvironment(states: [.inMeeting(micMuted: true, videoOff: true)])
         env.audio = [.starting]
-        let outcome = await coordinator(env).run(for: meeting())
+        let m = meeting()
+        let outcome = await coordinator(env).run(for: m)
         XCTAssertEqual(outcome, .finished(.audioFailed))
         XCTAssertTrue(env.fakeChat.posts.isEmpty)
         XCTAssertEqual(env.fakeLeaver.leaves, 1)
-        XCTAssertEqual(env.endCaptures, 1)
-        XCTAssertEqual(env.outcomes, [.init(meetingId: 100, outcome: .audioFailed)], "the capture's own row, no second row")
-        XCTAssertTrue(env.missedRows.isEmpty)
-        XCTAssertEqual(env.followups.map(\.meetingId), [100])
+        XCTAssertEqual(env.unannouncedEnds, 1)
+        XCTAssertEqual(env.endCaptures, 0, "never the ending that transcribes")
+        XCTAssertEqual(env.forgotten, [100])
+        XCTAssertEqual(env.steps, ["discard-stop", "forget"])
+        XCTAssertEqual(env.missedRows, [m.id])
+        XCTAssertEqual(env.outcomes, [.init(meetingId: 201, outcome: .audioFailed)])
+        XCTAssertEqual(env.followups.map(\.meetingId), [201])
+        XCTAssertEqual(env.noticesPosted, 0, "nothing held is released")
         XCTAssertGreaterThanOrEqual(env.audioReads, Int(AwayModeCoordinator.audioConfirmTimeout / AwayModeCoordinator.audioPollSeconds))
     }
 
@@ -400,9 +424,26 @@ final class AwayModeCoordinatorTests: XCTestCase {
         XCTAssertEqual(outcome, .finished(.audioFailed))
         XCTAssertTrue(env.fakeChat.posts.isEmpty)
         XCTAssertEqual(env.fakeLeaver.leaves, 1)
-        XCTAssertEqual(env.endCaptures, 1)
+        XCTAssertEqual(env.unannouncedEnds, 1)
+        XCTAssertEqual(env.endCaptures, 0)
+        XCTAssertEqual(env.forgotten, [100])
         XCTAssertEqual(env.audioReads, 1)
+        XCTAssertEqual(env.outcomes, [.init(meetingId: 201, outcome: .audioFailed)])
+    }
+
+    /// The forget failed (or the capture continued an earlier recording's row): that row stays, labeled.
+    func test_audio_that_never_starts_keeps_the_labeled_row_when_the_forget_fails() async {
+        let env = FakeAwayEnvironment(states: [.inMeeting(micMuted: true, videoOff: true)])
+        env.audio = [.starting]
+        env.forgetResult = false
+        let outcome = await coordinator(env).run(for: meeting())
+        XCTAssertEqual(outcome, .finished(.audioFailed))
+        XCTAssertEqual(env.unannouncedEnds, 1)
+        XCTAssertEqual(env.fakeLeaver.leaves, 1)
+        XCTAssertTrue(env.missedRows.isEmpty)
         XCTAssertEqual(env.outcomes, [.init(meetingId: 100, outcome: .audioFailed)])
+        XCTAssertEqual(env.followups.map(\.meetingId), [100])
+        XCTAssertEqual(env.noticesPosted, 0)
     }
 
     func test_audio_lost_mid_meeting_leaves_and_keeps_what_was_recorded() async {

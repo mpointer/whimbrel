@@ -307,6 +307,7 @@ fn meeting_summaries(store: &memory::Store, plan: &RecapPlan, filter: &ContextFi
             Some(end) => format!("{}-{}", stamp(m.start_unix_ms, plan.weekday_labels), hhmm(end)),
             None => stamp(m.start_unix_ms, plan.weekday_labels),
         };
+        filter.note_meeting(store, m.id);
         let item = ContextItem::Transcript(memory::MeetingTranscriptSegment {
             id: -m.id,
             meeting_id: m.id,

@@ -132,29 +132,55 @@ thread_local! {
     pub(crate) static MEANING_FLOORS_FOR_EVAL: std::cell::Cell<Option<[f32; 3]>> = const { std::cell::Cell::new(None) };
 }
 
-/// Common words of every language the app ships (English, Spanish, French, German and Portuguese), left out of Find's keyword
-/// matching: as keywords they match nearly every row, so "accessibility for blind users" listed every line holding "for" and
-/// "Where is the kite festival?" everything with "the" or "is". The meaning search still reads the whole query. Kept short on purpose:
-/// a word that is a common word in one language and a real word in another stays a keyword ("car", "war", "die", "son", "sin",
-/// "man", "pour", "mit", "con", "will", "may", "us", "it", "also").
+/// Common words of English, left out of Find's keyword matching: as keywords they match nearly every row, so "accessibility for
+/// blind users" listed every line holding "for" and "Where is the kite festival?" everything with "the" or "is". The meaning search
+/// still reads the whole query. Kept short on purpose, here and in [`FOREIGN_STOP_WORDS`]: a word that is a common word in one
+/// language and a real word in another stays a keyword ("car", "war", "die", "son", "sin", "man", "pour", "mit", "con", "will",
+/// "may", "us", "it", "also").
 const STOP_WORDS: &[&str] = &[
-    // English
     "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for", "from", "with", "about", "into", "as", "is",
     "are", "was", "were", "be", "been", "am", "do", "does", "did", "has", "have", "had", "i", "me", "my", "we", "our", "you", "your",
     "he", "she", "his", "her", "they", "them", "their", "its", "this", "that", "these", "those", "there", "what", "where", "when",
     "who", "whom", "which", "why", "how", "much", "many", "any", "some", "not", "no", "so", "if", "than", "then",
-    // Spanish
-    "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "y", "o", "en", "por", "para", "que", "qué", "es",
-    "está", "se", "lo", "como", "cómo", "donde", "dónde", "cuál", "cual", "cuando", "cuándo", "mi", "su", "sus", "nos", "le", "les",
-    // French
-    "une", "des", "du", "et", "ou", "où", "au", "aux", "par", "avec", "est", "sont", "qui", "quoi", "quel", "quelle", "comment", "ce",
-    "cette", "il", "elle", "nous", "vous", "dans", "sur",
-    // German
-    "der", "das", "den", "dem", "ein", "eine", "einen", "einem", "einer", "und", "oder", "ist", "sind", "wo", "was", "wer", "wie",
-    "wann", "warum", "welche", "zu", "zum", "zur", "im", "von", "für", "auf", "am", "ich", "wir", "sie", "es",
-    // Portuguese
-    "os", "as", "um", "uma", "do", "da", "dos", "das", "e", "em", "no", "na", "nas", "onde", "quando", "qual", "é", "são", "ao",
 ];
+
+/// The common words of the other languages the app ships, one list each (a word of two languages is in both). A list applies only to a query in its language
+/// ([`query_language_stop_words`]): "ein" is German for "a", and dropping it everywhere made "What's the EIN number for ...?" search
+/// for everything but the EIN.
+const FOREIGN_STOP_WORDS: [&[&str]; 4] = [
+    // Spanish
+    &[
+        "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "y", "o", "en", "por", "para", "que", "qué", "es",
+        "está", "se", "lo", "como", "cómo", "donde", "dónde", "cuál", "cual", "cuando", "cuándo", "mi", "su", "sus", "nos", "le", "les",
+    ],
+    // French
+    &[
+        "le", "la", "les", "un", "de", "en", "y", "que", "se", "une", "des", "du", "et", "ou", "où", "au", "aux", "par", "avec", "est", "sont", "qui", "quoi", "quel", "quelle", "comment", "ce",
+        "cette", "il", "elle", "nous", "vous", "dans", "sur",
+    ],
+    // German
+    &[
+        "des", "du", "der", "das", "den", "dem", "ein", "eine", "einen", "einem", "einer", "und", "oder", "ist", "sind", "wo", "was", "wer", "wie",
+        "wann", "warum", "welche", "zu", "zum", "zur", "im", "von", "für", "auf", "am", "ich", "wir", "sie", "es",
+    ],
+    // Portuguese
+    &[
+        "o", "de", "que", "por", "para", "se", "como", "os", "as", "um", "uma", "do", "da", "dos", "das", "e", "em", "no", "na", "nas", "onde", "quando", "qual", "é", "são", "ao",
+    ],
+];
+
+/// The foreign lists that apply to a query of `words` (lower case): a language counts as the query's when at least two different
+/// words are common words of it, and no fewer than are common English ones; every list applies to a query of common words only.
+fn query_language_stop_words(words: &[String]) -> Vec<&'static [&'static str]> {
+    let held = |list: &[&str]| words.iter().filter(|w| list.contains(&w.as_str())).collect::<HashSet<_>>().len();
+    let english = held(STOP_WORDS);
+    // Nothing but common words, whatever mix of languages they read as ("est-ce que"): all of them are.
+    let common = |w: &String| STOP_WORDS.contains(&w.as_str()) || FOREIGN_STOP_WORDS.iter().any(|list| list.contains(&w.as_str()));
+    if words.len() > 1 && words.iter().all(common) {
+        return FOREIGN_STOP_WORDS.to_vec();
+    }
+    FOREIGN_STOP_WORDS.into_iter().filter(|list| held(list) >= 2.max(english)).collect()
+}
 
 /// Words that are common in English but also a word in their own right ("IT", "Will", "May", "US"): left out of the keyword
 /// match only when the query has another word to match on, so "is it going to rain" does not list every row holding "it" while
@@ -162,14 +188,20 @@ const STOP_WORDS: &[&str] = &[
 const SOFT_STOP_WORDS: &[&str] = &["it", "will", "may", "also", "us", "can"];
 
 /// The words of `query` that Find's keyword search matches on: split where the search index splits a word (at anything but a
-/// letter or a digit, so "l'école" gives "école"), folded to lower case, without the common words of [`STOP_WORDS`] and single
-/// letters, each once, in order. Empty for a query made only of common words, which then finds by meaning alone.
+/// letter or a digit, so "l'école" gives "école"), folded to lower case, without the common words of English and of the query's own
+/// language and single letters, each once, in order. A word in capitals in a query that is not ("EIN", "DES") is a name, never a
+/// common word of another language. Empty for a query made only of common words, which then finds by meaning alone.
 pub fn keyword_words(query: &str) -> Vec<String> {
+    let raw: Vec<&str> = query.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let foreign = query_language_stop_words(&raw.iter().map(|w| w.to_lowercase()).collect::<Vec<_>>());
+    let shouting = !query.chars().any(char::is_lowercase);
     let mut out: Vec<String> = Vec::new();
-    for w in query.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
-        let w = w.to_lowercase();
+    for word in raw {
+        let w = word.to_lowercase();
         let single_letter = w.chars().count() == 1 && !w.chars().all(|c| c.is_numeric());
-        if single_letter || STOP_WORDS.contains(&w.as_str()) || out.contains(&w) {
+        let acronym = !shouting && word.chars().all(char::is_uppercase);
+        let common = STOP_WORDS.contains(&w.as_str()) || (!acronym && foreign.iter().any(|list| list.contains(&w.as_str())));
+        if single_letter || common || out.contains(&w) {
             continue;
         }
         out.push(w);
@@ -178,6 +210,12 @@ pub fn keyword_words(query: &str) -> Vec<String> {
         out.retain(|w| !SOFT_STOP_WORDS.contains(&w.as_str()));
     }
     out
+}
+
+/// Whether `tokens` (a text's lower-case words) hold `word`: the word itself, or for a word of four letters or more one that starts
+/// with it ("kite" in "kites").
+pub fn holds_word(tokens: &HashSet<&str>, word: &str) -> bool {
+    tokens.contains(word) || (word.chars().count() >= 4 && tokens.iter().any(|t| t.starts_with(word)))
 }
 
 /// How much the share of the query's words a row holds counts against its cosine to the query, in Find's rank order
@@ -1173,14 +1211,14 @@ impl Store {
         Ok(scored.into_iter().map(|(_, _, k)| k).collect())
     }
 
-    /// Episodes and automation runs have no search index: a query matches when any of its words is
-    /// inside their title or text. Each comes with the share of the words it holds.
+    /// Episodes and automation runs have no search index: a query matches when their title or text holds any of its words
+    /// ([`holds_word`]: "ein" is not in "being"). Each comes with the share of the words it holds.
     fn text_leg(&self, kind: FindKind, query: &str, f: &FindFilter, limit: usize) -> rusqlite::Result<Vec<(Key, f64)>> {
         let words: Vec<String> = query.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| w.chars().count() >= 2).collect();
         if words.is_empty() {
             return Ok(Vec::new());
         }
-        let mut b = Binds::new(2);
+        let mut b = Binds::new(1);
         let (select, table, time_col, text_cols) = match kind {
             FindKind::Episode => ("e.id, e.end_ts_unix_ms", "episodes e", "e.end_ts_unix_ms", ["coalesce(e.window_title, '')", "coalesce(e.summary, '')"]),
             _ => (
@@ -1201,21 +1239,26 @@ impl Store {
                 format!("(lower({}) LIKE {p} ESCAPE '\\' OR lower({}) LIKE {p} ESCAPE '\\')", text_cols[0], text_cols[1])
             })
             .collect();
+        // SQL narrows to rows holding a word's letters anywhere; the whole-word rule and the limit are applied here.
         let sql = format!(
-            "SELECT {select}, lower({}) || ' ' || lower({}) FROM {table} WHERE ({}){conds} ORDER BY {time_col} DESC, 1 DESC LIMIT ?1",
+            "SELECT {select}, lower({}) || ' ' || lower({}) FROM {table} WHERE ({}){conds} ORDER BY {time_col} DESC, 1 DESC",
             text_cols[0],
             text_cols[1],
             ors.join(" OR ")
         );
-        let mut vals = vec![Value::Integer(sql_limit(limit))];
-        vals.extend(b.vals);
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params_from_iter(vals), |r| {
+        let mut rows = stmt.query(params_from_iter(b.vals))?;
+        let mut out = Vec::new();
+        while out.len() < limit {
+            let Some(r) = rows.next()? else { break };
             let text: String = r.get(2)?;
-            let share = words.iter().filter(|w| text.contains(w.as_str())).count() as f64 / words.len() as f64;
-            Ok((Key { kind, id: r.get(0)?, ts: r.get(1)?, speaker: false, aux: 0 }, share))
-        })?;
-        rows.collect()
+            let tokens: HashSet<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+            let held = words.iter().filter(|w| holds_word(&tokens, w)).count();
+            if held > 0 {
+                out.push((Key { kind, id: r.get(0)?, ts: r.get(1)?, speaker: false, aux: 0 }, held as f64 / words.len() as f64));
+            }
+        }
+        Ok(out)
     }
 
     /// Captures that hold the person's name as a phrase (and, with a query, match it), newest first.
@@ -2165,6 +2208,12 @@ mod tests {
         assert_eq!(keyword_words("¿Dónde está la venta de pasteles?"), ["venta", "pasteles"]);
         assert_eq!(keyword_words("Où est le festival ? L'école d'été"), ["festival", "école", "été"]);
         assert_eq!(keyword_words("Wo ist der Parkplatz für die Gäste"), ["parkplatz", "die", "gäste"]);
+        // A common word of another language is the subject here, not filler.
+        assert_eq!(keyword_words("What's the EIN number for Acme, Inc?"), ["ein", "number", "acme", "inc"]);
+        assert_eq!(keyword_words("what was the ein for acme"), ["ein", "acme"]);
+        assert_eq!(keyword_words("EIN number"), ["ein", "number"]);
+        assert_eq!(keyword_words("Wie ist die EIN der Firma"), ["die", "ein", "firma"]);
+        assert_eq!(keyword_words("Wo ist ein Parkplatz"), ["parkplatz"]);
         assert_eq!(keyword_words("Onde está o dinheiro da venda"), ["dinheiro", "venda"]);
         assert_eq!(keyword_words("Kite log 42, kite LOG 4"), ["kite", "log", "42", "4"]);
         for only_common in ["the", "for", "THE", "Where is it?", "what is the", "a e o", "de la", "der das", "est-ce que", ""] {

@@ -298,7 +298,7 @@ pub(crate) fn mark_local_only(prompt: &str) {
     v.push(prompt_hash(prompt));
 }
 
-fn is_local_only(prompt: &str) -> bool {
+pub(crate) fn is_local_only(prompt: &str) -> bool {
     LOCAL_ONLY_PROMPTS.lock().unwrap_or_else(|e| e.into_inner()).contains(&prompt_hash(prompt))
 }
 

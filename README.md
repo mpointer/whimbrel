@@ -4,7 +4,7 @@
 
 Whimbrel records your meetings on your own computer, transcribes them on-device with Whisper, and writes the notes, decisions and action items afterward. It works with Zoom, Teams, Google Meet, Slack huddles and in-person conversations. No bot joins the call.
 
-Licensed under [Apache 2.0](LICENSE). Every feature in the app is free. Website: [whimbrelapp.com](https://whimbrelapp.com/).
+Licensed under [Apache 2.0](LICENSE). Every feature in the app is free. Website: [whimbrelapp.com](https://whimbrelapp.com).
 
 ## Install
 

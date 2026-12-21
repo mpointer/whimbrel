@@ -24,6 +24,8 @@
 //! dispatch queue on macOS, an actor task on Windows).
 
 pub mod ask;
+#[cfg(test)]
+mod ask_quality_tests;
 pub mod conversations;
 pub mod window_ask;
 pub mod window_read;

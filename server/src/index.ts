@@ -1951,12 +1951,13 @@ const backupsUnavailable = () => Response.json({ error: "backups_unavailable" },
 const sessionInvalid = () => Response.json({ error: "session_invalid" }, { status: 401 });
 
 /** Why an account has no (or only restore) access, in a word the app can switch on, plus plain words. */
-function backupReason(account: AccountRecord, access: bk.BackupAccess): { reason: string; message: string } | null {
+async function backupReason(db: SqlExecutor, account: AccountRecord, access: bk.BackupAccess): Promise<{ reason: string; message: string } | null> {
   if (access === "full") return null;
   if (access === "restore_only") return { reason: "plan_ended", message: "Your plan ended. You can still restore or download your backups until they expire." };
-  return account.planUntilUnixMs == null
-    ? { reason: "free_plan", message: "Hosted backups are included in Plus." }
-    : { reason: "plan_ended", message: "Your plan ended more than 30 days ago, so your hosted backups were deleted." };
+  if (account.planUntilUnixMs == null) return { reason: "free_plan", message: "Hosted backups are included in Plus." };
+  // "Deleted" only once the nightly job has done it.
+  const fate = (await bk.backupsRemoved(db, account.id)) ? "were deleted" : "are scheduled for deletion";
+  return { reason: "plan_ended", message: `Your plan ended more than 30 days ago, so your hosted backups ${fate}.` };
 }
 
 /** The Google-token gate for the backup routes: an approved device that is not the headless runner. A
@@ -1998,7 +1999,7 @@ export async function handleBackupStatus(
     if (caller instanceof Response) return caller;
     const { account, access, rolledOut } = caller;
     const row = await bk.getBackupAccount(db, account.id);
-    const why = !rolledOut ? { reason: "not_rolled_out", message: "Hosted backups are not available on your account yet." } : backupReason(account, access);
+    const why = !rolledOut ? { reason: "not_rolled_out", message: "Hosted backups are not available on your account yet." } : await backupReason(db, account, access);
     const stored = row?.bytesStored ?? 0;
     const devices = await bk.seriesDevices(db, account.id);
     return Response.json({
@@ -2051,7 +2052,7 @@ export async function handleBackupBegin(
     const caller = await backupCaller(body, env, db, now, { computerOnly: true, requireRollout: true });
     if (caller instanceof Response) return caller;
     const { account, device, access } = caller;
-    const why = backupReason(account, access);
+    const why = await backupReason(db, account, access);
     if (mode === "upload" ? access !== "full" : access === "none") {
       return Response.json({ error: "backups_not_available", ...why }, { status: 403 });
     }
@@ -2130,7 +2131,7 @@ export async function handleBackupSnapshots(
   try {
     const caller = await backupCaller(body, env, db, now, { requireRollout: true });
     if (caller instanceof Response) return caller;
-    if (caller.access === "none") return Response.json({ error: "backups_not_available", ...backupReason(caller.account, caller.access) }, { status: 403 });
+    if (caller.access === "none") return Response.json({ error: "backups_not_available", ...(await backupReason(db, caller.account, caller.access)) }, { status: 403 });
     const snapshots = (await bk.listSnapshots(db, caller.account.id)).filter((s) => s.retiredAtUnixMs == null && s.verifiedAtUnixMs != null);
     return Response.json({
       account_id: caller.account.id,
@@ -2604,7 +2605,7 @@ export async function handleBackupRemoveAll(
     const caller = await backupCaller(body, env, db, now, { computerOnly: true, requireRollout: true });
     if (caller instanceof Response) return caller;
     if (caller.access === "none") {
-      return Response.json({ error: "backups_not_available", ...backupReason(caller.account, caller.access) }, { status: 403 });
+      return Response.json({ error: "backups_not_available", ...(await backupReason(db, caller.account, caller.access)) }, { status: 403 });
     }
     // A big account needs a few calls (done: false), so this is generous but bounded.
     if (!(await rateLimit(env.ENROLLMENT_HANDOFF, `backup-remove:${caller.account.id}`, 10, 60 * 60))) return rateLimited();

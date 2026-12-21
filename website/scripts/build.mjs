@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { holidayBanner } from "./holiday-banner.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const siteDir = join(root, "site");
@@ -451,7 +452,7 @@ for (const { file, route, post } of pages) {
   };
   if (meta.blogIndex && posts.length === 0) fail(route, "no posts in site/data/blog.json");
   if (meta.changelog && releases.length === 0 && notes.length === 0) fail(route, "no releases in CHANGELOG.md or site/data/releases.json");
-  const content = render(body, scope);
+  const content = holidayBanner(route, locale) + render(body, scope);
 
   const h1s = content.match(/<h1[\s>]/g) ?? [];
   if (h1s.length !== 1) fail(route, `has ${h1s.length} <h1> elements (want exactly 1)`);

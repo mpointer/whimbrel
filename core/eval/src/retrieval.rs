@@ -71,16 +71,8 @@ pub fn assemble_like_ask(
     match llm::detect_date_scope(text) {
         Some(scope) => {
             let (start, end) = llm::date_scope_bounds(scope, now_unix_ms);
-            llm::gather_and_assemble_context_for_window(
-                store,
-                "",
-                now_unix_ms,
-                start,
-                end,
-                APP_CONTEXT_LIMIT,
-                true,
-                &filter,
-            )
+            let budget = llm::day_ask::day_ask_budget_tokens([]);
+            llm::day_ask::gather_day_ask_context(store, text, now_unix_ms, start, end, APP_CONTEXT_LIMIT, budget, &filter).unwrap_or_default()
         }
         None => llm::gather_and_assemble_context(store, text, now_unix_ms, APP_CONTEXT_LIMIT, true, true, &filter),
     }
