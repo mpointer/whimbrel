@@ -8,7 +8,7 @@ Whimbrel combines things people search for separately: bot-free meeting notes, s
 
 | Cluster (intent) | Example queries | Page | Primary CTA |
 |---|---|---|---|
-| Brand + category (navigational/commercial) | whimbrel app, whimbrel ai assistant, ai work memory app; kestrel app (former name, answered by the home page FAQ) | `/` | Register & download |
+| Brand + category (navigational/commercial) | whimbrel app, whimbrel ai assistant, ai work memory app; kestrel app (former name, answered by the home page FAQ) | `/` | Download (no registration) |
 | Bot-free meeting notes (commercial) | ai meeting notes without bot, meeting recorder no bot, transcribe zoom calls locally, ai notetaker for teams | `/features/meeting-notes/` | Get Whimbrel free |
 | Teams notes (long tail) | teams ai meeting notes online, microsoft teams ai notetaker no bot, teams meeting notes without recording | `/meeting-notes/microsoft-teams/` | Get Whimbrel free |
 | Google Meet notes (long tail) | google meet ai notes no bot, bot-free meeting notes for meet, meet notetaker without extension | `/meeting-notes/google-meet/` | Get Whimbrel free |
@@ -23,13 +23,14 @@ Whimbrel combines things people search for separately: bot-free meeting notes, s
 | Local and open-source roundup (high intent) | best open source ai meeting notes, best local ai note taker 2026, meetily alternative, local meeting note apps compared | `/compare/best-local-ai-meeting-notes/` (honest list, "which fits whom") | Download |
 | Head-to-head of two competitors | littlebird vs granola, granola vs littlebird | `/compare/littlebird-vs-granola/` (answer first, Whimbrel as a third option) | Download |
 | Competitor alternative (high intent) | granola alternative, granola for windows, granola vs … | `/compare/granola-alternative/` | Download |
+| Competitor alternative: Yogurt (high intent) | yogurt alternative, yogurt vs whimbrel, yogurt meeting notes alternative | `/compare/yogurt-alternative/` (leads with client work; says plainly where Yogurt is ahead) | Download |
 | Competitor alternatives (high intent) | littlebird alternative, shadow alternative, voicenotes alternative, bluedot alternative, grain alternative, fellow alternative | `/compare/<name>-alternative/` (six pages) | Download |
 | Local AI (commercial, high intent) | local ai meeting notes, offline meeting transcription, private ai note taker, meeting notes with ollama, local whisper meeting recorder, ai notes mac and windows | `/features/local-ai/` | Get Whimbrel free |
 | Open source (commercial, high intent) | open source ai meeting notes, open source granola alternative, self-hosted ai notetaker | `/open-source/` | Download free |
 | Pricing (commercial) | whimbrel pricing, ai meeting notes pricing, granola pricing alternative | `/pricing/` | Download free |
 | Blog (top of funnel) | articles from Soro, targeted per article | `/blog/` lists them; each article is its own page at `/blog/<slug>/` (built from `site/data/blog.json`, which `scripts/fetch-blog.mjs` snapshots from Soro; the weekly `blog-sync` workflow opens an issue when there are new ones). Old `/blog/?post=<slug>` links 301 to the article page. | Download |
 | Release history (navigational, long tail) | whimbrel changelog, whimbrel 0.9 release notes, what's new in whimbrel | `/changelog/` | Download |
-| Download (transactional) | whimbrel download mac, whimbrel for windows, ai meeting notes app windows 11 | `/download/`, `/download/mac/`, `/download/windows/` | Register form |
+| Download (transactional) | whimbrel download mac, whimbrel for windows, ai meeting notes app windows 11 | `/download/`, `/download/mac/`, `/download/windows/` | Download buttons (no registration); release news and early access forms are optional |
 
 Rule: one primary cluster per page, no two pages targeting the same query (keyword cannibalization). New pages go into this table before they're written.
 
@@ -54,8 +55,8 @@ Rule: one primary cluster per page, no two pages targeting the same query (keywo
 
 ## Measurement
 
-- Registrations are stored with first-touch attribution (UTM source/medium/campaign, external referrer, landing page), so leads can be traced to the page and campaign that brought them. Query them with `wrangler d1 execute kestrel-leads --remote --command "…"`.
-- Downloads are recorded per lead, platform, and version, so you can tell registration-to-download conversion apart from registrations alone.
+- Downloading needs no registration (#1426). Every download is recorded with its platform, version, country and the visitor's first-touch attribution (UTM source/medium/campaign, external referrer, landing page): the site's script adds those to the download link. So ads are judged on downloads per campaign. A download is tied to a lead only for visitors who signed up before, or later through a form. `/admin/leads` shows downloads by platform, version and campaign. Query them with `wrangler d1 execute kestrel-leads --remote --command "…"`.
+- Sign-ups (release news, the early access form for the phone beta and Whimbrel for teams) are stored with the same first-touch attribution, so they can be traced to the page and campaign that brought them.
 - Add Google Search Console and Bing Webmaster Tools for the production domain and submit the sitemap. The site has no third-party analytics script; if you add one, update the CSP in `site/static/_headers` and the privacy policy.
 
 ## Content roadmap (in priority order)
@@ -74,6 +75,6 @@ Rule: one primary cluster per page, no two pages targeting the same query (keywo
 - [ ] Point `whimbrelapp.app` and `whimbrelapp.org` at `whimbrelapp.com` (still on Namecheap nameservers on 2026-10-23).
 - [x] Whimbrel mark for the site (2026-10-23): `demo/whimbrel-mark.svg` (full bird) and `demo/whimbrel-mark-small.svg` (head and bill, for favicons); `scripts/render-icons.mjs` renders favicon.ico/svg, apple-touch-icon and assets/icon-*.png. The Mac and Windows app icons are still the whimbrel.
 - [x] Replace `contactEmail` and `salesEmail` (both mike@futuremeanswered.com, 2026-10-21).
-- [ ] Re-verify every Littlebird and Granola claim on `/compare/` and `/compare/granola-alternative/` and update the "last reviewed" dates. Competitor pricing especially changes often.
+- [ ] Re-verify every Littlebird and Granola claim on `/compare/`, `/compare/granola-alternative/`, `/compare/littlebird-alternative/` and `/compare/littlebird-vs-granola/` and update the "last reviewed" dates. Competitor pricing especially changes often. Last done December 21, 2026; do it again before any launch and at least every two months.
 - [ ] Have counsel review `/privacy/`, especially if you market to the EU/UK (GDPR) or California (CCPA).
 - [ ] Replace the animated tour with a real screen recording when one exists (see README).

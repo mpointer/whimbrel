@@ -99,6 +99,23 @@ describe("/admin/leads", () => {
     expect(html).not.toContain("<script");
   });
 
+  it("counts every download in the window by platform and version, with or without a lead, and by campaign (#1426)", async () => {
+    const recent = new Date((NOW - 1 * 86400) * 1000).toISOString(), old = new Date((NOW - 20 * 86400) * 1000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO downloads (lead_id, platform, version, utm_source, created_at) VALUES
+        (NULL, 'mac', '0.9.98', 'producthunt', ?1), (NULL, 'mac', '0.9.98', NULL, ?1), (NULL, 'windows', '0.9.98 arm64', 'producthunt', ?1),
+        (NULL, 'windows', '0.9.98', NULL, ?2)`).bind(recent, old),
+      env.DB.prepare("UPDATE leads SET wants_teams_at = ?1 WHERE id = 'a'").bind(recent),
+    ]);
+    const html = await (await get("/admin/leads", { env: configured, jwt: await token(signer.privateKey, good) })).text();
+    expect(html).toContain("4 downloads in the last 7 days: Mac 3, Windows 1. 3 without a registration.");
+    expect(html).toContain("<td>mac</td><td>0.9.98</td><td>2</td>");
+    expect(html).toContain("<td>windows</td><td>0.9.98 arm64</td><td>1</td>");
+    expect(html).toContain("<td>producthunt</td><td>2</td>");
+    expect(html).toContain("<th>Teams</th>");
+    expect(html).toMatch(/<td>\d{4}-\d\d-\d\d \d\d:\d\d<\/td>/);
+  });
+
   it("also allows the emails in the ADMIN_EMAILS_EXTRA secret", async () => {
     const jwt = await token(signer.privateKey, { ...good, email: "Second@Example.com" });
     expect((await get("/admin/leads", { env: configured, jwt })).status).toBe(404);

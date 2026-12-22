@@ -200,25 +200,18 @@ describe("POST /api/register", () => {
     const sentEmails = (f: ReturnType<typeof fakeFetch>) =>
       f.calls.filter((c) => c.url === RESEND).map((c) => JSON.parse(String(c.init!.body)) as Record<string, unknown>);
 
-    it("sends a new lead a welcome email with personal download links, and alerts the team", async () => {
+    it("alerts the team about a registration from a cached form, but sends the registrant nothing (#1426)", async () => {
       const f = fakeFetch({ [RESEND]: () => Response.json({ id: "e1" }) });
-      const res = await call(registerJson(valid), { env: emailEnv, fetch: f });
-      const leadId = cookieFrom(res).split("=")[1];
+      await call(registerJson(valid), { env: emailEnv, fetch: f });
       const sent = sentEmails(f);
-      const welcome = sent.find((e) => (e.to as string[])[0] === "ada@example.com")!;
-      const alert = sent.find((e) => (e.to as string[])[0] === "mike@futuremeanswered.com")!;
-
-      expect(welcome).toMatchObject({ to: ["ada@example.com"], reply_to: "mike@futuremeanswered.com", subject: "Your Whimbrel download links" });
-      expect(welcome.text).toContain(`https://whimbrel.test/api/download/mac?lead=${leadId}`);
-      expect(welcome.text).toContain(`https://whimbrel.test/api/download/windows?lead=${leadId}`);
-      expect(welcome.html).toContain("Hi Ada,");
-
-      expect(alert).toMatchObject({ to: ["mike@futuremeanswered.com"], reply_to: "ada@example.com" });
-      expect(alert.subject).toBe("New Whimbrel lead: Ada Lovelace (Analytical), Mac");
+      expect(sent.map((e) => (e.to as string[])[0])).toEqual(["mike@futuremeanswered.com"]);
+      expect(sent[0]).toMatchObject({ reply_to: "ada@example.com", subject: "New Whimbrel lead: Ada Lovelace (Analytical), Mac" });
       expect(f.calls.find((c) => c.url === RESEND)!.init!.headers).toMatchObject({ authorization: "Bearer re_test" });
+      // The next-day "your download links" note is not due either.
+      expect(await env.DB.prepare("SELECT followup_sent_at IS NOT NULL AS done FROM leads").first("done")).toBe(1);
     });
 
-    it("alerts on a returning lead but does not send a second welcome email", async () => {
+    it("alerts on a returning lead", async () => {
       await call(registerJson(valid), { env: emailEnv, fetch: fakeFetch({ [RESEND]: () => Response.json({}) }) });
       const f = fakeFetch({ [RESEND]: () => Response.json({}) });
       await call(registerJson({ ...valid, platform: "windows" }), { env: emailEnv, fetch: f });
@@ -259,18 +252,159 @@ describe("POST /api/register", () => {
   });
 });
 
-describe("GET /api/download/:platform", () => {
-  it("sends unregistered visitors to the form for that platform", async () => {
-    const res = await call(new Request("https://whimbrel.test/api/download/windows"));
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/download/?platform=windows#register");
+describe("POST /api/news: release news, the only email a download asks for (#1426)", () => {
+  const RESEND = "https://api.resend.com/emails";
+  const mailEnv = { RESEND_API_KEY: "re_test", EMAIL_FROM: "Whimbrel <whimbrel@futuremeanswered.com>", EMAIL_TOKEN_SECRET: "t-secret", LEAD_ALERT_EMAIL: "mike@futuremeanswered.com" };
+  const news = (body: Record<string, unknown>) =>
+    new Request("https://whimbrel.test/api/news", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const mails = (f: ReturnType<typeof fakeFetch>) => f.calls.filter((c) => c.url === RESEND).map((c) => JSON.parse(String(c.init!.body)) as Record<string, unknown>);
+
+  it("needs only an email, saves an opted-out lead and sends just the confirmation link", async () => {
+    const f = fakeFetch({ [RESEND]: () => Response.json({ id: "e1" }) });
+    const res = await call(news({ email: "Ada@Example.com", utm_source: "producthunt", signup_language: "fr" }), { env: mailEnv, fetch: f });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, status: "sent" });
+    const row = await env.DB.prepare("SELECT * FROM leads").first<Record<string, unknown>>();
+    expect(row).toMatchObject({ email: "ada@example.com", name: "", platform: "none", product_emails: "opted_out", marketing_opt_in: 1, utm_source: "producthunt", signup_language: "fr" });
+    expect(row!.followup_sent_at).not.toBeNull();
+    const sent = mails(f);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: ["ada@example.com"], subject: "Confirmez les nouvelles de Whimbrel" });
+    expect(String(sent[0].text)).not.toContain("inscription");
+    expect(res.headers.get("set-cookie")).toBeNull();
   });
 
-  it("treats a cookie for an unknown lead as unregistered", async () => {
+  it("rejects a bad email and stores nothing", async () => {
+    const res = await call(news({ email: "nope" }), { env: mailEnv });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, errors: { email: "Enter a valid email address." } });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM leads").first("n")).toBe(0);
+  });
+
+  it("keeps an existing lead's details, and answers a subscribed address exactly like a new one, sending nothing", async () => {
+    await call(registerJson(valid));
+    await env.DB.prepare("UPDATE leads SET product_emails = 'opted_in'").run();
+    const f = fakeFetch({ [RESEND]: () => Response.json({}) });
+    const res = await call(news({ email: "ada@example.com" }), { env: mailEnv, fetch: f });
+    expect(await res.json()).toEqual({ ok: true, status: "sent" });
+    expect(mails(f)).toHaveLength(0);
+    expect(await env.DB.prepare("SELECT name, company, platform FROM leads").first()).toEqual({ name: "Ada Lovelace", company: "Analytical", platform: "mac" });
+  });
+
+  it("answers a honeypot like a success and stores nothing", async () => {
+    const res = await call(news({ email: "bot@example.com", whimbrel_hp: "x" }), { env: mailEnv });
+    expect(await res.json()).toEqual({ ok: true, status: "sent" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM leads").first("n")).toBe(0);
+  });
+
+  it("says when the confirmation could not be sent", async () => {
+    const res = await call(news({ email: "ada@example.com" }), { env: { ...mailEnv, EMAIL_FROM: undefined } });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, errors: { form: "We couldn't send the confirmation email. Please try again later." } });
+  });
+
+  it("a form post without script goes to the check-your-email page in the form's language", async () => {
+    const res = await call(
+      new Request("https://whimbrel.test/api/news", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "email=ada%40example.com&signup_language=es",
+      }),
+      { env: mailEnv, fetch: fakeFetch({ [RESEND]: () => Response.json({}) }) },
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/es/download/news/");
+  });
+
+  it("rejects other methods", async () => {
+    expect((await call(new Request("https://whimbrel.test/api/news"))).status).toBe(405);
+  });
+});
+
+describe("GET /api/download/:platform", () => {
+  const downloadRows = async () =>
+    (
+      await env.DB.prepare(
+        "SELECT lead_id, platform, version, country, utm_source, utm_medium, utm_campaign, referrer, landing_page FROM downloads ORDER BY id",
+      ).all()
+    ).results;
+
+  it("sends a visitor with no registration straight to the installer and counts the download (#1426)", async () => {
+    const res = await call(new Request("https://whimbrel.test/api/download/windows"));
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${UPDATES}/windows/Whimbrel_0.9.21_x64-setup.exe`);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(await downloadRows()).toEqual([
+      { lead_id: null, platform: "windows", version: "0.9.21", country: null, utm_source: null, utm_medium: null, utm_campaign: null, referrer: null, landing_page: null },
+    ]);
+  });
+
+  it("keeps the visitor's campaign tags on an anonymous download", async () => {
+    const q = new URLSearchParams({
+      utm_source: "producthunt",
+      utm_medium: "launch",
+      utm_campaign: "2027-01-05",
+      referrer: "https://www.producthunt.com/",
+      landing_page: "/?utm_source=producthunt",
+    });
+    const res = await call(new Request(`https://whimbrel.test/api/download/mac?${q}`));
+    expect(res.headers.get("location")).toBe(`${UPDATES}/Whimbrel-0.9.21.zip`);
+    expect(await downloadRows()).toEqual([
+      {
+        lead_id: null,
+        platform: "mac",
+        version: "0.9.21",
+        country: null,
+        utm_source: "producthunt",
+        utm_medium: "launch",
+        utm_campaign: "2027-01-05",
+        referrer: "https://www.producthunt.com/",
+        landing_page: "/?utm_source=producthunt",
+      },
+    ]);
+  });
+
+  it("trims and caps campaign tags, and stores empty ones as null", async () => {
+    const res = await call(new Request(`https://whimbrel.test/api/download/mac?utm_source=${"x".repeat(300)}&utm_medium=%20%20&referrer=${"r".repeat(900)}`));
+    expect(res.status).toBe(302);
+    const [row] = (await downloadRows()) as Record<string, string | null>[];
+    expect(row.utm_source).toHaveLength(200);
+    expect(row.utm_medium).toBeNull();
+    expect(row.referrer).toHaveLength(500);
+  });
+
+  it("treats a cookie for an unknown lead as no lead, and still downloads", async () => {
     const res = await call(
       new Request("https://whimbrel.test/api/download/mac", { headers: { cookie: `${LEAD_COOKIE}=00000000-0000-4000-8000-000000000000` } }),
     );
-    expect(res.headers.get("location")).toBe("/download/?platform=mac#register");
+    expect(res.headers.get("location")).toBe(`${UPDATES}/Whimbrel-0.9.21.zip`);
+    expect(((await downloadRows()) as { lead_id: string | null }[])[0].lead_id).toBeNull();
+  });
+
+  it("redirects a known crawler without counting it", async () => {
+    for (const ua of ["Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Mozilla/5.0 (compatible; bingbot/2.0)", "curl/8.4.0"]) {
+      const res = await call(new Request("https://whimbrel.test/api/download/mac", { headers: { "user-agent": ua } }));
+      expect(res.status).toBe(302);
+    }
+    expect(await downloadRows()).toEqual([]);
+  });
+
+  it("still sends the visitor to the installer when the download can't be recorded", async () => {
+    // For example, the Worker deployed before migration 0004 added the campaign columns.
+    await env.DB.prepare("ALTER TABLE downloads DROP COLUMN utm_source").run();
+    try {
+      const res = await call(new Request("https://whimbrel.test/api/download/mac"));
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toMatch(/^https:\/\/updates\./);
+    } finally {
+      await env.DB.prepare("ALTER TABLE downloads ADD COLUMN utm_source TEXT").run();
+    }
+  });
+
+  it("asks search engines not to index the download redirect", async () => {
+    const res = await call(new Request("https://whimbrel.test/api/download/mac"));
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
   it("redirects a registered visitor to the current installer and records the download", async () => {
@@ -297,12 +431,13 @@ describe("GET /api/download/:platform", () => {
     expect(cookieFrom(res)).toBe(`${LEAD_COOKIE}=${leadId}`);
   });
 
-  it("treats an unknown or malformed ?lead= as unregistered", async () => {
+  it("treats an unknown or malformed ?lead= as no lead: downloads, sets no cookie", async () => {
     for (const lead of ["00000000-0000-4000-8000-000000000000", "not-a-uuid"]) {
       const res = await call(new Request(`https://whimbrel.test/api/download/mac?lead=${lead}`));
-      expect(res.headers.get("location")).toBe("/download/?platform=mac#register");
+      expect(res.headers.get("location")).toBe(`${UPDATES}/Whimbrel-0.9.21.zip`);
       expect(res.headers.get("set-cookie")).toBeNull();
     }
+    expect(((await downloadRows()) as { lead_id: string | null }[]).map((r) => r.lead_id)).toEqual([null, null]);
   });
 
   it("never redirects to a host other than the updates Worker", async () => {
@@ -326,9 +461,9 @@ describe("GET /api/download/:platform", () => {
     expect(refused.headers.get("location")).toBe("/download/unavailable/?platform=mac");
   });
 
-  it("sends a Windows on Arm visitor to the arm64 installer, or to the form remembering Arm", async () => {
-    const unregistered = await call(new Request("https://whimbrel.test/api/download/windows-arm"));
-    expect(unregistered.headers.get("location")).toBe("/download/?platform=windows&arch=arm64#register");
+  it("sends a Windows on Arm visitor to the arm64 installer, with or without a lead", async () => {
+    const anonymous = await call(new Request("https://whimbrel.test/api/download/windows-arm"));
+    expect(anonymous.headers.get("location")).toBe(`${UPDATES}/windows/Whimbrel_0.9.21_arm64-setup.exe`);
 
     const cookie = cookieFrom(await call(registerJson(valid)));
     const res = await call(new Request("https://whimbrel.test/api/download/windows-arm", { headers: { cookie } }));
@@ -351,11 +486,14 @@ describe("GET /api/download/:platform", () => {
     expect(((await releases.json()) as { windows_arm: unknown }).windows_arm).toBeNull();
   });
 
-  it("shows the unavailable page when nothing is published", async () => {
+  it("shows the unavailable page when nothing is published, with or without a lead, and counts nothing", async () => {
     const cookie = cookieFrom(await call(registerJson(valid)));
-    const empty = fakeFetch({ [`${UPDATES}/windows/latest.json`]: () => new Response("Not Found", { status: 404 }) });
-    const res = await call(new Request("https://whimbrel.test/api/download/windows", { headers: { cookie } }), { fetch: empty });
-    expect(res.headers.get("location")).toBe("/download/unavailable/?platform=windows");
+    const empty = () => fakeFetch({ [`${UPDATES}/windows/latest.json`]: () => new Response("Not Found", { status: 404 }) });
+    for (const headers of [{ cookie }, {}] as Record<string, string>[]) {
+      const res = await call(new Request("https://whimbrel.test/api/download/windows", { headers }), { fetch: empty() });
+      expect(res.headers.get("location")).toBe("/download/unavailable/?platform=windows");
+    }
+    expect(await downloadRows()).toEqual([]);
   });
 });
 
@@ -410,18 +548,32 @@ describe("other routes", () => {
   // Consent: the product-email box is never ticked for the visitor, in any language, and it
   // sits right above the submit button. The thank-you page's ask stays hidden until the
   // script learns the visitor is a lead who isn't opted in.
-  it("keeps the product-email box unticked, above the submit button, and the thank-you ask hidden", async () => {
-    for (const prefix of ["", "/es", "/fr"]) {
+  it("downloads need no form: the pages offer plain download links, the news form and an unticked early access box (#1426)", async () => {
+    for (const prefix of ["", "/es", "/fr", "/de"]) {
       const html = await (await call(new Request(`https://whimbrel.test${prefix}/download/`))).text();
-      const box = html.match(/<label class="checkbox checkbox-optin"><input type="checkbox" name="marketingOptIn"[^>]*>/);
-      expect(box, prefix).not.toBeNull();
-      expect(box![0], prefix).not.toMatch(/\bchecked\b/);
-      expect(html, prefix).toMatch(/<\/label>\s*<button class="btn btn-primary btn-lg btn-block" type="submit">/);
+      expect(html, prefix).toMatch(/href="(\/es|\/fr|\/de)?\/download\/thanks\/\?platform=mac"/);
+      expect(html, prefix).not.toContain('id="register-form"');
+      expect(html, prefix).toContain('id="news-form" action="/api/news"');
+      expect(html, prefix).toContain('id="beta-form" action="/api/beta"');
+      expect(html, prefix).toContain('<input type="hidden" name="form" value="early-access">');
+      for (const name of ["wantsBeta", "wantsTeams", "marketingOptIn"]) {
+        const box = html.match(new RegExp(`<input type="checkbox" name="${name}"[^>]*>`));
+        expect(box, `${prefix} ${name}`).not.toBeNull();
+        expect(box![0], `${prefix} ${name}`).not.toMatch(/\bchecked\b/);
+      }
       const thanks = await (await call(new Request(`https://whimbrel.test${prefix}/download/thanks/`))).text();
-      expect(thanks, prefix).toContain('<div class="updates-ask" data-updates-ask hidden>');
+      expect(thanks, prefix).toContain('id="news-form"');
+      expect(thanks, prefix).toMatch(/href="(\/es|\/fr|\/de)?\/api\/download\/mac"/);
+      for (const page of ["/download/mac/", "/download/windows/"]) {
+        const p = await (await call(new Request(`https://whimbrel.test${prefix}${page}`))).text();
+        // The old line: "First time here? You'll be asked to register before the download starts."
+        expect(p, prefix + page).not.toMatch(/#register|asked to register|before the download starts/i);
+        expect(p, prefix + page).toMatch(/href="(\/es|\/fr|\/de)?\/download\/thanks\/\?platform=(mac|windows)"/);
+      }
     }
     const en = await (await call(new Request("https://whimbrel.test/download/"))).text();
-    expect(en).toContain("Email me a short note when there's something new (no more than twice a month). Unsubscribe anytime.");
+    expect(en).toContain("No registration needed.");
+    expect(en).toContain("The optional Plus plan needs an account, which you create in the app.");
   });
 
   it("pricing_states_plus_price_and_tax", async () => {

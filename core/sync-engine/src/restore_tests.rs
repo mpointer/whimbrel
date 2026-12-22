@@ -753,7 +753,6 @@ mod tests {
     /// Kept, not started fresh: the old computer went on after the backup, so its numbers have moved on. An edit made in
     /// the restored library still reaches the other computer, on the meeting it has.
     #[tokio::test]
-    #[ignore = "known gap: the old id is listed only after going back, so an edit to its meetings in a kept library is never sent"]
     async fn an_edit_in_a_restored_library_lands_past_what_the_old_computer_sent() {
         let w = world().await;
         let (r, r_path, _meta) = restore_into_new_library(&w, "dev-n");
@@ -763,6 +762,7 @@ mod tests {
         }
         push(&w, &w.a, A).await;
         pull(&w, &w.b, B).await;
+        assert!(r.list_kept_former_device().unwrap());
         flush_former_self(&w.relay, &w.key, &r).await.unwrap();
         pull(&w, &r, "dev-n").await;
         let standup = q1(&r_path, "SELECT id FROM meeting WHERE title = 'A standup'");
@@ -774,6 +774,137 @@ mod tests {
         let b_path = w.dir.path().join("b.sqlite");
         assert_eq!(q1(&b_path, "SELECT COUNT(*) FROM meeting WHERE start_unix_ms = 10000"), 1);
         assert_eq!(q1(&b_path, "SELECT COUNT(*) FROM meeting WHERE title = 'A standup, retitled'"), 1);
+    }
+
+    /// The old computer worked on after the backup, then was restored over. `kept`: the build lists the old id at Keep.
+    async fn kept_over_own_library(w: &World, kept: bool) -> (Store, PathBuf) {
+        let (r, r_path, _meta) = restore_into_new_library(w, "dev-n");
+        meeting(&w.a, A, "A after the backup", 50_000);
+        for n in 700..720 {
+            capture(&w.a, A, n);
+        }
+        push(w, &w.a, A).await;
+        pull(w, &w.b, B).await;
+        if kept {
+            r.list_kept_former_device().unwrap();
+        }
+        (r, r_path)
+    }
+
+    async fn settle(w: &World, r: &Store) {
+        for _ in 0..3 {
+            flush_former_self(&w.relay, &w.key, r).await.unwrap();
+            push(w, r, "dev-n").await;
+            pull(w, r, "dev-n").await;
+            pull(w, &w.b, B).await;
+        }
+    }
+
+    fn count(p: &Path, cond: &str) -> i64 {
+        q1(p, &format!("SELECT COUNT(*) FROM meeting WHERE {cond}"))
+    }
+
+    fn none_doubled(w: &World, r_path: &Path) {
+        for p in [r_path, &w.dir.path().join("b.sqlite")] {
+            assert_eq!((dup_meetings(p), dup_items(p), dup_transcript_lines(p)), (0, 0, 0), "{p:?}");
+        }
+    }
+
+    /// Edited before Keep, while syncing was paused: the number it got then is one the old computer used after the backup.
+    #[tokio::test]
+    async fn an_older_meeting_edited_while_paused_reaches_the_other_computer() {
+        let w = world().await;
+        let (r, r_path) = kept_over_own_library(&w, false).await;
+        let standup = q1(&r_path, "SELECT id FROM meeting WHERE title = 'A standup'");
+        r.update_meeting_transcript_and_notes(standup, "/t.txt", Some("edited while paused")).unwrap();
+        assert!(r.list_kept_former_device().unwrap());
+        settle(&w, &r).await;
+        let b_path = w.dir.path().join("b.sqlite");
+        for p in [&r_path, &b_path] {
+            assert_eq!(count(p, "notes = 'edited while paused' AND title = 'A standup'"), 1, "{p:?}");
+            assert_eq!(count(p, "title = 'A after the backup'"), 1, "{p:?}");
+        }
+        none_doubled(&w, &r_path);
+    }
+
+    /// Notes and the summary, changed again and again after Keep.
+    #[tokio::test]
+    async fn notes_of_an_older_meeting_keep_syncing_in_a_kept_library() {
+        let w = world().await;
+        let (r, r_path) = kept_over_own_library(&w, true).await;
+        settle(&w, &r).await;
+        let standup = q1(&r_path, "SELECT id FROM meeting WHERE title = 'A standup'");
+        for note in ["first", "second"] {
+            r.update_meeting_transcript_and_notes(standup, "/t.txt", Some(note)).unwrap();
+            settle(&w, &r).await;
+            assert_eq!(count(&w.dir.path().join("b.sqlite"), &format!("title = 'A standup' AND notes = '{note}'")), 1);
+        }
+        r.update_meeting_summary(standup, "rewritten here", &[], &[], &[], "local", "m").unwrap();
+        settle(&w, &r).await;
+        assert_eq!(count(&w.dir.path().join("b.sqlite"), "title = 'A standup' AND summary_tldr = 'rewritten here'"), 1);
+        none_doubled(&w, &r_path);
+    }
+
+    /// Kept by a build that did not list the id: an edit made since is sent once this build lists it.
+    #[tokio::test]
+    async fn an_edit_stranded_by_an_earlier_build_is_sent_once_the_id_is_listed() {
+        let w = world().await;
+        let (r, r_path) = kept_over_own_library(&w, false).await;
+        settle(&w, &r).await;
+        let standup = q1(&r_path, "SELECT id FROM meeting WHERE title = 'A standup'");
+        r.set_meeting_title(standup, "A standup, retitled").unwrap();
+        capture(&r, "dev-n", 900);
+        settle(&w, &r).await;
+        let b_path = w.dir.path().join("b.sqlite");
+        assert_eq!(count(&b_path, "title = 'A standup, retitled'"), 0, "control: stranded");
+        assert!(r.list_kept_former_device().unwrap());
+        assert!(!r.list_kept_former_device().unwrap(), "once");
+        settle(&w, &r).await;
+        assert_eq!(count(&b_path, "title = 'A standup, retitled'"), 1);
+        assert_eq!(count(&b_path, "start_unix_ms = 10000"), 1);
+        none_doubled(&w, &r_path);
+    }
+
+    /// The restored library records meetings of its own, so the old computer's later one lands under another local number
+    /// than it had there. Each edit reaches its own meeting, and deleting one takes only that one.
+    #[tokio::test]
+    async fn meetings_with_the_same_number_are_not_taken_for_each_other_in_a_kept_library() {
+        let w = world().await;
+        let (r, r_path) = kept_over_own_library(&w, true).await;
+        meeting(&r, "dev-n", "Restored, own", 60_000);
+        settle(&w, &r).await;
+        let b_path = w.dir.path().join("b.sqlite");
+        let id = |t: &str| q1(&r_path, &format!("SELECT id FROM meeting WHERE title = '{t}'"));
+        assert_ne!(id("A after the backup"), q1(&w.a_path, "SELECT id FROM meeting WHERE title = 'A after the backup'"), "the case is not empty");
+        for t in ["A standup", "A after the backup", "Restored, own"] {
+            r.update_meeting_transcript_and_notes(id(t), "/t.txt", Some(&format!("note on {t}"))).unwrap();
+        }
+        settle(&w, &r).await;
+        for t in ["A standup", "A after the backup", "Restored, own"] {
+            assert_eq!(count(&b_path, &format!("title = '{t}'")), 1, "{t}");
+            assert_eq!(count(&b_path, &format!("title = '{t}' AND notes = 'note on {t}'")), 1, "{t}");
+        }
+        none_doubled(&w, &r_path);
+        for (gone, left) in [("A standup", 2), ("A after the backup", 1)] {
+            r.forget_meeting(id(gone)).unwrap().unwrap();
+            settle(&w, &r).await;
+            for p in [&r_path, &b_path] {
+                assert_eq!(count(p, &format!("title = '{gone}'")), 0, "{gone} {p:?}");
+                assert_eq!(count(p, "title IN ('A standup', 'A after the backup', 'Restored, own')"), left, "{gone} {p:?}");
+            }
+        }
+    }
+
+    /// After a Start fresh the old id stays off the list: nobody knows how far its numbers went.
+    #[tokio::test]
+    async fn a_start_fresh_never_lists_the_old_id() {
+        let w = world().await;
+        let (r, _) = kept_over_own_library(&w, false).await;
+        r.begin_start_fresh_repush().unwrap();
+        assert!(!r.list_kept_former_device().unwrap());
+        r.end_start_fresh_repush().unwrap();
+        assert!(!r.list_kept_former_device().unwrap());
+        assert!(!r.is_former_device(A).unwrap());
     }
 
     /// The same with Start fresh: what the old computer wrote after the backup comes back from the other computer, also

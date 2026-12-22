@@ -293,9 +293,13 @@ enum HomeRedesignAdapter {
                 if id == liveId { liveOnLine = true }
                 let meeting = content.recentMeetings.first { $0.id == id }
                 let gist = content.processingMeetingId == id ? String(localized: "Transcribing…") : meeting?.summaryTldr.map { WNoteMarkdown.firstLine($0) }.flatMap { $0.isEmpty ? nil : $0 }
+                let resumable = meeting.flatMap {
+                    MeetingContinuation.resumable(meeting: $0, events: content.events, activeMeetingId: content.activeMeetingId, deviceId: content.deviceId, now: now)
+                }
+                let resumeTitle = resumable == nil ? nil : String(localized: "Resume recording")
                 earlier.append(Item(start: entry.start, stop: .meeting(WHomeMeeting(
                     id: heldId(id), kind: .past, time: entry.model.startText, timeRange: entry.model.timeRange, title: entry.model.title,
-                    attendees: meeting?.attendees ?? [], gist: gist, openTitle: String(localized: "Open")))))
+                    attendees: meeting?.attendees ?? [], gist: gist, startTitle: resumeTitle, openTitle: String(localized: "Open")))))
             }
         }
         for b in data.blocks {
@@ -479,6 +483,7 @@ struct TodayHomeRedesignView: View {
     private func wiring() -> WHomeActions {
         var a = WHomeActions()
         a.startMeeting = { id in
+            if let held = HomeRedesignAdapter.parseHeld(id) { actions.resumeMeeting(held) }
             if let eventId = HomeRedesignAdapter.parseEvent(id), let event = content.upcoming.first(where: { $0.id == eventId }) { actions.startMeeting(event) }
         }
         a.toggleAwaySkip = { id in

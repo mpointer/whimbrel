@@ -8,7 +8,8 @@
   "faq": [
     { "q": "Does Whimbrel run on Intel Macs?", "a": "No. Whimbrel requires a Mac with Apple silicon (M1 or newer). On-device transcription and local models are built and tested for Apple silicon only." },
     { "q": "Which macOS permissions does Whimbrel need?", "a": "Microphone, screen and system audio recording (to capture the other side of a call), and Accessibility (to read window text for screen memory). Setup asks for each one separately, and you can revoke any of them in System Settings." },
-    { "q": "How do updates work?", "a": "Whimbrel checks for a new version daily, downloads and verifies it in the background, then shows a Restart Now banner. Your data is untouched by updates." }
+    { "q": "How do updates work?", "a": "Whimbrel checks for a new version daily, downloads and verifies it in the background, then shows a Restart Now banner. Your data is untouched by updates." },
+    { "q": "Can I install Whimbrel with Homebrew?", "a": "Yes: <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code>. It installs the same signed and notarized app. Whimbrel updates itself, so <code>brew upgrade</code> leaves it alone; <code>brew upgrade --greedy</code> updates it only when the app on disk is older than the cask." }
   ]
 }
 -->
@@ -21,10 +22,10 @@
       <p class="lede">Bot-free meeting notes, a searchable memory of your work, and daily briefings, built natively for macOS with SwiftUI.</p>
       {{{site.renameNote}}}
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="/api/download/mac">Download for Mac</a>
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac">Download for Mac</a>
         <span class="version" data-version="mac"></span>
       </div>
-      <p class="fine muted">First time here? You'll be asked to register before the download starts.</p>
+      <p class="fine muted">Free. No registration needed.</p>
     </div>
     {{> app-mock}}
   </div>
@@ -50,6 +51,7 @@
         <li>Follow the setup to grant microphone, audio, and Accessibility access.</li>
         <li>Connect your calendar so recordings start with your meetings.</li>
       </ol>
+      <p class="fine">Or install with <a href="https://brew.sh/">Homebrew</a>: <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code></p>
     </div>
   </div>
 </section>

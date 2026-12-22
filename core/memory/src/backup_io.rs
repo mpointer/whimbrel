@@ -176,6 +176,72 @@ impl Store {
         Ok(v.and_then(|s| s.parse().ok()))
     }
 
+    /// The restored library was kept on the computer it was restored over: edits to the meetings it recorded under its old
+    /// id go up under that id from now on. Safe only there, because the old secret is dropped at Keep and nothing else
+    /// can write under the id again. A new computer must not call this: the old computer can rejoin with the same id, and
+    /// the relay ignores a number it already holds. Not after a Start fresh either: the new sync copy does not know how
+    /// far the old id's numbers went. Safe to call again. `true` when the id was added now.
+    pub fn list_kept_former_device(&self) -> rusqlite::Result<bool> {
+        if self.get_meta(crate::start_fresh::STARTED_FRESH_KEY)?.is_some() || self.start_fresh_repush_running()? {
+            return Ok(false);
+        }
+        let Some(former) = self.get_meta("restore_former_device_id")?.filter(|id| !id.is_empty()) else {
+            return Ok(false);
+        };
+        if self.own_device_id().as_deref() == Some(former.as_str()) || self.is_former_device(&former)? {
+            return Ok(false);
+        }
+        let mut ids: Vec<String> = match self.get_meta(crate::held_rows::FORMER_DEVICE_IDS_KEY)? {
+            None => Vec::new(),
+            // A list that cannot be read is an error, never replaced: it holds ids that matter.
+            Some(raw) => serde_json::from_str(&raw).map_err(crate::json_to_sql_error)?,
+        };
+        ids.push(former.clone());
+        let list = serde_json::to_string(&ids).map_err(crate::json_to_sql_error)?;
+        let tx = self.conn.unchecked_transaction()?;
+        // Kept by a build that did not list the id: the edits made since then are below the push cursor, where the scan
+        // never looks again. With the flush still owed, the flush numbers them, once it knows how far the old id went.
+        if self.restore_flush_owed()?.is_none() {
+            self.renumber_former_edits_tx(&tx, &former)?;
+        }
+        tx.execute(
+            "INSERT INTO kv_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [crate::held_rows::FORMER_DEVICE_IDS_KEY, list.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Gives the former self's meetings that were edited here since the restore fresh numbers. The numbers they got while
+    /// syncing was paused can be ones the old computer used after the backup, and the relay ignores a repeated number.
+    /// Call once the counter is above everything the relay holds for the former self.
+    pub fn renumber_former_edits(&self, former: &str) -> rusqlite::Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let n = self.renumber_former_edits_tx(&tx, former)?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    fn renumber_former_edits_tx(&self, tx: &rusqlite::Transaction<'_>, former: &str) -> rusqlite::Result<usize> {
+        let Some(cursor) = self.restore_former_cursor()? else {
+            return Ok(0);
+        };
+        // A version pulled from the relay is in the row map; only one written here is not.
+        let edited: Vec<i64> = tx
+            .prepare(
+                "SELECT id FROM meeting WHERE device_id = ?1 AND local_seq > ?2 AND NOT EXISTS \
+                 (SELECT 1 FROM sync_row_map r WHERE r.device_id = ?1 AND r.row_type = 'meeting' AND r.local_seq = meeting.local_seq) \
+                 ORDER BY local_seq",
+            )?
+            .query_map(rusqlite::params![former, cursor], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in &edited {
+            let seq = Self::next_local_seq_tx(tx)?;
+            tx.execute("UPDATE meeting SET local_seq = ?1 WHERE id = ?2", [seq, *id])?;
+        }
+        Ok(edited.len())
+    }
+
     /// Marks every operation that was waiting in the outbox when the library was restored as delivered with the
     /// receipt `dropped:restore_superseded`. For a restore whose former self kept sending after the snapshot: what
     /// it held pending was sent by it (or superseded by newer versions), and sending the older copy again

@@ -82,6 +82,9 @@ struct TodayView: View {
                 }
             },
             startNote: { appState.startManualMeeting() },
+            resumeMeeting: { id in
+                if let meeting = recentMeetings.first(where: { $0.id == id }) { appState.resumeRecording(meeting) }
+            },
             completeFollowup: { id in completeFollowup(id) },
             showPrepBrief: { appState.showPrepBrief(key: $0) },
             openTopic: { appState.openTopic($0) }

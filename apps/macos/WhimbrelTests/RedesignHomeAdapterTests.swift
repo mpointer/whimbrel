@@ -112,6 +112,27 @@ final class RedesignHomeAdapterTests: XCTestCase {
         XCTAssertLessThan(HomeRedesignAdapter.todayMeetingCount(live, liveOnLine: true), HomeRedesignAdapter.busyDayMeetings)
     }
 
+    /// #1422: a held meeting whose event is still on offers Resume recording next to Open, in place of the event's Start.
+    func testAHeldMeetingStillOnOffersResumeRecording() throws {
+        let start = TodaySampleContent.at(hour: 10)
+        func held(end minutes: Int, active: Int64? = nil) throws -> WHomeMeeting {
+            var c = content
+            c.events = [TodaySampleContent.event("live", "Design review", start, minutes: minutes)]
+            c.recentMeetings = [TodaySampleContent.meeting(9, "Design review", start)]
+            c.deviceId = "mac-1"
+            c.activeMeetingId = active
+            let m = HomeRedesignAdapter.model(
+                content: c, data: HomeRedesignData(), memory: .on, elapsedSeconds: nil, now: now, voice: SkinDefaults.whimbrel.voice, elements: WHomeElements())
+            return try XCTUnwrap(m.timelineMeetings.first { $0.id == HomeRedesignAdapter.heldId(9) })
+        }
+        let on = try held(end: 60)
+        XCTAssertEqual(on.kind, .past)
+        XCTAssertEqual(on.startTitle, String(localized: "Resume recording"))
+        XCTAssertNotNil(on.openTitle)
+        XCTAssertNil(try held(end: 30).startTitle, "the event ended at 10:30, which is now")
+        XCTAssertNil(try held(end: 60, active: 77).startTitle, "something is recording")
+    }
+
     func testPeopleComeFromAttendeesMostOftenFirstWithoutAddresses() {
         let people = HomeRedesignAdapter.people(content: content)
         XCTAssertTrue(people.contains("Priya Nair"))

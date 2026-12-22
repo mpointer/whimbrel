@@ -28,9 +28,14 @@
     {
       "q": "Wie funktionieren Updates?",
       "a": "Whimbrel sucht täglich nach einer neuen Version, lädt sie im Hintergrund herunter und prüft sie. Danach erscheint ein Banner „Jetzt neu starten“. Updates lassen Ihre Daten unberührt."
+    },
+    {
+      "q": "Kann ich Whimbrel mit Homebrew installieren?",
+      "a": "Ja: <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code>. Damit wird dieselbe signierte und notarisierte App installiert. Whimbrel aktualisiert sich selbst, daher überspringt <code>brew upgrade</code> die App; <code>brew upgrade --greedy</code> aktualisiert es nur, wenn die installierte App älter ist als der Cask."
     }
   ],
-  "sourceHash": "b87c4c721cdc"
+  "sourceHash": "0f6bb3946505",
+  "needsReview": "Hand translation for #1426 and #1427 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 {{{crumbs}}}
@@ -42,10 +47,10 @@
       <p class="lede">Meeting-Notizen ohne Bot, ein durchsuchbares Gedächtnis Ihrer Arbeit und tägliche Briefings, nativ für macOS mit SwiftUI gebaut.</p>
       {{{site.renameNote}}}
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="/api/download/mac">Für Mac herunterladen</a>
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac">Für Mac herunterladen</a>
         <span class="version" data-version="mac"></span>
       </div>
-      <p class="fine muted">Zum ersten Mal hier? Vor dem Start des Downloads werden Sie gebeten, sich zu registrieren.</p>
+      <p class="fine muted">Kostenlos. Keine Registrierung nötig.</p>
     </div>
     {{> app-mock}}
   </div>
@@ -71,6 +76,7 @@
         <li>Folgen Sie der Einrichtung, um Zugriff auf Mikrofon, Audio und Bedienungshilfen zu erlauben.</li>
         <li>Verbinden Sie Ihren Kalender, damit Aufnahmen mit Ihren Meetings starten.</li>
       </ol>
+      <p class="fine">Oder mit <a href="https://brew.sh/">Homebrew</a> installieren: <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code></p>
     </div>
   </div>
 </section>

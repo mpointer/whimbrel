@@ -1,26 +1,31 @@
 <!--
 {
   "title": "Your Whimbrel download is starting",
-  "description": "Thanks for registering for Whimbrel early access. Your download is starting.",
+  "description": "Your Whimbrel download is starting. Install help for Mac and Windows, and optional release news.",
   "noindex": true
 }
 -->
 <section class="page-hero">
   <div class="narrow thanks-box" data-auto-download>
     <div class="icon-ok" aria-hidden="true">✓</div>
-    <h1>You're in. Your download is starting.</h1>
+    <h1>Your download is starting.</h1>
     <p class="lede">Whimbrel for <span data-platform-name>your computer</span> should begin downloading in a moment. If it doesn't, use a button below.</p>
     <div class="download-buttons">
       <a class="btn btn-primary btn-lg" href="/api/download/mac" data-platform-link="mac">Download for Mac</a>
       <a class="btn btn-ghost btn-lg" href="/api/download/windows" data-platform-link="windows">Download for Windows</a>
     </div>
-    <div class="updates-ask" data-updates-ask hidden>
-      <p><strong>Want to hear what's new?</strong> A short note when there's something new, no more than twice a month.</p>
-      <button class="btn btn-ghost" type="button" data-updates-button>Yes, email me updates</button>
-      <p class="updates-result" data-updates-result role="status"></p>
+    <p class="fine muted" data-arm-download hidden>Windows on Arm: <a href="/api/download/windows-arm">download the Arm installer</a>.</p>
+    <div class="install-help" data-install-help="mac">
+      <h2>Install on Mac</h2>
+      <p>Open the downloaded <code>Whimbrel-x.y.z.zip</code>, drag <code>Whimbrel.app</code> into Applications, then open it. <a href="/download/mac/">More help</a></p>
     </div>
+    <div class="install-help" data-install-help="windows">
+      <h2>Install on Windows</h2>
+      <p>Run the downloaded installer. If SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>. <a href="/download/windows/">More help</a></p>
+    </div>
+    {{> news-form}}
+    <p class="muted">Want the phone app beta, or Whimbrel for your team? <a href="/download/#early-access">Get early access</a></p>
     {{{site.renameNote}}}
-    <p class="muted">Install help: <a href="/download/mac/">Mac</a> · <a href="/download/windows/">Windows</a></p>
     <p class="muted">Questions or problems? Write to <a href="mailto:{{site.contactEmail}}">{{site.contactEmail}}</a>. Or join the <a href="{{site.discordUrl}}">Whimbrel Discord</a> to ask other users and us.</p>
   </div>
 </section>

@@ -1,7 +1,7 @@
 <!--
 {
   "title": "Descarga Whimbrel para Mac o Windows",
-  "description": "Regístrate al acceso anticipado gratis y descarga Whimbrel, el asistente de IA privado para reuniones, en macOS (Apple silicon) o Windows 11.",
+  "description": "Descarga Whimbrel gratis para macOS (Apple silicon) o Windows 11, sin registro. El asistente de IA privado para notas de reuniones y memoria de trabajo.",
   "schema": [
     "software"
   ],
@@ -12,24 +12,33 @@
       "path": "/download/"
     }
   ],
-  "sourceHash": "b6ec28430271"
+  "sourceHash": "b6ec28430271",
+  "needsReview": "Hand translation for #1426 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 {{{crumbs}}}
-<section class="page-hero" id="register">
+<section class="page-hero" id="download">
   <div class="container register-grid">
     <div>
-      <p class="eyebrow">Acceso anticipado gratis</p>
+      <p class="eyebrow">Gratis y de código abierto</p>
       <h1>Descarga Whimbrel</h1>
-      <p class="lede">Regístrate una sola vez y la descarga comienza de inmediato. Puedes volver por la otra plataforma cuando quieras.</p>
+      <p class="lede">No necesitas registrarte. Elige tu computadora y la descarga comienza.</p>
       {{{site.renameNote}}}
+      <div class="hero-actions download-buttons">
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac" data-platform-link="mac">Descargar para Mac</a>
+        <a class="btn btn-ghost btn-lg" href="/download/thanks/?platform=windows" data-platform-link="windows">Descargar para Windows</a>
+      </div>
+      <p class="fine" data-arm-download hidden>¿Tienes una PC con procesador Arm (como Snapdragon)? <a href="/download/thanks/?platform=windows&amp;arch=arm64">Descarga la versión para Windows on Arm</a>.</p>
       <ul class="trust-list">
         <li><span><strong>Mac:</strong> {{site.requirements.mac}}. Firmado y notarizado. <a href="/download/mac/">Detalles</a></span></li>
         <li><span><strong>Windows:</strong> {{site.requirements.windows}}. Acceso anticipado. <a href="/download/windows/">Detalles</a></span></li>
         <li><span>Las actualizaciones se instalan automáticamente en ambas.</span></li>
-        <li><span><strong>iPhone y Android:</strong> la app para el teléfono está en beta. <a href="/mobile-beta/">Pide unirte</a></span></li>
+        <li><span>El plan Plus opcional necesita una cuenta, que creas en la app. <a href="/pricing/">Precios</a></span></li>
       </ul>
+      {{> news-form}}
     </div>
-    {{> register-form}}
+    <div id="early-access">
+      {{> early-access-form}}
+    </div>
   </div>
 </section>

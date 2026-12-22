@@ -102,6 +102,61 @@ final class ZoomMeetingReaderTests: XCTestCase {
         }
     }
 
+    // MARK: - Chat (#1450)
+
+    private func nodes(_ windows: [AXNodeSnapshot]) -> [AXNodeSnapshot] { windows.flatMap { [$0] + nodes($0.children) } }
+
+    private func openChatButtons(_ name: String) throws -> [AXNodeSnapshot] {
+        nodes(try fixture(name)).filter {
+            ZoomChatMatcher.isOpenChatToolbarButton(role: $0.role, identifier: $0.identifier,
+                                                    labels: [$0.title, $0.description, $0.value].compactMap { $0 })
+        }
+    }
+
+    // Zoom 7.2.5 says "Open chat panel " (with a trailing space), never "Chat".
+    func test_zoom7_closed_chat_has_one_button_to_open_it() throws {
+        for name in ["zoom7-toolbar-muted-video-off-host", "zoom7-toolbar-mic-on-video-on-host"] {
+            XCTAssertEqual(try openChatButtons(name).map(\.description), ["Open chat panel "], name)
+        }
+    }
+
+    // Recorded 2026-12-22 with the chat open: the same button says "Close chat panel" and must not be pressed.
+    func test_zoom7_open_chat_is_never_closed() throws {
+        let windows = try fixture("zoom7-chat-panel-open-host")
+        XCTAssertTrue(nodes(windows).contains { $0.identifier == "chat" && $0.description == "Close chat panel" })
+        XCTAssertTrue(try openChatButtons("zoom7-chat-panel-open-host").isEmpty)
+    }
+
+    /// The boxes the poster could use: the message list is left out, as in `ZoomChatPoster`.
+    private func messageBoxes(_ windows: [AXNodeSnapshot]) -> [AXNodeSnapshot] {
+        windows.filter { !ZoomChatMatcher.isMessageList(role: $0.role) }.flatMap { node in
+            (ZoomChatMatcher.isMessageEveryoneBox(role: node.role, description: node.description) ? [node] : [])
+                + messageBoxes(node.children)
+        }
+    }
+
+    func test_only_the_message_everyone_box_is_used() throws {
+        XCTAssertEqual(messageBoxes(try fixture("chat-panel-open")).map(\.description), ["Message everyone"])
+        // Zoom 7.2.5 adds the shortcut to the label.
+        XCTAssertEqual(messageBoxes(try fixture("zoom7-chat-panel-open-host")).map(\.description),
+                       ["Message everyone, Shift+Command+E"])
+        for label in ["Message everyone, Person A", "Message everyone, Person A+B", "Message everyone, Shift+Command+", "Message everyone,",
+                      "Message Person A, Shift+Command+E",
+                      "Message Person A", "Message Person A (private message)", "Message everyone in room 1", ""] {
+            XCTAssertFalse(ZoomChatMatcher.isMessageEveryoneBox(role: "AXTextArea", description: label), label)
+        }
+        XCTAssertFalse(ZoomChatMatcher.isMessageEveryoneBox(role: "AXButton", description: "Message everyone"))
+    }
+
+    // Zoom 7 shows each message as a text area described by its own text, so a message can say this too.
+    func test_a_chat_message_saying_message_everyone_is_not_the_box() {
+        let message = AXNodeSnapshot(role: "AXTextArea", description: "Message everyone", children: [])
+        let list = AXNodeSnapshot(role: "AXTable", children: [AXNodeSnapshot(role: "AXRow", children: [message])])
+        let box = AXNodeSnapshot(role: "AXTextArea", value: "", description: "Message everyone", children: [])
+        XCTAssertTrue(messageBoxes([AXNodeSnapshot(role: "AXWindow", children: [list])]).isEmpty)
+        XCTAssertEqual(messageBoxes([AXNodeSnapshot(role: "AXWindow", children: [list, box])]), [box])
+    }
+
     func test_menu_labels_keep_only_mic_camera_audio_and_leave() {
         let kept = ZoomMeetingReader.keptLabels(["Meeting", "Unmute Audio", "Start Video", "Person A's Zoom Meeting", "Leave Meeting", "Unmute Audio"])
         XCTAssertEqual(kept, ["Leave Meeting", "Start Video", "Unmute Audio"])

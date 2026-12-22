@@ -1,0 +1,136 @@
+<!--
+{
+  "title": "Yogurt Alternative: Whimbrel vs Yogurt for Client Work",
+  "description": "Whimbrel vs Yogurt: both are free, open source and record without a bot. Whimbrel organizes work by client; Yogurt has Linux and dictation.",
+  "priority": 0.7,
+  "ogType": "article",
+  "crumbs": [
+    {
+      "name": "Compare",
+      "path": "/compare/"
+    },
+    {
+      "name": "Whimbrel vs. Yogurt",
+      "path": "/compare/yogurt-alternative/"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is Whimbrel a good Yogurt alternative?",
+      "a": "If your work is organized by client, yes: Whimbrel keeps a page for each client and lets you delete, keep, export or exclude a client from hosted AI models. It also adds email and calendar connectors, screen memory, routines and end-to-end encrypted sync between your computers. If you want a recorder on Linux or Windows 10, or dictation into any app, Yogurt is the better fit today."
+    },
+    {
+      "q": "Do Whimbrel and Yogurt both record without a bot?",
+      "a": "Yes. Both record your microphone and the audio your computer plays, so no bot joins the call. Tell the other people on the call that you are recording."
+    },
+    {
+      "q": "Does Whimbrel have dictation like Yogurt?",
+      "a": "Not yet. Yogurt's site says you can hold a shortcut, talk, and have your words typed into whatever app you are using, on Mac and Windows. Whimbrel has no dictation feature."
+    },
+    {
+      "q": "Does Whimbrel need an account?",
+      "a": "Not to download it: no registration is needed. The optional Plus plan needs an account, which you create in the app. Yogurt says no account is needed."
+    },
+    {
+      "q": "Can I use Whimbrel and Yogurt together?",
+      "a": "You can, but both would record the same meetings. Most people pick one for meetings."
+    }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Comparison</p>
+    <h1>Whimbrel vs. Yogurt</h1>
+    <p class="lede">Both are free, open source and take meeting notes without a bot in the call. Yogurt is simple and runs on Mac, Windows and Linux. Whimbrel is built for people whose work is organized by client. Also see <a href="/compare/best-local-ai-meeting-notes/">all the open-source and local apps compared</a>.</p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="table-wrap">
+      <table class="compare">
+        <caption class="sr-only">Feature comparison between Whimbrel and Yogurt</caption>
+        <thead><tr><th scope="col">Capability</th><th scope="col">Whimbrel</th><th scope="col">Yogurt</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Meeting notes without a bot</th><td class="yes">Yes</td><td class="yes">Yes, from your microphone and the sound your computer plays<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Computers</th><td>Mac (Apple silicon, macOS 14 or later) and Windows 11 (early access). No Linux</td><td class="yes">Mac (Apple silicon, macOS 14.4 or later), Windows 10 (version 2004) or later, Ubuntu 22.04 or later<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Account</th><td>No registration to download; the optional Plus plan needs an account</td><td class="yes">No account needed<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Install</th><td>Installer from this site; <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code> on a Mac</td><td class="yes">Installers for each system; <code>brew install yogurt</code> on a Mac<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Dictation into other apps</th><td class="no">No</td><td class="yes">Yes, on Mac and Windows<sup><a href="#src-2">2</a></sup></td></tr>
+          <tr><th scope="row">Where transcription runs</th><td class="yes">On your computer</td><td class="yes">On your computer, with Parakeet or Whisper<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">AI models</th><td class="yes">Local models, or your own key (Anthropic, OpenAI, Google Gemini, OpenRouter). Local-only mode keeps requests on your computer</td><td>Bundled local models<sup><a href="#src-1">1</a></sup>. Its Dec 20 update adds Claude, ChatGPT, Ollama, LM Studio or your own server<sup><a href="#src-4">4</a></sup></td></tr>
+          <tr><th scope="row">A page for each client</th><td class="yes">Yes: next meeting, steps owed, latest email and activity</td><td>Meetings go in folders<sup><a href="#src-1">1</a></sup>; client pages not described</td></tr>
+          <tr><th scope="row">Delete, keep, export or exclude one client</th><td class="yes">Yes: delete with a receipt, keep for 3 to 36 months, export, exclude from hosted AI (<a href="/for/client-controls/">details</a>)</td><td>Not described. It can keep a Markdown copy of each meeting in a folder<sup><a href="#src-3">3</a></sup></td></tr>
+          <tr><th scope="row">Email and calendar</th><td class="yes">Gmail, Google Calendar and Outlook 365</td><td>Calendar from your Mac, or a private calendar link<sup><a href="#src-1">1</a></sup>; email not described</td></tr>
+          <tr><th scope="row">Screen memory and routines</th><td class="yes">Yes</td><td>Not described</td></tr>
+          <tr><th scope="row">Sync between your computers</th><td class="yes">Yes, end-to-end encrypted; you can run the relay yourself</td><td>Not described for computers. Its iPhone app pairs with the desktop app<sup><a href="#src-4">4</a></sup></td></tr>
+          <tr><th scope="row">Phones</th><td>Read and ask only (beta); no phone recording</td><td>iPhone app; its updates mention iPhone recordings<sup><a href="#src-4">4</a></sup>. Android not described</td></tr>
+          <tr><th scope="row">Ask across meetings</th><td class="yes">Yes</td><td class="yes">Yes, with links to the meetings<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Works with other AI apps</th><td>Local MCP server</td><td>Local MCP server, off until you turn it on<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">License</th><td class="yes">Apache 2.0</td><td class="yes">MIT<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Teams, sharing, SSO</th><td class="no">No team workspaces yet</td><td>Encrypted share links for one meeting<sup><a href="#src-1">1</a></sup>; team features not described</td></tr>
+          <tr><th scope="row">Price</th><td>Free. Optional paid plans on the <a href="/pricing/">pricing page</a></td><td>Free<sup><a href="#src-1">1</a></sup></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="fine muted table-note">Last reviewed December 21, 2026. Every Yogurt claim links to the page it came from, read that day. "Not described" means we did not find it stated on those pages; it does not mean Yogurt lacks it. Yogurt ships often (its updates page lists more than 900 changes in the last 30 days), so check its site for current details. About Whimbrel: recordings, transcripts and history are stored on your computer and not on Whimbrel's servers. AI runs on your computer or on a model you choose; with a hosted model, the text of each request goes to that model. Every way data can leave is listed in the app.</p>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>Where Yogurt is ahead today</h2>
+    <ul class="checklist">
+      <li><strong>Linux.</strong> Yogurt lists Ubuntu 22.04 or later. Whimbrel has no Linux version.</li>
+      <li><strong>Windows 10.</strong> Yogurt lists Windows 10 (version 2004) or later. Whimbrel needs Windows 11, and its Windows app is in early access.</li>
+      <li><strong>Dictation.</strong> Hold a shortcut, talk, and Yogurt types your words into any app. Whimbrel has nothing like it.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container split split-top">
+    <div>
+      <h2>Choose Whimbrel if…</h2>
+      <ul class="checklist">
+        <li>Your work is organized by client, and you want <a href="/features/topics/">a page for each one</a> with what you owe and are owed.</li>
+        <li>A client may ask what you hold on them, and you want to <a href="/for/client-controls/">delete, keep, export or exclude</a> their material in one place.</li>
+        <li>You want email, calendar and screen memory alongside your meetings.</li>
+        <li>You use more than one computer and want encrypted sync between them.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Choose Yogurt if…</h2>
+      <ul class="checklist">
+        <li>You are on Linux or Windows 10.</li>
+        <li>You want to type by voice into any app.</li>
+        <li>You want a simple tool for notes on one computer and do not need client pages or client-level controls.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2 class="center">Common questions</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Sources</h2>
+    <p class="fine muted">All read on December 21, 2026.</p>
+    <ol class="fine muted">
+        <li id="src-1"><a href="https://github.com/FrigadeHQ/yogurt" rel="noopener">https://github.com/FrigadeHQ/yogurt</a> (README)</li>
+        <li id="src-2"><a href="https://yogurt.so/" rel="noopener">https://yogurt.so/</a> (FAQ)</li>
+        <li id="src-3"><a href="https://yogurt.so/security" rel="noopener">https://yogurt.so/security</a></li>
+        <li id="src-4"><a href="https://yogurt.so/updates" rel="noopener">https://yogurt.so/updates</a> (v0.3.122 and v0.3.123)</li>
+    </ol>
+  </div>
+</section>
+{{> cta}}

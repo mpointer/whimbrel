@@ -132,15 +132,6 @@ describe("two kinds of mail", () => {
     expect(headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     expect(String(r.sent[0].html)).toContain("Manage email preferences");
   });
-
-  it("the download links mail carries the preferences footer and changes nothing", async () => {
-    const r = recorder();
-    await register(ada, mailEnv, r.fn);
-    const welcome = r.sent.find((e) => (e.to as string[])[0] === "ada@example.com")!;
-    expect(welcome.subject).toBe("Your Whimbrel download links");
-    expect(String(welcome.html)).toContain("/email/preferences/?t=");
-    expect((await lead("ada@example.com")).product_emails).toBe("opted_out");
-  });
 });
 
 describe("the preferences page", () => {
@@ -231,6 +222,8 @@ describe("the next-day follow-up", () => {
     await env.DB.prepare("UPDATE leads SET created_at = ?2 WHERE email = ?1").bind("ada@example.com", at(24)).run();
     await env.DB.prepare("UPDATE leads SET created_at = ?2 WHERE email = ?1").bind("grace@example.com", at(100)).run();
     await env.DB.prepare("UPDATE leads SET created_at = ?2 WHERE email = ?1").bind("new@example.com", at(2)).run();
+    // Registrations no longer get the note (#1426); it still goes to leads from before that change.
+    await env.DB.prepare("UPDATE leads SET followup_sent_at = NULL").run();
 
     const failing = recorder(false);
     expect(await runScheduled({ DB: env.DB, ...mailEnv }, now, failing.fn)).toMatchObject({ followups: 0 });

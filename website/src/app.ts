@@ -1,9 +1,9 @@
 import { handleAdminLeads } from "./admin";
 import { holidayBannerOn, withoutHolidayBanner } from "./holiday";
-import { leadExists, parseLead, PLATFORMS, recordDownload, upsertLead, type Contact, type LeadInput, type Platform } from "./leads";
+import { attributionFrom, leadExists, parseLead, parseNews, PLATFORMS, recordDownload, upsertLead, type Contact, type LeadInput, type Platform } from "./leads";
 import { handleBeta, handleReview } from "./beta";
 import { platformOf, resolveRelease, type DownloadTarget } from "./downloads";
-import { leadAlertEmail, send, welcomeEmail, type Email } from "./email";
+import { leadAlertEmail, send, type Email } from "./email";
 import { preferencesPage } from "./preferences-page";
 import { language, leadByEmail, leadById, logEvent, markSynced, setPreference, signToken, syncContact, verifyToken, type Language, type ProductEmails } from "./preferences";
 
@@ -24,7 +24,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   /** Sender for all email, on a Resend-verified domain, e.g. "Whimbrel <whimbrel@futuremeanswered.com>". */
   EMAIL_FROM?: string;
-  /** Where replies to the welcome email go. */
+  /** Where replies to our email go. */
   EMAIL_REPLY_TO?: string;
   /** Who gets an alert for every registration. */
   LEAD_ALERT_EMAIL?: string;
@@ -52,10 +52,10 @@ export interface Env {
   PLAY_TEST_URL?: string;
 }
 
-/** Cookie that remembers a registered visitor so the download links work without asking
- * again. It holds only the lead's random id. This is a soft gate: the installers are
- * public on the updates Worker (the auto-updaters need them to be), so the gate exists to
- * capture the lead and attribute the download, not to protect the file. */
+/** Cookie that remembers a visitor who registered before #1426, or who signed up for the
+ * beta, so their downloads stay tied to their lead. It holds only the lead's random id.
+ * Nobody needs it to download: the installers are public (the updates Worker, which the
+ * auto-updaters need, and the public GitHub releases). */
 export const LEAD_COOKIE = "whimbrel_lead";
 const LEAD_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -211,13 +211,12 @@ export async function handleRegister(request: Request, env: Env, ctx: ExecutionC
 
   const { id, isNew, now, countryCode } = await saveLead(request, env, ctx, lead, fetcher);
 
-  // Email never blocks or fails the registration: it runs after the response is sent.
-  if (env.EMAIL_FROM) {
-    const from = env.EMAIL_FROM;
+  // Only pages cached from before #1426 still post here. Anyone can download now, so the
+  // registrant gets no download-links email and no next-day note; Mike still hears about it.
+  if (isNew) await env.DB.prepare("UPDATE leads SET followup_sent_at = ?2 WHERE id = ?1").bind(id, now).run();
+  if (env.EMAIL_FROM && env.LEAD_ALERT_EMAIL) {
     const origin = new URL(request.url).origin;
-    const nowMs = Date.parse(now);
-    if (isNew) ctx.waitUntil(send(env, "transactional", welcomeEmail(origin, id, lead, from, env.EMAIL_REPLY_TO), { leadId: id, origin, nowMs }, fetcher));
-    if (env.LEAD_ALERT_EMAIL) ctx.waitUntil(send(env, "transactional", leadAlertEmail(lead, isNew, countryCode, from, env.LEAD_ALERT_EMAIL), { origin, nowMs }, fetcher));
+    ctx.waitUntil(send(env, "transactional", leadAlertEmail(lead, isNew, countryCode, env.EMAIL_FROM, env.LEAD_ALERT_EMAIL), { origin, nowMs: Date.parse(now) }, fetcher));
   }
 
   if (env.LEAD_WEBHOOK_URL) {
@@ -237,31 +236,77 @@ export async function handleRegister(request: Request, env: Env, ctx: ExecutionC
     : redirect(thanks, cookie);
 }
 
-/** GET /api/download/{mac|windows|windows-arm} — registered visitors are redirected to the current
- * installer and the download is recorded; everyone else is sent to the form first. The
- * welcome email's links carry the lead id as `?lead=` instead of the cookie; a valid one
- * also sets the cookie, so the site remembers that browser too. */
+/** Crawlers and scripted fetches: still redirected, never counted as a download. */
+const NOT_A_PERSON = /bot\b|bot\/|crawl|spider|slurp|facebookexternalhit|embedly|preview|curl\/|wget\/|python-requests|python-urllib|go-http-client|okhttp|httpclient|headless/i;
+
+/** GET /api/download/{mac|windows|windows-arm}: anyone is redirected to the current
+ * installer, and the download is counted (#1426): platform, version, country and the
+ * campaign tags the site's script adds to the link. It is tied to a lead only when the
+ * visitor has one: the lead cookie, or `?lead=` from an older download-links email, which
+ * also sets the cookie. */
 export async function handleDownload(request: Request, env: Env, target: DownloadTarget, fetcher: typeof fetch = fetch): Promise<Response> {
   const platform = platformOf(target);
   const arm = target === "windows-arm";
-  const fromLink = new URL(request.url).searchParams.get("lead");
-  const linkId = fromLink && UUID_RE.test(fromLink) ? fromLink : null;
-  const leadId = linkId ?? readLeadCookie(request);
-  if (!leadId || !(await leadExists(env.DB, leadId))) {
-    return redirect(`/download/?platform=${platform}${arm ? "&arch=arm64" : ""}#register`);
-  }
+  const url = new URL(request.url);
   const release = await resolveRelease(target, env.UPDATES_URL, fetcher, list(env.UPDATES_HOSTS));
   if (!release) return redirect(`/download/unavailable/?platform=${platform}${arm ? "&arch=arm64" : ""}`);
-  // An Arm download is recorded as windows, its version marked arm64 (the leads view shows both).
-  const version = arm && release.version ? `${release.version} arm64` : release.version;
-  await recordDownload(env.DB, leadId, platform, version, country(request), new Date().toISOString());
-  const headers: Record<string, string> = { location: release.url, "cache-control": "no-store" };
+
+  const fromLink = url.searchParams.get("lead");
+  const linkId = fromLink && UUID_RE.test(fromLink) && (await leadExists(env.DB, fromLink)) ? fromLink : null;
+  const cookieId = linkId ? null : readLeadCookie(request);
+  const leadId = linkId ?? (cookieId && (await leadExists(env.DB, cookieId)) ? cookieId : null);
+
+  if (!NOT_A_PERSON.test(request.headers.get("user-agent") ?? "")) {
+    // An Arm download is recorded as windows, its version marked arm64 (the leads view shows both).
+    const version = arm && release.version ? `${release.version} arm64` : release.version;
+    // Counting must never cost the visitor the download (say the Worker went out before migration 0004).
+    try {
+      await recordDownload(env.DB, leadId, platform, version, country(request), new Date().toISOString(), attributionFrom(url.searchParams));
+    } catch (err) {
+      console.error("download not recorded", platform, err instanceof Error ? err.message : String(err));
+    }
+  }
+  const headers: Record<string, string> = { location: release.url, "cache-control": "no-store", "x-robots-tag": "noindex" };
   if (linkId) headers["set-cookie"] = leadCookie(linkId);
   return new Response(null, { status: 302, headers });
 }
 
+/** POST /api/news: the release news form (#1426): an email address, nothing else. It saves
+ * an opted-out lead and mails the double opt-in confirmation; product mail starts only when
+ * the owner of the address confirms. No cookie, no download-links email, no next-day note.
+ * JSON callers get `{ ok, status }`; a plain form post goes to the check-your-email page. */
+export async function handleNews(request: Request, env: Env, ctx: ExecutionContext, fetcher: typeof fetch = fetch): Promise<Response> {
+  const parsedBody = await readBody(request);
+  if (!parsedBody) return Response.json({ ok: false, errors: { form: "Unreadable request." } }, { status: 400 });
+  const { body, isJson } = parsedBody;
+  const { contact, errors } = parseNews(body);
+  const prefix = { es: "/es", fr: "/fr", de: "/de", en: "" }[contact.signupLanguage];
+  const fail = (status: number, errs: Record<string, string>) =>
+    isJson ? Response.json({ ok: false, errors: errs }, { status, headers: noStore }) : redirect(`${prefix}/download/?news=error#news`);
+  // One answer whatever the address's state, so the form can't tell anyone who is subscribed.
+  const done = () => (isJson ? Response.json({ ok: true, status: "sent" }, { headers: noStore }) : redirect(`${prefix}/download/news/`));
+
+  if (Object.keys(errors).length > 0) return fail(400, errors);
+  const spam = await spamCheck(request, env, contact, fetcher);
+  if (spam === "bot") return done();
+  if (spam === "refused") return fail(403, { form: "Verification failed. Refresh the page and try again." });
+
+  const now = new Date().toISOString();
+  const { id, isNew } = await upsertLead(env.DB, { ...contact, platform: null }, country(request), now);
+  if (isNew) {
+    await logEvent(env.DB, id, "opted_out", "signup_form", { page: contact.signupPage, language: contact.signupLanguage }, now);
+    await env.DB.prepare("UPDATE leads SET followup_sent_at = ?2 WHERE id = ?1").bind(id, now).run();
+  }
+  ctx.waitUntil(syncLead(env, id, fetcher));
+  const outcome = await requestConfirmation(env, id, new URL(request.url).origin, Date.parse(now), fetcher);
+  // "already" (subscribed: nothing to confirm) and "too_soon" (one went out within the day)
+  // answer exactly like "sent".
+  if (outcome === "not_sent" || outcome === "no_lead") return fail(503, { form: "We couldn't send the confirmation email. Please try again later." });
+  return done();
+}
+
 /** GET /api/releases — current version numbers, for the "Version x.y.z" labels on the
- * download page. URLs are deliberately not included; downloads go through the gate. */
+ * download page. URLs are not included: downloads go through /api/download/, which counts them. */
 export async function handleReleases(env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
   const targets: DownloadTarget[] = [...PLATFORMS, "windows-arm"];
   const [mac, windows, windowsArm] = await Promise.all(targets.map((t) => resolveRelease(t, env.UPDATES_URL, fetcher, list(env.UPDATES_HOSTS))));
@@ -301,6 +346,11 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext, 
   if (pathname === "/api/register") {
     if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
     return handleRegister(request, env, ctx, fetcher);
+  }
+
+  if (pathname === "/api/news") {
+    if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
+    return handleNews(request, env, ctx, fetcher);
   }
 
   const download = pathname.match(/^\/api\/download\/(mac|windows|windows-arm)\/?$/);
@@ -413,25 +463,25 @@ function confirmEmail(to: string, lang: Language, link: string, from: string, re
   const c = {
     en: {
       subject: "Confirm Whimbrel product news",
-      body: "You asked for Whimbrel release notes and product news when you registered. To make sure it was you, please confirm.",
+      body: "Someone asked for Whimbrel release notes and product news at this address. To make sure it was you, please confirm.",
       button: "Yes, send me product news",
       ignore: "If it wasn't you, ignore this email and you won't get any.",
     },
     es: {
       subject: "Confirma las novedades de Whimbrel",
-      body: "Pediste recibir las notas de versión y las novedades de Whimbrel al registrarte. Para asegurarnos de que fuiste tú, confírmalo.",
+      body: "Alguien pidió recibir las notas de versión y las novedades de Whimbrel en esta dirección. Para asegurarnos de que fuiste tú, confírmalo.",
       button: "Sí, envíenme las novedades",
       ignore: "Si no fuiste tú, ignora este correo y no recibirás ninguna.",
     },
     fr: {
       subject: "Confirmez les nouvelles de Whimbrel",
-      body: "Vous avez demandé à recevoir les notes de version et les nouvelles de Whimbrel lors de votre inscription. Pour vérifier que c'était bien vous, veuillez confirmer.",
+      body: "Quelqu'un a demandé à recevoir les notes de version et les nouvelles de Whimbrel à cette adresse. Pour vérifier que c'était bien vous, veuillez confirmer.",
       button: "Oui, envoyez-moi les nouvelles",
       ignore: "Si ce n'était pas vous, ignorez ce courriel et vous n'en recevrez aucune.",
     },
     de: {
       subject: "Produktneuigkeiten von Whimbrel bestätigen",
-      body: "Sie haben bei der Registrierung um Versionshinweise und Produktneuigkeiten von Whimbrel gebeten. Bitte bestätigen Sie, dass Sie das waren.",
+      body: "Für diese Adresse wurden Versionshinweise und Produktneuigkeiten von Whimbrel angefordert. Bitte bestätigen Sie, dass Sie das waren.",
       button: "Ja, Produktneuigkeiten senden",
       ignore: "Wenn Sie das nicht waren, ignorieren Sie diese E-Mail. Sie erhalten dann keine.",
     },

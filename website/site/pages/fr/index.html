@@ -47,7 +47,8 @@
       "a": "Les lois sur le consentement à l’enregistrement varient selon le pays et la province ou l’État, et certaines exigent l’accord de tous les participants. Whimbrel indique quand elle enregistre, mais il vous incombe d’en informer les participants et d’obtenir leur consentement lorsque la loi l’exige."
     }
   ],
-  "sourceHash": "5332b083c7ac"
+  "sourceHash": "5332b083c7ac",
+  "needsReview": "Hand translation for #1426 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 <section class="hero">
@@ -57,8 +58,8 @@
       <h1>Vos appels clients sont stockés <em>sur votre ordinateur.</em></h1>
       <p class="lede">Whimbrel enregistre vos réunions sans robot, garde la mémoire de votre travail et tient une page pour chaque client. Les enregistrements, les transcriptions et l’historique d’écran sont stockés sur votre Mac ou votre PC. Si vous activez la synchronisation, elle est chiffrée de bout en bout : nos serveurs ne détiennent que du texte chiffré. L’IA s’exécute sur votre machine, ou sur un modèle de votre choix.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="/download/?platform=mac#register" data-platform-link="mac">Télécharger pour Mac</a>
-        <a class="btn btn-ghost btn-lg" href="/download/?platform=windows#register" data-platform-link="windows">Télécharger pour Windows</a>
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac" data-platform-link="mac">Télécharger pour Mac</a>
+        <a class="btn btn-ghost btn-lg" href="/download/thanks/?platform=windows" data-platform-link="windows">Télécharger pour Windows</a>
       </div>
       <ul class="hero-meta">
         <li>Enregistre, transcrit et recherche même sans Wi-Fi</li>
@@ -213,7 +214,7 @@
           <dt>Installation</dt><dd>Signée et notarisée par Apple</dd>
           <dt>Mises à jour</dt><dd>Automatiques, en arrière-plan</dd>
         </dl>
-        <a class="btn btn-primary" href="/download/?platform=mac#register">Télécharger pour Mac</a>
+        <a class="btn btn-primary" href="/download/thanks/?platform=mac">Télécharger pour Mac</a>
         <a class="btn btn-ghost" href="/download/mac/">Détails</a>
       </article>
       <article class="card platform">
@@ -224,26 +225,26 @@
           <dt>Installation</dt><dd>Installateur par utilisateur, aucun droit d’administrateur requis</dd>
           <dt>Mises à jour</dt><dd>Automatiques, avec vérification de la signature</dd>
         </dl>
-        <a class="btn btn-primary" href="/download/?platform=windows#register">Télécharger pour Windows</a>
+        <a class="btn btn-primary" href="/download/thanks/?platform=windows">Télécharger pour Windows</a>
         <a class="btn btn-ghost" href="/download/windows/">Détails</a>
       </article>
     </div>
   </div>
 </section>
 
-<section class="section-alt" id="register">
+<section class="section-alt" id="early-access">
   <div class="container register-grid">
     <div>
       <p class="eyebrow">Obtenez l’accès anticipé</p>
-      <h2>Inscrivez-vous pour télécharger Whimbrel.</h2>
-      <p class="lede">Parlez-nous un peu de vous et votre téléchargement démarre aussitôt. Les utilisateurs de l’accès anticipé disposent d’une ligne directe avec l’équipe qui la conçoit.</p>
+      <h2>Essayez l’application pour téléphone, ou parlez-nous de votre équipe.</h2>
+      <p class="lede">Whimbrel pour Mac et Windows ne demande aucune inscription : il suffit de la télécharger. La bêta de l’application pour téléphone et Whimbrel pour les équipes viennent ensuite, et vous pouvez demander l’une ou l’autre ici. Les utilisateurs de l’accès anticipé disposent d’une ligne directe avec l’équipe qui la conçoit.</p>
       <ul class="trust-list">
         <li>Gratuite et à code source ouvert</li>
-        <li>Aucune carte de crédit</li>
+        <li>Aucune inscription pour télécharger</li>
         <li>Nous ne vendons ni ne partageons jamais vos renseignements</li>
       </ul>
     </div>
-    {{> register-form}}
+    {{> early-access-form}}
   </div>
 </section>
 

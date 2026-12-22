@@ -10,6 +10,7 @@
 - AI: local models through Ollama (or a small downloadable model), or your own Anthropic, OpenAI, Google Gemini or OpenRouter key. A Local-only mode keeps AI requests on your computer.
 - Data: stored in a database on your computer. Optional sync between devices is end-to-end encrypted; you can run the sync relay yourself.
 - Open source: Apache 2.0, source at https://github.com/mpointer/whimbrel. Every app feature is free; the optional Plus plan pays for servers Whimbrel runs (hosted sync and included AI).
+- Download: free, with no registration or account. The optional Plus plan needs an account, which you create in the app.
 - Not built yet: team workspaces and SSO.
 
 ## Main pages
@@ -27,8 +28,9 @@
 
 ## Comparisons
 
-- [Open-source and local AI meeting note apps compared](https://whimbrelapp.com/compare/best-local-ai-meeting-notes/): Whimbrel, Meetily, anarlog, AutoDoc, LokalBot, Screenpipe, Pandecho and Granola, with sources
+- [Open-source and local AI meeting note apps compared](https://whimbrelapp.com/compare/best-local-ai-meeting-notes/): Whimbrel, Yogurt, Meetily, anarlog, AutoDoc, LokalBot, Note67, Screenpipe, Pandecho and Granola, with sources
 - [Whimbrel vs Granola vs Littlebird](https://whimbrelapp.com/compare/)
 - [Littlebird vs Granola](https://whimbrelapp.com/compare/littlebird-vs-granola/)
 - [Granola alternative](https://whimbrelapp.com/compare/granola-alternative/)
+- [Yogurt alternative](https://whimbrelapp.com/compare/yogurt-alternative/): Whimbrel and Yogurt side by side, including where Yogurt is ahead, with sources
 - [Littlebird alternative](https://whimbrelapp.com/compare/littlebird-alternative/)

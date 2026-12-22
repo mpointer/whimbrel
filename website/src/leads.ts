@@ -52,7 +52,7 @@ export function oneOf<T extends string>(raw: unknown, allowed: readonly T[]): T 
   return typeof raw === "string" && (allowed as readonly string[]).includes(raw) ? (raw as T) : null;
 }
 
-function truthy(raw: unknown): boolean {
+export function truthy(raw: unknown): boolean {
   return raw === true || raw === "true" || raw === "on" || raw === "1";
 }
 
@@ -94,6 +94,35 @@ export function parseContact(body: Record<string, unknown>): { contact: Contact;
   };
 }
 
+/** Validates the release news form (#1426): only an email. The name stays empty, and an
+ * existing lead keeps the one it has. Ticking nothing is the point of the form, so it
+ * always asks for product email (the double opt-in confirmation follows). */
+export function parseNews(body: Record<string, unknown>): { contact: Contact; errors: Record<string, string> } {
+  const { contact, errors } = parseContact({ ...body, name: body.name ?? "" });
+  delete errors.name;
+  return { contact: { ...contact, marketingOptIn: true }, errors };
+}
+
+/** A download's first-touch campaign tags, as the site's script adds them to the link. */
+export interface Attribution {
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  referrer: string | null;
+  landingPage: string | null;
+}
+
+export function attributionFrom(params: URLSearchParams): Attribution {
+  const get = (k: string, max: number) => text(params.get(k), max);
+  return {
+    utmSource: get("utm_source", 200),
+    utmMedium: get("utm_medium", 200),
+    utmCampaign: get("utm_campaign", 200),
+    referrer: get("referrer", 500),
+    landingPage: get("landing_page", 500),
+  };
+}
+
 /** Validates a registration body: the shared fields plus the platform to download. */
 export function parseLead(body: Record<string, unknown>): ParseResult {
   const { contact, errors } = parseContact(body);
@@ -122,7 +151,7 @@ export async function upsertLead(
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, COALESCE(?7, 'none'), ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15,
          'opted_out', ?15, 'signup_form', ?16, ?17)
        ON CONFLICT(email) DO UPDATE SET
-         name = excluded.name,
+         name = IIF(excluded.name = '', leads.name, excluded.name),
          company = COALESCE(excluded.company, leads.company),
          role = COALESCE(excluded.role, leads.role),
          team_size = COALESCE(excluded.team_size, leads.team_size),
@@ -162,6 +191,7 @@ export async function leadExists(db: D1Database, id: string): Promise<boolean> {
   return row !== null;
 }
 
+/** One download served. `leadId` is null for a visitor with no registration (#1426). */
 export async function recordDownload(
   db: D1Database,
   leadId: string | null,
@@ -169,9 +199,13 @@ export async function recordDownload(
   version: string | null,
   country: string | null,
   now: string,
+  tags: Attribution,
 ): Promise<void> {
   await db
-    .prepare("INSERT INTO downloads (lead_id, platform, version, country, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-    .bind(leadId, platform, version, country, now)
+    .prepare(
+      `INSERT INTO downloads (lead_id, platform, version, country, created_at, utm_source, utm_medium, utm_campaign, referrer, landing_page)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+    )
+    .bind(leadId, platform, version, country, now, tags.utmSource, tags.utmMedium, tags.utmCampaign, tags.referrer, tags.landingPage)
     .run();
 }

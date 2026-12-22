@@ -79,6 +79,10 @@ pub async fn restored_library_do(app: AppHandle, state: State<'_, AppState>, act
     let problem = tauri::async_runtime::spawn_blocking(move || {
         // The old identity is dropped once the way back is closed. The hold is lifted before sync is woken, or the wake does nothing.
         let forget = || {
+            // Before sync is woken: the first round must know the old id.
+            if let Some(store) = &store {
+                crate::backup::restore_identity::list_kept(&root, store);
+            }
             if let Err(e) = crate::identity::forget_previous(&*secrets) {
                 tracing::warn!(error = %e, "could not forget the earlier device identity");
             }

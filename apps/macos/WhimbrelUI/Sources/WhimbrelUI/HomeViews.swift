@@ -692,7 +692,9 @@ struct WHomeLineTimeline<Live: View>: View {
                                 primaryTitle: m.kind == .past ? m.openTitle : m.startTitle,
                                 onPrimary: (m.kind == .past ? m.openTitle : m.startTitle) == nil ? nil : {
                                     if m.kind == .past { actions.openMeeting(m.id) } else { actions.startMeeting(m.id) }
-                                }
+                                },
+                                secondaryTitle: m.kind == .past ? m.startTitle : nil,
+                                onSecondary: m.kind == .past && m.startTitle != nil ? { actions.startMeeting(m.id) } : nil
                             )
                             .wAwaySkipMenu(m, actions: actions)
                         }
@@ -832,6 +834,9 @@ struct WHomeRuledTimeline<Live: View>: View {
                     }
                     Spacer(minLength: theme.space(8))
                     if let eyebrow = m.eyebrow { Text(eyebrow).wFont(.secondary).foregroundStyle(theme.textSecondary) }
+                    if m.kind == .past, let resume = m.startTitle {
+                        WAction(resume, kind: .quiet) { actions.startMeeting(m.id) }
+                    }
                     if let title = m.kind == .past ? m.openTitle : m.startTitle {
                         WAction(title, kind: .quiet) { if m.kind == .past { actions.openMeeting(m.id) } else { actions.startMeeting(m.id) } }
                     }

@@ -1,27 +1,33 @@
 <!--
 {
   "title": "Le téléchargement de Whimbrel va commencer",
-  "description": "Merci de vous être inscrit à l'accès anticipé de Whimbrel. Votre téléchargement va commencer.",
+  "description": "Le téléchargement de Whimbrel va commencer. Aide à l’installation sur Mac et Windows, et nouveautés facultatives.",
   "noindex": true,
-  "sourceHash": "4954087ca768"
+  "sourceHash": "4954087ca768",
+  "needsReview": "Hand translation for #1426 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 <section class="page-hero">
   <div class="narrow thanks-box" data-auto-download>
     <div class="icon-ok" aria-hidden="true">✓</div>
-    <h1>Vous êtes inscrit. Votre téléchargement va commencer.</h1>
+    <h1>Votre téléchargement va commencer.</h1>
     <p class="lede">Whimbrel pour <span data-platform-name>votre ordinateur</span> devrait se télécharger dans un instant. Si ce n'est pas le cas, utilisez un des boutons ci-dessous.</p>
     <div class="download-buttons">
       <a class="btn btn-primary btn-lg" href="/api/download/mac" data-platform-link="mac">Télécharger pour Mac</a>
       <a class="btn btn-ghost btn-lg" href="/api/download/windows" data-platform-link="windows">Télécharger pour Windows</a>
     </div>
-    <div class="updates-ask" data-updates-ask hidden>
-      <p><strong>Vous voulez suivre les nouveautés ?</strong> Un court courriel quand il y a du nouveau, au plus deux fois par mois.</p>
-      <button class="btn btn-ghost" type="button" data-updates-button>Oui, envoyez-moi les nouveautés</button>
-      <p class="updates-result" data-updates-result role="status"></p>
+    <p class="fine muted" data-arm-download hidden>Windows on Arm : <a href="/api/download/windows-arm">téléchargez le programme d’installation pour Arm</a>.</p>
+    <div class="install-help" data-install-help="mac">
+      <h2>Installer sur Mac</h2>
+      <p>Ouvrez le fichier <code>Whimbrel-x.y.z.zip</code> téléchargé, glissez <code>Whimbrel.app</code> dans Applications, puis ouvrez-la. <a href="/download/mac/">Plus d’aide</a></p>
     </div>
+    <div class="install-help" data-install-help="windows">
+      <h2>Installer sur Windows</h2>
+      <p>Exécutez le programme d’installation téléchargé. Si SmartScreen s’affiche, choisissez <strong>Informations complémentaires</strong>, puis <strong>Exécuter quand même</strong>. <a href="/download/windows/">Plus d’aide</a></p>
+    </div>
+    {{> news-form}}
+    <p class="muted">Vous voulez la bêta de l’application pour téléphone, ou Whimbrel pour votre équipe ? <a href="/download/#early-access">Demandez l’accès anticipé</a></p>
     {{{site.renameNote}}}
-    <p class="muted">Aide à l'installation : <a href="/download/mac/">Mac</a> · <a href="/download/windows/">Windows</a></p>
     <p class="muted">Des questions ou un problème ? Écrivez-nous à <a href="mailto:{{site.contactEmail}}">{{site.contactEmail}}</a>. Ou joignez-vous au <a href="{{site.discordUrl}}">Discord de Whimbrel</a> pour échanger avec d’autres utilisateurs et avec nous.</p>
   </div>
 </section>

@@ -122,6 +122,8 @@ struct TodayActions {
     var reviewApprovals: () -> Void
     var startMeeting: (TodayUpcoming) -> Void
     var startNote: () -> Void
+    /// "Resume recording" on a held meeting whose event is still on.
+    var resumeMeeting: (Int64) -> Void = { _ in }
     var completeFollowup: (Int64) -> Void
     /// A prep chip or card: the brief for this `TodayLogic.prepKey`.
     var showPrepBrief: (String) -> Void = { _ in }

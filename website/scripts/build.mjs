@@ -528,7 +528,7 @@ writeFileSync(
 );
 writeFileSync(
   join(outDir, "robots.txt"),
-  `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /download/thanks/\nDisallow: /download/unavailable/\nDisallow: /es/download/thanks/\nDisallow: /es/download/unavailable/\nDisallow: /fr/download/thanks/\nDisallow: /fr/download/unavailable/\nDisallow: /de/download/thanks/\nDisallow: /de/download/unavailable/\nDisallow: /cloud/\nDisallow: /ai/\n\nSitemap: ${siteUrl}/sitemap.xml\n`,
+  `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /download/thanks/\nDisallow: /download/unavailable/\nDisallow: /download/news/\nDisallow: /es/download/thanks/\nDisallow: /es/download/unavailable/\nDisallow: /es/download/news/\nDisallow: /fr/download/thanks/\nDisallow: /fr/download/unavailable/\nDisallow: /fr/download/news/\nDisallow: /de/download/thanks/\nDisallow: /de/download/unavailable/\nDisallow: /de/download/news/\nDisallow: /cloud/\nDisallow: /ai/\n\nSitemap: ${siteUrl}/sitemap.xml\n`,
 );
 
 // Launch blockers that shouldn't break local builds or CI.

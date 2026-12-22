@@ -268,12 +268,16 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
         processing_stage: processing.as_ref().map(|p| p.label.clone()),
         now_unix_ms: now_ms(),
     };
-    let state_and_items = state
+    let (workspace, read_only) = state
         .store()?
-        .call(move |s| api::meeting_workspace::load_state(s, id, &signals).map_err(|e| e.to_string()))
+        .call(move |s| -> Result<_, String> {
+            let workspace = api::meeting_workspace::load_state(s, id, &signals).map_err(|e| e.to_string())?;
+            let author = s.get_meeting(id).map_err(|e| e.to_string())?.map(|m| m.device_id);
+            Ok((workspace, author.is_some_and(|a| !recorded_here(s, &a, own_device_id.as_deref()))))
+        })
         .await?
         .map_err(CommandError::store)?;
-    let Some(workspace) = state_and_items else { return Ok(None) };
+    let Some(workspace) = workspace else { return Ok(None) };
     let spoken_language = state
         .store()?
         .call(move |s| s.meeting_spoken_language(id).map_err(|e| e.to_string()))
@@ -284,7 +288,7 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
         api::meeting_workspace::WorkspaceState::After(note) => note.meeting.audio_path.clone(),
         _ => None,
     };
-    let mut view = view_of(workspace, &labeler, own_device_id.as_deref());
+    let mut view = view_of(workspace, &labeler, read_only);
     // An imported or synced meeting has its transcript as stored segments, with no file here.
     if !view.has_transcript {
         view.has_transcript = state
@@ -339,10 +343,16 @@ fn can_choose_language(multilingual: bool, view: &WorkspaceView, has_audio: bool
     multilingual && view.phase == WorkspacePhase::After && !view.read_only && has_audio
 }
 
+/// Whether this PC may edit the meeting: it recorded it, under this id or one it had before a restore that was kept or
+/// undone (core's list). A restore on a new computer, or a Start fresh, lists no id.
+fn recorded_here(s: &memory::Store, author: &str, own: Option<&str>) -> bool {
+    own.is_none_or(|own| own == author) || s.is_former_device(author).unwrap_or(false)
+}
+
 fn view_of(
     state: api::meeting_workspace::WorkspaceState,
     labeler: &crate::device_labels::DeviceLabeler,
-    own_device_id: Option<&str>,
+    read_only: bool,
 ) -> WorkspaceView {
     use api::meeting_workspace::WorkspaceState;
     let (phase, meeting, elapsed_seconds, stage, note) = match state {
@@ -359,7 +369,6 @@ fn view_of(
             Some(note),
         ),
     };
-    let read_only = own_device_id.is_some_and(|own| meeting.device_id != own);
     let action_items = note
         .as_ref()
         .map(|n| {
@@ -1122,6 +1131,16 @@ mod tests {
             ]
         );
         assert_eq!(t[1].speaker, "Speaker 1", "the stored label stays as written");
+    }
+
+    #[test]
+    fn a_meeting_recorded_before_a_kept_restore_is_this_pcs() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_meta("backup:former_device_ids", r#"["OLD"]"#).unwrap();
+        assert!(recorded_here(&s, "PC", Some("PC")));
+        assert!(recorded_here(&s, "OLD", Some("PC")));
+        assert!(!recorded_here(&s, "MAC", Some("PC")), "another computer's stays read-only");
+        assert!(recorded_here(&s, "MAC", None), "no identity: nothing is locked, as before");
     }
 
     #[test]

@@ -120,6 +120,77 @@ describe("POST /api/beta", () => {
   });
 });
 
+describe("POST /api/beta: the early access form (#1426)", () => {
+  const early = { form: "early-access", name: "Ada Lovelace", email: "ada@example.com", company: "Analytical", role: "founder", teamSize: "11-50" };
+  const lead = () => env.DB.prepare("SELECT * FROM leads").first<Record<string, unknown>>();
+
+  it("a teams-only request saves the lead and its details, stores no beta row, and alerts Mike", async () => {
+    const f = fakeFetch();
+    const res = await call(signup({ ...early, wantsTeams: "true" }), { fetch: f });
+    expect(await res.json()).toEqual({ ok: true, next: "/mobile-beta/thanks/" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM beta_signups").first("n")).toBe(0);
+    const l = await lead();
+    expect(l).toMatchObject({ email: "ada@example.com", company: "Analytical", role: "founder", team_size: "11-50", platform: "none" });
+    expect(l!.wants_teams_at).not.toBeNull();
+    expect(l!.followup_sent_at).not.toBeNull();
+
+    const tester = f.emails().filter((e) => e.to[0] === "ada@example.com");
+    expect(tester.map((e) => e.subject)).toEqual(["We got your request for Whimbrel for teams"]);
+    expect(tester[0].text).toContain("isn't available yet");
+    const alert = f.emails().find((e) => e.to[0] === MIKE)!;
+    expect(alert.subject).toBe("Teams interest: Ada Lovelace (Analytical), 11-50");
+    expect(alert.text).toContain("Teams: yes");
+    expect(alert.text).toContain("Role: founder");
+    expect(alert.text).not.toContain("Approve:");
+  });
+
+  it("asking for both saves the beta row and the teams interest, and sends one reply", async () => {
+    const f = fakeFetch();
+    await call(signup({ ...early, wantsBeta: "true", wantsTeams: "true", phones: "iphone", computer: "windows" }), { fetch: f });
+    expect(await row()).toMatchObject({ phones: "iphone", computer: "windows", status: "pending" });
+    expect((await lead())!.wants_teams_at).not.toBeNull();
+    const tester = f.emails().filter((e) => e.to[0] === "ada@example.com");
+    expect(tester).toHaveLength(1);
+    expect(tester[0].subject).toBe("We got your Whimbrel beta request");
+    expect(tester[0].text).toContain("Whimbrel for teams");
+    const alert = f.emails().find((e) => e.to[0] === MIKE)!;
+    expect(alert.subject).toBe("Beta request: Ada Lovelace, iPhone, and teams");
+    expect(alert.text).toContain("Approve:");
+  });
+
+  it("a beta-only request from the new form needs a phone and computer, and records no teams interest", async () => {
+    const missing = await call(signup({ ...early, wantsBeta: "true" }));
+    expect(missing.status).toBe(400);
+    expect(Object.keys(((await missing.json()) as { errors: Record<string, string> }).errors).sort()).toEqual(["computer", "phones"]);
+    await call(signup({ ...early, wantsBeta: "true", phones: "android", computer: "mac" }));
+    expect(await row()).toMatchObject({ phones: "android" });
+    expect((await lead())!.wants_teams_at).toBeNull();
+  });
+
+  it("the new form needs at least one of the two boxes", async () => {
+    const res = await call(signup(early));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { errors: Record<string, string> }).errors).toEqual({ wants: "Choose the phone beta, Whimbrel for teams, or both." });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM leads").first("n")).toBe(0);
+  });
+
+  it("asking for teams again keeps the first date and doesn't email the person again", async () => {
+    await call(signup({ ...early, wantsTeams: "true" }));
+    const first = (await lead())!.wants_teams_at;
+    const f = fakeFetch();
+    await call(signup({ ...early, wantsTeams: "true", teamSize: "51-200" }), { fetch: f });
+    expect((await lead())!).toMatchObject({ wants_teams_at: first, team_size: "51-200" });
+    expect(f.emails().map((e) => e.to[0])).toEqual([MIKE]);
+    expect(f.emails()[0].subject).toBe("Teams interest again: Ada Lovelace (Analytical), 51-200");
+  });
+
+  it("replies in the form's language", async () => {
+    const f = fakeFetch();
+    await call(signup({ ...early, wantsTeams: "true", signup_language: "de" }), { fetch: f });
+    expect(f.emails().find((e) => e.to[0] === "ada@example.com")!.subject).toBe("Wir haben Ihre Anfrage für Whimbrel für Teams erhalten");
+  });
+});
+
 describe("/beta/review", () => {
   it("refuses a bad or missing signature, and a signature for the other action", async () => {
     const { approve, decline } = await signUp();
@@ -235,13 +306,14 @@ describe("/beta/review", () => {
 });
 
 describe("pages", () => {
-  it("serves the sign-up page in English, Spanish, French and German, linked from home and download", async () => {
-    for (const path of ["/mobile-beta/", "/es/mobile-beta/", "/fr/mobile-beta/", "/de/mobile-beta/"]) {
+  it("serves the early access form in English, Spanish, French and German, on the beta page, home and download", async () => {
+    for (const path of ["/mobile-beta/", "/", "/download/"].flatMap((p) => ["", "/es", "/fr", "/de"].map((l) => l + p))) {
       const html = await (await call(new Request(`https://whimbrel.test${path}`))).text();
       expect(html, path).toContain('id="beta-form"');
       expect(html, path).toContain('name="phones"');
+      expect(html, path).toContain('name="wantsTeams"');
     }
-    for (const path of ["/", "/download/", "/es/", "/es/download/", "/fr/", "/fr/download/", "/de/", "/de/download/"]) {
+    for (const path of ["/", "/es/", "/fr/", "/de/"]) {
       const html = await (await call(new Request(`https://whimbrel.test${path}`))).text();
       expect(html, path).toMatch(/href="(\/es|\/fr|\/de)?\/mobile-beta\/"/);
     }

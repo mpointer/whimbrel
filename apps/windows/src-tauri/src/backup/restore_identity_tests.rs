@@ -191,3 +191,39 @@ fn without_the_library_nothing_is_dropped() {
     assert_eq!(at_launch(&scratch("nolib"), &s, None), Launch::Waits);
     assert!(identity::previous_device_id(&*s).unwrap().is_some());
 }
+
+/// A library as a restore leaves it: it names the computer the backup came from.
+fn restored_store(tag: &str) -> StoreHandle {
+    let dir = scratch(tag);
+    let store = StoreHandle::open(dir.join("library.sqlite"), dir.join("models")).unwrap();
+    store.call_blocking(|s| s.set_meta("restore_former_device_id", "old-id")).unwrap().unwrap();
+    store
+}
+
+#[test]
+fn the_old_id_is_listed_once_a_restore_over_this_computers_library_is_kept() {
+    let (s, _old) = rotated();
+    let root = go_back_marker("list-kept", &s, true);
+    let store = restored_store("list-kept-lib");
+    list_kept(&root, &store);
+    assert_eq!(store.get(FORMER_IDS_KEY).unwrap(), None, "not while the way back is open");
+    swap::keep(&root).unwrap();
+    list_kept(&root, &store);
+    list_kept(&root, &store);
+    assert_eq!(store.get(FORMER_IDS_KEY).unwrap().as_deref(), Some("[\"old-id\"]"));
+}
+
+/// The old computer can sign in again with the same id, and both would then number rows under it.
+#[test]
+fn a_new_computer_never_lists_the_old_id() {
+    let (s, _old) = rotated();
+    let root = scratch("list-new");
+    std::fs::write(root.join(LIB), b"placeholder").unwrap();
+    std::fs::write(root.join(STAGED), b"restored library").unwrap();
+    swap::stage_ready(&root, &StageRequest { kind: Kind::NewComputer, library: LIB, staged: STAGED, keyed: true, now_ms: START }, &|_| Ok(())).unwrap();
+    resume_with_check(&root, &s, START, &ok).unwrap();
+    swap::keep(&root).unwrap();
+    let store = restored_store("list-new-lib");
+    list_kept(&root, &store);
+    assert_eq!(store.get(FORMER_IDS_KEY).unwrap(), None);
+}

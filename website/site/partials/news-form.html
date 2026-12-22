@@ -1,0 +1,13 @@
+<form class="news-form" id="news-form" action="/api/news" method="post" novalidate data-turnstile-sitekey="{{site.turnstileSiteKey}}">
+  <label for="news-email"><strong>Release news, if you want it.</strong> A short email when there's something new, no more than twice a month. Nothing is sent until you confirm.</label>
+  <div class="news-row">
+    <input id="news-email" name="email" type="email" autocomplete="email" required maxlength="254" inputmode="email" placeholder="you@example.com">
+    <button class="btn btn-ghost" type="submit">Email me release news</button>
+  </div>
+  <div class="hp" aria-hidden="true"><label for="news-hp">Leave this empty</label><input id="news-hp" name="whimbrel_hp" type="text" tabindex="-1" autocomplete="off"></div>
+  <input type="hidden" name="utm_source"><input type="hidden" name="utm_medium"><input type="hidden" name="utm_campaign">
+  <input type="hidden" name="referrer"><input type="hidden" name="landing_page"><input type="hidden" name="signup_language" value="en">
+  <div class="turnstile"></div>
+  <p class="news-result" data-news-result role="status"></p>
+  <p class="fine muted">We use this address only for release news. Unsubscribe anytime. See our <a href="/privacy/">privacy policy</a>.</p>
+</form>

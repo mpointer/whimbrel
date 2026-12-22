@@ -1,0 +1,328 @@
+[
+ {
+  "children": [
+   {
+    "children": [
+     {
+      "children": [],
+      "role": "AXImage"
+     },
+     {
+      "children": [],
+      "description": "<text>",
+      "role": "AXButton"
+     }
+    ],
+    "description": "<text>",
+    "role": "AXTabGroup"
+   },
+   {
+    "children": [],
+    "description": "Unmute my audio",
+    "identifier": "audio",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Audio options",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Start video",
+    "identifier": "video",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "End",
+    "identifier": "leave",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "identifier": "hosttools",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "identifier": "participant",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Close chat panel",
+    "identifier": "chat",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Share",
+    "identifier": "share",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Share options",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "React",
+    "identifier": "react",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "More meeting controls, collapsed",
+    "identifier": "more",
+    "role": "AXButton"
+   },
+   {
+    "children": [
+     {
+      "children": [
+       {
+        "children": [],
+        "role": "AXUnknown"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "role": "AXStaticText",
+          "value": "Everyone"
+         }
+        ],
+        "role": "AXUnknown",
+        "value": "Everyone"
+       }
+      ],
+      "description": "<text>",
+      "role": "AXUnknown"
+     },
+     {
+      "children": [
+       {
+        "children": [],
+        "role": "AXUnknown"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "role": "AXStaticText",
+          "value": "New chat"
+         }
+        ],
+        "role": "AXUnknown",
+        "value": "New chat"
+       }
+      ],
+      "description": "<text>",
+      "role": "AXUnknown"
+     }
+    ],
+    "description": "<text>",
+    "role": "AXUnknown"
+   },
+   {
+    "children": [
+     {
+      "children": [
+       {
+        "children": [],
+        "description": "<text>",
+        "role": "AXTable"
+       }
+      ],
+      "role": "AXScrollArea"
+     },
+     {
+      "children": [],
+      "description": "Who can see your messages?",
+      "role": "AXButton"
+     },
+     {
+      "children": [],
+      "role": "AXSplitter"
+     },
+     {
+      "children": [
+       {
+        "children": [
+         {
+          "children": [],
+          "role": "AXUnknown",
+          "title": "<text>"
+         }
+        ],
+        "role": "AXScrollArea"
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "description": "Message everyone, Shift+Command+E",
+          "role": "AXTextArea",
+          "value": ""
+         }
+        ],
+        "role": "AXScrollArea"
+       },
+       {
+        "children": [],
+        "description": "Format",
+        "role": "AXButton"
+       },
+       {
+        "children": [],
+        "description": "EMOJI",
+        "role": "AXButton"
+       },
+       {
+        "children": [],
+        "description": "File",
+        "role": "AXButton"
+       },
+       {
+        "children": [],
+        "description": "<text>",
+        "role": "AXButton"
+       },
+       {
+        "children": [],
+        "description": "<text>",
+        "role": "AXButton"
+       },
+       {
+        "children": [],
+        "description": "<text>",
+        "role": "AXButton"
+       },
+       {
+        "children": [],
+        "description": "Send",
+        "role": "AXButton"
+       }
+      ],
+      "role": "AXGroup"
+     }
+    ],
+    "role": "AXSplitGroup"
+   },
+   {
+    "children": [
+     {
+      "children": [],
+      "description": "Button",
+      "role": "AXButton",
+      "title": "Close"
+     },
+     {
+      "children": [],
+      "description": "Button",
+      "role": "AXButton",
+      "title": "Pop out"
+     },
+     {
+      "children": [],
+      "role": "AXStaticText",
+      "value": "<text>"
+     },
+     {
+      "children": [],
+      "description": "More",
+      "role": "AXButton"
+     }
+    ],
+    "description": "<text>",
+    "role": "AXUnknown"
+   },
+   {
+    "children": [],
+    "role": "AXSplitter"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "identifier": "MeetingTopBarInfoButton",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Open Notes pop-up; My Notes is off",
+    "role": "AXButton",
+    "title": "<text>"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton",
+    "title": ""
+   },
+   {
+    "children": [],
+    "description": "Open Zoom AI pop-up; Zoom AI is on",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "<text>",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Open meeting security popup",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "description": "Upgrade to Zoom Pro",
+    "identifier": "upgrade button",
+    "role": "AXButton"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXCloseButton"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXMinimizeButton"
+   },
+   {
+    "children": [],
+    "role": "AXButton",
+    "subrole": "AXFullScreenButton"
+   }
+  ],
+  "identifier": "zm.meeting.window.main",
+  "role": "AXWindow",
+  "subrole": "AXStandardWindow",
+  "title": "Zoom Meeting"
+ }
+]

@@ -14,6 +14,8 @@ const BACKFILL_KEYS: [&str; 3] = ["topics_sync_backfilled", "topic_page_sync_bac
 
 /// Set while a Start fresh re-push runs: the legacy scan offers every author's rows.
 pub const PUSH_ALL_AUTHORS_KEY: &str = "backup:push_all_authors";
+/// Set for good by a Start fresh: the new sync copy never held the former self's later numbers.
+pub(crate) const STARTED_FRESH_KEY: &str = "backup:started_fresh";
 /// The highest row number in the library when the re-push began.
 const REPUSH_TOP_KEY: &str = "backup:push_all_authors_top";
 
@@ -37,6 +39,10 @@ impl Store {
         tx.execute(
             "INSERT INTO kv_meta (key, value) VALUES (?1, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
             [PUSH_ALL_AUTHORS_KEY],
+        )?;
+        tx.execute(
+            "INSERT INTO kv_meta (key, value) VALUES (?1, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+            [STARTED_FRESH_KEY],
         )?;
         for key in BACKFILL_KEYS {
             tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])?;

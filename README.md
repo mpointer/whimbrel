@@ -10,8 +10,8 @@ Licensed under [Apache 2.0](LICENSE). Every feature in the app is free. Website:
 
 | Platform | Requirements | Get it |
 |---|---|---|
-| macOS | macOS 14 or later, Apple silicon | [Download for Mac](https://whimbrelapp.com/download/mac/) (signed and notarized, free registration) |
-| Windows | Windows 11, x64 or Arm | [Download for Windows](https://whimbrelapp.com/download/windows/) (early access, free registration) |
+| macOS | macOS 14 or later, Apple silicon | [Download for Mac](https://whimbrelapp.com/download/mac/) (signed and notarized, no registration), or `brew install --cask futuremeanswered/whimbrel/whimbrel` |
+| Windows | Windows 11, x64 or Arm | [Download for Windows](https://whimbrelapp.com/download/windows/) (early access, no registration) |
 | Android (beta) | companion app | APK on the [Releases page](https://github.com/mpointer/whimbrel/releases) |
 | iPhone (beta) | companion app | [Ask to join](https://whimbrelapp.com/mobile-beta/) |
 
@@ -105,6 +105,8 @@ Every component builds without signing credentials or the hosted services; sync 
 ## Community
 
 Questions, ideas and bug reports: join the [Whimbrel Discord](https://discord.gg/fetZZA8Ax), or write to hello@whimbrelapp.com.
+
+Using Whimbrel? A like or a short review on [AlternativeTo](https://alternativeto.net/software/whimbrel/) helps other people find it.
 
 ## License
 

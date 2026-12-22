@@ -32,6 +32,8 @@ pub async fn flush_former_self(
     };
     let top = content::own_top_seq(conn, &former).await?;
     store.raise_local_seq_floor(top + 1).map_err(q)?;
+    // Edits made here since the restore were numbered before that, possibly with numbers the relay already holds.
+    store.renumber_former_edits(&former).map_err(q)?;
     content::push_content(conn, group_key, store, &former).await?;
     // The relay says whether the former self carried on after the snapshot: it holds a number the snapshot
     // had not handed out yet. If so, the operations this library holds as pending were sent by the former

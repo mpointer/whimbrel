@@ -1,9 +1,11 @@
-// The mobile beta sign-up (docs/superpowers/specs/2026-11-06-mobile-beta-design.md):
+// The mobile beta sign-up (docs/superpowers/specs/2026-11-06-mobile-beta-design.md), now the
+// early access form for the phone beta and Whimbrel for teams (#1426,
+// docs/superpowers/specs/2026-12-21-download-without-registration-design.md):
 // POST /api/beta saves a request and alerts Mike; /beta/review is the signed page his
 // Approve and Decline links open. A GET only shows the request; only a POST changes it.
 import { readBody, redirect, saveLead, spamCheck, type Env } from "./app";
 import { send, type Email } from "./email";
-import { oneOf, parseContact } from "./leads";
+import { oneOf, parseContact, truthy } from "./leads";
 import { b64url, fromB64url, hmacKey, language, leadById, type Language } from "./preferences";
 
 export const PHONES = ["iphone", "android", "both"] as const;
@@ -41,20 +43,43 @@ export async function handleBeta(request: Request, env: Env, ctx: ExecutionConte
   const done = () => (isJson ? Response.json({ ok: true, next: THANKS }, { headers: { "cache-control": "no-store" } }) : redirect(THANKS));
 
   const { contact, errors } = parseContact(body);
+  // The early access form says what it asks for; the older beta-only form (cached pages) asks for the beta.
+  const earlyAccess = body.form === "early-access";
+  const wantsBeta = earlyAccess ? truthy(body.wantsBeta) : true;
+  const wantsTeams = earlyAccess && truthy(body.wantsTeams);
+  if (earlyAccess && !wantsBeta && !wantsTeams) errors.wants = "Choose the phone beta, Whimbrel for teams, or both.";
   const phones = oneOf(body.phones, PHONES);
   const computer = oneOf(body.computer, COMPUTERS);
-  if (!phones) errors.phones = "Choose iPhone, Android or both.";
-  if (!computer) errors.computer = "Choose Mac, Windows or none.";
-  if (Object.keys(errors).length > 0 || !phones || !computer) return fail(400, errors);
+  if (wantsBeta && !phones) errors.phones = "Choose iPhone, Android or both.";
+  if (wantsBeta && !computer) errors.computer = "Choose Mac, Windows or none.";
+  if (Object.keys(errors).length > 0) return fail(400, errors);
 
   const spam = await spamCheck(request, env, contact, fetcher);
   if (spam === "bot") return done();
   if (spam === "refused") return fail(403, { form: "Verification failed. Refresh the page and try again." });
 
-  const { id: leadId, isNew, now, countryCode } = await saveLead(request, env, ctx, { ...contact, platform: computer === "none" ? null : computer }, fetcher);
-  // A lead that came only for the phone beta never got desktop download links, so the
-  // cron's next-day "your download links" note would not make sense to them.
+  const { id: leadId, isNew, now, countryCode } = await saveLead(request, env, ctx, { ...contact, platform: computer && computer !== "none" ? computer : null }, fetcher);
+  // The cron's next-day "your download links" note is not for these sign-ups.
   if (isNew) await env.DB.prepare("UPDATE leads SET followup_sent_at = ?2 WHERE id = ?1").bind(leadId, now).run();
+
+  // Teams: the first time counts; asking again keeps the date and emails only Mike.
+  const isNewTeams = wantsTeams
+    ? ((await env.DB.prepare("UPDATE leads SET wants_teams_at = ?2 WHERE id = ?1 AND wants_teams_at IS NULL").bind(leadId, now).run()).meta.changes ?? 0) > 0
+    : false;
+  const origin = new URL(request.url).origin;
+  const nowMs = Date.parse(now);
+  const first = contact.name.split(/\s+/)[0] || contact.name;
+
+  if (!wantsBeta || !phones || !computer) {
+    if (env.EMAIL_FROM) {
+      if (isNewTeams) ctx.waitUntil(send(env, "transactional", teamsEmail(contact.email, contact.signupLanguage, first, env.EMAIL_FROM, env.EMAIL_REPLY_TO), { leadId, origin, nowMs }, fetcher));
+      if (env.LEAD_ALERT_EMAIL) {
+        const alert = teamsAlertEmail({ ...contact, country: countryCode, isNew: isNewTeams }, env.EMAIL_FROM, env.LEAD_ALERT_EMAIL);
+        ctx.waitUntil(send(env, "transactional", alert, { origin, nowMs }, fetcher));
+      }
+    }
+    return done();
+  }
 
   const row = await env.DB.prepare(
     `INSERT INTO beta_signups (id, lead_id, email, phones, computer, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -69,18 +94,17 @@ export async function handleBeta(request: Request, env: Env, ctx: ExecutionConte
   // Email never blocks or fails the sign-up. The tester's "we got it" goes once per request,
   // so the form can't be used to flood an address; Mike hears about every submission.
   if (env.EMAIL_FROM) {
-    const origin = new URL(request.url).origin;
-    const nowMs = Date.parse(now);
-    const first = contact.name.split(/\s+/)[0] || contact.name;
     if (isNewRequest) {
-      const email = receivedEmail(contact.email, contact.signupLanguage, first, env.EMAIL_FROM, env.EMAIL_REPLY_TO);
+      const email = receivedEmail(contact.email, contact.signupLanguage, first, env.EMAIL_FROM, env.EMAIL_REPLY_TO, wantsTeams);
       ctx.waitUntil(send(env, "transactional", email, { leadId, origin, nowMs }, fetcher));
+    } else if (isNewTeams) {
+      ctx.waitUntil(send(env, "transactional", teamsEmail(contact.email, contact.signupLanguage, first, env.EMAIL_FROM, env.EMAIL_REPLY_TO), { leadId, origin, nowMs }, fetcher));
     }
     if (env.LEAD_ALERT_EMAIL) {
       const links = env.BETA_REVIEW_SECRET
         ? { approve: await reviewUrl(env.BETA_REVIEW_SECRET, origin, row.id, "approve"), decline: await reviewUrl(env.BETA_REVIEW_SECRET, origin, row.id, "decline") }
         : null;
-      const alert = alertEmail({ ...contact, phones, computer, country: countryCode, isNewRequest, links }, env.EMAIL_FROM, env.LEAD_ALERT_EMAIL);
+      const alert = alertEmail({ ...contact, phones, computer, country: countryCode, isNewRequest, links, wantsTeams }, env.EMAIL_FROM, env.LEAD_ALERT_EMAIL);
       ctx.waitUntil(send(env, "transactional", alert, { origin, nowMs }, fetcher));
     }
   }
@@ -206,12 +230,13 @@ const heading = (text: string) => `<h2 style="font-size:18px;margin:28px 0 8px">
 const steps = (items: string[]) => `<ol style="font-size:16px;line-height:1.5;padding-left:22px">${items.map((i) => `<li>${i}</li>`).join("")}</ol>`;
 const link = (href: string, label: string) => `<a href="${esc(href)}" style="color:#A8502E">${esc(label)}</a>`;
 
-const RECEIVED: Record<Language, { subject: string; hi: (f: string) => string; body: string; reads: string; sign: string }> = {
+const RECEIVED: Record<Language, { subject: string; hi: (f: string) => string; body: string; reads: string; teams: string; sign: string }> = {
   en: {
     subject: "We got your Whimbrel beta request",
     hi: (f) => `Hi ${f},`,
     body: "Thanks for asking to try the Whimbrel phone app. We'll email you when your spot is ready.",
     reads: "The phone app shows the meetings Whimbrel records on your Mac or Windows PC, so you'll need Whimbrel running on one of them.",
+    teams: "You also asked about Whimbrel for teams. It isn't available yet. We'll email you when it's ready.",
     sign: "Mike",
   },
   es: {
@@ -219,6 +244,7 @@ const RECEIVED: Record<Language, { subject: string; hi: (f: string) => string; b
     hi: (f) => `Hola, ${f}:`,
     body: "Gracias por pedir probar la app de Whimbrel para el teléfono. Te escribiremos cuando tu lugar esté listo.",
     reads: "La app del teléfono muestra las reuniones que Whimbrel graba en tu Mac o PC con Windows, así que necesitarás Whimbrel funcionando en una de ellas.",
+    teams: "También preguntaste por Whimbrel para equipos. Todavía no está disponible. Te escribiremos cuando esté listo.",
     sign: "Mike",
   },
   fr: {
@@ -226,6 +252,7 @@ const RECEIVED: Record<Language, { subject: string; hi: (f: string) => string; b
     hi: (f) => `Bonjour ${f},`,
     body: "Merci de vouloir essayer l'application Whimbrel pour téléphone. Nous vous écrirons quand votre place sera prête.",
     reads: "L'application pour téléphone affiche les réunions que Whimbrel enregistre sur votre Mac ou votre PC Windows. Il vous faudra donc Whimbrel sur l'un des deux.",
+    teams: "Vous avez aussi demandé Whimbrel pour les équipes. Ce n'est pas encore offert. Nous vous écrirons quand ce sera prêt.",
     sign: "Mike",
   },
   de: {
@@ -233,14 +260,85 @@ const RECEIVED: Record<Language, { subject: string; hi: (f: string) => string; b
     hi: (f) => `Hallo ${f},`,
     body: "Danke, dass Sie die Whimbrel-Handy-App ausprobieren möchten. Wir schreiben Ihnen, sobald Ihr Platz bereit ist.",
     reads: "Die Handy-App zeigt die Meetings, die Whimbrel auf Ihrem Mac oder Windows-PC aufnimmt. Whimbrel muss also auf einem der beiden laufen.",
+    teams: "Sie haben auch nach Whimbrel für Teams gefragt. Das ist noch nicht verfügbar. Wir schreiben Ihnen, sobald es bereit ist.",
     sign: "Mike",
   },
 };
 
-function receivedEmail(to: string, lang: Language, first: string, from: string, replyTo: string | undefined): Email {
+function receivedEmail(to: string, lang: Language, first: string, from: string, replyTo: string | undefined, teams = false): Email {
   const c = RECEIVED[lang];
-  const lines = [c.hi(first), c.body, c.reads, c.sign];
+  const lines = [c.hi(first), c.body, c.reads, ...(teams ? [c.teams] : []), c.sign];
   return { from, to, replyTo, subject: c.subject, text: lines.join("\n\n"), html: wrap(lines.map((l) => para(esc(l)))) };
+}
+
+const TEAMS: Record<Language, { subject: string; hi: (f: string) => string; body: string; meanwhile: string; sign: string }> = {
+  en: {
+    subject: "We got your request for Whimbrel for teams",
+    hi: (f) => `Hi ${f},`,
+    body: "Thanks for telling us about your team. Whimbrel for teams isn't available yet. We'll email you when it's ready.",
+    meanwhile: "Whimbrel for Mac and Windows is free to download now at https://whimbrelapp.com/download/.",
+    sign: "Mike",
+  },
+  es: {
+    subject: "Recibimos tu solicitud de Whimbrel para equipos",
+    hi: (f) => `Hola, ${f}:`,
+    body: "Gracias por contarnos sobre tu equipo. Whimbrel para equipos todavía no está disponible. Te escribiremos cuando esté listo.",
+    meanwhile: "Whimbrel para Mac y Windows ya se descarga gratis en https://whimbrelapp.com/es/download/.",
+    sign: "Mike",
+  },
+  fr: {
+    subject: "Nous avons reçu votre demande pour Whimbrel pour les équipes",
+    hi: (f) => `Bonjour ${f},`,
+    body: "Merci de nous avoir parlé de votre équipe. Whimbrel pour les équipes n'est pas encore offert. Nous vous écrirons quand ce sera prêt.",
+    meanwhile: "Whimbrel pour Mac et Windows se télécharge déjà gratuitement sur https://whimbrelapp.com/fr/download/.",
+    sign: "Mike",
+  },
+  de: {
+    subject: "Wir haben Ihre Anfrage für Whimbrel für Teams erhalten",
+    hi: (f) => `Hallo ${f},`,
+    body: "Danke, dass Sie uns von Ihrem Team erzählt haben. Whimbrel für Teams ist noch nicht verfügbar. Wir schreiben Ihnen, sobald es bereit ist.",
+    meanwhile: "Whimbrel für Mac und Windows können Sie schon jetzt kostenlos unter https://whimbrelapp.com/de/download/ herunterladen.",
+    sign: "Mike",
+  },
+};
+
+function teamsEmail(to: string, lang: Language, first: string, from: string, replyTo: string | undefined): Email {
+  const c = TEAMS[lang];
+  const lines = [c.hi(first), c.body, c.meanwhile, c.sign];
+  return { from, to, replyTo, subject: c.subject, text: lines.join("\n\n"), html: wrap(lines.map((l) => para(esc(l)))) };
+}
+
+function detailRows(r: { company: string | null; role: string | null; teamSize: string | null }): [string, string][] {
+  return [
+    ["Company", r.company ?? ""],
+    ["Role", r.role ?? ""],
+    ["Team size", r.teamSize ?? ""],
+  ];
+}
+
+function alertTable(rows: [string, string][]): string {
+  return `<table style="font-family:-apple-system,'Segoe UI',sans-serif;font-size:14px;border-collapse:collapse">${rows
+    .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#6B5F4F">${k}</td><td style="padding:4px 0">${esc(v)}</td></tr>`)
+    .join("")}</table>`;
+}
+
+function teamsAlertEmail(
+  r: { name: string; email: string; company: string | null; role: string | null; teamSize: string | null; country: string | null; marketingOptIn: boolean; signupLanguage: string; isNew: boolean },
+  from: string,
+  to: string,
+): Email {
+  const rows: [string, string][] = [
+    ["Name", r.name],
+    ["Email", r.email],
+    ...detailRows(r),
+    ["Teams", "yes"],
+    ["Country", r.country ?? "unknown"],
+    ["Language", r.signupLanguage],
+    ["Product emails", r.marketingOptIn ? "asked (confirmation sent)" : "no"],
+  ];
+  const who = [r.company ? `${r.name} (${r.company})` : r.name, r.teamSize].filter(Boolean).join(", ");
+  const subject = `${r.isNew ? "Teams interest" : "Teams interest again"}: ${who}`;
+  return { from, to, replyTo: r.email, subject, text: rows.map(([k, v]) => `${k}: ${v}`).join("\n"), html: alertTable(rows) };
 }
 
 const DECLINE: Record<Language, { subject: string; hi: (f: string) => string; body: string; desktop: string; sign: string }> = {
@@ -489,7 +587,10 @@ export function installEmail(
 }
 
 function alertEmail(
-  r: { name: string; email: string; phones: Phones; computer: string; country: string | null; marketingOptIn: boolean; signupLanguage: string; isNewRequest: boolean; links: { approve: string; decline: string } | null },
+  r: {
+    name: string; email: string; company: string | null; role: string | null; teamSize: string | null; phones: Phones; computer: string;
+    country: string | null; marketingOptIn: boolean; signupLanguage: string; isNewRequest: boolean; links: { approve: string; decline: string } | null; wantsTeams: boolean;
+  },
   from: string,
   to: string,
 ): Email {
@@ -498,19 +599,19 @@ function alertEmail(
     ["Email", r.email],
     ["Phones", PHONE_LABEL[r.phones]],
     ["Computer", COMPUTER_LABEL[r.computer] ?? r.computer],
+    ...detailRows(r),
+    ["Teams", r.wantsTeams ? "yes" : "no"],
     ["Country", r.country ?? "unknown"],
     ["Language", r.signupLanguage],
     ["Product emails", r.marketingOptIn ? "asked (confirmation sent)" : "no"],
   ];
-  const subject = `${r.isNewRequest ? "Beta request" : "Updated beta request"}: ${r.name}, ${PHONE_LABEL[r.phones]}`;
+  const subject = `${r.isNewRequest ? "Beta request" : "Updated beta request"}: ${r.name}, ${PHONE_LABEL[r.phones]}${r.wantsTeams ? ", and teams" : ""}`;
   const noLinks = "Review links are unavailable: the BETA_REVIEW_SECRET secret is not set.";
   const text = [
     rows.map(([k, v]) => `${k}: ${v}`).join("\n"),
     r.links ? `Approve: ${r.links.approve}\nDecline: ${r.links.decline}` : noLinks,
   ].join("\n\n");
-  const table = `<table style="font-family:-apple-system,'Segoe UI',sans-serif;font-size:14px;border-collapse:collapse">${rows
-    .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#6B5F4F">${k}</td><td style="padding:4px 0">${esc(v)}</td></tr>`)
-    .join("")}</table>`;
+  const table = alertTable(rows);
   const actions = r.links
     ? `<p style="font-family:-apple-system,'Segoe UI',sans-serif;font-size:14px"><a href="${esc(r.links.approve)}">Approve</a> &nbsp; <a href="${esc(r.links.decline)}">Decline</a></p>`
     : `<p style="font-family:-apple-system,'Segoe UI',sans-serif;font-size:14px">${noLinks}</p>`;

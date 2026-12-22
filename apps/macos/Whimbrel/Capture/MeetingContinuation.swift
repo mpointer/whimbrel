@@ -99,6 +99,31 @@ enum MeetingContinuation {
         return Previous(meeting: meeting, snapshotsDir: store.meetingSnapshotsInfo(meetingId: id)?.dir)
     }
 
+    /// "Resume recording" on a meeting (#1422): the meeting to add a part to and the calendar event it is for.
+    struct Resumable: Equatable {
+        let meetingId: Int64
+        let event: QualifyingMeeting
+    }
+
+    /// Whether `meeting` can be recorded again: this device's own recording has ended, nothing is recording, and the
+    /// calendar event with its start and title (the match Home hides the event by, `TodayLogic.upcomingExcludingRecorded`)
+    /// has not ended. How the last recording ended does not matter, nor how long ago.
+    static func resumable(meeting: CoreMeeting, events: [QualifyingMeeting], activeMeetingId: Int64?, deviceId: String, now: Date) -> Resumable? {
+        guard activeMeetingId == nil, meeting.status == .completed, let id = meeting.ownCopyId(deviceId: deviceId),
+              let event = events.first(where: {
+                  Int64($0.startDate.timeIntervalSince1970 * 1000) == meeting.startUnixMs && $0.title == meeting.title && $0.endDate > now
+              }) else { return nil }
+        return Resumable(meetingId: id, event: event)
+    }
+
+    /// The meeting a "Resume recording" names, read again as the start runs: nil when it is gone, recording, another
+    /// device's, or trimmed (core refuses a part on those). No window. Call on `CoreMemoryStore.accessQueue`.
+    static func previousToResume(meetingId: Int64, deviceId: String, store: CoreMemoryStore) -> Previous? {
+        guard let meeting = store.getMeeting(id: meetingId), meeting.status == .completed, meeting.deviceId == deviceId,
+              !store.meetingIsTrimmed(meetingId: meetingId) else { return nil }
+        return Previous(meeting: meeting, snapshotsDir: store.meetingSnapshotsInfo(meetingId: meetingId)?.dir)
+    }
+
     /// The notes to carry into the next part. Notes are stored only once a part's transcript
     /// lands, so what was typed in this run (`lastEnded`) is fresher than the stored copy.
     static func notes(stored: String?, lastEnded: (id: Int64, notes: String)?, meetingId: Int64) -> String {

@@ -1,0 +1,13 @@
+<form class="news-form" id="news-form" action="/api/news" method="post" novalidate data-turnstile-sitekey="{{site.turnstileSiteKey}}">
+  <label for="news-email"><strong>Neuigkeiten zu neuen Versionen, wenn Sie möchten.</strong> Eine kurze E-Mail, wenn es etwas Neues gibt, höchstens zweimal im Monat. Es wird nichts gesendet, bevor Sie bestätigen.</label>
+  <div class="news-row">
+    <input id="news-email" name="email" type="email" autocomplete="email" required maxlength="254" inputmode="email" placeholder="you@example.com">
+    <button class="btn btn-ghost" type="submit">Neuigkeiten per E-Mail erhalten</button>
+  </div>
+  <div class="hp" aria-hidden="true"><label for="news-hp">Bitte leer lassen</label><input id="news-hp" name="whimbrel_hp" type="text" tabindex="-1" autocomplete="off"></div>
+  <input type="hidden" name="utm_source"><input type="hidden" name="utm_medium"><input type="hidden" name="utm_campaign">
+  <input type="hidden" name="referrer"><input type="hidden" name="landing_page"><input type="hidden" name="signup_language" value="de">
+  <div class="turnstile"></div>
+  <p class="news-result" data-news-result role="status"></p>
+  <p class="fine muted">Wir verwenden diese Adresse nur für Neuigkeiten zu neuen Versionen. Abbestellen jederzeit möglich. Lesen Sie unsere <a href="/privacy/">Datenschutzerklärung</a>.</p>
+</form>

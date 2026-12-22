@@ -4,6 +4,26 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.100] - 2026-12-22
+
+### Mac
+- Away Mode can post its notice in Zoom 7's chat again. Before, it couldn't find the chat's message box, so it left the meeting and deleted the recording.
+- You can install Whimbrel with Homebrew: `brew install --cask futuremeanswered/whimbrel/whimbrel`.
+- If a recording ends while a calendar meeting is still going, you can now choose Resume recording on the meeting's card on Home or in its note. The new recording is added to the same meeting.
+
+### Windows
+- After you restore a backup and keep the restored library, meetings this computer recorded before the restore can be edited again, and their new titles and rewritten summaries reach your other computers.
+- Add/Remove Programs lists Whimbrel's publisher as Future Me Answered, LLC.
+
+### Website
+- The footer links to Whimbrel on AlternativeTo, where you can leave a review.
+- The comparison of local and open-source meeting note apps adds Yogurt and Note67.
+- You can download Whimbrel for Mac and Windows without registering. The download page counts downloads by platform and version, with no name or email.
+- Release news is now its own short form: just an email address, and nothing is sent until you confirm.
+- A new early access form lets you ask for the phone app beta or tell us about your team for Whimbrel for teams, which isn't available yet.
+- Comparison pages: rechecked every Granola and Littlebird claim against their sites on December 21, 2026. Littlebird's free plan now connects Gmail and Google Calendar only, with other apps on paid plans, and its paid plans can send a bot to a call you will not attend. Granola Enterprise is "from $35".
+- A new page compares Whimbrel with Yogurt, including where Yogurt is ahead today (Linux, dictation, Windows 10). The local meeting note apps comparison now notes that Yogurt added hosted models on December 20.
+
 ## [0.9.99] - 2026-12-21
 
 ### Mac and Windows

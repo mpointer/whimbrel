@@ -223,7 +223,7 @@ section { padding: clamp(64px, 9vw, 112px) 0; }
 .faq-item h3 { font: 600 1.05rem/1.4 var(--sans); margin: 0; }
 .faq-item p { color: var(--text-2); padding-bottom: 20px; margin: 0; }
 
-/* registration */
+/* sign-up forms and the download grid */
 .register-grid { display: grid; gap: 48px; align-items: start; }
 @media (min-width: 960px) { .register-grid { grid-template-columns: 0.85fr 1.15fr; } }
 .register { display: grid; gap: 18px; }
@@ -312,6 +312,26 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: var(--bg-alt)
 .thanks-box { text-align: center; }
 .thanks-box .icon-ok { width: 64px; height: 64px; border-radius: 50%; background: var(--highlight); color: var(--success); display: grid; place-items: center; margin: 0 auto 20px; font-size: 2rem; }
 .download-buttons { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 28px 0; }
+/* release news (#1426): one email field, under the download buttons and on the download-starting page */
+.news-form { display: grid; gap: 10px; margin-top: 28px; padding: 20px 22px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); text-align: left; }
+.thanks-box .news-form { max-width: 520px; margin: 0 auto 28px; }
+.news-form label { color: var(--text-2); }
+.news-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.news-row input { flex: 1 1 220px; min-width: 0; }
+.news-result { margin: 0; font-weight: 600; color: var(--success); }
+.news-result.is-error { color: var(--error); }
+.news-result:empty { display: none; }
+.news-form .fine { margin: 0; }
+/* early access (phone beta and teams) */
+.form-title { margin: 0 0 6px; font-size: 1.35rem; }
+.register .wants { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; }
+.register .wants legend { font-weight: 600; margin-bottom: 8px; }
+.beta-fields { display: grid; gap: 18px; }
+.beta-fields[hidden] { display: none; }
+/* download-starting page */
+.install-help { max-width: 520px; margin: 0 auto 24px; text-align: left; }
+.install-help h2 { font-size: 1.1rem; margin: 0 0 6px; }
+.install-help[hidden] { display: none; }
 .updates-ask { max-width: 520px; margin: 0 auto 28px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; }
 .updates-ask p { margin: 0 0 14px; }
 .updates-ask .updates-result { margin: 0; font-weight: 600; color: var(--success); }

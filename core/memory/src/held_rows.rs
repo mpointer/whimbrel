@@ -11,7 +11,7 @@ use rusqlite::{params, OptionalExtension};
 
 use crate::Store;
 
-/// The ids this computer had before a restore that was undone (a JSON list; both apps write it).
+/// The ids this computer had before a restore over its library, undone or kept (a JSON list).
 pub const FORMER_DEVICE_IDS_KEY: &str = "backup:former_device_ids";
 
 impl Store {

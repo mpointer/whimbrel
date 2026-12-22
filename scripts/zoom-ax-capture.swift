@@ -37,19 +37,31 @@ guard let zoom = NSRunningApplication.runningApplications(withBundleIdentifier: 
 
 // Zoom's own UI strings: the only texts kept as they are.
 var allowed = Set<String>()
-if let url = zoom.bundleURL?.appendingPathComponent("Contents/Resources/en.lproj/Localizable.strings"),
-   let dict = NSDictionary(contentsOf: url) as? [String: String] {
+// The meeting window's own strings (the chat box's "Message everyone") are in zVideoUIEx, not the main file (#1450).
+for path in ["Contents/Resources/en.lproj/Localizable.strings",
+             "Contents/Frameworks/zVideoUIEx.framework/Resources/en.lproj/Localizable.strings"] {
+    guard let url = zoom.bundleURL?.appendingPathComponent(path),
+          let dict = NSDictionary(contentsOf: url) as? [String: String] else { print("Could not read \(path)"); continue }
     for v in dict.values { allowed.insert(v.trimmingCharacters(in: .whitespacesAndNewlines)) }
 }
+let allowedLowercased = Set(allowed.map { $0.lowercased() })
 // Window and role names Zoom sets in code, not in the strings file.
 allowed.formUnion(["Zoom Meeting", "Zoom Webinar", "Zoom Workplace", "zoom.us", "Button"])
 print("Loaded \(allowed.count) Zoom UI strings.")
 
 func scrub(_ s: String?) -> String? {
     guard let s else { return nil }
-    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.isEmpty { return s }
-    return allowed.contains(t) ? s : "<text>"
+    // Zoom adds the shortcut to some labels ("Message everyone, Shift+Command+E"). Judge the words before it.
+    if let r = t.range(of: #", ((Shift|Command|Control|Option)\+)+.$"#, options: .regularExpression) { t.removeSubrange(r) }
+    if allowed.contains(t) { return s }
+    // Zoom builds the chat box's label as "Message %@". Keep who it goes to only when that is Zoom's own
+    // wording (a webinar's hosts and panelists), never a person's name.
+    if t.hasPrefix("Message ") {
+        return allowedLowercased.contains(t.dropFirst("Message ".count).lowercased()) ? s : "Message <text>"
+    }
+    return "<text>"
 }
 
 func attr(_ e: AXUIElement, _ name: String) -> String? {

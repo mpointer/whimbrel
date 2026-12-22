@@ -3910,7 +3910,8 @@ final class AppState: ObservableObject {
     /// doesn't retroactively attach the in-progress session to the meeting. Independent
     /// of activity capture's state (FR-MTG-14). Only `.away` overrides the row's trigger;
     /// otherwise it follows the meeting's source (calendar or detected).
-    func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar) {
+    /// `resumingId` is a "Resume recording" on that meeting: it gets a new part however long ago it ended.
+    func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar, resumingId: Int64? = nil) {
         guard recordingGate.allow(RecordingStartGate.Source(trigger: trigger)) else { return }
         guard activeMeetingId == nil, !isStartingMeeting, hasRoomToRecord() else { return }
         if AwayAttendingWriter.recordingMarks(source: meeting.source, trigger: trigger),
@@ -3968,7 +3969,20 @@ final class AppState: ObservableObject {
         PendingRecordingStarts.shared.begin()
         CoreMemoryStore.accessQueue.async {
             // A restart of the same meeting within the window continues it (reads only here).
-            var previous = MeetingContinuation.findPrevious(key: continueKey, nowUnixMs: partStartMs, store: store)
+            var previous: MeetingContinuation.Previous?
+            if let resumingId {
+                previous = MeetingContinuation.previousToResume(meetingId: resumingId, deviceId: newMeeting.deviceId, store: store)
+                guard previous != nil else {
+                    // Gone or taken since the button was drawn: refuse (this stops the audio) rather than add a second meeting.
+                    PendingRecordingStarts.shared.end()
+                    DispatchQueue.main.async { [weak self] in
+                        self?.finishStartingCapture(for: meeting, insertedMeetingId: nil, partIndex: nil, partStartMs: partStartMs, generation: thisGeneration)
+                    }
+                    return
+                }
+            } else {
+                previous = MeetingContinuation.findPrevious(key: continueKey, nowUnixMs: partStartMs, store: store)
+            }
             var inheritedEvent: MeetingContinuation.CalendarEvent?
             if previous == nil, let calendarFallback,
                let found = MeetingContinuation.findPrevious(key: "cal:\(calendarFallback.event.id)", nowUnixMs: partStartMs, store: store) {
@@ -4000,6 +4014,18 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The "Resume recording" offer for a meeting, on its card on Home and on its note. Nil when there is none.
+    func resumable(_ meeting: CoreMeeting, now: Date = Date()) -> MeetingContinuation.Resumable? {
+        guard !isStartingMeeting else { return nil }
+        return MeetingContinuation.resumable(meeting: meeting, events: todayPanelMeetings, activeMeetingId: activeMeetingId, deviceId: deviceId, now: now)
+    }
+
+    /// Records the meeting again as its next part, with the microphone, whatever ended the last recording.
+    func resumeRecording(_ meeting: CoreMeeting) {
+        guard let resumable = resumable(meeting) else { return }
+        startCapture(for: resumable.event, resumingId: resumable.meetingId)
+    }
+
     /// The continue branch of `startCapture(for:)`. The lookup only read, so a start that
     /// lost the race has nothing to undo and the old meeting stays completed. Otherwise
     /// reopen it and add the next part (its leftover live rows are dropped once the start
@@ -4020,7 +4046,8 @@ final class AppState: ObservableObject {
         let id = previous.meeting.id
         CoreMemoryStore.accessQueue.async {
             store.reopenMeeting(id: id)
-            guard let partIndex = store.beginMeetingPart(meetingId: id, startUnixMs: partStartMs, continueKey: nil) else {
+            // The key is only stored with part 1: a meeting Away Mode never got into has no part yet.
+            guard let partIndex = store.beginMeetingPart(meetingId: id, startUnixMs: partStartMs, continueKey: continueKey) else {
                 store.undoMeetingReopen(meetingId: id, partIndex: 0)
                 MeetingContinuation.log.error("meeting \(id): could not add a part; starting a new meeting instead")
                 let insertedId = store.insertMeeting(newMeeting)

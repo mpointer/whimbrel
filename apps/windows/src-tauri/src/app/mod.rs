@@ -698,6 +698,9 @@ fn finish_launch(app: &AppHandle, outcome: LaunchOutcome<StoreHandle>) {
     if identity_outcome != crate::backup::restore_identity::Launch::Nothing {
         tracing::info!(outcome = ?identity_outcome, "the earlier device identity after a restore");
     }
+    if let Some(store) = &store {
+        crate::backup::restore_identity::list_kept(&paths.root, store);
+    }
     let mcp_gate = launch.mcp.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let mut state = AppState::start(paths, launch.secrets.clone(), launch.settings.clone(), Launched { store, mcp_gate });
     state.start_capture();

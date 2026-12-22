@@ -108,6 +108,8 @@ export interface LeadRow {
   last_download_at: string | null;
   last_download: string | null;
   beta: string | null;
+  /** When they first asked for Whimbrel for teams on the early access form (#1426). */
+  wants_teams_at: string | null;
   /** From the sync database (`addAppUse`): "free · mac, ios", or "no" when the email has no account. */
   app?: string;
   /** Latest time any of their devices, or the account, reached the sync server (UTC). */
@@ -183,7 +185,8 @@ export async function listLeads(db: D1Database, since: string | null): Promise<L
               (SELECT d.platform || COALESCE(' ' || d.version, '') FROM downloads d WHERE d.lead_id = l.id
                  ORDER BY d.created_at DESC LIMIT 1) AS last_download,
               (SELECT b.status || ' (' || b.phones || ')' FROM beta_signups b WHERE b.lead_id = l.id
-                 ORDER BY b.created_at DESC LIMIT 1) AS beta
+                 ORDER BY b.created_at DESC LIMIT 1) AS beta,
+              l.wants_teams_at
          FROM leads l
         WHERE ?1 IS NULL OR l.created_at >= ?1
         ORDER BY l.created_at DESC`,
@@ -191,6 +194,33 @@ export async function listLeads(db: D1Database, since: string | null): Promise<L
     .bind(since)
     .all<LeadRow>();
   return results ?? [];
+}
+
+/** Every download in the window, with or without a lead (#1426): by platform and version, and by campaign. */
+export interface DownloadSummary {
+  total: number;
+  anonymous: number;
+  byPlatform: { platform: string; n: number }[];
+  byVersion: { platform: string; version: string; n: number }[];
+  byCampaign: { source: string; n: number }[];
+}
+
+export async function downloadSummary(db: D1Database, since: string | null): Promise<DownloadSummary> {
+  const where = "WHERE ?1 IS NULL OR created_at >= ?1";
+  const [totals, platforms, versions, campaigns] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS total, SUM(lead_id IS NULL) AS anonymous FROM downloads ${where}`).bind(since),
+    db.prepare(`SELECT platform, COUNT(*) AS n FROM downloads ${where} GROUP BY platform ORDER BY platform`).bind(since),
+    db.prepare(`SELECT platform, COALESCE(version, '') AS version, COUNT(*) AS n FROM downloads ${where} GROUP BY platform, version ORDER BY platform, version DESC`).bind(since),
+    db.prepare(`SELECT COALESCE(utm_source, '(none)') AS source, COUNT(*) AS n FROM downloads ${where} GROUP BY source ORDER BY n DESC, source`).bind(since),
+  ]);
+  const t = (totals.results[0] ?? {}) as { total?: number; anonymous?: number | null };
+  return {
+    total: t.total ?? 0,
+    anonymous: t.anonymous ?? 0,
+    byPlatform: platforms.results as DownloadSummary["byPlatform"],
+    byVersion: versions.results as DownloadSummary["byVersion"],
+    byCampaign: campaigns.results as DownloadSummary["byCampaign"],
+  };
 }
 
 /** The window from `?days=`: 7 (default), 30, or all. */
@@ -205,7 +235,7 @@ export function windowFrom(url: URL, now: Date): { days: number | null; since: s
 const COLUMNS: [keyof LeadRow, string][] = [
   ["created_at", "Signed up"], ["name", "Name"], ["email", "Email"], ["company", "Company"], ["role", "Role"],
   ["team_size", "Team"], ["platform", "Platform"], ["downloads", "Downloads"], ["last_download", "Last download"],
-  ["last_download_at", "Downloaded at"], ["app", "Uses the app"], ["app_last_active", "Last active"], ["beta", "Mobile beta"], ["source", "Source"], ["country", "Country"],
+  ["last_download_at", "Downloaded at"], ["app", "Uses the app"], ["app_last_active", "Last active"], ["beta", "Mobile beta"], ["wants_teams_at", "Teams"], ["source", "Source"], ["country", "Country"],
   ["marketing_opt_in", "Product emails"], ["registrations", "Sign-ups"],
 ];
 
@@ -216,7 +246,7 @@ function esc(v: unknown): string {
 function cell(key: keyof LeadRow, row: LeadRow): string {
   const v = row[key];
   if (key === "marketing_opt_in") return v ? "yes" : "no";
-  if ((key === "created_at" || key === "last_download_at" || key === "app_last_active") && typeof v === "string") return v.slice(0, 16).replace("T", " ");
+  if ((key === "created_at" || key === "last_download_at" || key === "app_last_active" || key === "wants_teams_at") && typeof v === "string") return v.slice(0, 16).replace("T", " ");
   return v === null || v === undefined ? "" : String(v);
 }
 
@@ -232,7 +262,21 @@ export function leadsCsv(rows: LeadRow[]): string {
   return lines.join("\r\n") + "\r\n";
 }
 
-export function leadsHtml(rows: LeadRow[], days: number | null, viewer: string, app: "ok" | "off" | "error" = "off"): string {
+const PLATFORM_LABEL: Record<string, string> = { mac: "Mac", windows: "Windows" };
+
+function downloadsHtml(s: DownloadSummary, span: string): string {
+  const per = s.byPlatform.map((p) => `${PLATFORM_LABEL[p.platform] ?? p.platform} ${p.n}`).join(", ");
+  const small = (head: string[], rows: (string | number)[][]) =>
+    `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
+      .map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`)
+      .join("")}</tbody></table>`;
+  return `<h2>Downloads</h2>
+<p>${s.total} downloads in ${span}${per ? `: ${per}` : ""}. ${s.anonymous} without a registration.</p>
+<div class="pair">${small(["Platform", "Version", "Downloads"], s.byVersion.map((v) => [v.platform, v.version, v.n]))}
+${small(["Campaign (utm_source)", "Downloads"], s.byCampaign.map((c) => [c.source, c.n]))}</div>`;
+}
+
+export function leadsHtml(rows: LeadRow[], days: number | null, viewer: string, app: "ok" | "off" | "error" = "off", downloads?: DownloadSummary): string {
   const downloaded = rows.filter((r) => r.downloads > 0).length;
   const using = rows.filter((r) => r.app && r.app !== "no").length;
   const appLine = app === "ok"
@@ -251,7 +295,8 @@ export function leadsHtml(rows: LeadRow[], days: number | null, viewer: string, 
 <meta name="robots" content="noindex,nofollow"><title>Whimbrel leads</title>
 <style>body{font:14px system-ui,sans-serif;margin:24px;color:#1d2433}nav a{margin-right:12px}nav a[aria-current]{font-weight:600;text-decoration:none;color:inherit}
 .wrap{overflow-x:auto}table{border-collapse:collapse;margin-top:16px;white-space:nowrap}th,td{border-bottom:1px solid #e3e6ec;padding:6px 10px;text-align:left}
-th{position:sticky;top:0;background:#f6f7f9}tr.nodl td{color:#7a8294}.muted{color:#7a8294}</style></head><body>
+th{position:sticky;top:0;background:#f6f7f9}tr.nodl td{color:#7a8294}.muted{color:#7a8294}.pair{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start}</style></head><body>
+${downloads ? downloadsHtml(downloads, span) : ""}
 <h1>Leads</h1>
 <p>${rows.length} signed up in ${span}; ${downloaded} downloaded.${appLine}</p>
 <nav>${link("7", "Last 7 days")}${link("30", "Last 30 days")}${link("all", "All")} · <a href="/admin/leads.csv?days=${days ?? "all"}">Download CSV</a></nav>
@@ -280,5 +325,5 @@ export async function handleAdminLeads(request: Request, env: AdminEnv, fetcher:
       headers: { ...PRIVATE, "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="whimbrel-leads-${days ?? "all"}.csv"` },
     });
   }
-  return new Response(leadsHtml(rows, days, viewer, appState), { headers: { ...PRIVATE, "content-type": "text/html; charset=utf-8" } });
+  return new Response(leadsHtml(rows, days, viewer, appState, await downloadSummary(env.DB, since)), { headers: { ...PRIVATE, "content-type": "text/html; charset=utf-8" } });
 }

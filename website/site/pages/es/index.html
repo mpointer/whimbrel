@@ -47,7 +47,8 @@
       "a": "Las leyes sobre consentimiento para grabar varían según el país y el estado, y algunas exigen que todos los participantes estén de acuerdo. Whimbrel muestra cuándo está grabando, pero es tu responsabilidad avisar a los participantes y obtener su consentimiento donde la ley lo requiera."
     }
   ],
-  "sourceHash": "5332b083c7ac"
+  "sourceHash": "5332b083c7ac",
+  "needsReview": "Hand translation for #1426 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 <section class="hero">
@@ -57,8 +58,8 @@
       <h1>Tus llamadas con clientes se guardan <em>en tu computadora.</em></h1>
       <p class="lede">Whimbrel graba tus reuniones sin bot, recuerda tu trabajo y mantiene una página para cada cliente. Las grabaciones, las transcripciones y el historial de pantalla se guardan en tu Mac o PC. Si activas la sincronización, se cifra de extremo a extremo, así que nuestros servidores solo guardan texto cifrado. La IA se ejecuta en tu equipo o en el modelo que elijas.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="/download/?platform=mac#register" data-platform-link="mac">Descargar para Mac</a>
-        <a class="btn btn-ghost btn-lg" href="/download/?platform=windows#register" data-platform-link="windows">Descargar para Windows</a>
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac" data-platform-link="mac">Descargar para Mac</a>
+        <a class="btn btn-ghost btn-lg" href="/download/thanks/?platform=windows" data-platform-link="windows">Descargar para Windows</a>
       </div>
       <ul class="hero-meta">
         <li>Graba, transcribe y busca con el Wi-Fi apagado</li>
@@ -213,7 +214,7 @@
           <dt>Instalación</dt><dd>Firmado y notarizado por Apple</dd>
           <dt>Actualizaciones</dt><dd>Automáticas, en segundo plano</dd>
         </dl>
-        <a class="btn btn-primary" href="/download/?platform=mac#register">Descargar para Mac</a>
+        <a class="btn btn-primary" href="/download/thanks/?platform=mac">Descargar para Mac</a>
         <a class="btn btn-ghost" href="/download/mac/">Detalles</a>
       </article>
       <article class="card platform">
@@ -224,26 +225,26 @@
           <dt>Instalación</dt><dd>Instalador por usuario, sin permisos de administrador</dd>
           <dt>Actualizaciones</dt><dd>Automáticas, con firma verificada</dd>
         </dl>
-        <a class="btn btn-primary" href="/download/?platform=windows#register">Descargar para Windows</a>
+        <a class="btn btn-primary" href="/download/thanks/?platform=windows">Descargar para Windows</a>
         <a class="btn btn-ghost" href="/download/windows/">Detalles</a>
       </article>
     </div>
   </div>
 </section>
 
-<section class="section-alt" id="register">
+<section class="section-alt" id="early-access">
   <div class="container register-grid">
     <div>
       <p class="eyebrow">Obtén acceso anticipado</p>
-      <h2>Regístrate para descargar Whimbrel.</h2>
-      <p class="lede">Cuéntanos un poco sobre ti y tu descarga empieza de inmediato. Quienes tienen acceso anticipado tienen una línea directa con el equipo que lo crea.</p>
+      <h2>Prueba la app para el teléfono o cuéntanos de tu equipo.</h2>
+      <p class="lede">Whimbrel para Mac y Windows no necesita registro: solo descárgalo. La beta de la app para el teléfono y Whimbrel para equipos vienen después, y puedes pedir cualquiera de los dos aquí. Quienes tienen acceso anticipado tienen una línea directa con el equipo que lo crea.</p>
       <ul class="trust-list">
         <li>Gratis y de código abierto</li>
-        <li>Sin tarjeta de crédito</li>
+        <li>Sin registro para descargar</li>
         <li>Nunca vendemos ni compartimos tus datos</li>
       </ul>
     </div>
-    {{> register-form}}
+    {{> early-access-form}}
   </div>
 </section>
 

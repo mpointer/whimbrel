@@ -28,9 +28,14 @@
     {
       "q": "¿Cómo funcionan las actualizaciones?",
       "a": "Whimbrel busca una versión nueva cada día, la descarga y la verifica en segundo plano, y luego muestra un aviso de Reiniciar ahora. Las actualizaciones no tocan tus datos."
+    },
+    {
+      "q": "¿Puedo instalar Whimbrel con Homebrew?",
+      "a": "Sí: <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code>. Instala la misma app firmada y notarizada. Whimbrel se actualiza solo, así que <code>brew upgrade</code> no lo toca; <code>brew upgrade --greedy</code> lo actualiza únicamente si la app instalada es más antigua que el cask."
     }
   ],
-  "sourceHash": "b87c4c721cdc"
+  "sourceHash": "0f6bb3946505",
+  "needsReview": "Hand translation for #1426 and #1427 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 {{{crumbs}}}
@@ -42,10 +47,10 @@
       <p class="lede">Notas de reuniones sin bots, una memoria de tu trabajo en la que puedes buscar y resúmenes diarios, creados de forma nativa para macOS con SwiftUI.</p>
       {{{site.renameNote}}}
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="/api/download/mac">Descargar para Mac</a>
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac">Descargar para Mac</a>
         <span class="version" data-version="mac"></span>
       </div>
-      <p class="fine muted">¿Es tu primera vez? Te pediremos que te registres antes de iniciar la descarga.</p>
+      <p class="fine muted">Gratis. No necesitas registrarte.</p>
     </div>
     {{> app-mock}}
   </div>
@@ -71,6 +76,7 @@
         <li>Sigue la configuración para dar acceso al micrófono, al audio y a Accesibilidad.</li>
         <li>Conecta tu calendario para que las grabaciones empiecen con tus reuniones.</li>
       </ol>
+      <p class="fine">O instálalo con <a href="https://brew.sh/">Homebrew</a>: <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code></p>
     </div>
   </div>
 </section>

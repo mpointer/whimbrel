@@ -150,6 +150,60 @@ final class MeetingContinuationTests: XCTestCase {
         XCTAssertNil(MeetingContinuation.findPrevious(key: nil, nowUnixMs: 60_001, store: store))
     }
 
+    // MARK: Resume recording (#1422)
+
+    private func resumable(_ m: CoreMeeting, events: [QualifyingMeeting], active: Int64? = nil, device: String = "mac-1", at now: Date) -> MeetingContinuation.Resumable? {
+        MeetingContinuation.resumable(meeting: m, events: events, activeMeetingId: active, deviceId: device, now: now)
+    }
+
+    func testResumeIsOfferedWhileTheEventIsOnHoweverLongAgoTheRecordingEnded() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let m = TodaySampleContent.meeting(7, "Planning", start) // its recording ended after 30 minutes
+        let event = TodaySampleContent.event("E", "Planning", start, minutes: 120)
+        let late = start.addingTimeInterval(110 * 60)
+        XCTAssertEqual(resumable(m, events: [event], at: late), .init(meetingId: 7, event: event))
+        XCTAssertNil(resumable(m, events: [event], at: event.endDate), "the meeting is over")
+        XCTAssertNil(resumable(m, events: [event], active: 3, at: late), "something is recording")
+        XCTAssertNil(resumable(m, events: [event], device: "other", at: late), "another device's recording")
+        XCTAssertNil(resumable(m, events: [TodaySampleContent.event("E", "Other", start, minutes: 120)], at: late))
+        XCTAssertNil(resumable(m, events: [TodaySampleContent.event("E", "Planning", start.addingTimeInterval(60), minutes: 120)], at: late))
+    }
+
+    func testPreviousToResumeHasNoWindowAndRefusesWhatCannotTakeAPart() throws {
+        let (store, id, dir) = try endedMeeting(key: "cal:E", endUnixMs: 60_000)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        XCTAssertEqual(MeetingContinuation.previousToResume(meetingId: id, deviceId: "dev", store: store)?.meeting.id, id)
+        XCTAssertNil(MeetingContinuation.previousToResume(meetingId: id, deviceId: "other", store: store))
+        XCTAssertNil(MeetingContinuation.previousToResume(meetingId: id + 1, deviceId: "dev", store: store))
+        XCTAssertTrue(store.reopenMeeting(id: id))
+        XCTAssertNil(MeetingContinuation.previousToResume(meetingId: id, deviceId: "dev", store: store), "already recording")
+    }
+
+    /// Away Mode could not get in: the row has no part and ends at the scheduled end. Resuming records its part 1.
+    func testResumingAMeetingAwayModeNeverGotIntoRecordsPart1() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let store = try XCTUnwrap(CoreMemoryStore(path: tempDir.appendingPathComponent("test.sqlite"), modelsDir: nil))
+        let id = try XCTUnwrap(store.insertMeeting(CoreNewMeeting(
+            deviceId: "dev", startUnixMs: 1_000, endUnixMs: 3_600_000, title: "Planning",
+            attendees: [], trigger: .away, audioPath: nil, status: .completed)))
+        XCTAssertNotNil(MeetingContinuation.previousToResume(meetingId: id, deviceId: "dev", store: store))
+
+        store.reopenMeeting(id: id)
+        let part = store.beginMeetingPart(meetingId: id, startUnixMs: 1_200_000, continueKey: "cal:E")
+        XCTAssertEqual(part, 1)
+        XCTAssertEqual(MeetingContinuation.partEnding(partIndex: part, continued: true, hasAudio: true), .transcribe(partIndex: 1))
+        MeetingContinuation.completeRecording(store: store, meetingId: id, partIndex: part, continued: true, endUnixMs: 2_400_000, audioPath: "/r/a.caf")
+
+        let m = try XCTUnwrap(store.getMeeting(id: id))
+        XCTAssertEqual(m.status, .completed)
+        XCTAssertEqual(m.endUnixMs, 2_400_000)
+        XCTAssertEqual(m.audioPath, "/r/a.caf")
+        XCTAssertEqual(store.meetingParts(meetingId: id)?.map(\.audioPath), ["/r/a.caf"])
+        XCTAssertEqual(MeetingContinuation.findPrevious(key: "cal:E", nowUnixMs: 2_460_000, store: store)?.meeting.id, id, "a second restart continues it too")
+    }
+
     // MARK: Window
 
     func testNativeAppKeyWithoutURLGetsThreeMinutes() {

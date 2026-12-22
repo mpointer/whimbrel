@@ -109,6 +109,9 @@ public struct WMeetingCard: View {
                 if !attendees.isEmpty { chips }
             }
             Spacer(minLength: theme.space(8))
+            if let secondaryTitle, let onSecondary {
+                WAction(secondaryTitle, kind: .quiet, action: onSecondary)
+            }
             if let primaryTitle, let onPrimary {
                 WAction(primaryTitle, kind: .quiet, action: onPrimary)
             }

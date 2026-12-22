@@ -6723,6 +6723,14 @@ pub(crate) mod tests {
             CATCH_UP_PACE.round_budget.unwrap() + PULL_PEER_TIME_BUDGET * 2 < crate::SYNC_TIMEOUT
         );
 
+        // The page sizes are what is under test, so a slow machine must not end a page early (#1410): the
+        // same rows per pull, with time limits the test cannot reach. The limits have their own tests.
+        let unhurried = |pace: Pace| Pace {
+            rows: pace.rows,
+            peer_budget: std::time::Duration::from_secs(3600),
+            round_budget: pace.round_budget.map(|_| std::time::Duration::from_secs(3600)),
+        };
+
         let dir = tempfile::tempdir().unwrap();
         let group_key = GroupKey::generate();
         let conn = local_connection(&dir.path().join("shared.db")).await;
@@ -6737,7 +6745,7 @@ pub(crate) mod tests {
             &group_key,
             &store_b,
             "device-b",
-            pull_only_pace(false),
+            unhurried(pull_only_pace(false)),
             &options,
             true,
         )
@@ -6753,7 +6761,7 @@ pub(crate) mod tests {
             &group_key,
             &store_b,
             "device-b",
-            pull_only_pace(more),
+            unhurried(pull_only_pace(more)),
             &options,
             true,
         )
@@ -6769,7 +6777,7 @@ pub(crate) mod tests {
             &group_key,
             &store_b,
             "device-b",
-            pull_only_pace(more),
+            unhurried(pull_only_pace(more)),
             &options,
             true,
         )

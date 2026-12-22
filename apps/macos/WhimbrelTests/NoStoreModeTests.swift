@@ -120,7 +120,7 @@ final class NoStoreModeTests: XCTestCase {
         let text = try appState()
         for (signature, call) in [
             ("func startManualMeeting() {", "recordingGate.allow(.manual)"),
-            ("func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar) {",
+            ("func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar, resumingId: Int64? = nil) {",
              "recordingGate.allow(RecordingStartGate.Source(trigger: trigger))"),
         ] {
             let b = try body(text, signature)
@@ -147,7 +147,7 @@ final class NoStoreModeTests: XCTestCase {
         XCTAssertEqual(count("audio.start("), 2, "startManualMeeting's and startCapture's own audio starts")
         XCTAssertEqual(count("audio.start()"), 1, "startManualMeeting records both tracks")
         // #1302: a meeting start asks which tracks its trigger gets (an Away meeting: no microphone).
-        XCTAssertTrue(try body(text, "func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar) {")
+        XCTAssertTrue(try body(text, "func startCapture(for meeting: QualifyingMeeting, trigger: CoreMeetingTrigger = .calendar, resumingId: Int64? = nil) {")
             .contains("audio.start(includeMicrophone: CaptureTracks.includesMicrophone(trigger: trigger))"))
         XCTAssertEqual(count("meetingHeuristicDetector.start()"), 2, "the setting sink and the resume after an idle Mac, both gated")
         XCTAssertEqual(count("meetingTrigger.start("), 1)

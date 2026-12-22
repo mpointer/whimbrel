@@ -9,17 +9,28 @@
 # are Authenticode-signed with Azure Artifact Signing, and the run fails if anything shipped is unsigned
 # (docs/windows-signing.md). With it off, the installers ship unsigned, as before, and the run says so.
 name: release-windows
+# arm-smoke.yml reads "(build only)" here to leave such runs alone.
+run-name: ${{ inputs.build_only && format('release-windows (build only) {0}', inputs.version) || format('release-windows {0}', inputs.tag || github.ref_name) }}
 
 on:
   push:
     tags: ["v*"]
   # Publish an existing tag with this branch's workflow (a tag's own copy of the workflow
   # can't pick up a later fix): run from main with `tag: vX.Y.Z`.
+  # With build_only, run from main to try the installers before a release: it builds and signs them at
+  # `version` from the dispatched commit, keeps them as run artifacts and publishes nothing.
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build and publish (vX.Y.Z)
-        required: true
+        description: Release tag to build and publish (vX.Y.Z). Leave empty with build_only.
+        required: false
+      build_only:
+        description: Build and sign the installers only; publish nothing
+        type: boolean
+        default: false
+      version:
+        description: With build_only, the version to build, X.Y.Z-test, above the current one
+        required: false
 
 permissions:
   contents: read
@@ -62,19 +73,34 @@ jobs:
           "CARGO_TARGET_DIR=$target" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Write-Host "CARGO_TARGET_DIR=$target"
       - name: Release tag is vX.Y.Z
+        if: ${{ !inputs.build_only }}
         run: |
           if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "not a release tag: $env:RELEASE_TAG" }
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ inputs.build_only && github.sha || format('refs/tags/{0}', env.RELEASE_TAG) }}
       - uses: actions/setup-node@v4
         with:
           node-version: "26"
       - name: Tag matches the app version
+        if: ${{ !inputs.build_only }}
         run: |
           $v = (Get-Content apps/windows/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           if ("v$v" -ne $env:RELEASE_TAG) { throw "tag $env:RELEASE_TAG does not match tauri.conf.json version $v" }
           "VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      # "-test" keeps the build below the real release of the same number, so a PC that installed it
+      # is still offered that release by the updater.
+      - name: Build only - version
+        if: ${{ inputs.build_only }}
+        env:
+          TEST_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:TEST_VERSION -notmatch '^\d+\.\d+\.\d+-test$') { throw "version must look like X.Y.Z-test: $env:TEST_VERSION" }
+          $current = (Get-Content apps/windows/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ([version]($env:TEST_VERSION -replace '-test$', '') -le [version]$current) { throw "version must be above $current" }
+          Set-Content -Encoding ascii apps/windows/test-version.json "{`"version`":`"$env:TEST_VERSION`"}"
+          "VERSION=$env:TEST_VERSION" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "TEST_CONFIG=test-version.json" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Secrets.toml (sync configuration, embedded at build time)
         env:
           SECRETS_TOML: ${{ secrets.WINDOWS_SECRETS_TOML }}
@@ -105,19 +131,36 @@ jobs:
       # Tauri signs only the NSIS plugins its own installer script uses (NSISdl, StartMenu, System, nsDialogs,
       # nsis_tauri_utils). nsis/hooks.nsh also calls nsExec (#1263), whose DLL then shipped unsigned and failed
       # the v0.9.96 run. Sign it in Tauri's NSIS cache before the build copies the plugins in. Tauri checks only
-      # NSIS.exe's and nsis_tauri_utils.dll's hashes there, so the signed copy stays. Add a plugin here when the
-      # hooks start using one; verify-signed.ps1 fails the run if one is missed.
+      # NSIS.exe's hash there, so the signed copy stays. Add a plugin here when the hooks start using one;
+      # verify-signed.ps1 fails the run if one is missed.
+      # Tauri CLI 2.13 keeps NSIS in tauri\NSIS-3.13 (it was tauri\NSIS) and would use a makensis found on PATH
+      # instead. So this step fills the cache itself on a first run (the zip and SHA1s Tauri pins), signs there,
+      # and sets NSIS_PATH so both builds use that copy. Update the folder and hashes when the CLI moves NSIS.
+      # With signing off this step is skipped and Tauri picks NSIS itself, which is fine for an unsigned build.
       - name: Windows signing - NSIS plugins Tauri doesn't sign
         if: vars.WINDOWS_SIGNING == 'on'
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
         run: |
-          $plugins = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'tauri\NSIS\Plugins\x86-unicode'
-          if (-not (Test-Path -LiteralPath $plugins)) {
-            Write-Host "::warning::No Tauri NSIS cache at $plugins yet, so its extra plugins can't be signed before this build."
-            exit 0
+          $tools = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'tauri'
+          $nsis = Join-Path $tools 'NSIS-3.13'
+          $exeSha1 = '6D45D4E8CCF18FE1FDAC9164058F356102A2ECF2'
+          $nsisExe = Join-Path $nsis 'NSIS.exe'
+          if (-not (Test-Path -LiteralPath $nsisExe) -or (Get-FileHash -Algorithm SHA1 -LiteralPath $nsisExe).Hash -ne $exeSha1) {
+            if (Test-Path -LiteralPath $nsis) { throw "$nsis is there but its NSIS.exe isn't the one Tauri expects; clear it on the runner by hand" }
+            $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+            Invoke-WebRequest -Uri 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' -OutFile $zip
+            if ((Get-FileHash -Algorithm SHA1 -LiteralPath $zip).Hash -ne 'DB14F8AF2EA346B786C6AE19343F61AAF5E09B8E') { throw "nsis-3.13.zip doesn't match the SHA1 Tauri pins" }
+            $unpack = Join-Path $env:RUNNER_TEMP 'nsis-unpack'
+            Expand-Archive -LiteralPath $zip -DestinationPath $unpack -Force
+            New-Item -ItemType Directory -Force -Path $tools | Out-Null
+            Move-Item -LiteralPath (Join-Path $unpack 'nsis-3.13') -Destination $nsis
+            if ((Get-FileHash -Algorithm SHA1 -LiteralPath $nsisExe).Hash -ne $exeSha1) { throw "NSIS.exe from the zip doesn't match the SHA1 Tauri pins" }
+            Write-Host "Filled the Tauri NSIS cache at $nsis"
           }
+          "NSIS_PATH=$nsis" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $plugins = Join-Path $nsis 'Plugins\x86-unicode'
           foreach ($name in @('nsExec.dll')) {
             $dll = Join-Path $plugins $name
             if (-not (Test-Path -LiteralPath $dll)) { throw "No $name in $plugins" }
@@ -142,7 +185,8 @@ jobs:
           Set-Content -Encoding ascii updater-artifacts.json '{"bundle":{"createUpdaterArtifacts":true}}'
           # setup-signing.ps1's overlay sets bundle.windows.signCommand (Authenticode, when WINDOWS_SIGNING is on).
           $sign = if ($env:WIN_SIGN_CONFIG) { @('--config', $env:WIN_SIGN_CONFIG) } else { @() }
-          npm run tauri build -- --config updater-artifacts.json --config src-tauri/tauri.bundle.conf.json @sign
+          $test = if ($env:TEST_CONFIG) { @('--config', $env:TEST_CONFIG) } else { @() }
+          npm run tauri build -- --config updater-artifacts.json --config src-tauri/tauri.bundle.conf.json @sign @test
           if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
       - name: Everything the installer ships is signed
         if: vars.WINDOWS_SIGNING == 'on'
@@ -176,7 +220,8 @@ jobs:
         run: |
           . ./scripts/arm64-env.ps1
           $sign = if ($env:WIN_SIGN_CONFIG) { @('--config', $env:WIN_SIGN_CONFIG) } else { @() }
-          npm run tauri build -- --target aarch64-pc-windows-msvc --config updater-artifacts.json --config src-tauri/tauri.bundle.arm64.conf.json @sign
+          $test = if ($env:TEST_CONFIG) { @('--config', $env:TEST_CONFIG) } else { @() }
+          npm run tauri build -- --target aarch64-pc-windows-msvc --config updater-artifacts.json --config src-tauri/tauri.bundle.arm64.conf.json @sign @test
           if ($LASTEXITCODE -ne 0) { throw "Arm64 tauri build failed" }
       # An unsigned Arm64 installer is left out of the release (like a failed Arm64 build), never shipped.
       - name: Windows on Arm - everything the installer ships is signed
@@ -184,7 +229,34 @@ jobs:
         if: vars.WINDOWS_SIGNING == 'on' && steps.arm_build.outcome == 'success'
         continue-on-error: true
         run: ./apps/windows/scripts/verify-signed.ps1 -Installer "$env:CARGO_TARGET_DIR\aarch64-pc-windows-msvc\release\bundle\nsis\Whimbrel_$($env:VERSION)_arm64-setup.exe" -Arch arm64
+      - name: Build only - collect the installers
+        if: ${{ inputs.build_only }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'test-installers'
+          if (Test-Path -LiteralPath $out) { Remove-Item -Recurse -Force -LiteralPath $out }
+          New-Item -ItemType Directory -Path $out | Out-Null
+          Copy-Item "$env:CARGO_TARGET_DIR\release\bundle\nsis\Whimbrel_$($env:VERSION)_x64-setup.exe" $out
+          if ("${{ steps.arm_build.outcome }}" -eq "success" -and "${{ steps.arm_verify.outcome }}" -ne "failure") {
+            Copy-Item "$env:CARGO_TARGET_DIR\aarch64-pc-windows-msvc\release\bundle\nsis\Whimbrel_$($env:VERSION)_arm64-setup.exe" $out
+          }
+          $rows = @(Get-ChildItem $out | ForEach-Object { "| $($_.Name) | $($_.Length) | $((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()) |" })
+          if ("${{ vars.WINDOWS_SIGNING }}" -ne "on") { $rows += @("", "Not Authenticode-signed (WINDOWS_SIGNING is off).") }
+          @("### Test installers $env:VERSION (nothing published)", "", "| File | Size (bytes) | SHA-256 |", "|---|---|---|") + $rows | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "TEST_DIR=$out" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Build only - keep the installers on the run
+        if: ${{ inputs.build_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-installers-${{ inputs.version }}
+          path: ${{ env.TEST_DIR }}
+          retention-days: 7
+          if-no-files-found: error
+      # A release goes ahead without Arm when its leg fails; a test run says so by failing.
+      - name: Build only - Windows on Arm came through
+        if: ${{ inputs.build_only && (steps.arm_build.outcome != 'success' || steps.arm_verify.outcome == 'failure') }}
+        run: throw "Windows on Arm failed (stage ${{ steps.arm_stage.outcome }}, build ${{ steps.arm_build.outcome }}, signature check ${{ steps.arm_verify.outcome }}). The x64 installer is on the run."
       - name: Write latest.json
+        if: ${{ !inputs.build_only }}
         run: |
           $name = "Whimbrel_$($env:VERSION)_x64-setup.exe"
           $dir = "$env:CARGO_TARGET_DIR\release\bundle\nsis"
@@ -232,6 +304,7 @@ jobs:
       # wrangler alone, pinned to server-updates' lock: `npm ci` there also installs the
       # Worker's test toolchain, whose peer ranges newer npm rejects.
       - name: Publish installer, then latest.json
+        if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -245,6 +318,7 @@ jobs:
           npx --yes wrangler@4.124.0 r2 object put "kestrel-updates/windows/latest.json" --file "$env:BUNDLE_DIR\latest.json" --content-type application/json --remote
           if ($LASTEXITCODE -ne 0) { throw "latest.json upload failed" }
       - name: Published manifest serves this version
+        if: ${{ !inputs.build_only }}
         run: |
           $served = Invoke-RestMethod "$env:UPDATES_URL/windows/latest.json" -Headers @{ "User-Agent" = "whimbrel-release" }
           if ($served.version -ne $env:VERSION) { throw "served latest.json is $($served.version), expected $env:VERSION" }

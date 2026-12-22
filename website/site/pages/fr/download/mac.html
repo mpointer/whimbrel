@@ -28,9 +28,14 @@
     {
       "q": "Comment fonctionnent les mises à jour ?",
       "a": "Whimbrel cherche une nouvelle version chaque jour, la télécharge et la vérifie en arrière-plan, puis affiche une bannière « Redémarrer maintenant ». Les mises à jour ne touchent pas à vos données."
+    },
+    {
+      "q": "Puis-je installer Whimbrel avec Homebrew ?",
+      "a": "Oui : <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code>. Cette commande installe la même application signée et notarisée. Whimbrel se met à jour toute seule, donc <code>brew upgrade</code> n’y touche pas ; <code>brew upgrade --greedy</code> ne la met à jour que si l’application installée est plus ancienne que le cask."
     }
   ],
-  "sourceHash": "b87c4c721cdc"
+  "sourceHash": "0f6bb3946505",
+  "needsReview": "Hand translation for #1426 and #1427 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 {{{crumbs}}}
@@ -42,10 +47,10 @@
       <p class="lede">Des notes de réunion sans robot, une mémoire consultable de votre travail et des synthèses quotidiennes, conçues pour macOS avec SwiftUI.</p>
       {{{site.renameNote}}}
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="/api/download/mac">Télécharger pour Mac</a>
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac">Télécharger pour Mac</a>
         <span class="version" data-version="mac"></span>
       </div>
-      <p class="fine muted">Première visite ? Vous devrez vous inscrire avant le début du téléchargement.</p>
+      <p class="fine muted">Gratuit. Aucune inscription requise.</p>
     </div>
     {{> app-mock}}
   </div>
@@ -71,6 +76,7 @@
         <li>Suivez la configuration pour accorder l’accès au microphone, à l’audio et à l’accessibilité.</li>
         <li>Connectez votre calendrier pour que les enregistrements démarrent avec vos réunions.</li>
       </ol>
+      <p class="fine">Ou installez-le avec <a href="https://brew.sh/">Homebrew</a> : <code>brew install --cask futuremeanswered/whimbrel/whimbrel</code></p>
     </div>
   </div>
 </section>

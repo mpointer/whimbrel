@@ -9,26 +9,30 @@ site/layout.html page shell: meta tags, Open Graph, JSON-LD, header/footer
 site/config.json site URL, OS requirements, demo-video metadata, Turnstile site key
 site/static/     copied to the site root: favicon, manifest, _headers (CSP, caching)
 scripts/build.mjs        builds dist/ and fails on SEO mistakes (see SEO.md)
-src/                     Worker: /api/register, /api/beta, /beta/review, /api/download/{mac,windows}, /api/releases
+src/                     Worker: /api/download/{mac,windows,windows-arm}, /api/news, /api/beta, /beta/review, /api/releases, /api/register (cached pages)
 migrations/              D1 schema: leads, downloads, email preferences, beta_signups
 demo/                    sources for the tour video and OG image (not deployed)
 ```
 
-## How the download gate works
+## How downloads work
 
-1. A visitor fills in the form. `POST /api/register` validates it, upserts a row in `leads` (one per email), and sets an HttpOnly `whimbrel_lead` cookie holding the lead's random id.
-2. The thank-you page calls `/api/download/<platform>`. The Worker checks the cookie, reads the current release from the **same manifests the apps' auto-updaters use** (`server-updates/`: `/version.json` and `/windows/latest.json`), records the download, and redirects to the installer. Redirects only ever go to the updates Worker's host.
-3. Visitors without a cookie are sent to the form first.
+Anyone can download; there is no registration (#1426, `docs/superpowers/specs/2026-12-21-download-without-registration-design.md`).
 
-This is a soft gate: the installers are public on the updates Worker because the auto-updaters need them to be. The gate's job is to capture and attribute the lead, not to protect the file.
+1. A Download button opens `/download/thanks/?platform=<mac|windows>`, which calls `/api/download/<mac|windows|windows-arm>`. The site's script adds the visitor's first-touch campaign tags (`utm_source`, `utm_medium`, `utm_campaign`, `referrer`, `landing_page`) to that link.
+2. The Worker reads the current release from the **same manifests the apps' auto-updaters use** (`server-updates/`: `/version.json` and `/windows/latest.json`), records the download (platform, version, country, campaign tags) and redirects to the installer. Redirects only ever go to the updates Worker's host. Known crawlers are redirected but not counted.
+3. A download is tied to a lead only when the visitor has one: the `whimbrel_lead` cookie from a sign-up before #1426, or `?lead=` from an older download-links email.
+
+The installers are public anyway, on the updates Worker (the auto-updaters need them) and on the public GitHub releases.
+
+**Release news** (`POST /api/news`): one email field under the Download buttons and on the download-starting page. It saves an opted-out lead and mails the double opt-in confirmation; nothing else is sent. **`POST /api/register`** still answers pages cached from before #1426: it saves the lead and alerts `LEAD_ALERT_EMAIL`, and sends the registrant nothing.
 
 Spam protection: a hidden honeypot field always, plus Cloudflare Turnstile when `TURNSTILE_SECRET` is set (and `turnstileSiteKey` in `site/config.json`).
 
-Email (Resend, from `whimbrel@futuremeanswered.com`): when the `RESEND_API_KEY` secret is set, a first-time registrant gets one email with personal download links, and `LEAD_ALERT_EMAIL` gets an alert for every registration, new or returning. The links carry the lead's id as `/api/download/<platform>?lead=<id>`, which the download route accepts in place of the cookie. Sender, reply-to and alert address are `vars` in `wrangler.jsonc`. Email is sent after the response and never fails a registration.
+Email (Resend, from `whimbrel@futuremeanswered.com`) is sent when the `RESEND_API_KEY` secret is set. Sender, reply-to and alert address are `vars` in `wrangler.jsonc`. Email is sent after the response and never fails a sign-up.
 
-## Mobile beta sign-up
+## Early access: the phone beta and Whimbrel for teams
 
-`/mobile-beta/` asks for name, email, phone (iPhone, Android or both) and computer (Mac, Windows or none). `POST /api/beta` runs the same checks, honeypot and Turnstile as `/api/register`, upserts the lead (same product-email double opt-in; a lead created here gets no next-day desktop follow-up), and saves one `beta_signups` row per open request: a repeat sign-up updates the pending row. The tester gets a "we got your request" email; `LEAD_ALERT_EMAIL` gets an alert with Approve and Decline links.
+The early access form (on `/download/`, the home page and `/mobile-beta/`) has two boxes, the phone app beta and Whimbrel for teams, and asks for name, email, and optionally company, role and team size; phone (iPhone, Android or both) and computer (Mac, Windows or none) only for the beta. A teams request sets `leads.wants_teams_at` the first time, emails the person once and alerts `LEAD_ALERT_EMAIL`; it makes no `beta_signups` row. For the beta: `POST /api/beta` runs the same checks, honeypot and Turnstile as `/api/register`, upserts the lead (same product-email double opt-in; a lead created here gets no next-day desktop follow-up), and saves one `beta_signups` row per open request: a repeat sign-up updates the pending row. The tester gets a "we got your request" email; `LEAD_ALERT_EMAIL` gets an alert with Approve and Decline links.
 
 The links open `/beta/review`, signed with HMAC-SHA256 over the request id and action using the `BETA_REVIEW_SECRET` secret. A GET only shows the request and a confirm button; only the POST changes anything, so a mail scanner opening the link approves no one. Without the secret, sign-ups are still saved and the alert says review links are unavailable.
 

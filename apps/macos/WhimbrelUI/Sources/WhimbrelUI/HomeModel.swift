@@ -167,6 +167,7 @@ public struct WHomeMeeting: Identifiable, Equatable, Sendable {
     public var eyebrow: String?
     /// One line about a past meeting.
     public var gist: String?
+    /// Start on a meeting to come or running; on a past one still on the calendar, Resume recording, next to Open.
     public var startTitle: String?
     public var openTitle: String?
     public var briefTitle: String?

@@ -1,7 +1,7 @@
 <!--
 {
   "title": "Whimbrel für Mac oder Windows herunterladen",
-  "description": "Kostenloser früher Zugang: Laden Sie Whimbrel, den privaten KI-Assistenten für Meeting-Notizen, für macOS (Apple silicon) oder Windows 11 herunter.",
+  "description": "Whimbrel kostenlos für macOS (Apple silicon) oder Windows 11, ohne Registrierung. Privater KI-Assistent für Meeting-Notizen und Arbeitsgedächtnis.",
   "schema": [
     "software"
   ],
@@ -12,24 +12,33 @@
       "path": "/download/"
     }
   ],
-  "sourceHash": "b6ec28430271"
+  "sourceHash": "b6ec28430271",
+  "needsReview": "Hand translation for #1426 (2026-12-21), not from translate-site.py; AI-reviewed 2026-12-21 and fixed, no native speaker yet"
 }
 -->
 {{{crumbs}}}
-<section class="page-hero" id="register">
+<section class="page-hero" id="download">
   <div class="container register-grid">
     <div>
-      <p class="eyebrow">Kostenloser früher Zugang</p>
+      <p class="eyebrow">Kostenlos und Open Source</p>
       <h1>Whimbrel herunterladen</h1>
-      <p class="lede">Registrieren Sie sich einmal, und Ihr Download startet sofort. Für die andere Plattform können Sie jederzeit wiederkommen.</p>
+      <p class="lede">Keine Registrierung nötig. Wählen Sie Ihren Computer, und der Download startet.</p>
       {{{site.renameNote}}}
+      <div class="hero-actions download-buttons">
+        <a class="btn btn-primary btn-lg" href="/download/thanks/?platform=mac" data-platform-link="mac">Für Mac herunterladen</a>
+        <a class="btn btn-ghost btn-lg" href="/download/thanks/?platform=windows" data-platform-link="windows">Für Windows herunterladen</a>
+      </div>
+      <p class="fine" data-arm-download hidden>Ein PC mit Arm-Prozessor (etwa Snapdragon)? <a href="/download/thanks/?platform=windows&amp;arch=arm64">Laden Sie die Version für Windows on Arm herunter</a>.</p>
       <ul class="trust-list">
         <li><span><strong>Mac:</strong> {{site.requirements.mac}}. Signiert und notarisiert. <a href="/download/mac/">Details</a></span></li>
         <li><span><strong>Windows:</strong> {{site.requirements.windows}}. Früher Zugang. <a href="/download/windows/">Details</a></span></li>
         <li><span>Updates werden auf beiden automatisch installiert.</span></li>
-        <li><span><strong>iPhone und Android:</strong> Die Handy-App ist in der Beta. <a href="/mobile-beta/">Teilnahme anfragen</a></span></li>
+        <li><span>Der optionale Plus-Tarif braucht ein Konto, das Sie in der App anlegen. <a href="/pricing/">Preise</a></span></li>
       </ul>
+      {{> news-form}}
     </div>
-    {{> register-form}}
+    <div id="early-access">
+      {{> early-access-form}}
+    </div>
   </div>
 </section>

@@ -130,15 +130,17 @@ enum ZoomMeetingReader {
         zoomWindows().first { ZoomLeaver.isMeetingWindowTitle(AXTextWalker.stringAttribute($0, kAXTitleAttribute)) }
     }
 
-    /// Depth-first search of a live element for the first node that matches.
-    static func find(in element: AXUIElement, depth: Int = 40, where match: (AXUIElement) -> Bool) -> AXUIElement? {
+    /// Depth-first search of a live element for the first node that matches, leaving out any part `skip` names.
+    static func find(in element: AXUIElement, depth: Int = 40, skipping skip: (AXUIElement) -> Bool = { _ in false },
+                     where match: (AXUIElement) -> Bool) -> AXUIElement? {
+        if skip(element) { return nil }
         if match(element) { return element }
         guard depth > 0 else { return nil }
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &ref) == .success,
               let children = ref as? [AXUIElement] else { return nil }
         for child in children {
-            if let hit = find(in: child, depth: depth - 1, where: match) { return hit }
+            if let hit = find(in: child, depth: depth - 1, skipping: skip, where: match) { return hit }
         }
         return nil
     }
@@ -150,23 +152,72 @@ enum ZoomMeetingReader {
     }
 }
 
+/// Decides which Zoom controls Whimbrel may use to post in the meeting chat (#1450).
+enum ZoomChatMatcher {
+    /// Zoom 7's toolbar button (identifier "chat"), only while it says the panel is closed: "Open chat
+    /// panel ". It says "Close chat panel" when the panel is open, and pressing that would hide the chat.
+    static func isOpenChatToolbarButton(role: String?, identifier: String?, labels: [String]) -> Bool {
+        role == "AXButton" && identifier == "chat" && labels.contains {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("open chat")
+        }
+    }
+
+    /// Older Zoom's control, labelled exactly "Chat".
+    static func isOlderChatControl(labels: [String]) -> Bool { labels.contains("Chat") }
+
+    /// The box that posts to the whole meeting: "Message everyone", which Zoom 7 follows with its shortcut
+    /// ("Message everyone, Shift+Command+E"). Nothing else may follow, so a private message's box ("Message
+    /// <name>") never matches. On Zoom's label only, never on what is typed in it.
+    static func isMessageEveryoneBox(role: String?, description: String?) -> Bool {
+        let phrase = "Message everyone"
+        guard role == "AXTextArea", let description, description.hasPrefix(phrase) else { return false }
+        let rest = description.dropFirst(phrase.count)
+        return rest.isEmpty || (rest.hasPrefix(", ") && isShortcut(String(rest.dropFirst(2))))
+    }
+
+    /// A keyboard shortcut as Zoom writes it: one or more modifiers, then a single key.
+    static func isShortcut(_ text: String) -> Bool {
+        let keys = text.components(separatedBy: "+")
+        return keys.count >= 2 && keys.last?.count == 1
+            && keys.dropLast().allSatisfy { ["Shift", "Command", "Control", "Option"].contains($0) }
+    }
+
+    /// The list of messages. Its rows hold text areas and buttons labelled with what people wrote and their
+    /// names, so the message box and Send are never looked for inside it.
+    static func isMessageList(role: String?) -> Bool { role == "AXTable" }
+}
+
 /// Posts to the meeting chat ("Message everyone"), never to Zoom's AI chat: it only searches the meeting
 /// window. Opens the chat panel first if needed, and confirms the message shows in the chat within 5 s.
 final class ZoomChatPoster: ZoomChatPosting {
     func post(_ text: String) async -> Bool {
         guard let window = ZoomMeetingReader.meetingWindow() else { return false }
+        let isMessageList: (AXUIElement) -> Bool = { ZoomChatMatcher.isMessageList(role: ZoomMeetingReader.role($0)) }
         let isCompose: (AXUIElement) -> Bool = { e in
-            ZoomMeetingReader.role(e) == "AXTextArea" && ZoomMeetingReader.label(e).contains("Message everyone")
+            ZoomChatMatcher.isMessageEveryoneBox(role: ZoomMeetingReader.role(e),
+                                                 description: AXTextWalker.stringAttribute(e, kAXDescriptionAttribute))
         }
-        if ZoomMeetingReader.find(in: window, where: isCompose) == nil {
-            guard let chat = ZoomMeetingReader.find(in: window, where: { ZoomMeetingReader.label($0).contains("Chat") }) else { return false }
+        var compose = ZoomMeetingReader.find(in: window, skipping: isMessageList, where: isCompose)
+        if compose == nil {
+            let toolbar = ZoomMeetingReader.find(in: window, where: { e in
+                ZoomChatMatcher.isOpenChatToolbarButton(role: ZoomMeetingReader.role(e),
+                                                        identifier: AXTextWalker.stringAttribute(e, kAXIdentifierAttribute),
+                                                        labels: ZoomMeetingReader.label(e))
+            })
+            guard let chat = toolbar ?? ZoomMeetingReader.find(in: window, where: {
+                ZoomChatMatcher.isOlderChatControl(labels: ZoomMeetingReader.label($0))
+            }) else { return false }
             AXUIElementPerformAction(chat, kAXPressAction as CFString)
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            // The panel can take a moment to appear.
+            for _ in 0..<10 where compose == nil {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                compose = ZoomMeetingReader.find(in: window, skipping: isMessageList, where: isCompose)
+            }
         }
-        guard let field = ZoomMeetingReader.find(in: window, where: isCompose) else { return false }
+        guard let field = compose else { return false }
         AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, text as CFString) == .success else { return false }
-        guard let send = ZoomMeetingReader.find(in: window, where: {
+        guard let send = ZoomMeetingReader.find(in: window, skipping: isMessageList, where: {
             ZoomMeetingReader.role($0) == "AXButton" && ZoomMeetingReader.label($0).contains("Send")
         }) else { return false }
         AXUIElementPerformAction(send, kAXPressAction as CFString)

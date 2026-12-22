@@ -523,6 +523,9 @@ extension MeetingDetailContentView {
                     NSWorkspace.shared.open(PermissionKind.accessibility.systemSettingsURL)
                 }
             }
+            if appState.resumable(meeting) != nil {
+                WButton(String(localized: "Resume recording"), kind: .secondary) { appState.resumeRecording(meeting) }
+            }
             DeviceChip(deviceId: meeting.deviceId)
             if let fallback = shownSummaryFallback {
                 SummaryFallbackNoticeView(

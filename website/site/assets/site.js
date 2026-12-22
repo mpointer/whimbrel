@@ -1,4 +1,4 @@
-// Progressive enhancement only: every page and the registration form work without this.
+// Progressive enhancement only: every page, download link and form works without this.
 (function () {
   "use strict";
 
@@ -49,8 +49,8 @@
   }
   var platform = detectPlatform();
 
-  // Windows on Arm: a download link sends an unregistered visitor to the form with
-  // ?arch=arm64. Remember it for this tab, so the thank-you page starts the Arm installer.
+  // Windows on Arm: a download link arrives with ?arch=arm64. Remember it for this tab, so
+  // the download-starting page starts the Arm installer.
   var ARCH_KEY = "whimbrel-arch";
   if (params.get("arch") === "arm64") {
     try { sessionStorage.setItem(ARCH_KEY, "arm64"); } catch (e) {}
@@ -88,14 +88,30 @@
     }).catch(function () {});
   }
 
-  // Thank-you page: start the download for the chosen platform automatically.
+  // Downloads are counted with the campaign that brought the visitor (#1426): add the
+  // first-touch tags to every download link. Without script the link still downloads.
+  function tagged(href) {
+    var q = new URLSearchParams();
+    Object.keys(attribution).forEach(function (k) { if (attribution[k]) q.set(k, String(attribution[k]).slice(0, 500)); });
+    var s = q.toString();
+    return s ? href + (href.indexOf("?") < 0 ? "?" : "&") + s : href;
+  }
+  document.querySelectorAll('a[href^="/api/download/"]').forEach(function (a) {
+    a.setAttribute("href", tagged(a.getAttribute("href")));
+  });
+
+  // Download-starting page: start the download for the chosen platform automatically.
   var autoDownload = document.querySelector("[data-auto-download]");
   if (autoDownload && platform) {
+    var arm = platform === "windows" && wantsArm();
     document.querySelectorAll("[data-platform-name]").forEach(function (el) {
-      el.textContent = platform === "mac" ? "Mac" : "Windows";
+      el.textContent = platform === "mac" ? "Mac" : arm ? "Windows on Arm" : "Windows";
     });
-    var target = platform === "windows" && wantsArm() ? "windows-arm" : platform;
-    setTimeout(function () { location.href = "/api/download/" + target; }, 900);
+    document.querySelectorAll("[data-install-help]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-install-help") !== platform;
+    });
+    var target = arm ? "windows-arm" : platform;
+    setTimeout(function () { location.href = tagged("/api/download/" + target); }, 900);
   }
 
   // The form's messages on the translated sites (site/pages/es, site/pages/fr, site/pages/de).
@@ -113,6 +129,9 @@
       "Network error. Check your connection and try again.": "Error de red. Revisa tu conexión e inténtalo de nuevo.",
       "Check your email to confirm.": "Revisa tu correo para confirmar.",
       "You're already on the list.": "Ya estás en la lista.",
+      "Choose the phone beta, Whimbrel for teams, or both.": "Elige la beta para el teléfono, Whimbrel para equipos o ambos.",
+      "Sending…": "Enviando…",
+      "We couldn't send the confirmation email. Please try again later.": "No pudimos enviar el correo de confirmación. Inténtalo más tarde.",
     },
     "fr-CA": {
       "Enter your name.": "Entrez votre nom.",
@@ -125,6 +144,9 @@
       "Network error. Check your connection and try again.": "Erreur réseau. Vérifiez votre connexion et réessayez.",
       "Check your email to confirm.": "Vérifiez vos courriels pour confirmer.",
       "You're already on the list.": "Vous êtes déjà sur la liste.",
+      "Choose the phone beta, Whimbrel for teams, or both.": "Choisissez la bêta pour téléphone, Whimbrel pour les équipes, ou les deux.",
+      "Sending…": "Envoi…",
+      "We couldn't send the confirmation email. Please try again later.": "Nous n’avons pas pu envoyer le courriel de confirmation. Veuillez réessayer plus tard.",
     },
     de: {
       "Enter your name.": "Geben Sie Ihren Namen ein.",
@@ -137,6 +159,9 @@
       "Network error. Check your connection and try again.": "Netzwerkfehler. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "Check your email to confirm.": "Bitte bestätigen Sie über den Link in Ihrer E-Mail.",
       "You're already on the list.": "Sie stehen bereits auf der Liste.",
+      "Choose the phone beta, Whimbrel for teams, or both.": "Wählen Sie die Handy-Beta, Whimbrel für Teams oder beides.",
+      "Sending…": "Wird gesendet…",
+      "We couldn't send the confirmation email. Please try again later.": "Wir konnten die Bestätigungs-E-Mail nicht senden. Bitte versuchen Sie es später erneut.",
     },
   };
   function text(s) { return (messages[lang] && messages[lang][s]) || s; }
@@ -171,9 +196,84 @@
     });
   }
 
-  // The download form, or the mobile beta form (/mobile-beta/): same fields, spam guard and flow.
-  var form = document.getElementById("register-form") || document.getElementById("beta-form");
+  // Spam check on every sign-up form on the page (the release news form and the early
+  // access form can share one): one Turnstile script, one widget per form.
+  var turnstileLoaded = false;
+  document.querySelectorAll("form[data-turnstile-sitekey]").forEach(function (f) {
+    var key = f.getAttribute("data-turnstile-sitekey");
+    var holder = f.querySelector(".turnstile");
+    if (!key || !holder) return;
+    holder.className = "turnstile cf-turnstile";
+    holder.setAttribute("data-sitekey", key);
+    if (turnstileLoaded) return;
+    turnstileLoaded = true;
+    var s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    s.async = true;
+    document.head.appendChild(s);
+  });
+  function resetTurnstile(f) {
+    var holder = f.querySelector(".cf-turnstile");
+    if (window.turnstile && holder) { try { window.turnstile.reset(holder); } catch (e) {} }
+  }
+
+  // Release news (#1426): one email field. The confirmation email does the rest.
+  var newsForm = document.getElementById("news-form");
+  if (newsForm) {
+    var newsResult = newsForm.querySelector("[data-news-result]");
+    var newsButton = newsForm.querySelector('button[type="submit"]');
+    var newsSay = function (message, isError) {
+      newsResult.textContent = text(message);
+      newsResult.classList.toggle("is-error", isError);
+    };
+    if (params.get("news") === "error") newsSay("Something went wrong. Please try again.", true);
+    Object.keys(attribution).forEach(function (k) {
+      var input = newsForm.elements.namedItem(k);
+      if (input) input.value = attribution[k];
+    });
+    newsForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var data = {};
+      new FormData(newsForm).forEach(function (v, k) { data[k] = v; });
+      data.signup_page = location.pathname;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || "").trim())) { newsSay("Enter a valid email address.", true); return; }
+      var newsLabel = newsButton.textContent;
+      newsButton.disabled = true;
+      newsButton.textContent = text("Sending…");
+      fetch("/api/news", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data), credentials: "same-origin" })
+        .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+        .then(function (res) {
+          if (res.ok) { newsSay("Check your email to confirm.", false); newsForm.reset(); }
+          else newsSay((res.errors && (res.errors.email || res.errors.form)) || "Something went wrong. Please try again.", true);
+        })
+        .catch(function () { newsSay("Network error. Check your connection and try again.", true); })
+        .finally(function () { newsButton.disabled = false; newsButton.textContent = newsLabel; resetTurnstile(newsForm); });
+    });
+  }
+
+  // The early access form (phone beta and Whimbrel for teams, #1426), also on /mobile-beta/,
+  // or a cached older download form: same fields, spam guard and flow.
+  var form = document.getElementById("beta-form") || document.getElementById("register-form");
   if (!form) return;
+
+  // The phone and computer questions are only for the beta.
+  var betaBox = form.elements.namedItem("wantsBeta");
+  var betaFields = form.querySelector("[data-beta-fields]");
+  function syncBetaFields() {
+    if (!betaBox || !betaFields) return;
+    betaFields.hidden = !betaBox.checked;
+    betaFields.querySelectorAll("input").forEach(function (i) { i.disabled = !betaBox.checked; });
+  }
+  if (betaBox) {
+    // On the phone beta's own page, the beta box starts ticked.
+    if (/\/mobile-beta\/$/.test(location.pathname)) betaBox.checked = true;
+    if (params.get("want") === "teams") {
+      var teamsBox = form.elements.namedItem("wantsTeams");
+      if (teamsBox) teamsBox.checked = true;
+    }
+    betaBox.addEventListener("change", syncBetaFields);
+    syncBetaFields();
+  }
 
   Object.keys(attribution).forEach(function (k) {
     var input = form.elements.namedItem(k);
@@ -193,16 +293,6 @@
     alertBox.hidden = false;
   }
 
-  var siteKey = form.getAttribute("data-turnstile-sitekey");
-  if (siteKey) {
-    var holder = form.querySelector(".turnstile");
-    holder.className = "turnstile cf-turnstile";
-    holder.setAttribute("data-sitekey", siteKey);
-    var s = document.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-    s.async = true;
-    document.head.appendChild(s);
-  }
 
   function showErrors(errors) {
     form.querySelectorAll(".field-error").forEach(function (el) { el.textContent = ""; });
@@ -225,8 +315,10 @@
     if (!String(data.name || "").trim()) errors.name = text("Enter your name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || "").trim())) errors.email = text("Enter a valid email address.");
     if (form.elements.namedItem("platform") && data.platform !== "mac" && data.platform !== "windows" && data.platform !== "windows-arm") errors.platform = text("Choose Mac or Windows.");
-    if (form.elements.namedItem("phones") && !/^(iphone|android|both)$/.test(data.phones || "")) errors.phones = text("Choose iPhone, Android or both.");
-    if (form.elements.namedItem("computer") && !/^(mac|windows|none)$/.test(data.computer || "")) errors.computer = text("Choose Mac, Windows or none.");
+    var wantsBeta = !betaBox || betaBox.checked;
+    if (betaBox && !betaBox.checked && !data.wantsTeams) errors.wants = text("Choose the phone beta, Whimbrel for teams, or both.");
+    if (wantsBeta && form.elements.namedItem("phones") && !/^(iphone|android|both)$/.test(data.phones || "")) errors.phones = text("Choose iPhone, Android or both.");
+    if (wantsBeta && form.elements.namedItem("computer") && !/^(mac|windows|none)$/.test(data.computer || "")) errors.computer = text("Choose Mac, Windows or none.");
     return errors;
   }
 
@@ -258,7 +350,7 @@
           return;
         }
         showErrors(res.errors || { form: text("Something went wrong. Please try again.") });
-        if (window.turnstile) window.turnstile.reset();
+        resetTurnstile(form);
       })
       .catch(function () { showErrors({ form: text("Network error. Check your connection and try again.") }); })
       .finally(function () {

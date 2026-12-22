@@ -141,6 +141,21 @@ pub fn at_launch(root: &Path, secrets: &Arc<dyn SecretStore>, kv: Option<&dyn Kv
     }
 }
 
+/// A library restored over this computer's own and then kept: core puts the old id on its list, so edits to older meetings
+/// still reach the other computers. Not for a new computer: the old one can sign in again with the same id, and the
+/// server ignores a row number it already has. Run before sync starts; safe to run again.
+pub fn list_kept(root: &Path, store: &StoreHandle) {
+    if !matches!(swap::status(root), Ok(Some(m)) if m.kind == Kind::GoBack && m.phase == Phase::Kept) {
+        return;
+    }
+    match store.call_blocking(|s| s.list_kept_former_device().map_err(|e| e.to_string())) {
+        Ok(Ok(true)) => tracing::info!("the kept library's earlier device id is on record"),
+        Ok(Ok(false)) => {}
+        Ok(Err(e)) => tracing::warn!(error = %e, "the kept library's earlier device id could not be put on record; tried again at the next launch"),
+        Err(e) => tracing::warn!(error = %e, "the kept library's earlier device id could not be put on record; tried again at the next launch"),
+    }
+}
+
 #[cfg(test)]
 #[path = "restore_identity_tests.rs"]
 mod tests;

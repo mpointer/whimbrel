@@ -1,0 +1,81 @@
+<form class="register card" id="beta-form" action="/api/beta" method="post" novalidate data-turnstile-sitekey="{{site.turnstileSiteKey}}">
+  <div>
+    <h2 class="form-title">Obtenez l’accès anticipé</h2>
+    <p class="muted">Demandez la bêta de l’application pour téléphone ou parlez-nous de votre équipe. Vous n’en avez pas besoin pour télécharger Whimbrel.</p>
+  </div>
+  <div class="form-alert" role="alert" hidden></div>
+  <input type="hidden" name="form" value="early-access">
+  <fieldset class="field wants">
+    <legend>Je voudrais</legend>
+    <label class="checkbox"><input type="checkbox" name="wantsBeta" value="true"> <span><strong>La bêta de l’application pour téléphone</strong> sur iPhone ou Android. Elle affiche les réunions que Whimbrel enregistre sur votre Mac ou PC Windows.</span></label>
+    <label class="checkbox"><input type="checkbox" name="wantsTeams" value="true"> <span><strong>Whimbrel pour les équipes :</strong> notes et mémoire de réunion partagées pour votre équipe, avec des contrôles d’administration. Pas encore offert. Parlez-nous de votre équipe et nous vous écrirons quand ce sera prêt.</span></label>
+    <p class="field-error" data-for="wants"></p>
+  </fieldset>
+  <div class="field-row">
+    <div class="field">
+      <label for="ea-name">Nom complet</label>
+      <input id="ea-name" name="name" type="text" autocomplete="name" required maxlength="100">
+      <p class="field-error" data-for="name"></p>
+    </div>
+    <div class="field">
+      <label for="ea-email">Courriel professionnel</label>
+      <input id="ea-email" name="email" type="email" autocomplete="email" required maxlength="254" inputmode="email">
+      <p class="field-error" data-for="email"></p>
+    </div>
+  </div>
+  <div class="field-row">
+    <div class="field">
+      <label for="ea-company">Entreprise <span class="optional">(facultatif)</span></label>
+      <input id="ea-company" name="company" type="text" autocomplete="organization" maxlength="200">
+    </div>
+    <div class="field">
+      <label for="ea-role">Votre rôle <span class="optional">(facultatif)</span></label>
+      <select id="ea-role" name="role">
+        <option value="">Choisir</option>
+        <option value="executive">Cadre dirigeant</option>
+        <option value="manager">Gestionnaire / chef d’équipe</option>
+        <option value="individual-contributor">Contributeur individuel</option>
+        <option value="engineer">Ingénieur / développeur</option>
+        <option value="sales">Ventes / relation client</option>
+        <option value="consultant">Consultant / agence</option>
+        <option value="founder">Fondateur</option>
+        <option value="other">Autre</option>
+      </select>
+    </div>
+  </div>
+  <div class="field">
+    <label for="ea-team">Taille de l’équipe <span class="optional">(facultatif)</span></label>
+    <select id="ea-team" name="teamSize">
+      <option value="">Choisir</option>
+      <option value="1">Juste moi</option>
+      <option value="2-10">2 à 10</option>
+      <option value="11-50">11 à 50</option>
+      <option value="51-200">51 à 200</option>
+      <option value="201-1000">201 à 1 000</option>
+      <option value="1000+">1 000+</option>
+    </select>
+  </div>
+  <div class="beta-fields" data-beta-fields>
+    <fieldset class="field platform-choice three">
+      <legend>Pour la bêta : mon téléphone</legend>
+      <label class="choice"><input type="radio" name="phones" value="iphone"> <span>iPhone</span></label>
+      <label class="choice"><input type="radio" name="phones" value="android"> <span>Android</span></label>
+      <label class="choice"><input type="radio" name="phones" value="both"> <span>Les deux</span></label>
+      <p class="field-error" data-for="phones"></p>
+    </fieldset>
+    <fieldset class="field platform-choice three">
+      <legend>Pour la bêta : mon ordinateur</legend>
+      <label class="choice"><input type="radio" name="computer" value="mac"> <span>Mac</span></label>
+      <label class="choice"><input type="radio" name="computer" value="windows"> <span>Windows</span></label>
+      <label class="choice"><input type="radio" name="computer" value="none"> <span>Aucun pour l’instant</span></label>
+      <p class="field-error" data-for="computer"></p>
+    </fieldset>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="marketingOptIn" value="true"> <span>Envoyez-moi aussi les nouveautés des versions. Désabonnement en tout temps.</span></label>
+  <div class="hp" aria-hidden="true"><label for="ea-hp">Laissez ce champ vide</label><input id="ea-hp" name="whimbrel_hp" type="text" tabindex="-1" autocomplete="off"></div>
+  <input type="hidden" name="utm_source"><input type="hidden" name="utm_medium"><input type="hidden" name="utm_campaign">
+  <input type="hidden" name="referrer"><input type="hidden" name="landing_page"><input type="hidden" name="signup_language" value="fr">
+  <div class="turnstile"></div>
+  <button class="btn btn-primary btn-lg btn-block" type="submit">Envoyer ma demande</button>
+  <p class="fine muted">Nous utilisons vos renseignements pour gérer la bêta, planifier Whimbrel pour les équipes et, si vous le demandez, vous envoyer les nouveautés. Consultez notre <a href="/privacy/">politique de confidentialité</a>.</p>
+</form>
