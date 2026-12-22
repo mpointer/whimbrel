@@ -1,0 +1,329 @@
+.github/workflows/arm-smoke.yml
+  s_6d5f75bae01ef0::t_20d3192b99eb08 30
+.github/workflows/release-windows.yml
+  s_6d5f75bae01ef0::t_636376dd436010 12-13,20-21,25-33,76,81,86,91-103,134-139,146-160,162-163,188-189,223-224,232-257,259,307,321
+CHANGELOG.md
+  s_6d5f75bae01ef0::t_f96548d0b596c6 7-26
+README.md
+  s_6d5f75bae01ef0::t_6292f3edf1b4ae 13-14,109-110
+VERSION
+  s_6d5f75bae01ef0::t_a81e3dc62f8332 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  s_6d5f75bae01ef0::t_e364d3b97c6610 2769,2969
+apps/macos/Whimbrel/AppState.swift
+  s_6d5f75bae01ef0::t_7e8b6875b5d893 3913-3914,3972-3985,4017-4028,4049-4050
+apps/macos/Whimbrel/Capture/MeetingContinuation.swift
+  s_6d5f75bae01ef0::t_0cc03256c9d9df 102-126
+apps/macos/Whimbrel/Capture/ZoomMeetingReader.swift
+  s_6d5f75bae01ef0::t_cd26790ecbb95d 133-136,143,155-189,195,197-198,200-209,211-215,217,220
+apps/macos/Whimbrel/UI/Redesign/HomeRedesign.swift
+  s_6d5f75bae01ef0::t_a5a3b15e9d06a8 296-299,302,486
+apps/macos/Whimbrel/UI/Redesign/MeetingNoteRedesign.swift
+  s_6d5f75bae01ef0::t_5b99d72a989894 526-528
+apps/macos/Whimbrel/UI/Today/TodayContent.swift
+  s_6d5f75bae01ef0::t_915513cd32c2bd 125-126
+apps/macos/Whimbrel/UI/TodayView.swift
+  s_6d5f75bae01ef0::t_67d87091a80d94 85-87
+apps/macos/WhimbrelTests/Fixtures/ZoomAX/zoom7-chat-panel-open-host.json
+  s_6d5f75bae01ef0::t_80ced8ba78e2d1 1-328
+apps/macos/WhimbrelTests/MeetingContinuationTests.swift
+  s_6d5f75bae01ef0::t_a976540b7fc0a0 153-206
+apps/macos/WhimbrelTests/NoStoreModeTests.swift
+  s_6d5f75bae01ef0::t_5a3f7137283bac 123,150
+apps/macos/WhimbrelTests/RedesignHomeAdapterTests.swift
+  s_6d5f75bae01ef0::t_95ddfe8d6a2c31 115-135
+apps/macos/WhimbrelTests/ZoomMeetingReaderTests.swift
+  s_6d5f75bae01ef0::t_c2e19707f5a95d 105-159
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/HomeModel.swift
+  s_6d5f75bae01ef0::t_6aa7f04663eb28 170
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/HomeViews.swift
+  s_6d5f75bae01ef0::t_5f89d5877aad92 695-697,837-839
+apps/macos/WhimbrelUI/Sources/WhimbrelUI/Timeline.swift
+  s_6d5f75bae01ef0::t_545dee86719f0e 112-114
+apps/macos/project.yml
+  s_6d5f75bae01ef0::t_78749e4b22fc88 222
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  s_6d5f75bae01ef0::t_09dbbd74b71212 609,799
+apps/mobile/ios/project.yml
+  s_6d5f75bae01ef0::t_7e08595cd03378 120
+apps/windows/package-lock.json
+  s_6d5f75bae01ef0::t_278395cbbd6726 3,9,12,16-18,32-42,46-48,63-65,80-82,97-99,117-119,137-139,157-159,177-179,197-199,214-216,231-233
+apps/windows/package.json
+  s_6d5f75bae01ef0::t_397349713602e0 3,11
+apps/windows/src-tauri/Cargo.lock
+  s_6d5f75bae01ef0::t_5ff00c0ed318d2 55,172,421,1470,3038,3498,3578,3612,5165,5435,5798,6031,6045,7038,7550
+apps/windows/src-tauri/Cargo.toml
+  s_6d5f75bae01ef0::t_b24030f60f0f32 3
+apps/windows/src-tauri/src/app/mod.rs
+  s_6d5f75bae01ef0::t_df78a5f514c7a6 701-703
+apps/windows/src-tauri/src/backup/restore_identity.rs
+  s_6d5f75bae01ef0::t_e10911ca8fb80e 144-158
+apps/windows/src-tauri/src/backup/restore_identity_tests.rs
+  s_6d5f75bae01ef0::t_a778a60b99d9b0 194-229
+apps/windows/src-tauri/src/commands/restored_library.rs
+  s_6d5f75bae01ef0::t_a84c7d017e0f9c 82-85
+apps/windows/src-tauri/src/commands/workspace.rs
+  s_6d5f75bae01ef0::t_f5bfd47af53f81 271,273-277,280,291,346-351,355,1136-1145
+apps/windows/src-tauri/tauri.conf.json
+  s_6d5f75bae01ef0::t_3e411efd92c398 4,36
+apps/windows/ui/package-lock.json
+  s_6d5f75bae01ef0::t_3d1e3582f48a92 3,9,28,3267-3269,3592-3594
+apps/windows/ui/package.json
+  s_6d5f75bae01ef0::t_719b8269c5f3c4 3,33
+core/Cargo.lock
+  s_6d5f75bae01ef0::t_b9ce44839a0a7d 55,107,328,740,1107,1242,1305,2190,2499,2565,2618,2667,3040,3727,3962,4190,4326,4340,4738
+core/Cargo.toml
+  s_6d5f75bae01ef0::t_8757d490b4c831 32
+core/memory/src/backup_io.rs
+  s_6d5f75bae01ef0::t_202d2874138033 179-244
+core/memory/src/held_rows.rs
+  s_6d5f75bae01ef0::t_be947c1d266682 14
+core/memory/src/start_fresh.rs
+  s_6d5f75bae01ef0::t_91055048537379 17-18,43-46
+core/sync-engine/src/content.rs
+  s_6d5f75bae01ef0::t_2aa2ff5c17d51a 6726-6733,6748,6764,6780
+core/sync-engine/src/restore_flush.rs
+  s_6d5f75bae01ef0::t_3d19838f0b6994 35-36
+core/sync-engine/src/restore_tests.rs
+  s_6d5f75bae01ef0::t_272eaf311fff28 765,779-909
+docs/RELEASING.md
+  s_6d5f75bae01ef0::t_74ffd6860d6e60 13
+mcp-servers/gmail/package-lock.json
+  s_6d5f75bae01ef0::t_d9b094ac6ed12e 100-102,111-113,129-131,147-149,165-167,183-185,201-203,219-221,240-242,261-263,282-284,303-305,324-326,345-347,362-379,381-383,399-401,417-419,1942-1960,2105-2107,2128,2205-2207,2212,2222-2237,2407-2409,2414,2571-2573,2580-2581,2594-2595,2599
+mcp-servers/google-calendar/package-lock.json
+  s_6d5f75bae01ef0::t_7b1d7539e4972b 100-102,111-113,129-131,147-149,165-167,183-185,201-203,219-221,240-242,261-263,282-284,303-305,324-326,345-347,362-379,381-383,399-401,417-419,1942-1960,2105-2107,2128,2205-2207,2212,2222-2237,2407-2409,2414,2571-2573,2580-2581,2594-2595,2599
+mcp-servers/outlook365/package-lock.json
+  s_6d5f75bae01ef0::t_ec57990497db25 100-102,111-113,129-131,147-149,165-167,183-185,201-203,219-221,240-242,261-263,282-284,303-305,324-326,345-347,362-379,381-383,399-401,417-419,1942-1960,2105-2107,2128,2205-2207,2212,2222-2237,2407-2409,2414,2571-2573,2580-2581,2594-2595,2599
+scripts/zoom-ax-capture.swift
+  s_6d5f75bae01ef0::t_a35ce15a977923 40-44,47,54,56-64
+server-updates/package-lock.json
+  s_6d5f75bae01ef0::t_556f71d34bed9c 1224-1226,1263-1265,1280-1282,1297-1299,1314-1316,1331-1333,1348-1350,1365-1367,1385-1387,1405-1407,1425-1427,1445-1447,1465-1467,1485-1487,1501-1517,1519-1521,1536-1538,1553-1555,2231-2248,2298-2300,2320,2327-2329,2333,2343-2358,2362-2364,2432-2434,2438,2555-2557,2563-2564,2577-2578,2582
+server/package-lock.json
+  s_6d5f75bae01ef0::t_19faede62d20af 1228-1230,1267-1269,1284-1286,1301-1303,1318-1320,1335-1337,1352-1354,1369-1371,1389-1391,1409-1411,1429-1431,1449-1451,1469-1471,1489-1491,1505-1521,1523-1525,1540-1542,1557-1559,2250-2267,2317-2319,2339,2346-2348,2352,2362-2377,2381-2383,2451-2453,2457,2574-2576,2582-2583,2596-2597,2601
+website/README.md
+  s_6d5f75bae01ef0::t_3d7f6f8a405386 12,17,19,21-27,31,33,35
+website/SEO.md
+  s_6d5f75bae01ef0::t_f0658da1930930 11,26,33,58-59,78
+website/migrations/0004_ungated_downloads.sql
+  s_6d5f75bae01ef0::t_fe28a7a6cbdf7b 1-12
+website/package-lock.json
+  s_6d5f75bae01ef0::t_cd82ebae145c6d 1277-1279,1316-1318,1333-1335,1350-1352,1367-1369,1384-1386,1401-1403,1418-1420,1438-1440,1458-1460,1478-1480,1498-1500,1518-1520,1538-1540,1554-1570,1572-1574,1589-1591,1606-1608,2284-2301,2351-2353,2373,2380-2382,2386,2396-2411,2415-2417,2485-2487,2491,2608-2610,2616-2617,2630-2631,2635
+website/scripts/build.mjs
+  s_6d5f75bae01ef0::t_9b25aaacfa8e3a 531
+website/scripts/translate-site.py
+  s_6d5f75bae01ef0::t_b54043a33c073e 15-16
+website/site/assets/site.css
+  s_6d5f75bae01ef0::t_e537b4fad9f6b3 226,315-334
+website/site/assets/site.js
+  s_6d5f75bae01ef0::t_bf4cc8511e9b4e 1,52-53,91-103,106,108-111,113-114,132-134,147-149,162-164,199-256,259-277,318-321,353
+website/site/config.json
+  s_6d5f75bae01ef0::t_bdc7c822dc2ba5 8,36
+website/site/i18n/de.json
+  s_6d5f75bae01ef0::t_2d4f76dd8be09c 10
+website/site/i18n/es.json
+  s_6d5f75bae01ef0::t_2fd4ebd855ee3d 10
+website/site/i18n/fr.json
+  s_6d5f75bae01ef0::t_b84c45c0436049 10
+website/site/i18n/layout.de.html
+  s_6d5f75bae01ef0::t_d2cd866e72ca35 96
+website/site/i18n/layout.es.html
+  s_6d5f75bae01ef0::t_8ec996168a9d4a 95
+website/site/i18n/layout.fr.html
+  s_6d5f75bae01ef0::t_b31d12ff7457d5 95
+website/site/layout.html
+  s_6d5f75bae01ef0::t_1d3e90ce07ce30 97
+website/site/pages/compare/best-local-ai-meeting-notes.html
+  s_6d5f75bae01ef0::t_8a1bf56d5c4629 4,9-10,13,22,34,39,46,54-55,60,81,90-92
+website/site/pages/compare/granola-alternative.html
+  s_6d5f75bae01ef0::t_93767d67ce3f91 55,59,96
+website/site/pages/compare/index.html
+  s_6d5f75bae01ef0::t_d06fd73c4b0b50 39-40,51,84
+website/site/pages/compare/littlebird-alternative.html
+  s_6d5f75bae01ef0::t_59d6cbb821b593 45,52,61,78,98
+website/site/pages/compare/littlebird-vs-granola.html
+  s_6d5f75bae01ef0::t_5d6024fc0fd3d2 12,14,18,28,39,44,48,52,70,104
+website/site/pages/compare/yogurt-alternative.html
+  s_6d5f75bae01ef0::t_3940b9362c60c3 1-136
+website/site/pages/de/download/index.html
+  s_6d5f75bae01ef0::t_819bec58dfab84 4,15-16,20,23,25,27-31,36,38-41
+website/site/pages/de/download/mac.html
+  s_6d5f75bae01ef0::t_f6857f3d06b04f 31-34,37-38,50,53,79
+website/site/pages/de/download/news.html
+  s_6d5f75bae01ef0::t_8d4b150e7c89e8 1-18
+website/site/pages/de/download/thanks.html
+  s_6d5f75bae01ef0::t_fe6925f7a39f25 4,6-7,13,19-22,24-29
+website/site/pages/de/download/unavailable.html
+  s_6d5f75bae01ef0::t_bad9b9a5947427 6-7,13
+website/site/pages/de/download/windows.html
+  s_6d5f75bae01ef0::t_f2fd062f6dc6bc 33-34,46,49-50
+website/site/pages/de/features/meeting-notes.html
+  s_6d5f75bae01ef0::t_eda1eb823954ae 49
+website/site/pages/de/features/screen-memory.html
+  s_6d5f75bae01ef0::t_798320bebc6e48 44
+website/site/pages/de/index.html
+  s_6d5f75bae01ef0::t_752fcc870d9874 50-51,61-62,217,228,235,239-240,243,247
+website/site/pages/de/mobile-beta/index.html
+  s_6d5f75bae01ef0::t_82187ddb166b70 12-13,30
+website/site/pages/de/mobile-beta/thanks.html
+  s_6d5f75bae01ef0::t_9da714c3d62bdf 3-4,6-7,13,15
+website/site/pages/de/pricing.html
+  s_6d5f75bae01ef0::t_a6e28c3e3e9c5b 72,90
+website/site/pages/download/index.html
+  s_6d5f75bae01ef0::t_ccd754d829b9ac 4,11,14,16,18-22,27,29-32
+website/site/pages/download/mac.html
+  s_6d5f75bae01ef0::t_2e9234398c3a22 11-12,25,28,54
+website/site/pages/download/news.html
+  s_6d5f75bae01ef0::t_556c118b840be3 1-17
+website/site/pages/download/thanks.html
+  s_6d5f75bae01ef0::t_696a1196e650cf 4,11,17-20,22-27
+website/site/pages/download/unavailable.html
+  s_6d5f75bae01ef0::t_0b8f2ae2042bd7 11
+website/site/pages/download/windows.html
+  s_6d5f75bae01ef0::t_c42a79f05bb9f4 24,27-28
+website/site/pages/es/download/index.html
+  s_6d5f75bae01ef0::t_6936750481eacb 4,15-16,20,23,25,27-31,36,38-41
+website/site/pages/es/download/mac.html
+  s_6d5f75bae01ef0::t_56dd2c54f9aefa 31-34,37-38,50,53,79
+website/site/pages/es/download/news.html
+  s_6d5f75bae01ef0::t_d974cbf25eb131 1-18
+website/site/pages/es/download/thanks.html
+  s_6d5f75bae01ef0::t_292fdbbe08b17b 4,6-7,13,19-22,24-29
+website/site/pages/es/download/unavailable.html
+  s_6d5f75bae01ef0::t_cbfb8db29e3635 6-7,13
+website/site/pages/es/download/windows.html
+  s_6d5f75bae01ef0::t_ac668b83340cd2 33-34,46,49-50
+website/site/pages/es/features/meeting-notes.html
+  s_6d5f75bae01ef0::t_c6960b972cbd37 49
+website/site/pages/es/features/screen-memory.html
+  s_6d5f75bae01ef0::t_d3548ac162d863 44
+website/site/pages/es/index.html
+  s_6d5f75bae01ef0::t_edd079aedcd7ae 50-51,61-62,217,228,235,239-240,243,247
+website/site/pages/es/mobile-beta/index.html
+  s_6d5f75bae01ef0::t_aa40ec66b9a40d 12-13,30
+website/site/pages/es/mobile-beta/thanks.html
+  s_6d5f75bae01ef0::t_2aebd1088c0fb5 3-4,6-7,13,15
+website/site/pages/es/pricing.html
+  s_6d5f75bae01ef0::t_36c59c299dfbe1 72,90
+website/site/pages/features/away-mode.html
+  s_6d5f75bae01ef0::t_fb4cb11140bbaf 29
+website/site/pages/features/encryption-at-rest.html
+  s_6d5f75bae01ef0::t_894d41cbee68f7 25-26
+website/site/pages/features/local-ai.html
+  s_6d5f75bae01ef0::t_2935ba61d73bcc 27
+website/site/pages/features/local-only-mode.html
+  s_6d5f75bae01ef0::t_56b41d8addcd5d 26-27
+website/site/pages/features/meeting-notes.html
+  s_6d5f75bae01ef0::t_122395f3069092 25
+website/site/pages/features/question-alerts.html
+  s_6d5f75bae01ef0::t_a25d3553b050ad 26-27
+website/site/pages/features/screen-memory.html
+  s_6d5f75bae01ef0::t_561ca611b974ef 23
+website/site/pages/for/ai-tools.html
+  s_6d5f75bae01ef0::t_ac62ccf1d8e77a 23-24
+website/site/pages/for/client-controls.html
+  s_6d5f75bae01ef0::t_4e50790d8b82ab 30-31
+website/site/pages/for/confidential-work.html
+  s_6d5f75bae01ef0::t_eebddca48ee1f4 24-25
+website/site/pages/fr/download/index.html
+  s_6d5f75bae01ef0::t_2daad9c89ca9c3 4,15-16,20,23,25,27-31,36,38-41
+website/site/pages/fr/download/mac.html
+  s_6d5f75bae01ef0::t_c8210c14f26a8b 31-34,37-38,50,53,79
+website/site/pages/fr/download/news.html
+  s_6d5f75bae01ef0::t_16bcd47cff6e33 1-18
+website/site/pages/fr/download/thanks.html
+  s_6d5f75bae01ef0::t_1215b7107de059 4,6-7,13,19-22,24-29
+website/site/pages/fr/download/unavailable.html
+  s_6d5f75bae01ef0::t_2635c503a01843 6-7,13
+website/site/pages/fr/download/windows.html
+  s_6d5f75bae01ef0::t_7b573a775a4e1f 33-34,46,49-50
+website/site/pages/fr/features/meeting-notes.html
+  s_6d5f75bae01ef0::t_7d4e6d4d5b5740 49
+website/site/pages/fr/features/screen-memory.html
+  s_6d5f75bae01ef0::t_9d103410fd158e 44
+website/site/pages/fr/index.html
+  s_6d5f75bae01ef0::t_6c2e1160da0096 50-51,61-62,217,228,235,239-240,243,247
+website/site/pages/fr/mobile-beta/index.html
+  s_6d5f75bae01ef0::t_98fcd0751a1b22 12-13,30
+website/site/pages/fr/mobile-beta/thanks.html
+  s_6d5f75bae01ef0::t_a388ef28577fed 3-4,6-7,13,15
+website/site/pages/fr/pricing.html
+  s_6d5f75bae01ef0::t_a1cd6c4bcc17f5 72,90
+website/site/pages/index.html
+  s_6d5f75bae01ef0::t_c7dd646e8e51d2 27-28,183,194,201,205-206,209,213
+website/site/pages/meeting-notes/google-meet.html
+  s_6d5f75bae01ef0::t_e69cdc1a0fe565 25
+website/site/pages/meeting-notes/microsoft-teams.html
+  s_6d5f75bae01ef0::t_06f026dc330a77 25
+website/site/pages/meeting-notes/slack-huddles.html
+  s_6d5f75bae01ef0::t_c67a333ec9c227 25
+website/site/pages/mobile-beta/index.html
+  s_6d5f75bae01ef0::t_0dbe472a2a76f7 23
+website/site/pages/mobile-beta/thanks.html
+  s_6d5f75bae01ef0::t_1ee508b87280ac 3-4,11,13
+website/site/pages/pricing.html
+  s_6d5f75bae01ef0::t_1bbf12c1696050 43,61
+website/site/pages/privacy.html
+  s_6d5f75bae01ef0::t_965d86a611d48e 13,84-86,90-91,95-96,102,106,121,128
+website/site/pages/tos.html
+  s_6d5f75bae01ef0::t_60a9ba32e3c7cd 64
+website/site/partials/cta.html
+  s_6d5f75bae01ef0::t_33c9dc962c198f 8-9
+website/site/partials/de/cta.html
+  s_6d5f75bae01ef0::t_7d6c4966f86c4d 8-9
+website/site/partials/de/early-access-form.html
+  s_6d5f75bae01ef0::t_d6cb71631debbf 1-5,7-13,16-17,21-22,28-29,32-33,46-71,74-75,79-80
+website/site/partials/de/news-form.html
+  s_6d5f75bae01ef0::t_f70c94a784caf3 1-13
+website/site/partials/early-access-form.html
+  s_6d5f75bae01ef0::t_a1a0e7c9228b1d 1-5,7-13,16-17,21-22,28-29,32-33,46-71,74-75,79-80
+website/site/partials/es/cta.html
+  s_6d5f75bae01ef0::t_e5c66d4de71801 8-9
+website/site/partials/es/early-access-form.html
+  s_6d5f75bae01ef0::t_ecf8459dfb6681 1-5,7-13,16-17,21-22,28-29,32-33,46-71,74-75,79-80
+website/site/partials/es/news-form.html
+  s_6d5f75bae01ef0::t_b256d77f1fff77 1-13
+website/site/partials/fr/cta.html
+  s_6d5f75bae01ef0::t_47b1a42969ffc6 8-9
+website/site/partials/fr/early-access-form.html
+  s_6d5f75bae01ef0::t_f2c401288ef407 1-5,7-13,16-17,21-22,28-29,32-33,46-71,74-75,79-80
+website/site/partials/fr/news-form.html
+  s_6d5f75bae01ef0::t_173a7bf91020c1 1-13
+website/site/partials/news-form.html
+  s_6d5f75bae01ef0::t_4061240412b19a 1-13
+website/site/static/llms.txt
+  s_6d5f75bae01ef0::t_6492fc91760134 13,31,35
+website/src/admin.ts
+  s_6d5f75bae01ef0::t_96ea5439926e14 111-112,188-189,199-225,238,249,265-279,298-299,328
+website/src/app.ts
+  s_6d5f75bae01ef0::t_85db5b7ee8751d 3,6,27,55-58,214-217,219,239-246,250,253-269,274-307,309,351-355,466,472,478,484
+website/src/beta.ts
+  s_6d5f75bae01ef0::t_a6f39109667001 1-3,8,46-50,53-55,61-62,65-83,98,100-101,107,233,239,247,255,263,268,270-307,311-343,590-593,602-603,608,614
+website/src/email.ts
+  s_6d5f75bae01ef0::t_6a1b546dc89546 42-44
+website/src/leads.ts
+  s_6d5f75bae01ef0::t_7a0e00df974f0b 55,97-125,154,194,202,205-209
+website/test/admin.test.ts
+  s_6d5f75bae01ef0::t_45331b6236c4a3 102-118
+website/test/beta.test.ts
+  s_6d5f75bae01ef0::t_57c001e8ebab7a 123-193,309-310,314,316
+website/test/index.test.ts
+  s_6d5f75bae01ef0::t_e64512e9280259 203,205,207-208,210-211,214,255-323,325-332,334-339,342-376,380-407,434,437,440,464-466,489,491-496,551-552,554-563,565-572,575-576
+website/test/preferences.test.ts
+  s_6d5f75bae01ef0::t_2381a347fc796d 225-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19bd93f1b523e41b80f7de34ea71a4f64c6ebc7d",
+  "prompts": {},
+  "sessions": {
+    "s_6d5f75bae01ef0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0cd687b5-f590-441a-bff0-e1a1dc6593c5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
