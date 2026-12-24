@@ -388,6 +388,8 @@ mod tests {
             keep_media: None,
             trimmed_keep_ms: None,
             calendar_source: source.map(str::to_string),
+            title_edited_at_unix_ms: None,
+            summary_edited_at_unix_ms: None,
         }
     }
 

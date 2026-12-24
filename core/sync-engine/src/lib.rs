@@ -32,6 +32,10 @@ mod outbox;
 mod restore_flush;
 #[cfg(test)]
 mod restore_tests;
+#[cfg(test)]
+mod meeting_edit_tests;
+#[cfg(test)]
+mod restore_refusal_tests;
 mod slice_backfill;
 mod tls;
 pub use kind_backfill::{

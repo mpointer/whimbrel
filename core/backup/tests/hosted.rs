@@ -5,7 +5,7 @@ use common::fake_server::{Fake, ACCOUNT_ID, ID_TOKEN};
 use common::*;
 
 use backup::hosted::{
-    open_remote_snapshot, recover_enrol, recovery_replace, recovery_set_first, run_backup,
+    open_remote_snapshot, recover_enrol, recovery_confirm_enrolled, recovery_replace, recovery_set_first, run_backup,
     HostedRequest, HttpSource, RunOutcome,
 };
 use backup::http::{
@@ -359,6 +359,35 @@ fn confirming_the_recovery_key_saves_the_same_key_with_a_proof_from_it() {
         [42u8; 32]
     );
     assert!(recover_enrol(&c, &other, "DEVICE-KEY==", None).is_err());
+}
+
+/// Issue 1383: after a restore the key is confirmed with the server's own bytes, so nothing about it changes there.
+#[test]
+fn confirming_after_an_enrolment_sends_the_servers_own_blob_back() {
+    let f = Fake::start();
+    let c = client(&f);
+    let rk = RecoveryKey::generate();
+    let gk = sync::GroupKey::from_bytes([42u8; 32]);
+    recovery_set_first(&c, &rk, &gk, ACCOUNT_ID, 1).unwrap();
+    let before = f.state.lock().unwrap().recovery.clone();
+    let got = recover_enrol(&c, &rk, "DEVICE-KEY==", None).unwrap();
+    recovery_confirm_enrolled(&c, &rk, &got.recovery_blob, got.recovery_version, "DEVICE-KEY==").unwrap();
+    assert_eq!(f.state.lock().unwrap().recovery, before);
+    assert_eq!(f.count("POST /v1/recovery/put"), 2, "the first save and the confirm");
+}
+
+/// A put that carries a proof is sent once: the proof is used up, so a retry would read as a wrong key.
+#[test]
+fn a_put_with_a_proof_is_never_sent_twice() {
+    let f = Fake::start();
+    let c = client(&f);
+    let rk = RecoveryKey::generate();
+    let gk = sync::GroupKey::from_bytes([42u8; 32]);
+    recovery_set_first(&c, &rk, &gk, ACCOUNT_ID, 1).unwrap();
+    let before = f.count("POST /v1/recovery/put");
+    f.fault("POST /v1/recovery/put", 503, serde_json::json!({"error": "down"}));
+    assert!(recovery_replace(&c, &rk, &rk, &gk, ACCOUNT_ID, "DEVICE-KEY==", 1).is_err());
+    assert_eq!(f.count("POST /v1/recovery/put") - before, 1);
 }
 
 #[test]

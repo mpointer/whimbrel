@@ -1862,6 +1862,11 @@ it("an_identical_recovery_put_does_not_email_and_a_real_replacement_does_not_wai
   const again = await handleRecoveryPut(json(authBody({ blob: BLOB, verifierPublicKey: keys.publicKey, version: 1, ...same })), w.env, w.db, w.now, LIMITS, fetcher, waitUntil);
   expect(again.status).toBe(200);
   expect(pending.length).toBe(0);
+  // Confirming (issue 1383): the same key, locked afresh, so the blob differs. Not a replacement: no mail.
+  const confirm = await replaceProof(w, keys, keys.publicKey);
+  const confirmed = await handleRecoveryPut(json(authBody({ blob: RBLOB2, verifierPublicKey: keys.publicKey, version: 1, ...confirm })), w.env, w.db, w.now, LIMITS, fetcher, waitUntil);
+  expect(confirmed.status).toBe(200);
+  expect(pending.length).toBe(0);
   // A real replacement answers at once (Resend is still blocked) and mails through waitUntil.
   const fresh = await recoveryKeypair();
   const proof = await replaceProof(w, keys, fresh.publicKey);

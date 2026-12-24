@@ -64,6 +64,9 @@ pub struct WorkspaceView {
     /// A meeting recorded on another device: its audio isn't here, so it can't be
     /// re-summarized, and Forget would only remove this device's copy.
     pub read_only: bool,
+    /// Its summary can be written again here, and the new one reaches every device: a meeting this PC may edit, or
+    /// one recorded by the computer this library was restored from (core's `meeting_edit`).
+    pub can_resummarize: bool,
     /// The language the meeting was transcribed in (`meeting.spoken_language`), once known.
     pub spoken_language: Option<String>,
     /// "Transcript language" is offered: multilingual mode is on, and this PC still has the
@@ -268,12 +271,13 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
         processing_stage: processing.as_ref().map(|p| p.label.clone()),
         now_unix_ms: now_ms(),
     };
-    let (workspace, read_only) = state
+    let (workspace, read_only, restored_from_backup) = state
         .store()?
         .call(move |s| -> Result<_, String> {
             let workspace = api::meeting_workspace::load_state(s, id, &signals).map_err(|e| e.to_string())?;
             let author = s.get_meeting(id).map_err(|e| e.to_string())?.map(|m| m.device_id);
-            Ok((workspace, author.is_some_and(|a| !recorded_here(s, &a, own_device_id.as_deref()))))
+            let restored_from_backup = author.as_deref().is_some_and(|a| from_the_backups_computer(s, a));
+            Ok((workspace, author.is_some_and(|a| !recorded_here(s, &a, own_device_id.as_deref())), restored_from_backup))
         })
         .await?
         .map_err(CommandError::store)?;
@@ -289,6 +293,7 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
         _ => None,
     };
     let mut view = view_of(workspace, &labeler, read_only);
+    view.can_resummarize = !read_only || restored_from_backup;
     // An imported or synced meeting has its transcript as stored segments, with no file here.
     if !view.has_transcript {
         view.has_transcript = state
@@ -349,6 +354,12 @@ fn recorded_here(s: &memory::Store, author: &str, own: Option<&str>) -> bool {
     own.is_none_or(|own| own == author) || s.is_former_device(author).unwrap_or(false)
 }
 
+/// Whether the computer this library was restored from recorded the meeting. Its title and summary can be edited here
+/// even after a restore onto a new computer or a Start fresh: the edit goes up on its own, under this PC's id.
+fn from_the_backups_computer(s: &memory::Store, author: &str) -> bool {
+    s.restored_from_device_id().ok().flatten().is_some_and(|from| from == author)
+}
+
 fn view_of(
     state: api::meeting_workspace::WorkspaceState,
     labeler: &crate::device_labels::DeviceLabeler,
@@ -396,6 +407,7 @@ fn view_of(
         action_items,
         has_transcript: meeting.transcript_path.is_some(),
         read_only,
+        can_resummarize: !read_only,
         spoken_language: None,
         can_choose_language: false,
         transcription: None,
@@ -1141,6 +1153,16 @@ mod tests {
         assert!(recorded_here(&s, "OLD", Some("PC")));
         assert!(!recorded_here(&s, "MAC", Some("PC")), "another computer's stays read-only");
         assert!(recorded_here(&s, "MAC", None), "no identity: nothing is locked, as before");
+    }
+
+    #[test]
+    fn the_backups_computers_meetings_can_be_summarized_again_after_any_restore() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(!from_the_backups_computer(&s, "OLD"), "never restored");
+        s.set_meta("restore_former_device_id", "OLD").unwrap();
+        assert!(from_the_backups_computer(&s, "OLD"), "a new computer or a Start fresh lists no id, and still may");
+        assert!(!recorded_here(&s, "OLD", Some("PC")), "it stays read-only otherwise");
+        assert!(!from_the_backups_computer(&s, "MAC"), "another computer's stays as it was");
     }
 
     #[test]

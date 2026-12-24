@@ -32,7 +32,7 @@ describe("opening the screen", () => {
   it("an account that already has a key says so and offers nothing to save", () => {
     expect(afterBegin({ kind: "alreadySaved" })).toEqual({
       step: "alreadySaved",
-      text: "This account already has a recovery key. You'll be able to confirm it on this computer in a later update.",
+      text: "This account already has a recovery key.",
     });
   });
   it("no sync key on this PC", () => {

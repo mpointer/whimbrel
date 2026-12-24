@@ -49,6 +49,7 @@ pub mod live;
 pub mod line_source;
 pub mod live_alert;
 pub mod meeting_marker;
+pub mod meeting_edit;
 pub mod meeting_parts;
 pub mod prep;
 pub mod priority;
@@ -137,6 +138,9 @@ pub const OUTBOX_ROW_TYPE_TOPIC_PAGE_SNAPSHOT: &str = "topic_page_snapshot";
 /// A custom routine's definition (`custom_routine`), by its uid. Waits for every device's
 /// `routines_capability`: older builds drop row types they do not know, for good.
 pub const OUTBOX_ROW_TYPE_ROUTINE_DEF: &str = "routine_def";
+/// An edit to the title or summary of a meeting another computer recorded (`meeting_edit`). Never held: an
+/// older build skips it and reads it again once updated (sync-engine's tombstone catch-up).
+pub const OUTBOX_ROW_TYPE_MEETING_EDIT: &str = "meeting_edit";
 /// Bounds applied to a routine run pulled from another device (see `apply_synced_routine_run`).
 const SYNCED_RUN_MAX_FUTURE_MS: i64 = 5 * 60 * 1000;
 const SYNCED_RUN_MAX_SUMMARY_CHARS: usize = 20_000;
@@ -956,6 +960,12 @@ pub struct AppliedMeeting {
     /// is never replaced (see `limited_use::synced_calendar_source`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar_source: Option<String>,
+    /// When the title and the summary were last edited (`meeting_edit`). Neither replaces a newer edit here.
+    /// `None` (never edited, or an older peer's payload) counts as older than any edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_edited_at_unix_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_edited_at_unix_ms: Option<i64>,
     // `estimated_speaker_count` (the `meeting` table column backing the heuristic
     // speaker-count-hint feature) is deliberately absent here: it's a device-local
     // diarization hint derived from that device's own Accessibility reads, not
@@ -2012,9 +2022,37 @@ impl Store {
             .flatten())
     }
 
+    /// Gives an outbox operation a fresh number. A meeting or transcript line row numbered like it moves too:
+    /// the legacy scan tells that the outbox sends a row by its number, and would send it again under the old one.
     pub fn restamp_outbox_operation(&self, operation_id: &str) -> rusqlite::Result<i64> {
         let tx = self.conn.unchecked_transaction()?;
         let seq = Self::next_local_seq_tx(&tx)?;
+        let op: Option<(String, String, i64)> = tx
+            .query_row(
+                "SELECT device_id, row_type, local_seq FROM sync_outbox WHERE operation_id = ?1",
+                params![operation_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((device_id, row_type, old)) = op {
+            let moved = params![seq, device_id, old];
+            if row_type == OUTBOX_ROW_TYPE_MEETING {
+                tx.execute("UPDATE meeting SET local_seq = ?1 WHERE device_id = ?2 AND local_seq = ?3", moved)?;
+            } else if row_type == OUTBOX_ROW_TYPE_ITEMS {
+                // The line first: it is found through its `items` row's old number.
+                tx.execute(
+                    "UPDATE transcript_segment SET local_seq = ?1 WHERE local_seq = ?3 AND id IN \
+                     (SELECT source_id FROM items WHERE device_id = ?2 AND local_seq = ?3 AND source_table = 'transcript_segment')",
+                    moved,
+                )?;
+                // Only transcript lines are queued as `items` operations.
+                tx.execute(
+                    "UPDATE items SET local_seq = ?1 WHERE device_id = ?2 AND local_seq = ?3 \
+                     AND source_table = 'transcript_segment'",
+                    moved,
+                )?;
+            }
+        }
         tx.execute("UPDATE sync_outbox SET local_seq = ?1 WHERE operation_id = ?2", params![seq, operation_id])?;
         tx.commit()?;
         Ok(seq)
@@ -2766,6 +2804,7 @@ impl Store {
         Self::ensure_meeting_estimated_speaker_count_column(conn)?;
         Self::ensure_meeting_away_outcome_column(conn)?;
         Self::ensure_meeting_trimmed_keep_ms_column(conn)?;
+        meeting_edit::ensure_meeting_edit_tables(conn)?;
         Self::ensure_transcript_segment_local_seq_column(conn)?;
         Self::ensure_routine_auto_approve_column(conn)?;
         Self::ensure_routine_model_pref_column(conn)?;
@@ -4011,11 +4050,23 @@ impl Store {
         meeting: &AppliedMeeting,
     ) -> rusqlite::Result<i64> {
         if let Some(id) = existing_local_id {
+            // The title and the summary are taken unless this meeting shows a newer edit of them (`meeting_edit`):
+            // its author re-sends the whole meeting on any change, and that must not undo another computer's edit.
+            // Assignments read the old values, so each CASE below compares against the edit time held before.
             let changed = self.conn.execute(
-                "UPDATE meeting SET start_unix_ms = ?1, end_unix_ms = ?2, title = ?3, attendees = ?4, trigger = ?5, status = ?6, \
-                 transcript_path = ?7, notes = ?8, summary_tldr = ?9, summary_decisions_json = ?10, summary_action_items_json = ?11, \
-                 summary_open_questions_json = ?12, summary_provider = ?13, summary_model = ?14, local_seq = ?15, \
-                 summary_prompt_version = CASE WHEN summary_tldr IS ?9 THEN summary_prompt_version END, \
+                "UPDATE meeting SET start_unix_ms = ?1, end_unix_ms = ?2, attendees = ?4, trigger = ?5, status = ?6, \
+                 transcript_path = ?7, notes = ?8, local_seq = ?15, \
+                 title = CASE WHEN COALESCE(?21, 0) >= COALESCE(title_edited_at_unix_ms, 0) THEN ?3 ELSE title END, \
+                 title_edited_at_unix_ms = CASE WHEN COALESCE(?21, 0) >= COALESCE(title_edited_at_unix_ms, 0) THEN ?21 ELSE title_edited_at_unix_ms END, \
+                 summary_prompt_version = CASE WHEN summary_tldr IS ?9 OR COALESCE(?22, 0) < COALESCE(summary_edited_at_unix_ms, 0) \
+                   THEN summary_prompt_version END, \
+                 summary_tldr = CASE WHEN COALESCE(?22, 0) >= COALESCE(summary_edited_at_unix_ms, 0) THEN ?9 ELSE summary_tldr END, \
+                 summary_decisions_json = CASE WHEN COALESCE(?22, 0) >= COALESCE(summary_edited_at_unix_ms, 0) THEN ?10 ELSE summary_decisions_json END, \
+                 summary_action_items_json = CASE WHEN COALESCE(?22, 0) >= COALESCE(summary_edited_at_unix_ms, 0) THEN ?11 ELSE summary_action_items_json END, \
+                 summary_open_questions_json = CASE WHEN COALESCE(?22, 0) >= COALESCE(summary_edited_at_unix_ms, 0) THEN ?12 ELSE summary_open_questions_json END, \
+                 summary_provider = CASE WHEN COALESCE(?22, 0) >= COALESCE(summary_edited_at_unix_ms, 0) THEN ?13 ELSE summary_provider END, \
+                 summary_model = CASE WHEN COALESCE(?22, 0) >= COALESCE(summary_edited_at_unix_ms, 0) THEN ?14 ELSE summary_model END, \
+                 summary_edited_at_unix_ms = CASE WHEN COALESCE(?22, 0) >= COALESCE(summary_edited_at_unix_ms, 0) THEN ?22 ELSE summary_edited_at_unix_ms END, \
                  keep_media = COALESCE(?17, keep_media), attendee_details = ?18, \
                  trimmed_keep_ms = COALESCE(?19, trimmed_keep_ms), \
                  calendar_source = CASE WHEN calendar_source = 'google' OR ?20 IS NULL THEN calendar_source ELSE ?20 END \
@@ -4041,6 +4092,8 @@ impl Store {
                     serde_json::to_string(&meeting.attendee_details).unwrap_or_else(|_| "[]".to_string()),
                     meeting.trimmed_keep_ms,
                     crate::limited_use::synced_calendar_source(meeting.calendar_source.as_deref()),
+                    meeting.title_edited_at_unix_ms,
+                    meeting.summary_edited_at_unix_ms,
                 ],
             )?;
             if changed > 0 {
@@ -4064,8 +4117,9 @@ impl Store {
         self.conn.execute(
             "INSERT INTO meeting (device_id, start_unix_ms, end_unix_ms, title, attendees, trigger, audio_path, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
-             summary_provider, summary_model, local_seq, keep_media, attendee_details, trimmed_keep_ms, calendar_source) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, COALESCE(?17, 0), ?18, ?19, ?20)",
+             summary_provider, summary_model, local_seq, keep_media, attendee_details, trimmed_keep_ms, calendar_source, \
+             title_edited_at_unix_ms, summary_edited_at_unix_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, COALESCE(?17, 0), ?18, ?19, ?20, ?21, ?22)",
             params![
                 device_id,
                 meeting.start_unix_ms,
@@ -4087,6 +4141,8 @@ impl Store {
                 serde_json::to_string(&meeting.attendee_details).unwrap_or_else(|_| "[]".to_string()),
                 meeting.trimmed_keep_ms,
                 crate::limited_use::synced_calendar_source(meeting.calendar_source.as_deref()),
+                meeting.title_edited_at_unix_ms,
+                meeting.summary_edited_at_unix_ms,
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -4408,7 +4464,8 @@ impl Store {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
-             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
+             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {}, \
+             title_edited_at_unix_ms, summary_edited_at_unix_ms \
              FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled')",
             crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL
         ))?;
@@ -4452,6 +4509,8 @@ impl Store {
                     attendee_details: speaker_names::attendee_details_from(row.get(17)?),
                     trimmed_keep_ms: row.get(18)?,
                     calendar_source: row.get(19)?,
+                    title_edited_at_unix_ms: row.get(20)?,
+                    summary_edited_at_unix_ms: row.get(21)?,
                 },
             })
         })?;
@@ -4521,7 +4580,8 @@ impl Store {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT local_seq, id, start_unix_ms, end_unix_ms, title, attendees, trigger, status, \
              transcript_path, notes, summary_tldr, summary_decisions_json, summary_action_items_json, summary_open_questions_json, \
-             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {} \
+             summary_provider, summary_model, keep_media, attendee_details, trimmed_keep_ms, {}, \
+             title_edited_at_unix_ms, summary_edited_at_unix_ms \
              FROM meeting WHERE device_id = ?1 AND local_seq IS NOT NULL AND local_seq > ?2 AND status IN ('completed', 'cancelled'){}{}",
             crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL,
             owned,
@@ -4567,6 +4627,8 @@ impl Store {
                     attendee_details: speaker_names::attendee_details_from(row.get(17)?),
                     trimmed_keep_ms: row.get(18)?,
                     calendar_source: row.get(19)?,
+                    title_edited_at_unix_ms: row.get(20)?,
+                    summary_edited_at_unix_ms: row.get(21)?,
                 },
             })
         })?;
@@ -8111,6 +8173,11 @@ impl Store {
             "DELETE FROM meeting_speaker_pending WHERE updated_at_unix_ms < ?1",
             params![cutoff_unix_ms],
         )?;
+        // Edits kept from other computers age out the same way; the meeting row keeps when it was edited.
+        self.conn.execute(
+            "DELETE FROM meeting_edit WHERE edited_at_unix_ms < ?1",
+            params![cutoff_unix_ms],
+        )?;
         // The workspace's device-local edits go with the meeting; left behind they
         // would reattach to nothing (and to a reused id, never, since ids autoincrement).
         self.conn.execute(
@@ -9509,6 +9576,7 @@ impl Store {
     ) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let local_seq = Self::next_local_seq_tx(&tx)?;
+        let local_seq = self.meeting_edit_seq_tx(&tx, id, local_seq)?;
         tx.execute(
             "UPDATE meeting SET summary_tldr = ?1, summary_decisions_json = ?2, summary_action_items_json = ?3, summary_open_questions_json = ?4, summary_provider = ?5, summary_model = ?6, local_seq = ?7 WHERE id = ?8",
             params![
@@ -9522,6 +9590,7 @@ impl Store {
                 id,
             ],
         )?;
+        self.record_meeting_edit_tx(&tx, id, meeting_edit::FIELD_SUMMARY)?;
         self.enqueue_meeting_outbox(&tx, id, local_seq)?;
         tx.commit()
     }
@@ -9546,11 +9615,13 @@ impl Store {
     ) -> rusqlite::Result<bool> {
         let tx = self.conn.unchecked_transaction()?;
         let local_seq = Self::next_local_seq_tx(&tx)?;
+        let local_seq = self.meeting_edit_seq_tx(&tx, id, local_seq)?;
         let rows_affected = tx.execute(
             "UPDATE meeting SET title = ?1, local_seq = ?2 WHERE id = ?3 AND (title = 'Meeting' OR trigger = 'detected')",
             params![generated_title, local_seq, id],
         )?;
         if rows_affected > 0 {
+            self.record_meeting_edit_tx(&tx, id, meeting_edit::FIELD_TITLE)?;
             self.enqueue_meeting_outbox(&tx, id, local_seq)?;
         }
         tx.commit()?;
@@ -9745,11 +9816,13 @@ impl Store {
     ) -> rusqlite::Result<bool> {
         let tx = self.conn.unchecked_transaction()?;
         let local_seq = Self::next_local_seq_tx(&tx)?;
+        let local_seq = self.meeting_edit_seq_tx(&tx, id, local_seq)?;
         let rows_affected = tx.execute(
             "UPDATE meeting SET title = ?1, local_seq = ?2 WHERE id = ?3 AND title = ?4",
             params![new_title, local_seq, id, expected_current],
         )?;
         if rows_affected > 0 {
+            self.record_meeting_edit_tx(&tx, id, meeting_edit::FIELD_TITLE)?;
             self.enqueue_meeting_outbox(&tx, id, local_seq)?;
         }
         tx.commit()?;
@@ -9762,11 +9835,13 @@ impl Store {
     pub fn set_meeting_title(&self, id: i64, title: &str) -> rusqlite::Result<bool> {
         let tx = self.conn.unchecked_transaction()?;
         let local_seq = Self::next_local_seq_tx(&tx)?;
+        let local_seq = self.meeting_edit_seq_tx(&tx, id, local_seq)?;
         let rows_affected = tx.execute(
             "UPDATE meeting SET title = ?1, local_seq = ?2 WHERE id = ?3",
             params![title, local_seq, id],
         )?;
         if rows_affected > 0 {
+            self.record_meeting_edit_tx(&tx, id, meeting_edit::FIELD_TITLE)?;
             self.enqueue_meeting_outbox(&tx, id, local_seq)?;
         }
         tx.commit()?;
@@ -9848,10 +9923,18 @@ impl Store {
         {
             return Ok(());
         }
-        let (trimmed_keep_ms, calendar_source): (Option<i64>, Option<String>) = tx.query_row(
-            &format!("SELECT trimmed_keep_ms, {} FROM meeting WHERE id = ?1", crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL),
+        let (trimmed_keep_ms, calendar_source, title_edited_at_unix_ms, summary_edited_at_unix_ms): (
+            Option<i64>,
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+        ) = tx.query_row(
+            &format!(
+                "SELECT trimmed_keep_ms, {}, title_edited_at_unix_ms, summary_edited_at_unix_ms FROM meeting WHERE id = ?1",
+                crate::limited_use::PUSHED_CALENDAR_SOURCE_SQL
+            ),
             params![id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         let applied = AppliedMeeting {
             start_unix_ms: meeting.start_unix_ms,
@@ -9872,6 +9955,8 @@ impl Store {
             keep_media: Some(meeting.keep_media),
             trimmed_keep_ms,
             calendar_source,
+            title_edited_at_unix_ms,
+            summary_edited_at_unix_ms,
         };
         let mut payload = serde_json::to_value(&applied).map_err(json_to_sql_error)?;
         payload["source_meeting_id"] = serde_json::json!(id);
@@ -13221,6 +13306,8 @@ mod tests {
             keep_media,
             trimmed_keep_ms: None,
             calendar_source: None,
+            title_edited_at_unix_ms: None,
+            summary_edited_at_unix_ms: None,
         }
     }
 
@@ -16631,6 +16718,8 @@ mod tests {
             keep_media: None,
             trimmed_keep_ms: None,
             calendar_source: None,
+            title_edited_at_unix_ms: None,
+            summary_edited_at_unix_ms: None,
         };
         let local_id = store
             .apply_synced_meeting("peer-device", 5, None, &peer_meeting)
@@ -16669,6 +16758,8 @@ mod tests {
             keep_media: None,
             trimmed_keep_ms: None,
             calendar_source: None,
+            title_edited_at_unix_ms: None,
+            summary_edited_at_unix_ms: None,
         };
         let first_local_id = store
             .apply_synced_meeting("device-a", 5, None, &first_snapshot)
@@ -19709,6 +19800,8 @@ mod tests {
             keep_media: None,
             trimmed_keep_ms: None,
             calendar_source: None,
+            title_edited_at_unix_ms: None,
+            summary_edited_at_unix_ms: None,
         }
     }
 
@@ -26897,5 +26990,55 @@ mod tests {
             Some((Some("/tmp/d".into()), true))
         );
         assert_eq!(store.meeting_snapshots_info(999).unwrap(), None);
+    }
+
+    /// #1443: a renumbered meeting or transcript line keeps one number across its rows and its operation.
+    #[test]
+    fn restamping_an_operation_moves_the_rows_numbered_like_it() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_own_device_id("device-a");
+        let id = store
+            .insert_meeting(&NewMeeting {
+                device_id: "device-a".into(),
+                start_unix_ms: 1000,
+                end_unix_ms: None,
+                title: "Standup".into(),
+                attendees: vec![],
+                trigger: MeetingTrigger::Calendar,
+                audio_path: None,
+                status: MeetingStatus::Recording,
+            })
+            .unwrap();
+        let line = |start_cs: i64, text: &str| NewTranscriptSegment {
+            meeting_id: id,
+            start_cs,
+            speaker_label: "Me".into(),
+            text: text.into(),
+        };
+        store.insert_transcript_segments(&[line(0, "pelican"), line(100, "heron")]).unwrap();
+        store.complete_meeting(id, 2000, None).unwrap();
+        let ids: Vec<String> = store
+            .conn
+            .prepare("SELECT operation_id FROM sync_outbox ORDER BY local_seq")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for operation_id in &ids {
+            store.restamp_outbox_operation(operation_id).unwrap();
+        }
+        let numbers = |sql: &str| -> Vec<i64> {
+            let mut stmt = store.conn.prepare(sql).unwrap();
+            stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        let line_ops = numbers("SELECT local_seq FROM sync_outbox WHERE row_type = 'items' ORDER BY local_seq");
+        assert_eq!(line_ops.len(), 2);
+        assert_eq!(numbers("SELECT local_seq FROM items WHERE kind = 'transcript' ORDER BY local_seq"), line_ops);
+        assert_eq!(numbers("SELECT local_seq FROM transcript_segment ORDER BY local_seq"), line_ops);
+        assert_eq!(
+            numbers("SELECT local_seq FROM meeting"),
+            numbers("SELECT local_seq FROM sync_outbox WHERE row_type = 'meeting' AND local_seq = (SELECT local_seq FROM meeting)")
+        );
     }
 }

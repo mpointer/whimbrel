@@ -47,8 +47,8 @@ pub(crate) fn plain_copy(store: &Store, library: &Path, out: &Path, old_device_i
 
 // ---------------------------------------------------------------- scenario and checks
 
-const A: &str = "dev-a";
-const B: &str = "dev-b";
+pub(crate) const A: &str = "dev-a";
+pub(crate) const B: &str = "dev-b";
 
 pub(crate) struct World {
     pub dir: tempfile::TempDir,
@@ -59,7 +59,7 @@ pub(crate) struct World {
     pub b: Store,
 }
 
-fn open(dir: &Path, name: &str, id: &str) -> (Store, PathBuf) {
+pub(crate) fn open(dir: &Path, name: &str, id: &str) -> (Store, PathBuf) {
     let p = dir.join(name);
     let s = Store::open(&p, &dir.join("models")).unwrap();
     s.set_own_device_id(id);
@@ -116,11 +116,11 @@ fn meeting(s: &Store, dev: &str, title: &str, start: i64) -> i64 {
 
 /// One sync round's sending, as the engine does it: the scan, then the outbox. Once every peer reads
 /// `items`, meetings and transcript lines go only through the outbox (perf item 38).
-async fn push(w: &World, s: &Store, id: &str) {
+pub(crate) async fn push(w: &World, s: &Store, id: &str) {
     push_content(&w.relay, &w.key, s, id).await.unwrap();
     crate::outbox::dispatch_outbox(&w.relay, &w.key, s, id).await.unwrap();
 }
-async fn pull(w: &World, s: &Store, id: &str) {
+pub(crate) async fn pull(w: &World, s: &Store, id: &str) {
     for _ in 0..3 {
         pull_content(&w.relay, &w.key, s, id).await.unwrap();
     }
@@ -852,15 +852,16 @@ mod tests {
         let (r, r_path) = kept_over_own_library(&w, false).await;
         settle(&w, &r).await;
         let standup = q1(&r_path, "SELECT id FROM meeting WHERE title = 'A standup'");
-        r.set_meeting_title(standup, "A standup, retitled").unwrap();
+        // Notes, not the title: a title edit to a meeting of an id not on the list goes up on its own (`meeting_edit`).
+        r.update_meeting_transcript_and_notes(standup, "/t.txt", Some("noted later")).unwrap();
         capture(&r, "dev-n", 900);
         settle(&w, &r).await;
         let b_path = w.dir.path().join("b.sqlite");
-        assert_eq!(count(&b_path, "title = 'A standup, retitled'"), 0, "control: stranded");
+        assert_eq!(count(&b_path, "notes = 'noted later'"), 0, "control: stranded");
         assert!(r.list_kept_former_device().unwrap());
         assert!(!r.list_kept_former_device().unwrap(), "once");
         settle(&w, &r).await;
-        assert_eq!(count(&b_path, "title = 'A standup, retitled'"), 1);
+        assert_eq!(count(&b_path, "notes = 'noted later'"), 1);
         assert_eq!(count(&b_path, "start_unix_ms = 10000"), 1);
         none_doubled(&w, &r_path);
     }
@@ -1704,6 +1705,24 @@ mod matrix {
             fingerprint: |p| rows(p, "SELECT m.title, ms.speaker_id, ms.person_key, ms.status FROM meeting_speaker ms JOIN meeting m ON m.id = ms.meeting_id"),
         },
         Case {
+            name: "meeting_edit",
+            peer_truth: false,
+            row_types: &[ROW_TYPE_MEETING_EDIT],
+            // The old computer renames the other computer's meeting: it goes up on its own (`meeting_edit`). Edits go
+            // that way only for the computer a library was restored from, so the old computer is one restored from B.
+            before: |s| {
+                s.set_meta("restore_former_device_id", B).unwrap();
+                s.set_meeting_title(title_id(s, "B planning"), "B planning, renamed").unwrap();
+            },
+            pending: |s| {
+                s.set_meeting_title(title_id(s, "B planning, renamed"), "B planning, renamed again").unwrap();
+            },
+            after: |s| {
+                s.set_meeting_title(title_id(s, "B planning, renamed again"), "B planning, last name").unwrap();
+            },
+            fingerprint: |p| rows(p, "SELECT title FROM meeting ORDER BY title"),
+        },
+        Case {
             name: "meeting_forgotten",
             peer_truth: false,
             row_types: &[ROW_TYPE_MEETING_FORGOTTEN],
@@ -1845,6 +1864,7 @@ mod matrix {
                 "ZSTD_CAPABILITY" => ROW_TYPE_ZSTD_CAPABILITY,
                 "ROUTINE_DEF" => ROW_TYPE_ROUTINE_DEF,
                 "ROUTINES_CAPABILITY" => ROW_TYPE_ROUTINES_CAPABILITY,
+                "MEETING_EDIT" => ROW_TYPE_MEETING_EDIT,
                 other => panic!("ROW_TYPE_{other} is new: add it to this match and to a case, a marker list or the legacy list"),
             }
         };

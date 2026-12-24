@@ -35,7 +35,14 @@ cd apps\windows
 npm install; npm --prefix ui install      # first time only
 npm run tauri dev                         # debug build, UI hot-reloads from Vite on :5173
 npm run tauri build -- --no-bundle        # release exe, no installer
-npm run tauri build                       # release exe plus the NSIS installer
+```
+
+To build an installer (for a hand test, say), stage what it carries first. Building one without the bundle config stops with an error, because it would have no Gmail or Calendar connectors:
+
+```powershell
+.\scripts\prepare-sidecar.ps1 -ForBundle
+.\scripts\prepare-bundle-resources.ps1
+npx tauri build --config src-tauri/tauri.bundle.conf.json   # release exe plus the NSIS installer
 ```
 
 The release exe lands in `%LOCALAPPDATA%\kestrel-win-target\release\whimbrel-windows.exe` (or in `release\` under `WHIMBREL_TARGET_DIR` if you set it; see below), and the installer in `...\release\bundle\nsis\Whimbrel_<version>_x64-setup.exe`. A running Whimbrel locks the exe, so quit Whimbrel from the tray before rebuilding.

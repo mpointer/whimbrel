@@ -320,7 +320,7 @@ export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId:
               signedIn={signedIn}
               onSignedIn={setSignedIn}
               busy={busy}
-              canResummarize={view.hasTranscript && !view.readOnly}
+              canResummarize={view.hasTranscript && view.canResummarize}
               error={resummarizeError}
               onResummarize={() => askThenRegenerate(true)}
               onOpenSettings={onOpenSettings}
@@ -476,7 +476,7 @@ export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId:
               }}
             />
           )}
-          {view.readOnly && <p className="muted small">{t("Recorded on another device, so its audio and summary live there.")}</p>}
+          {view.readOnly && <p className="muted small">{view.canResummarize && view.hasTranscript ? t("Recorded on another device, so its audio lives there. You can regenerate the summary here.") : t("Recorded on another device, so its audio and summary live there.")}</p>}
         </>
       )}
 

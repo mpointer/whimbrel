@@ -553,18 +553,17 @@ impl Pipeline {
 
     /// The meeting's transcript: its file if this PC has one, else the stored segments.
     fn stored_transcript(&self, meeting: &Meeting) -> Result<String, CommandError> {
-        if let Some(path) = &meeting.transcript_path {
-            return std::fs::read_to_string(path).map_err(|e| CommandError::invalid_input(tr("Its transcript didn't open: {error}", &[("error", &e.to_string())])));
-        }
         let (id, start) = (meeting.id, meeting.start_unix_ms);
+        let unopened = match meeting.transcript_path.as_ref().map(std::fs::read_to_string) {
+            Some(Ok(text)) => return Ok(text),
+            Some(Err(e)) => Some(e),
+            None => None,
+        };
         let segments = self
             .store
             .call_blocking(move |s| s.get_transcript_segments_page(id, 0, ALL_SEGMENTS).map(|(segments, _)| segments).map_err(|e| e.to_string()))?
             .map_err(CommandError::store)?;
-        if segments.is_empty() {
-            return Err(CommandError::invalid_input(tr("This meeting has no transcript to summarize.", &[])));
-        }
-        Ok(segments_text(&segments, start))
+        lines_or_error(&segments, start, unopened)
     }
 
     /// Summarizes newly imported meetings, newest first and at most [`IMPORT_SUMMARY_LIMIT`],
@@ -1221,8 +1220,36 @@ fn transcribe_channel(
     Ok(transcribed.segments)
 }
 
+/// The stored lines of a meeting with no transcript file that opens here. A library restored from another computer keeps
+/// the path of a file that was only there, so a file that didn't open is an error only when there are no lines either.
+fn lines_or_error(segments: &[memory::MeetingTranscriptSegment], start: i64, unopened: Option<std::io::Error>) -> Result<String, CommandError> {
+    if !segments.is_empty() {
+        return Ok(segments_text(segments, start));
+    }
+    Err(CommandError::invalid_input(match unopened {
+        Some(e) => tr("Its transcript didn't open: {error}", &[("error", &e.to_string())]),
+        None => tr("This meeting has no transcript to summarize.", &[]),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_missing_transcript_file_falls_back_to_the_stored_lines() {
+        let line = memory::MeetingTranscriptSegment {
+            id: 0,
+            meeting_id: 1,
+            meeting_title: String::new(),
+            start_cs: 0,
+            speaker_label: "Ana".into(),
+            text: "Morning.".into(),
+        };
+        let gone = || Some(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert!(super::lines_or_error(&[line], 0, gone()).unwrap().ends_with("Ana: Morning."));
+        assert!(super::lines_or_error(&[], 0, gone()).is_err());
+        assert!(super::lines_or_error(&[], 0, None).is_err());
+    }
+
     #[test]
     fn stored_segments_read_as_the_summary_transcript_timed_from_the_start() {
         let segment = |start_cs, speaker: &str, text: &str| memory::MeetingTranscriptSegment {

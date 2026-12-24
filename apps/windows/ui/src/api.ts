@@ -45,6 +45,9 @@ import type {
   BackupCardView,
   RecoveryBegun,
   RecoveryConfirmed,
+  RecoveryFileChosen,
+  RecoveryGiven,
+  RecoveryProved,
   RecoveryFileResult,
   BannerAction,
   BannerView,
@@ -804,6 +807,9 @@ export const backupRecoverySaveFile = (passphrase: string) => invoke<RecoveryFil
 /** The words on the clipboard, kept out of clipboard history, cleared after 60 seconds unless something else was copied. */
 export const backupRecoveryCopy = () => invoke<boolean>("backup_recovery_copy");
 export const backupRecoveryConfirm = (typed: string[]) => invoke<RecoveryConfirmed>("backup_recovery_confirm", { typed });
+/** Confirm key and Replace key: proves the key given is the one on file. The words or passphrase go in and never come back. */
+export const backupRecoveryProve = (given: RecoveryGiven, replace: boolean) => invoke<RecoveryProved>("backup_recovery_prove", { given, replace });
+export const backupRecoveryChooseFile = () => invoke<RecoveryFileChosen>("backup_recovery_choose_file");
 export const backupRecoveryCancel = () => invoke<void>("backup_recovery_cancel");
 /** Restore my library. The words and the passphrase go
  *  in and never come back; the view holds none. */

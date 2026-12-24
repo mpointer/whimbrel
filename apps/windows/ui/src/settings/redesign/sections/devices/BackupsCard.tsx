@@ -4,6 +4,7 @@ import type { BackupCardView } from "../../../../generated/types";
 import { t } from "../../../../l10n";
 import { WButton, WProgressLine, WSettingsCard, WSettingsNote, WSettingsStatusRow } from "../../../../system";
 import type { SettingsSectionId } from "../../../settingsSections";
+import { ConfirmKeyFlow } from "./ConfirmKeyFlow";
 import { RecoveryKeyFlow } from "./RecoveryKeyFlow";
 import { RestoreFlow } from "./RestoreFlow";
 import { restoreCopy } from "./restoreModel";
@@ -31,6 +32,8 @@ export function BackupsCard({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  // Confirming or replacing the key on file (issue 1383).
+  const [proving, setProving] = useState<"confirm" | "replace" | null>(null);
   // Restore over the library this computer has (backups phase 3, c4c).
   const [restoring, setRestoring] = useState(false);
   // A restored library is in use inside its 30 days (or going back): another restore over it is not offered.
@@ -114,6 +117,8 @@ export function BackupsCard({
       // Freeing space is the Storage card in Memory & Privacy.
       freeUpSpace: () => onSection("capture", "capture.storage"),
       saveRecoveryKey: () => setRecovering(true),
+      confirmKey: () => setProving("confirm"),
+      replaceKey: () => setProving("replace"),
       restore: () => setRestoring(true),
       copyDetails: () => {
         void appStatus()
@@ -129,7 +134,8 @@ export function BackupsCard({
   };
 
   const buttons = card.buttons;
-  const test = recovering || restoring ? null : testRestoreBlock(view, defaultFormat());
+  const open = recovering || restoring || proving !== null;
+  const test = open ? null : testRestoreBlock(view, defaultFormat());
   return (
     <WSettingsCard id="devices.backups" title={t("Backups")} headingLevel={3} error={error}>
       {card.statusText !== null ? (
@@ -158,6 +164,20 @@ export function BackupsCard({
           }}
         />
       )}
+      {proving !== null && (
+        <ConfirmKeyFlow
+          replace={proving === "replace"}
+          onClose={() => setProving(null)}
+          onSaved={() => {
+            setProving(null);
+            act(backupCard);
+          }}
+          onOpenLibraryKey={() => {
+            setProving(null);
+            onSection("capture", "capture.encryption");
+          }}
+        />
+      )}
       {restoring && <RestoreFlow existing onClose={() => setRestoring(false)} />}
       {test && (
         <div role="status" aria-live="polite">
@@ -171,7 +191,7 @@ export function BackupsCard({
           </WButton>
         </div>
       )}
-      {!recovering && !restoring && buttons.length > 0 && (
+      {!open && buttons.length > 0 && (
         <div className="w-setting-inline">
           {buttons.map((b) => (
             <div key={b.id}>

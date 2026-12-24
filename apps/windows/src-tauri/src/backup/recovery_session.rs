@@ -12,9 +12,38 @@ pub struct RecoverySession {
     /// The three words (1 to 24) the check asks for. Made by [`RecoverySession::ask`], so a check can only follow a
     /// look at the words.
     positions: Option<[usize; 3]>,
+    /// Replacing: the key on file, already proved to the server, that signs for the new one.
+    current: Option<RecoveryKey>,
+    /// Confirming or replacing from a recovery file: its text, until its passphrase opens it.
+    file: Option<Zeroizing<String>>,
+    /// Goes up on every clear, so an answer that arrives after the screen closed is dropped.
+    generation: u64,
 }
 
 impl RecoverySession {
+    /// A new key to replace `current`, which the server has just accepted. Its words, to show.
+    pub fn begin_replacing(&mut self, current: RecoveryKey) -> Vec<String> {
+        self.clear();
+        self.current = Some(current);
+        self.begin()
+    }
+
+    pub fn current(&self) -> Option<&RecoveryKey> {
+        self.current.as_ref()
+    }
+
+    pub fn set_file(&mut self, text: Zeroizing<String>) {
+        self.file = Some(text);
+    }
+
+    pub fn file(&self) -> Option<Zeroizing<String>> {
+        self.file.clone()
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// The words of this session's key: a new key the first time, the same one after (so "Show my words again" shows
     /// what was shown, not a different key).
     pub fn begin(&mut self) -> Vec<String> {
@@ -65,6 +94,9 @@ impl RecoverySession {
     pub fn clear(&mut self) {
         self.key = None;
         self.positions = None;
+        self.current = None;
+        self.file = None;
+        self.generation += 1;
     }
 }
 

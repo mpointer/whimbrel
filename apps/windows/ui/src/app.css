@@ -211,11 +211,17 @@ body {
   border-color: var(--color-border);
 }
 
-.mode--active,
+/* Two classes: system.css's `.w-sys :where(button, input) { color: inherit }` weighs one and loads later, so a single
+   `.mode--active` lost its text color to the page's (issue 1415). */
+.mode.mode--active,
 .mode-picker .mode--active {
   color: var(--color-text-on-accent);
   background: var(--color-accent-primary);
   border-color: var(--color-accent-primary);
+}
+
+.mode.mode--active:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 .mode:focus-visible,

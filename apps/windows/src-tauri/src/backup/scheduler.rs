@@ -85,11 +85,27 @@ impl Failure {
 pub enum SaveKey {
     /// The server has the key; backups may start.
     Saved,
-    /// The account already has a key (replacing or confirming it is a later task); nothing was written.
+    /// The account already has a key (see [`Scheduler::replace_recovery_key`]); nothing was written.
     AlreadySaved,
     /// The server could not be reached.
     Unreachable,
     /// The sync key is not on this PC, so the key cannot be locked under the words.
+    NoSyncKey,
+    Failed,
+}
+
+/// How proving the recovery key on file ended (confirming it, or replacing it with a new one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProveKey {
+    /// The server took it and records this PC as the one that saved it; backups may start.
+    Done,
+    /// The key given is not the one on file.
+    WrongKey,
+    /// Too many wrong keys: the server is not listening for a while.
+    Paused { retry_after_s: Option<u64> },
+    /// The account has no key on file.
+    NoKeyOnFile,
+    Unreachable,
     NoSyncKey,
     Failed,
 }
@@ -140,6 +156,8 @@ pub trait Env: Send + Sync + 'static {
     /// Stores the FIRST recovery key on the server: the sync key locked under the words (a network call). A key
     /// that already exists answers `proof_required`; replacing one needs the current key and is not this call.
     fn put_first_recovery_key(&self, key: &backup::recovery::RecoveryKey, account_id: &str) -> Result<(), Failure>;
+    /// Stores `new` with a proof from `current`, the key on file. The same key twice confirms it.
+    fn replace_recovery_key(&self, current: &backup::recovery::RecoveryKey, new: &backup::recovery::RecoveryKey, account_id: &str) -> Result<(), Failure>;
     /// One hosted backup (a long network call): checks `cancel` at each piece boundary.
     /// The test restore: downloads the newest snapshot, opens every piece, builds a temporary library from it and checks
     /// that library, then deletes it. `Ok` is a pass. `damaged` and `incomplete` are a failed test; any other failure
@@ -341,27 +359,9 @@ impl Scheduler {
     /// had the three words typed back; this is the one place the put and the confirmation meet, so no backup can start
     /// without the server holding the key. Nothing here keeps or logs the key.
     pub fn save_recovery_key(self: &Arc<Self>, key: &backup::recovery::RecoveryKey) -> SaveKey {
-        if !self.env.group_key_present() {
-            return SaveKey::NoSyncKey;
-        }
-        if !self.env.signed_in() {
-            return SaveKey::Unreachable;
-        }
-        // The account id comes from the server's own status (it is the AEAD context of the blob): read it again
-        // when it is missing or old.
-        let known = {
-            let i = self.inner.lock().unwrap();
-            i.status.as_ref().map(|s| (s.account_id.clone(), s.recovery_key.exists))
-        };
-        let (account_id, exists) = match known {
-            Some(k) if !k.0.is_empty() && self.status_is_fresh() => k,
-            _ => {
-                self.refresh_status();
-                match self.inner.lock().unwrap().status.as_ref() {
-                    Some(s) if !s.account_id.is_empty() => (s.account_id.clone(), s.recovery_key.exists),
-                    _ => return SaveKey::Unreachable,
-                }
-            }
+        let (account_id, exists) = match self.account_for_key() {
+            Ok(a) => a,
+            Err(e) => return e,
         };
         if exists {
             return SaveKey::AlreadySaved;
@@ -375,6 +375,57 @@ impl Scheduler {
             Err(f) if f.code == "offline" => SaveKey::Unreachable,
             Err(f) if f.code == "no_group_key" => SaveKey::NoSyncKey,
             Err(_) => SaveKey::Failed,
+        }
+    }
+
+    /// Proves `current` is the key on file and stores `new` in its place (issue 1383). The same key twice confirms it.
+    /// Either way the person has just shown they hold the key, so backups may start, as after a first save.
+    pub fn replace_recovery_key(self: &Arc<Self>, current: &backup::recovery::RecoveryKey, new: &backup::recovery::RecoveryKey) -> ProveKey {
+        let account_id = match self.account_for_key() {
+            Ok((_, false)) => return ProveKey::NoKeyOnFile,
+            Ok((id, true)) => id,
+            Err(SaveKey::NoSyncKey) => return ProveKey::NoSyncKey,
+            Err(_) => return ProveKey::Unreachable,
+        };
+        match self.env.replace_recovery_key(current, new, &account_id) {
+            Ok(()) => {
+                self.recovery_key_saved();
+                ProveKey::Done
+            }
+            Err(f) => match f.code.as_str() {
+                "wrong_key" => ProveKey::WrongKey,
+                "recovery_paused" => ProveKey::Paused { retry_after_s: f.retry_after_s },
+                "no_recovery_key" => ProveKey::NoKeyOnFile,
+                "offline" => ProveKey::Unreachable,
+                "no_group_key" => ProveKey::NoSyncKey,
+                _ => ProveKey::Failed,
+            },
+        }
+    }
+
+    /// The server's account id and whether it holds a key, or why neither can be known.
+    fn account_for_key(&self) -> Result<(String, bool), SaveKey> {
+        if !self.env.group_key_present() {
+            return Err(SaveKey::NoSyncKey);
+        }
+        if !self.env.signed_in() {
+            return Err(SaveKey::Unreachable);
+        }
+        // The account id comes from the server's own status (it is the AEAD context of the blob): read it again
+        // when it is missing or old.
+        let known = {
+            let i = self.inner.lock().unwrap();
+            i.status.as_ref().map(|s| (s.account_id.clone(), s.recovery_key.exists))
+        };
+        match known {
+            Some(k) if !k.0.is_empty() && self.status_is_fresh() => Ok(k),
+            _ => {
+                self.refresh_status();
+                match self.inner.lock().unwrap().status.as_ref() {
+                    Some(s) if !s.account_id.is_empty() => Ok((s.account_id.clone(), s.recovery_key.exists)),
+                    _ => Err(SaveKey::Unreachable),
+                }
+            }
         }
     }
 

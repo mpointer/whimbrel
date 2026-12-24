@@ -224,6 +224,10 @@ echo "==> Done: https://github.com/$PUBLIC_REPO/releases/tag/$TAG"
 "$ROOT/scripts/release-installers.sh" "$TAG" \
     || echo "==> Installers not attached yet; run scripts/release-installers.sh $TAG once Mac and Windows are published."
 
+# Homebrew installs the Mac zip just attached. A failure only warns: the release itself is out.
+"$ROOT/scripts/release-homebrew.sh" "$TAG" \
+    || echo "==> Homebrew cask not updated; run scripts/release-homebrew.sh $TAG once the Mac zip is on the release."
+
 # The phone builds go out with the mirror, so the release page carries its APK.
 if [ "$PHONES" = "1" ]; then
     cd "$ROOT"

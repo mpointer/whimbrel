@@ -168,6 +168,8 @@ pub(crate) async fn dispatch_outbox_until(
         if batch.is_empty() {
             break;
         }
+        // The highest number the relay holds per device, read once a batch.
+        let mut relay_top: HashMap<String, i64> = HashMap::new();
         for mut op in batch {
             if past() {
                 store
@@ -284,19 +286,16 @@ pub(crate) async fn dispatch_outbox_until(
                 op.local_seq = store
                     .restamp_outbox_operation(&op.operation_id)
                     .map_err(query_error)?;
-            } else if legacy_twin(&op.row_type)
-                && op.local_seq <= store.get_sync_push_cursor().map_err(query_error)?
-                && is_current_version(store, &op)?
+            } else if is_current_version(store, &op)?
+                && a_peer_may_be_past(conn, store, &op, &mut relay_top).await?
                 && !relay_has_row(conn, &op.device_id, op.local_seq, &op.row_type).await?
             {
-                // #740: a transcript line held while its meeting was recording again (a continued meeting)
-                // waited past the push cursor, and the legacy scan skipped it. Under its old number it would
-                // land below every caught-up puller's cursor, so it gets a fresh one. A line the legacy scan
-                // already sent is on the relay under its number, and stays: a second copy would show twice.
-                // Once every peer is items-capable the scan no longer sends meetings and lines at all, so a
-                // meeting is in the same position (a capture pushed after it moved the cursor past it) and
-                // gets the same treatment, but only its newest version: an older snapshot under a fresh
-                // number would land after the newer one and roll the peer back.
+                // Under its old number this row would land below a caught-up puller's cursor, so it gets a
+                // fresh one. #740: a transcript line held while its meeting was recording again waited past
+                // the push cursor. #1443: a write the relay refused, retried after later rows went up.
+                // A row the relay already holds keeps its number: a second copy would show twice. Only the
+                // newest version of a meeting moves: an older snapshot under a fresh number would roll the
+                // peer back.
                 op.local_seq = store
                     .restamp_outbox_operation(&op.operation_id)
                     .map_err(query_error)?;
@@ -614,6 +613,35 @@ fn deferral_reason(
         Some(false) => Some("parent_meeting_not_terminal"),
         Some(true) => None,
     }
+}
+
+/// Whether a puller may already have read past this row's number: the scan's cursor is past it, or the relay
+/// holds a higher number from this device (a puller's cursor is per device, across row types).
+async fn a_peer_may_be_past(
+    conn: &Connection,
+    store: &Store,
+    op: &ClaimedOutboxOperation,
+    relay_top: &mut HashMap<String, i64>,
+) -> Result<bool, SyncEngineError> {
+    if op.local_seq <= store.get_sync_push_cursor().map_err(query_error)? {
+        return Ok(true);
+    }
+    if let Some(top) = relay_top.get(&op.device_id) {
+        return Ok(op.local_seq < *top);
+    }
+    let mut rows = conn
+        .query(
+            "SELECT MAX(local_seq) FROM sync_row WHERE device_id = ?1",
+            libsql::params![op.device_id.as_str()],
+        )
+        .await
+        .map_err(query_error)?;
+    let top = match rows.next().await.map_err(query_error)? {
+        Some(row) => row.get::<Option<i64>>(0).map_err(query_error)?.unwrap_or(0),
+        None => 0,
+    };
+    relay_top.insert(op.device_id.clone(), top);
+    Ok(op.local_seq < top)
 }
 
 /// A transcript line is written once, so its operation is always current. A meeting operation is a
@@ -5368,7 +5396,7 @@ mod tests {
                 .get_meta("sync_tombstone_types_caught_up")
                 .unwrap()
                 .as_deref(),
-            Some("1")
+            Some("2")
         );
     }
 
@@ -5412,7 +5440,7 @@ mod tests {
         crate::content::CATCH_UP_TEST_SPAN.with(|c| c.set(Some(3)));
         let progress = || {
             phone
-                .get_meta("sync_tombstone_catch_up:1:device-a")
+                .get_meta("sync_tombstone_catch_up:2:device-a")
                 .unwrap()
         };
         let mut seen: Vec<Option<String>> = Vec::new();
@@ -5621,5 +5649,229 @@ mod tests {
             .unwrap()
             .iter()
             .all(|o| !o.3.to_lowercase().contains(&client)));
+    }
+
+    /// #1443: the relay refuses `row_type` rows (only the one numbered `seq`, when given) until `allow_again`.
+    async fn refuse(conn: &Connection, row_type: &str, seq: Option<i64>) {
+        let only = seq.map(|s| format!(" AND NEW.local_seq = {s}")).unwrap_or_default();
+        conn.execute(
+            &format!(
+                "CREATE TRIGGER refuse BEFORE INSERT ON sync_row WHEN NEW.row_type = '{row_type}'{only} \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END"
+            ),
+            (),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn allow_again(conn: &Connection) {
+        conn.execute("DROP TRIGGER refuse", ()).await.unwrap();
+    }
+
+    fn another_meeting(store: &Store, device_id: &str) -> i64 {
+        let id = store
+            .insert_meeting(&NewMeeting {
+                device_id: device_id.to_string(),
+                start_unix_ms: 3000,
+                end_unix_ms: None,
+                title: "Later".to_string(),
+                attendees: vec![],
+                trigger: MeetingTrigger::Calendar,
+                audio_path: None,
+                status: memory::MeetingStatus::Recording,
+            })
+            .unwrap();
+        store.complete_meeting(id, 4000, None).unwrap();
+        id
+    }
+
+    fn has_meeting_from_a(store: &Store, source_id: i64) -> bool {
+        store.resolve_sync_meeting_map("device-a", source_id).unwrap().is_some()
+    }
+
+    const HOUR_MS: i64 = 3_600_000;
+
+    /// #1443: a later meeting went up and the peer read past the refused one's number.
+    #[tokio::test]
+    async fn a_refused_meeting_is_retried_above_what_a_peer_has_read() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, first) = own_store("device-a");
+        a.complete_meeting(first, 2000, None).unwrap();
+        let second = another_meeting(&a, "device-a");
+        let b = peer("device-b");
+        refuse(&conn, ROW_TYPE_MEETING, a.meeting_row_local_seq(first).unwrap()).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        allow_again(&conn).await;
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert!(has_meeting_from_a(&b, second) && !has_meeting_from_a(&b, first));
+
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert!(has_meeting_from_a(&b, first));
+    }
+
+    /// #1443: a renumbered operation that is refused again can still be renumbered.
+    #[tokio::test]
+    async fn a_meeting_refused_twice_still_reaches_a_peer() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, first) = own_store("device-a");
+        a.complete_meeting(first, 2000, None).unwrap();
+        let second = another_meeting(&a, "device-a");
+        let b = peer("device-b");
+        refuse(&conn, ROW_TYPE_MEETING, a.meeting_row_local_seq(first).unwrap()).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        allow_again(&conn).await;
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert!(has_meeting_from_a(&b, second));
+
+        refuse(&conn, ROW_TYPE_MEETING, None).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        allow_again(&conn).await;
+        // A third meeting goes up before the next retry is due.
+        let third = another_meeting(&a, "device-a");
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert!(has_meeting_from_a(&b, third) && !has_meeting_from_a(&b, first));
+
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + 3 * HOUR_MS).await.unwrap();
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert!(has_meeting_from_a(&b, first));
+    }
+
+    /// #1443, for a transcript line.
+    #[tokio::test]
+    async fn a_refused_line_is_retried_above_what_a_peer_has_read() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, meeting_id) = own_store("device-a");
+        a.insert_transcript_segments(&lines(meeting_id, &["pelican", "heron"])).unwrap();
+        a.complete_meeting(meeting_id, 2000, None).unwrap();
+        let pelican = a
+            .list_outbox_operations()
+            .unwrap()
+            .into_iter()
+            .find(|o| o.1 == ROW_TYPE_ITEMS)
+            .unwrap()
+            .0;
+        let b = peer("device-b");
+        refuse(&conn, ROW_TYPE_ITEMS, Some(pelican)).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        allow_again(&conn).await;
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert!(has_line(&b, "heron") && !has_line(&b, "pelican"));
+
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert_eq!((line_count(&b, "pelican"), line_count(&b, "heron")), (1, 1));
+    }
+
+    /// A write that landed but was never acknowledged keeps its number: a new one would send it twice.
+    #[tokio::test]
+    async fn a_row_the_relay_already_holds_is_not_renumbered() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, first) = own_store("device-a");
+        a.complete_meeting(first, 2000, None).unwrap();
+        let seq = a.meeting_row_local_seq(first).unwrap().unwrap();
+        for s in [seq, seq + 100] {
+            conn.execute(
+                "INSERT INTO sync_row (device_id, local_seq, row_type, ciphertext, created_at_unix_ms) VALUES ('device-a', ?1, 'meeting', 'x', 0)",
+                params![s],
+            )
+            .await
+            .unwrap();
+        }
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        assert_eq!(a.list_outbox_operations().unwrap()[0].0, seq);
+        assert_eq!(relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await, 2);
+    }
+
+    /// #1443: once renumbered, the scan must not send the row a second time under its old number.
+    #[tokio::test]
+    async fn a_renumbered_row_is_not_sent_again_by_the_scan() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, first) = own_store("device-a");
+        a.insert_transcript_segments(&lines(first, &["pelican", "heron"])).unwrap();
+        a.complete_meeting(first, 2000, None).unwrap();
+        another_meeting(&a, "device-a");
+        let pelican = a
+            .list_outbox_operations()
+            .unwrap()
+            .into_iter()
+            .find(|o| o.1 == ROW_TYPE_ITEMS)
+            .unwrap()
+            .0;
+        refuse(&conn, ROW_TYPE_ITEMS, Some(pelican)).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        allow_again(&conn).await;
+        refuse(&conn, ROW_TYPE_MEETING, a.meeting_row_local_seq(first).unwrap()).await;
+        a.set_meeting_title(first, "Renamed").unwrap();
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        allow_again(&conn).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + 3 * HOUR_MS).await.unwrap();
+        assert!(states(&a).iter().all(|s| s == "delivered"), "{:?}", states(&a));
+        let sent = (
+            relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await,
+            relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await,
+        );
+        for _ in 0..2 {
+            push_content(&conn, &group_key, &a, "device-a").await.unwrap();
+        }
+        assert_eq!(
+            (
+                relay_rows(&conn, "device-a", ROW_TYPE_MEETING).await,
+                relay_rows(&conn, "device-a", ROW_TYPE_ITEMS).await,
+            ),
+            sent
+        );
+    }
+
+    /// #1443: a renumbered operation that a rename has since replaced must not roll the peer back.
+    /// #1443 for a change to a meeting the peer already has.
+    #[tokio::test]
+    async fn a_refused_rename_is_retried_above_what_a_peer_has_read() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, first) = own_store("device-a");
+        a.complete_meeting(first, 2000, None).unwrap();
+        let b = peer("device-b");
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        a.set_meeting_title(first, "Renamed").unwrap();
+        let renamed_at = a.meeting_row_local_seq(first).unwrap();
+        let second = another_meeting(&a, "device-a");
+        refuse(&conn, ROW_TYPE_MEETING, renamed_at).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        allow_again(&conn).await;
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        assert!(has_meeting_from_a(&b, second), "the peer read past the refused rename");
+
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        let local = b.resolve_sync_meeting_map("device-a", first).unwrap().unwrap();
+        assert_eq!(b.get_meeting(local).unwrap().unwrap().title, "Renamed");
+    }
+
+    #[tokio::test]
+    async fn an_old_retry_does_not_roll_back_a_later_rename() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, first) = own_store("device-a");
+        a.complete_meeting(first, 2000, None).unwrap();
+        another_meeting(&a, "device-a");
+        let b = peer("device-b");
+        refuse(&conn, ROW_TYPE_MEETING, a.meeting_row_local_seq(first).unwrap()).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0()).await.unwrap();
+        allow_again(&conn).await;
+        // Refused again, now renumbered.
+        refuse(&conn, ROW_TYPE_MEETING, None).await;
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        allow_again(&conn).await;
+        a.set_meeting_title(first, "Renamed").unwrap();
+        // The rename goes while the old operation is still backing off, then the old one retries.
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + HOUR_MS).await.unwrap();
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        dispatch_outbox_at(&conn, &group_key, &a, "device-a", t0() + 3 * HOUR_MS).await.unwrap();
+        assert!(states(&a).iter().all(|s| s == "delivered"), "{:?}", states(&a));
+        pull_content(&conn, &group_key, &b, "device-b").await.unwrap();
+        let local = b.resolve_sync_meeting_map("device-a", first).unwrap().unwrap();
+        assert_eq!(b.get_meeting(local).unwrap().unwrap().title, "Renamed");
     }
 }

@@ -1,9 +1,12 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ELEMENTS, ELEMENT_KEYS, elementsFromArchetype, elementsFromOptions } from "./elements";
 
-const doc = (name: string) => readFileSync(fileURLToPath(new URL(`../../../../../../${name}`, import.meta.url)), "utf8");
+const path = (name: string) => fileURLToPath(new URL(`../../../../../../${name}`, import.meta.url));
+const doc = (name: string) => readFileSync(path(name), "utf8");
+// The design docs stay out of the public copy of this repo, so the checks against them run only where the folder is.
+const HAS_DESIGN_DOCS = existsSync(path("docs/ui-redesign"));
 
 /** The rows of the conversion table in skins.md, by old layout. */
 function tableRows(): Record<string, string[]> {
@@ -19,15 +22,18 @@ function tableRows(): Record<string, string[]> {
 
 const WORDS: Record<string, string> = { card: "card", scoreboard: "scoreboard", infobox: "infobox", line: "line", ruled: "ruled", plain: "plain", bracketed: "bracketed", "small caps": "smallCaps", field: "field", prompt: "prompt", buttons: "buttons", "text links": "links" };
 
-describe("elementsFromArchetype", () => {
-  const rows = tableRows();
+describe.runIf(HAS_DESIGN_DOCS)("the conversion table in skins.md", () => {
+  const rows = HAS_DESIGN_DOCS ? tableRows() : {};
   it("reads the whole table from skins.md", () => expect(Object.keys(rows).sort()).toEqual(["almanac", "field", "glass", "reference", "standard", "terminal"]));
-  for (const [layout, cells] of Object.entries(tableRows())) {
+  for (const [layout, cells] of Object.entries(rows)) {
     it(`matches the ${layout} row`, () => {
       const [nextMeeting, timeline, labels, ask, actions] = cells.map((c) => WORDS[c]);
       expect(elementsFromArchetype(layout)).toEqual({ nextMeeting, timeline, labels, ask, actions });
     });
   }
+});
+
+describe("elementsFromArchetype", () => {
   it("treats an unknown archetype as Standard", () => expect(elementsFromArchetype("hologram")).toEqual(DEFAULT_ELEMENTS));
 });
 

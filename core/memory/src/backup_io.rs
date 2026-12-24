@@ -176,6 +176,12 @@ impl Store {
         Ok(v.and_then(|s| s.parse().ok()))
     }
 
+    /// The computer this library was restored from, if it ever was: the id the backup's meetings were recorded under. Kept
+    /// after the restore. Its meetings' titles and summaries can be edited here (`meeting_edit`), whatever was chosen.
+    pub fn restored_from_device_id(&self) -> rusqlite::Result<Option<String>> {
+        Ok(self.get_meta("restore_former_device_id")?.filter(|id| !id.is_empty()))
+    }
+
     /// The restored library was kept on the computer it was restored over: edits to the meetings it recorded under its old
     /// id go up under that id from now on. Safe only there, because the old secret is dropped at Keep and nothing else
     /// can write under the id again. A new computer must not call this: the old computer can rejoin with the same id, and

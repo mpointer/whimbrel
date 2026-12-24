@@ -2971,6 +2971,7 @@ mod tests {
         // (table, why the exclusion scan does not read it)
         const EXEMPT: &[(&str, &str)] = &[
             ("forgotten_meeting", "a tombstone: device id and meeting id, no text"),
+            ("meeting_edit", "a copy of another computer's edit to a title or summary, read only to put it on its meeting, whose own row is scanned; deleted with the meeting"),
             ("meeting_part", "audio and transcript file paths and times of a recording's parts"),
             ("meeting_server_cleanup", "which server rows of a deleted meeting are still to go: a meeting id, a time and a device id"),
             ("meeting_speaker_pending", "a synced voice row waiting for its meeting: ids, a person key and a status"),

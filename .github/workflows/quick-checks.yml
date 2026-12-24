@@ -17,7 +17,8 @@ name: Quick checks
 #   decode, fetch or render the server's answer (scripts/check-paywalls.py, allowlist in
 #   scripts/paywall-allow.txt), so no feature that runs on the device is kept behind a plan
 #   in the client. Its self-test plants a gate and expects it to fail. The publish review
-#   scan's self-test (scripts/test_public_review.py) runs here too.
+#   scan's self-test (scripts/test_public_review.py) and the Homebrew cask update's
+#   (scripts/test_release_homebrew.py) run here too.
 #
 # No paths-ignore: the name check covers docs and Markdown too. The l10n steps take
 # seconds, so running them on docs-only changes costs nothing extra.
@@ -79,3 +80,10 @@ jobs:
         run: |
           python3 -I -m unittest discover -s scripts -p test_check_paywalls.py -v
           python3 -I -m unittest discover -s scripts -p test_public_review.py -v
+          python3 -I -m unittest discover -s scripts -p test_release_homebrew.py -v
+      # The Google Play and TestFlight notes for VERSION exist in every language (store-notes/README.md).
+      - name: Store notes
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -I scripts/store-notes.py check
+          python3 -I -m unittest discover -s scripts -p test_store_notes.py -v

@@ -446,6 +446,8 @@ mod tests {
                     keep_media: None,
                     trimmed_keep_ms: None,
                     calendar_source: None,
+                    title_edited_at_unix_ms: None,
+                    summary_edited_at_unix_ms: None,
                 },
             )
             .unwrap();

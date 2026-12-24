@@ -38,6 +38,9 @@ fi
 echo "==> Assembling CHANGELOG.md from changelog.d/ fragments and [Unreleased]"
 python3 scripts/changelog.py release "$NEW_VERSION"
 
+echo "==> Writing the Google Play and TestFlight notes (store-notes/$NEW_VERSION/)"
+python3 scripts/store-notes.py prepare "$NEW_VERSION"
+
 echo "==> Bumping VERSION: $CURRENT_VERSION -> $NEW_VERSION"
 echo "$NEW_VERSION" > VERSION
 
@@ -65,7 +68,7 @@ scripts/check-version.sh
 
 echo ""
 echo "Prepared $NEW_VERSION. Review the diff above (git status / git diff), then:"
-echo "  git add CHANGELOG.md changelog.d VERSION apps/macos/project.yml apps/macos/Whimbrel.xcodeproj/project.pbxproj apps/mobile/ios/project.yml apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj core/Cargo.toml core/Cargo.lock"
+echo "  git add CHANGELOG.md changelog.d store-notes VERSION apps/macos/project.yml apps/macos/Whimbrel.xcodeproj/project.pbxproj apps/mobile/ios/project.yml apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj core/Cargo.toml core/Cargo.lock"
 echo "  git commit -m \"release: prepare $NEW_VERSION\""
 echo "  git tag -a v$NEW_VERSION -m \"v$NEW_VERSION\""
 echo ""

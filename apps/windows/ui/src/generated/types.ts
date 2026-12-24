@@ -1011,6 +1011,23 @@ export type RecoveryConfirmed =
       kind: "notOpen";
     };
 /**
+ * What the file picker found. The text stays in the session.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RecoveryFileChosen".
+ */
+export type RecoveryFileChosen =
+  | {
+      kind: "chosen";
+      name: string;
+    }
+  | {
+      kind: "cancelled";
+    }
+  | {
+      kind: "unreadable";
+    };
+/**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "RecoveryFileResult".
  */
@@ -1026,6 +1043,66 @@ export type RecoveryFileResult =
     }
   | {
       kind: "failed";
+    };
+/**
+ * The key on file, as the person gives it: typed, or the file chosen before with its passphrase. Comes in, never out:
+ * no `Debug`, no `Serialize`.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RecoveryGiven".
+ */
+export type RecoveryGiven =
+  | {
+      kind: "words";
+      words: string[];
+    }
+  | {
+      kind: "file";
+      passphrase: string;
+    };
+/**
+ * How "Confirm key" or "Replace key" went with the key given. Not logged (`NewWords` carries the new key's words).
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "RecoveryProved".
+ */
+export type RecoveryProved =
+  | {
+      kind: "confirmed";
+    }
+  | {
+      kind: "newWords";
+      minPassphraseChars: number;
+      words: string[];
+    }
+  | {
+      kind: "badWord";
+      position: number;
+    }
+  | {
+      kind: "badChecksum";
+    }
+  | {
+      kind: "wrongPassphrase";
+    }
+  | {
+      kind: "wrongKey";
+    }
+  | {
+      kind: "paused";
+      retryAfterS?: number | null;
+    }
+  | {
+      kind: "noSyncKey";
+    }
+  | {
+      kind: "unreachable";
+    }
+  | {
+      kind: "notConfirmed";
+    }
+  | {
+      kind: "closed";
     };
 /**
  * What the person does. Carries the words and the passphrase in, never out: no `Debug`, no `Serialize`.
@@ -5120,6 +5197,11 @@ export interface WorkspaceView {
    * meeting's audio to transcribe again (the Mac's `MeetingOptionsMenu`).
    */
   canChooseLanguage: boolean;
+  /**
+   * Its summary can be written again here, and the new one reaches every device: a meeting this PC may edit, or
+   * one recorded by the computer this library was restored from (core's `meeting_edit`).
+   */
+  canResummarize: boolean;
   /**
    * The meeting app or conference link, when the row has one.
    */

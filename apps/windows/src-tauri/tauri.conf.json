@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Whimbrel",
-  "version": "0.9.100",
+  "version": "0.9.101",
   "identifier": "com.mpointer.kestrel",
   "build": {
     "frontendDist": "../ui/dist",
@@ -13,6 +13,10 @@
     "beforeBuildCommand": {
       "script": "npm run build",
       "cwd": "../ui"
+    },
+    "beforeBundleCommand": {
+      "script": "node scripts/installer-needs-bundle-config.mjs",
+      "cwd": ".."
     }
   },
   "app": {

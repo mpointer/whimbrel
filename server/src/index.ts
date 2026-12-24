@@ -2455,9 +2455,10 @@ export async function handleRecoveryPut(
       await bk.clearRecoveryFailures(db, caller.account.id);
     }
     await bk.putRecovery(db, caller.account.id, caller.device.id, bk.toB64(blob), newVerifier, version, now);
-    // Only a real REPLACEMENT is mailed: not the first key (the owner's own setup) and not an identical re-put
-    // after a lost response. Without RESEND_API_KEY nothing is sent. Resend never delays the answer.
-    const replaced = !!existing?.verifierPublicKey && (existing.verifierPublicKey !== newVerifier || existing.recoveryBlob !== bk.toB64(blob));
+    // Only a real REPLACEMENT is mailed: not the first key (the owner's own setup) and not the same key saved again (a
+    // confirm, issue 1383, or a retry). The verifier comes from the key; the blob is locked afresh each time, so it
+    // differs even for the same key. Without RESEND_API_KEY nothing is sent. Resend never delays the answer.
+    const replaced = !!existing?.verifierPublicKey && existing.verifierPublicKey !== newVerifier;
     if (replaced && env.RESEND_API_KEY) {
       const mail = sendEmail(
         env.RESEND_API_KEY,

@@ -3,8 +3,9 @@
 // (docs/superpowers/plans/2026-12-01-backups-phase3-apps.md, section 2); the rest are the Mac's, with "this PC" wording
 // where the Mac says "this Mac". The words themselves never pass through here: the component hands them to the grid.
 
-import type { RecoveryBegun, RecoveryConfirmed } from "../../../../generated/types";
+import type { RecoveryBegun, RecoveryConfirmed, RecoveryProved } from "../../../../generated/types";
 import { t } from "../../../../l10n";
+import { badWord, lockedLine, restoreCopy } from "./restoreModel";
 
 export type RecoveryStep = "words" | "check" | "saving" | "alreadySaved" | "noSyncKey" | "unavailable";
 
@@ -41,11 +42,48 @@ export const recoveryCopy = {
   wrongWords: () => t("Those words do not match. Check your copy and try again."),
   working: () => t("Working..."),
   notSaved: () => t("Your recovery key was not saved. Try again."),
-  alreadySaved: () => t("This account already has a recovery key. You'll be able to confirm it on this computer in a later update."),
+  alreadySaved: () => t("This account already has a recovery key."),
   noSyncKey: () => t("Can't encrypt backups on this computer. Sign in to sync again."),
   unreachable: () => t("Could not reach the server."),
   close: () => t("Close"),
+  confirmKey: () => t("Confirm key"),
+  replaceKey: () => t("Replace key"),
+  confirmIntro: () => t("Type the recovery words you saved, or open your recovery file."),
+  replaceIntro: () => t("First, enter the recovery key you have now."),
+  replaceWarning: () => t("Your old words and recovery file stop working once the new key is saved."),
+  replaceUnreachable: () => t("Could not reach the server. Keep your old words and these new ones until this finishes."),
+  notConfirmed: () => t("Your recovery key was not confirmed. Try again."),
+  fileUnreadable: () => t("This file could not be read."),
 };
+
+/** How long the server pauses recovery after five wrong keys, when it does not say. */
+const PAUSE_S = 600;
+
+/** The line under the key fields after "Confirm key" or "Replace key", or null when there is nothing to fix. */
+export function provedProblem(p: RecoveryProved, nowMs: number, locale: string): string | null {
+  switch (p.kind) {
+    case "confirmed":
+    case "newWords":
+    case "closed":
+      return null;
+    case "badWord":
+      return badWord(p.position);
+    case "badChecksum":
+      return restoreCopy.badChecksum();
+    case "wrongPassphrase":
+      return restoreCopy.wrongFilePassphrase();
+    case "wrongKey":
+      return restoreCopy.wrongKey();
+    case "paused":
+      return lockedLine(nowMs + (p.retryAfterS ?? PAUSE_S) * 1_000, locale);
+    case "noSyncKey":
+      return recoveryCopy.noSyncKey();
+    case "unreachable":
+      return recoveryCopy.unreachable();
+    case "notConfirmed":
+      return recoveryCopy.notConfirmed();
+  }
+}
 
 /** The step and message for what opening the screen found. */
 export function afterBegin(b: RecoveryBegun): { step: RecoveryStep; text: string | null } {
@@ -70,7 +108,7 @@ export interface AfterConfirm {
 
 /** What "Check" does with the shell's answer. A wrong word is said once and makes no call; a failed save leaves the
  *  words in the shell so the person can try again. */
-export function afterConfirm(c: RecoveryConfirmed): AfterConfirm {
+export function afterConfirm(c: RecoveryConfirmed, replacing = false): AfterConfirm {
   switch (c.kind) {
     case "saved":
       return { done: true, step: "check", line: null };
@@ -79,7 +117,7 @@ export function afterConfirm(c: RecoveryConfirmed): AfterConfirm {
     case "alreadySaved":
       return { done: false, step: "alreadySaved", line: null };
     case "unreachable":
-      return { done: false, step: "check", line: { kind: "failure", text: recoveryCopy.unreachable() } };
+      return { done: false, step: "check", line: { kind: "failure", text: replacing ? recoveryCopy.replaceUnreachable() : recoveryCopy.unreachable() } };
     case "noSyncKey":
       return { done: false, step: "noSyncKey", line: null };
     case "notSaved":

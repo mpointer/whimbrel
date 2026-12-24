@@ -589,6 +589,12 @@ impl BackupClient {
             body["nonce"] = json!(nonce);
             body["signature"] = json!(signature);
         }
+        if p.proof.is_some() {
+            // One attempt, as for enrolment: the server consumes the challenge before it answers, so a second try of
+            // the same proof reads as a wrong key and counts toward the pause.
+            self.once("POST", "v1/recovery/put", &Body::Json(body), None, true)?;
+            return Ok(());
+        }
         let _: Value = self.json_call("v1/recovery/put", body)?;
         Ok(())
     }

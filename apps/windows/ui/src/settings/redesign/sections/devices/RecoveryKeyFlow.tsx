@@ -8,11 +8,23 @@ import { afterBegin, afterConfirm, canCheck, fileState, recoveryCopy as copy, ty
 /** The Recovery screen and the three-word check, inside the Backups card (backups phase 3, task d2). Two named parts: this
  *  PC's library key (a way to its own screen) and the account recovery key with its words, QR, copy, file and print. The
  *  words live in the shell; this component holds them only while the screen is open and drops them on every way out. */
-export function RecoveryKeyFlow({ onClose, onSaved, onOpenLibraryKey }: { onClose: () => void; onSaved: () => void; onOpenLibraryKey: () => void }) {
-  const [step, setStep] = useState<RecoveryStep | null>(null);
+export function RecoveryKeyFlow({
+  onClose,
+  onSaved,
+  onOpenLibraryKey,
+  replacement,
+}: {
+  onClose: () => void;
+  onSaved: () => void;
+  onOpenLibraryKey: () => void;
+  /** Replacing a key (issue 1383): the new words, already made. The screen around this one opened the shell's session and
+   *  closes it. */
+  replacement?: { words: string[]; minPassphraseChars: number };
+}) {
+  const [step, setStep] = useState<RecoveryStep | null>(replacement ? "words" : null);
   const [message, setMessage] = useState<string | null>(null);
-  const [words, setWords] = useState<string[]>([]);
-  const [minChars, setMinChars] = useState(12);
+  const [words, setWords] = useState<string[]>(replacement?.words ?? []);
+  const [minChars, setMinChars] = useState(replacement?.minPassphraseChars ?? 12);
   const [positions, setPositions] = useState<number[]>([]);
   const [typed, setTyped] = useState<string[]>(["", "", ""]);
   const [line, setLine] = useState<RecoveryLine>(null);
@@ -32,6 +44,11 @@ export function RecoveryKeyFlow({ onClose, onSaved, onOpenLibraryKey }: { onClos
 
   useEffect(() => {
     alive.current = true;
+    if (replacement) {
+      return () => {
+        alive.current = false;
+      };
+    }
     // This run's own flag: a second run of the effect (React's dev double mount) must not accept the first one's words,
     // because the shell's key is the one the LAST begin made.
     let current = true;
@@ -57,6 +74,7 @@ export function RecoveryKeyFlow({ onClose, onSaved, onOpenLibraryKey }: { onClos
       alive.current = false;
       void backupRecoveryCancel();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const cancel = () => {
@@ -86,7 +104,7 @@ export function RecoveryKeyFlow({ onClose, onSaved, onOpenLibraryKey }: { onClos
     backupRecoveryConfirm(typed)
       .then((c) => {
         if (!alive.current) return;
-        const next = afterConfirm(c);
+        const next = afterConfirm(c, replacement !== undefined);
         if (next.done) {
           wipe();
           onSaved();
@@ -216,6 +234,7 @@ export function RecoveryKeyFlow({ onClose, onSaved, onOpenLibraryKey }: { onClos
           </span>
         </div>
       </section>
+      {replacement && <WNotice tone="warning">{copy.replaceWarning()}</WNotice>}
       <WNotice tone="warning">{copy.warning()}</WNotice>
       <div className="w-setting-inline">
         <WButton variant="primary" disabled={words.length === 0} onClick={goToCheck}>

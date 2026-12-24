@@ -541,6 +541,8 @@ pub fn run() {
             commands::restored_library::restored_library_view,
             commands::restored_library::restore_indexing_percent,
             commands::restored_library::restored_library_do,
+            commands::backup_recovery::backup_recovery_prove,
+            commands::backup_recovery::backup_recovery_choose_file,
             commands::backup_recovery::backup_recovery_ask,
             commands::backup_recovery::backup_recovery_save_file,
             commands::backup_recovery::backup_recovery_copy,

@@ -276,6 +276,8 @@ pub struct Recovered {
     pub turso_token: String,
     pub turso_database_url: String,
     pub recovery_version: i64,
+    /// The locked blob exactly as the server holds it, for [`recovery_confirm_enrolled`].
+    pub recovery_blob: String,
 }
 
 /// Proves possession of the recovery key, enrols this device (the server signs out every earlier one) and
@@ -305,7 +307,22 @@ pub fn recover_enrol(
         turso_token: enrolled.turso_token.clone(),
         turso_database_url: enrolled.turso_database_url.clone(),
         recovery_version: enrolled.recovery_version,
+        recovery_blob: enrolled.recovery_blob.clone(),
     })
+}
+
+/// Confirms the key that just enrolled this computer (issue 1383): the same key and the same blob are stored again
+/// with a proof from it, so the server records this computer as the one that saved it and stops asking. The bytes are
+/// the server's own, so it is not a replacement and the owner gets no email. Best effort for the caller: the
+/// enrolment is already done, and a failure only leaves the server asking.
+pub fn recovery_confirm_enrolled(
+    client: &BackupClient,
+    rk: &RecoveryKey,
+    recovery_blob: &str,
+    version: i64,
+    device_public_key: &str,
+) -> Result<()> {
+    put_with_proof(client, rk, rk, recovery_blob, device_public_key, version)
 }
 
 /// Stores a first recovery key (no proof needed). `version` must be [`crate::recovery::WRAP_VERSION`]: the Worker
@@ -338,8 +355,20 @@ pub fn recovery_replace(
     device_public_key: &str,
     version: i64,
 ) -> Result<()> {
-    let challenge = client.recovery_challenge()?;
     let blob = proof::b64(&new.wrap_group_key(group_key, account_id));
+    put_with_proof(client, current, new, &blob, device_public_key, version)
+}
+
+/// Stores `blob` under `new`, with a fresh proof from `current`.
+fn put_with_proof(
+    client: &BackupClient,
+    current: &RecoveryKey,
+    new: &RecoveryKey,
+    blob: &str,
+    device_public_key: &str,
+    version: i64,
+) -> Result<()> {
+    let challenge = client.recovery_challenge()?;
     let verifier = proof::b64(&proof::verifier_public_key(new));
     let sig = proof::sign_replace(
         current,
@@ -349,7 +378,7 @@ pub fn recovery_replace(
         &verifier,
     );
     client.recovery_put(&crate::http::RecoveryPut {
-        blob_b64: &blob,
+        blob_b64: blob,
         verifier_public_key_b64: &verifier,
         version,
         proof: Some((&challenge.nonce, &proof::b64(&sig))),

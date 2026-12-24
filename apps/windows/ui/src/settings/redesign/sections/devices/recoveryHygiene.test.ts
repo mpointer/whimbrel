@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 // The account recovery words are the key. The screen that shows them must not put them anywhere but the grid, the QR,
 // the printed page and the shell's own "Copy words" command (which keeps them out of clipboard history and clears them).
-const files = ["RecoveryKeyFlow.tsx", "recoveryKeyModel.ts", "RestoreFlow.tsx", "restoreModel.ts", "RestoreEntryCard.tsx"];
+const files = ["RecoveryKeyFlow.tsx", "ConfirmKeyFlow.tsx", "recoveryKeyModel.ts", "RestoreFlow.tsx", "restoreModel.ts", "RestoreEntryCard.tsx"];
 
 describe("the Recovery screen's files keep the words to themselves", () => {
   for (const name of files) {

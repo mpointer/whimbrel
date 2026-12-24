@@ -125,16 +125,27 @@ describe("setting up", () => {
     const c = makeBackupCard(view({ groupKeyPresent: false }), f)!;
     expect([c.statusText, c.tone, c.lineIsError, c.line]).toEqual(["Needs attention", "problem", true, "Can't encrypt backups on this computer. Sign in to sync again."]);
   });
-  it("the computer that saved the key was signed out: the normal card, since confirming a key is not built", () => {
+  it("the computer that saved the key was signed out: confirm or replace it, and backups still run", () => {
     const c = makeBackupCard(view({ status: { reconfirmNeeded: true } }), f)!;
-    expect(c).toEqual(makeBackupCard(view(), f));
+    expect([c.statusText, c.tone, c.line]).toEqual(["Confirm key", "warning", "The computer that saved your recovery key was signed out. Confirm or replace your key."]);
+    expect(ids(c)).toEqual(["confirmKey", "replaceKey", "backUpNow"]);
   });
-  it("no recovery key yet, or not confirmed on this computer: Setup needed", () => {
-    for (const v of [view({ status: { recoveryKeyExists: false } }), view({ keyConfirmed: false })]) {
-      const c = makeBackupCard(v, f)!;
-      expect([c.statusText, c.tone, c.line]).toEqual(["Setup needed", "neutral", "Save your recovery key to turn on backups."]);
-      expect(ids(c)).toEqual(["saveRecoveryKey"]);
+  it("a backup that is running or failing is never hidden by the key", () => {
+    const running = { run: { kind: "running", manual: false, doneBytes: 1, totalBytes: 2, fraction: 0.5, elapsedSeconds: 10 } as BackupCardView["run"] };
+    const failing = { health: "failing" as const, failuresInRow: 3, lastFailureCode: "offline" };
+    for (const state of [running, failing]) {
+      expect(makeBackupCard(view({ ...state, status: { reconfirmNeeded: true } }), f)).toEqual(makeBackupCard(view(state), f));
     }
+  });
+  it("no recovery key yet: save one", () => {
+    const c = makeBackupCard(view({ status: { recoveryKeyExists: false } }), f)!;
+    expect([c.statusText, c.tone, c.line]).toEqual(["Setup needed", "neutral", "Save your recovery key to turn on backups."]);
+    expect(ids(c)).toEqual(["saveRecoveryKey"]);
+  });
+  it("another computer saved the key: confirm it here, never offer to save a second one", () => {
+    const c = makeBackupCard(view({ keyConfirmed: false }), f)!;
+    expect([c.statusText, c.tone, c.line]).toEqual(["Setup needed", "neutral", "Confirm your recovery key to turn on backups."]);
+    expect(ids(c)).toEqual(["confirmKey", "replaceKey"]);
   });
 });
 
@@ -250,7 +261,7 @@ describe("when nothing is running", () => {
   it("no backups yet comes only after the key is saved", () => {
     const c = makeBackupCard(view({ lastVerifiedMs: null, health: "noBackupYet" }), f)!;
     expect([c.statusText, c.tone, c.line]).toEqual(["Waiting", "neutral", "No backups yet."]);
-    expect(makeBackupCard(view({ lastVerifiedMs: null, keyConfirmed: false }), f)!.line).toBe("Save your recovery key to turn on backups.");
+    expect(makeBackupCard(view({ lastVerifiedMs: null, keyConfirmed: false }), f)!.line).toBe("Confirm your recovery key to turn on backups.");
   });
 });
 

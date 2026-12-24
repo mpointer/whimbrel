@@ -35,6 +35,9 @@ pub fn schema_bundle() -> Value {
     generator.subschema_for::<super::backup::BackupCardView>();
     generator.subschema_for::<super::backup_recovery::RecoveryBegun>();
     generator.subschema_for::<super::backup_recovery::RecoveryConfirmed>();
+    generator.subschema_for::<super::backup_recovery::RecoveryGiven>();
+    generator.subschema_for::<super::backup_recovery::RecoveryProved>();
+    generator.subschema_for::<super::backup_recovery::RecoveryFileChosen>();
     generator.subschema_for::<super::backup_recovery::RecoveryFileResult>();
     generator.subschema_for::<super::backup_restore::RestoreAction>();
     generator.subschema_for::<super::backup_restore::RestoreReply>();

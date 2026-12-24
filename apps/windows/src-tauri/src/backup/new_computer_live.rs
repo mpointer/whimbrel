@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use backup::http::{BackupClient, ServerError};
 use backup::keys::BackupKeys;
@@ -48,6 +48,15 @@ pub struct LiveRestoreEnv {
     scheduler: Option<Arc<Scheduler>>,
     /// The library's `kv_meta` (the I/O lane), where the old device id is put on record; none without a store.
     store: Option<crate::store_actor::StoreHandle>,
+    /// The key that enrolled this PC, kept only until the sync key is saved: then it is confirmed on the server.
+    to_confirm: Mutex<Option<ToConfirm>>,
+}
+
+struct ToConfirm {
+    key: RecoveryKey,
+    blob: String,
+    version: i64,
+    device: String,
 }
 
 /// Whether the library this restore replaces is encrypted. A library that is encrypted is replaced by an encrypted one
@@ -73,7 +82,7 @@ impl LiveRestoreEnv {
         scheduler: Option<Arc<Scheduler>>,
         store: Option<crate::store_actor::StoreHandle>,
     ) -> Self {
-        LiveRestoreEnv { sync, secrets, paths, recording, restart, existing, scheduler, store }
+        LiveRestoreEnv { sync, secrets, paths, recording, restart, existing, scheduler, store, to_confirm: Mutex::new(None) }
     }
 
     fn keyed(&self) -> Result<bool, Failure> {
@@ -162,6 +171,8 @@ impl Env for LiveRestoreEnv {
         // A new restore: an unfinished Start fresh from an earlier one no longer applies.
         self.sync.forget_start_fresh_request();
         self.sync.note_sync_database_if_unknown(&got.turso_database_url);
+        *self.to_confirm.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(ToConfirm { key: recovery, blob: got.recovery_blob, version: got.recovery_version, device });
         Ok(got.group_key)
     }
 
@@ -177,7 +188,18 @@ impl Env for LiveRestoreEnv {
     }
 
     fn save_key(&self, key: &SyncKey) -> Result<(), String> {
-        self.sync.save_recovered_key(key)
+        self.sync.save_recovered_key(key)?;
+        // The computer that saved the recovery key has just been signed out, so the server would ask for the key to be
+        // confirmed. The person typed it a moment ago: confirm it now, on the side. Only after the sync key is safe, and
+        // never a reason for the restore to fail (the Backups card asks instead).
+        let Some(c) = self.to_confirm.lock().unwrap_or_else(|p| p.into_inner()).take() else { return Ok(()) };
+        let Ok(client) = self.client() else { return Ok(()) };
+        std::thread::spawn(move || {
+            if let Err(e) = backup::hosted::recovery_confirm_enrolled(&client, &c.key, &c.blob, c.version, &c.device) {
+                tracing::warn!(error = %e, "the recovery key was not confirmed after the restore; the Backups card will ask");
+            }
+        });
+        Ok(())
     }
 
     fn release(&self) {

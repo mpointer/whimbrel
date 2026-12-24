@@ -9330,6 +9330,8 @@ mod tests {
             keep_media: None,
             trimmed_keep_ms: None,
             calendar_source: None,
+            title_edited_at_unix_ms: None,
+            summary_edited_at_unix_ms: None,
         };
         store
             .apply_synced_meeting("device-a", 1, None, &meeting)

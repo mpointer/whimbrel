@@ -4,6 +4,17 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.101] - 2026-12-24
+
+### Mac and Windows
+- A meeting or transcript line whose first upload failed now reaches your other devices when it is retried.
+
+### Windows
+- You can confirm or replace your recovery key from the Backups card. Confirming also turns on backups on a computer that joined your account later.
+- Restoring your library confirms the recovery key you used, so Whimbrel does not need to ask for it again.
+- After you restore a backup onto a new computer, or start fresh, you can regenerate the summary of a meeting from the backup, and the new summary reaches your other computers. If two computers change the same meeting, the newest change wins on every device.
+- The main button in confirmation cards and setup screens, such as **Forget it**, is readable again in light and dark.
+
 ## [0.9.100] - 2026-12-22
 
 ### Mac

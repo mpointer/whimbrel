@@ -61,6 +61,7 @@ const workspace = (now: number, id: number) => ({
   phase: "after",
   processingStage: null,
   readOnly: false,
+  canResummarize: true,
   row: meetings(now).find((m) => m.id === id) ?? meetings(now)[0],
   spokenLanguage: null,
   summary:
@@ -672,7 +673,8 @@ export const recordingPatch = (now: number): Record<string, unknown> => {
     meeting_workspace: {
       actionItems: [], attendees: ATTENDEES, canChooseLanguage: false, conferenceLink: null, decisions: [], decisionsAreEdited: false, elapsedSeconds: 432,
       hasTranscript: false, openQuestions: [], openQuestionsAreEdited: false, personalNotes: "Ask Sam about the Q1 budget.", phase: "during", processingStage: null,
-      readOnly: false, row, spokenLanguage: null, summary: null, summaryFailure: null, summaryFallback: null, summaryIsEdited: false, transcription: null, trigger: "calendar",
+      readOnly: false,
+      canResummarize: true, row, spokenLanguage: null, summary: null, summaryFailure: null, summaryFallback: null, summaryIsEdited: false, transcription: null, trigger: "calendar",
     },
     meeting_live_transcript: {
       enabled: true,
@@ -713,7 +715,7 @@ export const livePatch = (now: number, kind: LiveKind = "recording"): Record<str
   if (kind === "starting") out.meeting_recording_status = status({ meetingId: null, startedUnixMs: null, state: "starting" });
   if (kind === "readOnly") {
     out.meeting_recording_status = status({ meetingId: null, startedUnixMs: null, state: "idle" });
-    out.meeting_workspace = { ...workspace, readOnly: true };
+    out.meeting_workspace = { ...workspace, readOnly: true, canResummarize: false };
   }
   if (kind === "marks") out.meeting_marker_list = [{ atCs: 24_800, createdUnixMs: now - 10 * MIN, id: 1, label: "priya: check churn on starter first", meetingId: 6 }, { atCs: 40_100, createdUnixMs: now - 7 * MIN, id: 2, label: null, meetingId: 6 }];
   if (kind === "noTranscript") out.meeting_live_transcript = { enabled: false, lines: [] };
@@ -794,6 +796,7 @@ export const notePatch = (now: number, kind: NoteKind = "withSources"): Record<s
     phase: "after",
     processingStage: kind === "processing" ? "Writing the summary" : null,
     readOnly: kind === "readOnly",
+    canResummarize: kind !== "readOnly",
     row,
     spokenLanguage: null,
     summary: written

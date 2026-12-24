@@ -54,6 +54,7 @@ const view = (over: Partial<WorkspaceView> = {}): WorkspaceView =>
     actionItems: [],
     hasTranscript: true,
     readOnly: false,
+    canResummarize: true,
     spokenLanguage: null,
     canChooseLanguage: false,
     ...over,

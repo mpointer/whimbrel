@@ -171,6 +171,16 @@ impl Env for LiveEnv {
             .map_err(|e| failure_of(&e))
     }
 
+    fn replace_recovery_key(&self, current: &backup::recovery::RecoveryKey, new: &backup::recovery::RecoveryKey, account_id: &str) -> Result<(), Failure> {
+        let group_key = keys::load_group_key(&*self.secrets)
+            .ok()
+            .flatten()
+            .ok_or_else(|| Failure::new("no_group_key", "the sync key is not on this computer"))?;
+        let client = self.client()?;
+        let device = self.sync.identity().device_id.clone();
+        backup::hosted::recovery_replace(&client, current, new, &group_key, account_id, &device, i64::from(backup::recovery::WRAP_VERSION)).map_err(|e| failure_of(&e))
+    }
+
     fn test_restore(&self, cancel: &AtomicBool) -> Result<(), Failure> {
         let group_key = keys::load_group_key(&*self.secrets)
             .ok()

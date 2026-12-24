@@ -213,7 +213,8 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
   const select = (n: number) => setSelected((cur) => (cur === n ? null : n));
   const hasLines = view.decisions.length > 0 || view.openQuestions.length > 0 || items.length > 0;
   const processing = view.processingStage != null;
-  const canRegenerate = !readOnly && view.hasTranscript;
+  // A meeting from the computer this library was restored from can be summarized again here, though it stays read-only.
+  const canRegenerate = view.canResummarize && view.hasTranscript;
   // Whoever can write here can edit, in every state: a summary can be typed where none was written, and the action items kept.
   const editing = edit && !readOnly;
   // Words typed into the summary are the person's from the first keystroke, saved or not.
@@ -339,7 +340,7 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
           signedIn={signedIn}
           onSignedIn={setSignedIn}
           busy={data.busy}
-          canResummarize={view.hasTranscript && !readOnly}
+          canResummarize={canRegenerate}
           error={data.resummarizeError}
           onResummarize={() => data.askThenRegenerate(true)}
           onOpenSettings={onOpenSettings}
@@ -374,7 +375,7 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
         </p>
       ) : null}
       {sent ? <p className="th-fin-notice">{recapSentLine(sent.recipientCount)}</p> : null}
-      {readOnly ? <p className="th-fin-notice">{t("Recorded on another device, so its audio and summary live there.")}</p> : null}
+      {readOnly ? <p className="th-fin-notice">{canRegenerate ? t("Recorded on another device, so its audio lives there. You can regenerate the summary here.") : t("Recorded on another device, so its audio and summary live there.")}</p> : null}
     </div>
   );
 

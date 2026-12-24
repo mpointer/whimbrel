@@ -128,3 +128,9 @@ PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild -exportArchive \
 echo ""
 echo "Uploaded Whimbrel $VERSION ($BUILD_NUMBER). It appears in App Store Connect > TestFlight"
 echo "after processing, usually 5-30 minutes."
+# For scripts/release-phones.sh, which sets the TestFlight notes on this build afterwards.
+if [ -n "${WHIMBREL_BUILD_FILE:-}" ]; then
+    echo "$BUILD_NUMBER" > "$WHIMBREL_BUILD_FILE"
+else
+    echo "Set its notes with: scripts/store-notes.py testflight $VERSION --build $BUILD_NUMBER"
+fi

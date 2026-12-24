@@ -37,6 +37,11 @@ struct FakeState {
     /// The account ids the recovery key was put under, and what the server answers to the next put.
     puts: Vec<String>,
     put_result: Result<(), Failure>,
+    /// The words of the key the server holds, for confirming and replacing; and how many proofs it was sent.
+    on_file: Vec<String>,
+    proofs: usize,
+    /// The next replacement is stored but its answer is lost.
+    lose_answer: bool,
     /// What the next test restores answer, how many ran, and whether one waits for a cancel.
     test_results: VecDeque<Result<(), Failure>>,
     tests: usize,
@@ -80,6 +85,9 @@ impl Fake {
             panic_next: false,
             puts: Vec::new(),
             put_result: Ok(()),
+            on_file: Vec::new(),
+            proofs: 0,
+            lose_answer: false,
             test_results: VecDeque::new(),
             tests: 0,
             test_hold: false,
@@ -158,6 +166,20 @@ impl Env for Fake {
         self.with(|s| {
             s.puts.push(account_id.to_string());
             s.put_result.clone()
+        })
+    }
+    fn replace_recovery_key(&self, current: &backup::recovery::RecoveryKey, new: &backup::recovery::RecoveryKey, _account_id: &str) -> Result<(), Failure> {
+        self.with(|s| {
+            s.proofs += 1;
+            s.put_result.clone()?;
+            if current.to_words() != s.on_file {
+                return Err(Failure::new("wrong_key", "x"));
+            }
+            s.on_file = new.to_words();
+            if std::mem::take(&mut s.lose_answer) {
+                return Err(Failure::new("offline", "x"));
+            }
+            Ok(())
         })
     }
     fn remove_all(&self) -> Result<bool, Failure> {
@@ -654,7 +676,7 @@ fn no_sync_key_or_no_sign_in_or_no_account_id_means_no_put() {
 // The Recovery screen's commands over the same scheduler: what the screen can and cannot make happen.
 mod recovery_screen {
     use super::*;
-    use crate::commands::backup_recovery::{begin, confirm, RecoveryBegun, RecoveryConfirmed, RecoveryState};
+    use crate::commands::backup_recovery::{begin, confirm, prove, RecoveryBegun, RecoveryConfirmed, RecoveryGiven, RecoveryProved, RecoveryState};
 
     fn open() -> (Arc<Fake>, Arc<Scheduler>, RecoveryState, Vec<String>, Vec<usize>) {
         let (fake, s) = first_key_setup();
@@ -737,12 +759,121 @@ mod recovery_screen {
         assert_eq!(fake.get(key::ENABLED), None);
     }
 
+    /// An account whose key was saved by another computer: this one has not confirmed it, so backups are off here.
+    fn key_on_file() -> (Arc<Fake>, Arc<Scheduler>, RecoveryState, backup::recovery::RecoveryKey) {
+        let (fake, s) = first_key_setup();
+        let key = a_key();
+        fake.with(|f| {
+            f.on_file = key.to_words();
+            f.status = Ok(Status {
+                account_id: "acct-1".into(),
+                recovery_key: backup::http::RecoveryKeyStatus { exists: true, reconfirm_needed: true, ..Default::default() },
+                ..account_that_can_back_up()
+            })
+        });
+        s.refresh_status();
+        (fake, s, RecoveryState::default(), key)
+    }
+
+    fn words_of(key: &backup::recovery::RecoveryKey) -> RecoveryGiven {
+        RecoveryGiven::Words { words: key.to_words() }
+    }
+
+    #[test]
+    fn confirming_the_key_on_file_turns_backups_on_and_keeps_the_key() {
+        let (fake, s, session, key) = key_on_file();
+        assert!(matches!(prove(Some(&s), &session, words_of(&key), false), RecoveryProved::Confirmed));
+        s.finished();
+        assert_eq!(fake.with(|f| (f.on_file.clone(), f.proofs)), (key.to_words(), 1));
+        assert_eq!(fake.get(key::KEY_CONFIRMED).as_deref(), Some("1"));
+        assert!(!session.0.lock().unwrap().is_open());
+    }
+
+    #[test]
+    fn the_recovery_file_confirms_too_and_a_wrong_passphrase_is_not_sent() {
+        let (fake, s, session, key) = key_on_file();
+        session.0.lock().unwrap().set_file(zeroize::Zeroizing::new(key.sealed_file("a long enough passphrase").unwrap()));
+        let file = |p: &str| RecoveryGiven::File { passphrase: p.into() };
+        assert!(matches!(prove(Some(&s), &session, file("another long passphrase"), false), RecoveryProved::WrongPassphrase));
+        assert_eq!(fake.with(|f| f.proofs), 0);
+        assert!(matches!(prove(Some(&s), &session, file("a long enough passphrase"), false), RecoveryProved::Confirmed));
+        assert!(session.0.lock().unwrap().file().is_none(), "the file's text is dropped");
+    }
+
+    #[test]
+    fn a_typing_mistake_is_never_sent_so_it_costs_no_try() {
+        let (fake, s, session, key) = key_on_file();
+        let mut words = key.to_words();
+        words[4] = "notaword".into();
+        assert!(matches!(prove(Some(&s), &session, RecoveryGiven::Words { words }, false), RecoveryProved::BadWord { position: 5 }));
+        let short = key.to_words()[..23].to_vec();
+        assert!(matches!(prove(Some(&s), &session, RecoveryGiven::Words { words: short }, false), RecoveryProved::BadChecksum));
+        assert_eq!(fake.with(|f| f.proofs), 0);
+    }
+
+    #[test]
+    fn a_key_that_is_not_confirmed_never_turns_backups_on() {
+        let (fake, s, session, key) = key_on_file();
+        for replace in [false, true] {
+            assert!(matches!(prove(Some(&s), &session, words_of(&a_key()), replace), RecoveryProved::WrongKey));
+        }
+        let mut paused = Failure::new("recovery_paused", "x");
+        paused.retry_after_s = Some(600);
+        fake.with(|f| f.put_result = Err(paused));
+        assert!(matches!(prove(Some(&s), &session, words_of(&key), false), RecoveryProved::Paused { retry_after_s: Some(600) }));
+        fake.with(|f| f.put_result = Err(Failure::new("offline", "x")));
+        assert!(matches!(prove(Some(&s), &session, words_of(&key), false), RecoveryProved::Unreachable));
+        assert_eq!(fake.get(key::KEY_CONFIRMED), None);
+        assert_eq!(fake.runs(), 0);
+        assert!(!session.0.lock().unwrap().is_open(), "no new words were made");
+    }
+
+    fn replacing() -> (Arc<Fake>, Arc<Scheduler>, RecoveryState, backup::recovery::RecoveryKey, Vec<String>, Vec<String>) {
+        let (fake, s, session, key) = key_on_file();
+        let RecoveryProved::NewWords { words, .. } = prove(Some(&s), &session, words_of(&key), true) else { panic!("expected new words") };
+        s.finished();
+        let positions = session.0.lock().unwrap().ask().unwrap().to_vec();
+        let check = typed(&words, &positions);
+        (fake, s, session, key, words, check)
+    }
+
+    #[test]
+    fn replacing_stores_the_new_key_only_after_its_words_are_typed_back() {
+        let (fake, s, session, key, words, check) = replacing();
+        assert_ne!(words, key.to_words());
+        assert_eq!(confirm(Some(&s), &session, &["no".into(), "no".into(), "no".into()]), RecoveryConfirmed::Wrong);
+        assert_eq!(fake.with(|f| f.on_file.clone()), key.to_words(), "the old key still works until then");
+        assert_eq!(confirm(Some(&s), &session, &check), RecoveryConfirmed::Saved);
+        assert_eq!(fake.with(|f| f.on_file.clone()), words);
+        let guard = session.0.lock().unwrap();
+        assert!(!guard.is_open() && guard.current().is_none(), "both keys are gone from the shell");
+    }
+
+    #[test]
+    fn a_replacement_whose_answer_was_lost_is_found_saved_on_the_next_try() {
+        let (fake, s, session, _key, words, check) = replacing();
+        fake.with(|f| f.lose_answer = true);
+        assert_eq!(confirm(Some(&s), &session, &check), RecoveryConfirmed::Unreachable);
+        assert_eq!(fake.with(|f| f.on_file.clone()), words, "the server has the new key, and this PC does not know it");
+        assert_eq!(confirm(Some(&s), &session, &check), RecoveryConfirmed::Saved);
+    }
+
+    #[test]
+    fn a_first_save_after_a_closed_replacement_does_not_reuse_its_key() {
+        let (fake, s, session, _key, words, _check) = replacing();
+        fake.with(|f| f.status = Ok(Status { account_id: "acct-1".into(), ..account_that_can_back_up() }));
+        s.refresh_status();
+        let RecoveryBegun::Words { words: first, .. } = begin(Some(&s), &session) else { panic!("expected words") };
+        assert_ne!(first, words);
+        assert!(session.0.lock().unwrap().current().is_none());
+    }
+
     #[test]
     fn what_goes_back_to_the_screen_never_holds_the_words() {
         let (_fake, s, session, words, positions) = open();
         let outcome = confirm(Some(&s), &session, &typed(&words, &positions));
-        let json = serde_json::to_string(&outcome).unwrap();
-        assert!(!words.iter().any(|w| w.len() > 3 && json.contains(w.as_str())), "{json}");
+        // The exact reply, not a search for each word: "kind" and "save" can be recovery words, and both are in it.
+        assert_eq!(serde_json::to_string(&outcome).unwrap(), r#"{"kind":"saved"}"#);
     }
 }
 

@@ -20,9 +20,10 @@ export type BackupButtonId =
   | "updateWhimbrel"
   | "seePlus"
   | "saveRecoveryKey"
-  // Not built yet: the file backup, confirming a key and downloading.
-  | "backUpToFile"
   | "confirmKey"
+  | "replaceKey"
+  // Not built yet: the file backup and downloading.
+  | "backUpToFile"
   | "restore"
   | "download";
 
@@ -38,6 +39,8 @@ export const IMPLEMENTED_BUTTONS: ReadonlySet<BackupButtonId> = new Set<BackupBu
   "updateWhimbrel",
   "seePlus",
   "saveRecoveryKey",
+  "confirmKey",
+  "replaceKey",
   "restore",
 ]);
 
@@ -238,9 +241,12 @@ export function makeBackupCard(i: BackupCardView, f: BackupFormat = defaultForma
   if (!i.groupKeyPresent) {
     return card(t("Needs attention"), "problem", t("Can't encrypt backups on this computer. Sign in to sync again."), { error: true });
   }
-  // The server also says when the computer that saved the key has been signed out (`reconfirmNeeded`). Confirming a
-  // key is not built, so there is no card for it: a restore would otherwise end on a warning with nothing to press.
-  if (!s.recoveryKeyExists || !i.keyConfirmed) {
+  const keyButtons = [button("confirmKey", t("Confirm key"), { primary: true }), button("replaceKey", t("Replace key"))];
+  // Another computer saved the key: this one shows it holds it too before its backups start.
+  if (s.recoveryKeyExists && !i.keyConfirmed) {
+    return card(t("Setup needed"), "neutral", t("Confirm your recovery key to turn on backups."), { buttons: keyButtons });
+  }
+  if (!s.recoveryKeyExists) {
     return card(t("Setup needed"), "neutral", t("Save your recovery key to turn on backups."), { buttons: [button("saveRecoveryKey", t("Save recovery key"))] });
   }
 
@@ -283,6 +289,13 @@ export function makeBackupCard(i: BackupCardView, f: BackupFormat = defaultForma
     // Seven days without a backup and no failure on record: the computer was not able to try.
     const ago = lastVerified !== null ? whenLabel(lastVerified, i.nowMs, f) : "";
     return card(t("Needs attention"), "problem", t("Last backup {when}. This computer was asleep or offline.", { when: ago }), { error: true, buttons: [backUpNow()] });
+  }
+  // Backups work, but the computer that saved the key was signed out and may have saved one of its own. After every
+  // state where a backup is running or failing: this must not hide those.
+  if (s.reconfirmNeeded) {
+    return card(t("Confirm key"), "warning", t("The computer that saved your recovery key was signed out. Confirm or replace your key."), {
+      buttons: [...keyButtons, backUpNow()],
+    });
   }
   if (i.busyElsewhere) {
     return card(t("Waiting"), "neutral", t("Another computer is backing up. This one will try again soon."), { buttons: [backUpNow()] });

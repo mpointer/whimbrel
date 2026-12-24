@@ -750,6 +750,11 @@ impl Store {
                 "DELETE FROM meeting_speaker_pending WHERE origin_device_id = ?1 AND source_meeting_id = ?2",
                 params![t.origin_device_id, t.source_meeting_id],
             )?;
+            // The edits kept for it from other computers: its title and summary go with it.
+            tx.execute(
+                "DELETE FROM meeting_edit WHERE origin_device_id = ?1 AND source_meeting_id = ?2",
+                params![t.origin_device_id, t.source_meeting_id],
+            )?;
             tx.execute(
                 "DELETE FROM live_alert WHERE meeting_id IS NULL AND origin_device_id = ?1 AND source_meeting_id = ?2",
                 params![t.origin_device_id, t.source_meeting_id],

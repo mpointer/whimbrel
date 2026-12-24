@@ -1,4 +1,7 @@
 {
+  "build": {
+    "beforeBundleCommand": null
+  },
   "bundle": {
     "externalBin": ["binaries/whimbrel-mcp-server"],
     "resources": {

@@ -7265,7 +7265,7 @@
           "type": "object"
         },
         {
-          "description": "The account already has a key: replacing or confirming it is a later update.",
+          "description": "The account already has a key: the card offers to confirm or replace it.",
           "properties": {
             "kind": {
               "const": "alreadySaved",
@@ -7400,6 +7400,51 @@
         }
       ]
     },
+    "RecoveryFileChosen": {
+      "description": "What the file picker found. The text stays in the session.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "chosen",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "unreadable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RecoveryFileResult": {
       "oneOf": [
         {
@@ -7443,6 +7488,217 @@
           "properties": {
             "kind": {
               "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RecoveryGiven": {
+      "description": "The key on file, as the person gives it: typed, or the file chosen before with its passphrase. Comes in, never out:\nno `Debug`, no `Serialize`.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "words",
+              "type": "string"
+            },
+            "words": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "words"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "file",
+              "type": "string"
+            },
+            "passphrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "passphrase"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RecoveryProved": {
+      "description": "How \"Confirm key\" or \"Replace key\" went with the key given. Not logged (`NewWords` carries the new key's words).",
+      "oneOf": [
+        {
+          "description": "The key given is the one on file, and the server records this PC as the one that saved it.",
+          "properties": {
+            "kind": {
+              "const": "confirmed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replacing: the key given is the one on file, and these are the words of the new one, not stored yet.",
+          "properties": {
+            "kind": {
+              "const": "newWords",
+              "type": "string"
+            },
+            "minPassphraseChars": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "words": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "words",
+            "minPassphraseChars"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Word `position` (1 to 24) is not a recovery word. Nothing was sent.",
+          "properties": {
+            "kind": {
+              "const": "badWord",
+              "type": "string"
+            },
+            "position": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "position"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The words are not a recovery key (a wrong word, order or count). Nothing was sent.",
+          "properties": {
+            "kind": {
+              "const": "badChecksum",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The file does not open under that passphrase. Nothing was sent.",
+          "properties": {
+            "kind": {
+              "const": "wrongPassphrase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A real recovery key, but not the one on file.",
+          "properties": {
+            "kind": {
+              "const": "wrongKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "paused",
+              "type": "string"
+            },
+            "retryAfterS": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "noSyncKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "notConfirmed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The screen was closed before the answer came.",
+          "properties": {
+            "kind": {
+              "const": "closed",
               "type": "string"
             }
           },
@@ -11872,6 +12128,10 @@
           "description": "\"Transcript language\" is offered: multilingual mode is on, and this PC still has the\nmeeting's audio to transcribe again (the Mac's `MeetingOptionsMenu`).",
           "type": "boolean"
         },
+        "canResummarize": {
+          "description": "Its summary can be written again here, and the new one reaches every device: a meeting this PC may edit, or\none recorded by the computer this library was restored from (core's `meeting_edit`).",
+          "type": "boolean"
+        },
         "conferenceLink": {
           "description": "The meeting app or conference link, when the row has one.",
           "type": [
@@ -12004,6 +12264,7 @@
         "actionItems",
         "hasTranscript",
         "readOnly",
+        "canResummarize",
         "canChooseLanguage"
       ],
       "type": "object"

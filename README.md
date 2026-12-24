@@ -6,6 +6,8 @@ Whimbrel records your meetings on your own computer, transcribes them on-device 
 
 Licensed under [Apache 2.0](LICENSE). Every feature in the app is free. Website: [whimbrelapp.com](https://whimbrelapp.com).
 
+If Whimbrel is useful to you, a star on this repository helps other people find it.
+
 ## Install
 
 | Platform | Requirements | Get it |

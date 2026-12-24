@@ -7,12 +7,13 @@
 use std::sync::{Arc, Mutex};
 
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::state::AppState;
 use crate::backup::recovery_session::{Confirm, RecoverySession};
-use crate::backup::scheduler::{SaveKey, Scheduler};
+use crate::backup::scheduler::{ProveKey, SaveKey, Scheduler};
+use backup::recovery::{diagnose_words, RecoveryKey, WordsProblem};
 use crate::l10n::tr;
 
 /// The open Recovery screen's key, if any. Managed by the app.
@@ -31,7 +32,7 @@ impl RecoveryState {
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum RecoveryBegun {
     Words { words: Vec<String>, min_passphrase_chars: u32 },
-    /// The account already has a key: replacing or confirming it is a later update.
+    /// The account already has a key: the card offers to confirm or replace it.
     AlreadySaved,
     /// The sync key is not on this PC, so the key could not be locked under the words.
     NoSyncKey,
@@ -51,8 +52,135 @@ pub fn begin(scheduler: Option<&Arc<Scheduler>>, session: &RecoveryState) -> Rec
     if !card.group_key_present {
         return RecoveryBegun::NoSyncKey;
     }
-    let words = session.lock().begin();
+    let mut guard = session.lock();
+    if guard.current().is_some() {
+        guard.clear();
+    }
+    let words = guard.begin();
+    drop(guard);
     RecoveryBegun::Words { words, min_passphrase_chars: api::encrypt_setup::MIN_PASSPHRASE_CHARS as u32 }
+}
+
+/// The key on file, as the person gives it: typed, or the file chosen before with its passphrase. Comes in, never out:
+/// no `Debug`, no `Serialize`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum RecoveryGiven {
+    Words { words: Vec<String> },
+    File { passphrase: String },
+}
+
+/// How "Confirm key" or "Replace key" went with the key given. Not logged (`NewWords` carries the new key's words).
+#[derive(Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum RecoveryProved {
+    /// The key given is the one on file, and the server records this PC as the one that saved it.
+    Confirmed,
+    /// Replacing: the key given is the one on file, and these are the words of the new one, not stored yet.
+    NewWords { words: Vec<String>, min_passphrase_chars: u32 },
+    /// Word `position` (1 to 24) is not a recovery word. Nothing was sent.
+    BadWord { position: u32 },
+    /// The words are not a recovery key (a wrong word, order or count). Nothing was sent.
+    BadChecksum,
+    /// The file does not open under that passphrase. Nothing was sent.
+    WrongPassphrase,
+    /// A real recovery key, but not the one on file.
+    WrongKey,
+    Paused { retry_after_s: Option<u32> },
+    NoSyncKey,
+    Unreachable,
+    NotConfirmed,
+    /// The screen was closed before the answer came.
+    Closed,
+}
+
+fn given_key(session: &RecoveryState, given: RecoveryGiven) -> Result<RecoveryKey, RecoveryProved> {
+    match given {
+        RecoveryGiven::Words { words } => {
+            let words = zeroize::Zeroizing::new(words);
+            match diagnose_words(&words) {
+                Ok(()) => RecoveryKey::from_words(&words).map_err(|_| RecoveryProved::BadChecksum),
+                Err(WordsProblem::UnknownWord(n)) => Err(RecoveryProved::BadWord { position: n as u32 }),
+                Err(_) => Err(RecoveryProved::BadChecksum),
+            }
+        }
+        RecoveryGiven::File { passphrase } => {
+            let passphrase = zeroize::Zeroizing::new(passphrase);
+            let Some(file) = session.lock().file() else { return Err(RecoveryProved::Closed) };
+            RecoveryKey::from_sealed_file(&file, &passphrase).map_err(|_| RecoveryProved::WrongPassphrase)
+        }
+    }
+}
+
+/// Proves the key given is the one on file by saving it again (issue 1383). That is all "Confirm key" does. "Replace key"
+/// proves it first too, so a wrong key is found before new words are written down. A typing mistake is caught here: a
+/// wrong key at the server counts toward its limit of 5. The session is not locked during the call.
+pub fn prove(scheduler: Option<&Arc<Scheduler>>, session: &RecoveryState, given: RecoveryGiven, replace: bool) -> RecoveryProved {
+    let generation = session.lock().generation();
+    let key = match given_key(session, given) {
+        Ok(k) => k,
+        Err(problem) => return problem,
+    };
+    let Some(scheduler) = scheduler else { return RecoveryProved::Unreachable };
+    match scheduler.replace_recovery_key(&key, &key) {
+        ProveKey::Done => {}
+        ProveKey::WrongKey => return RecoveryProved::WrongKey,
+        ProveKey::Paused { retry_after_s } => return RecoveryProved::Paused { retry_after_s: retry_after_s.map(|s| s.min(u64::from(u32::MAX)) as u32) },
+        ProveKey::NoSyncKey => return RecoveryProved::NoSyncKey,
+        ProveKey::Unreachable => return RecoveryProved::Unreachable,
+        ProveKey::NoKeyOnFile | ProveKey::Failed => return RecoveryProved::NotConfirmed,
+    }
+    let mut guard = session.lock();
+    if !replace {
+        guard.clear();
+        return RecoveryProved::Confirmed;
+    }
+    if guard.generation() != generation {
+        return RecoveryProved::Closed;
+    }
+    let words = guard.begin_replacing(key);
+    RecoveryProved::NewWords { words, min_passphrase_chars: api::encrypt_setup::MIN_PASSPHRASE_CHARS as u32 }
+}
+
+#[tauri::command]
+pub async fn backup_recovery_prove(app: AppHandle, given: RecoveryGiven, replace: bool) -> RecoveryProved {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let session = app.state::<RecoveryState>();
+        prove(state.backups.as_ref(), &session, given, replace)
+    })
+    .await
+    .unwrap_or(RecoveryProved::NotConfirmed)
+}
+
+/// What the file picker found. The text stays in the session.
+#[derive(Serialize, JsonSchema, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum RecoveryFileChosen {
+    Chosen { name: String },
+    Cancelled,
+    Unreadable,
+}
+
+/// "Open recovery file" on Confirm key and Replace key.
+#[tauri::command]
+pub async fn backup_recovery_choose_file(app: AppHandle) -> Result<RecoveryFileChosen, ()> {
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<RecoveryState>();
+        let generation = state.lock().generation();
+        let picked = super::parented_dialog(&app, &tr("Choose your recovery file", &[])).add_filter("Text", &["txt"]).blocking_pick_file();
+        let Some(picked) = picked else { return RecoveryFileChosen::Cancelled };
+        let Ok(path) = picked.into_path() else { return RecoveryFileChosen::Unreadable };
+        let Some(text) = super::launch::read_recovery_file(&path) else { return RecoveryFileChosen::Unreadable };
+        let mut guard = state.lock();
+        if guard.generation() != generation {
+            return RecoveryFileChosen::Cancelled;
+        }
+        guard.set_file(text);
+        RecoveryFileChosen::Chosen { name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
+    })
+    .await
+    .unwrap_or(RecoveryFileChosen::Unreadable))
 }
 
 #[tauri::command]
@@ -158,6 +286,23 @@ pub fn confirm(scheduler: Option<&Arc<Scheduler>>, session: &RecoveryState, type
     }
     let Some(scheduler) = scheduler else { return RecoveryConfirmed::Unreachable };
     let Some(key) = guard.key() else { return RecoveryConfirmed::NotOpen };
+    if let Some(current) = guard.current() {
+        let mut ended = scheduler.replace_recovery_key(current, key);
+        if ended == ProveKey::WrongKey {
+            // The key on file was proved a moment ago. If an earlier "Check" reached the server and its answer was lost,
+            // the new key is already the one on file: ask with that one before saying it was not saved.
+            ended = scheduler.replace_recovery_key(key, key);
+        }
+        return match ended {
+            ProveKey::Done => {
+                guard.clear();
+                RecoveryConfirmed::Saved
+            }
+            ProveKey::Unreachable => RecoveryConfirmed::Unreachable,
+            ProveKey::NoSyncKey => RecoveryConfirmed::NoSyncKey,
+            _ => RecoveryConfirmed::NotSaved,
+        };
+    }
     match scheduler.save_recovery_key(key) {
         SaveKey::Saved => {
             guard.clear();

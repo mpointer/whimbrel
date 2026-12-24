@@ -12519,6 +12519,40 @@
         }
       }
     },
+    "Confirm your recovery key to turn on backups." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bestätigen Sie Ihren Wiederherstellungsschlüssel, um Backups zu aktivieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirma tu clave de recuperación para activar las copias de seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmez votre clé de récupération pour activer les sauvegardes."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirmez votre clé de récupération pour activer les sauvegardes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Confirme sua chave de recuperação para ativar os backups."
+          }
+        }
+      }
+    },
     "Confirmed" : {
       "localizations" : {
         "de" : {
@@ -14873,6 +14907,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Não foi possível acessar o servidor."
+          }
+        }
+      }
+    },
+    "Could not reach the server. Keep your old words and these new ones until this finishes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Server ist nicht erreichbar. Bewahren Sie Ihre alten und diese neuen Wörter auf, bis der Vorgang abgeschlossen ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo conectar con el servidor. Conserva tus palabras anteriores y estas nuevas hasta que termine."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de joindre le serveur. Conservez vos anciens mots et ces nouveaux mots jusqu’à la fin de l’opération."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de joindre le serveur. Conservez vos anciens mots et ces nouveaux mots jusqu’à la fin de l’opération."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível acessar o servidor. Guarde suas palavras antigas e estas novas até que isto termine."
           }
         }
       }
@@ -23548,6 +23616,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Primeiro passe no teste acima e salve o arquivo de recuperação ou marque que você anotou as palavras."
+          }
+        }
+      }
+    },
+    "First, enter the recovery key you have now." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geben Sie zuerst Ihren aktuellen Wiederherstellungsschlüssel ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primero, introduce la clave de recuperación que tienes ahora."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Saisissez d’abord votre clé de récupération actuelle."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entrez d’abord votre clé de récupération actuelle."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primeiro, insira a chave de recuperação que você tem agora."
           }
         }
       }
@@ -47072,6 +47174,40 @@
         }
       }
     },
+    "Recorded on another device, so its audio lives there. You can regenerate the summary here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auf einem anderen Gerät aufgenommen, daher befindet sich die Audioaufnahme dort. Die Zusammenfassung können Sie hier neu erstellen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se grabó en otro dispositivo, así que su audio está allí. Puedes volver a generar el resumen aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrée sur un autre appareil ; son audio s’y trouve. Vous pouvez régénérer le résumé ici."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrée sur un autre appareil : son audio s’y trouve donc. Vous pouvez régénérer le résumé ici."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gravada em outro dispositivo, então o áudio fica lá. Você pode gerar o resumo novamente aqui."
+          }
+        }
+      }
+    },
     "Recording" : {
       "localizations" : {
         "de" : {
@@ -66404,36 +66540,36 @@
         }
       }
     },
-    "This account already has a recovery key. You'll be able to confirm it on this computer in a later update." : {
+    "This account already has a recovery key." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Dieses Konto hat bereits einen Wiederherstellungsschlüssel. In einem späteren Update können Sie ihn auf diesem Computer bestätigen."
+            "value" : "Dieses Konto hat bereits einen Wiederherstellungsschlüssel."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Esta cuenta ya tiene una clave de recuperación. Podrás confirmarla en este ordenador en una próxima actualización."
+            "value" : "Esta cuenta ya tiene una clave de recuperación."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Ce compte a déjà une clé de récupération. Vous pourrez la confirmer sur cet ordinateur dans une prochaine mise à jour."
+            "value" : "Ce compte a déjà une clé de récupération."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Ce compte a déjà une clé de récupération. Vous pourrez la confirmer sur cet ordinateur dans une prochaine mise à jour."
+            "value" : "Ce compte a déjà une clé de récupération."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Esta conta já tem uma chave de recuperação. Poderá confirmá-la neste computador numa próxima atualização."
+            "value" : "Esta conta já tem uma chave de recuperação."
           }
         }
       }
@@ -67073,6 +67209,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Não foi possível ler este rascunho. Você pode rejeitá-lo."
+          }
+        }
+      }
+    },
+    "This file could not be read." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Datei konnte nicht gelesen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo leer este archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de lire ce fichier."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de lire ce fichier."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível ler este arquivo."
           }
         }
       }
@@ -70836,6 +71006,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Digite o nome do cliente para confirmar: {name}"
+          }
+        }
+      }
+    },
+    "Type the recovery words you saved, or open your recovery file." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geben Sie die gesicherten Wiederherstellungswörter ein oder öffnen Sie Ihre Wiederherstellungsdatei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escribe las palabras de recuperación que guardaste o abre tu archivo de recuperación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Saisissez les mots de récupération que vous avez conservés ou ouvrez votre fichier de récupération."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tapez les mots de récupération que vous avez conservés ou ouvrez votre fichier de récupération."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Digite as palavras de recuperação que você salvou ou abra seu arquivo de recuperação."
           }
         }
       }
@@ -79476,6 +79680,40 @@
         }
       }
     },
+    "Your old words and recovery file stop working once the new key is saved." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre alten Wörter und Ihre alte Wiederherstellungsdatei funktionieren nicht mehr, sobald der neue Schlüssel gesichert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tus palabras y tu archivo de recuperación anteriores dejan de funcionar en cuanto se guarda la clave nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos anciens mots et votre ancien fichier de récupération ne fonctionnent plus dès que la nouvelle clé est enregistrée."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos anciens mots et votre ancien fichier de récupération ne fonctionnent plus dès que la nouvelle clé est enregistrée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suas palavras e seu arquivo de recuperação antigos deixam de funcionar assim que a nova chave é salva."
+          }
+        }
+      }
+    },
     "Your other devices appear here once sync is set up and they are approved." : {
       "localizations" : {
         "de" : {
@@ -79881,6 +80119,40 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sua chave de recuperação abriu a sua biblioteca, mas o Whimbrel não conseguiu salvá-la no Gerenciador de Credenciais. Mantenha sua chave de recuperação à mão: o Whimbrel vai pedi-la novamente na próxima vez que for iniciado."
+          }
+        }
+      }
+    },
+    "Your recovery key was not confirmed. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihr Wiederherstellungsschlüssel wurde nicht bestätigt. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu clave de recuperación no se confirmó. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre clé de récupération n’a pas été confirmée. Réessayez."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre clé de récupération n’a pas été confirmée. Réessayez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua chave de recuperação não foi confirmada. Tente novamente."
           }
         }
       }

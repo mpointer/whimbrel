@@ -28,6 +28,9 @@ pub(crate) const ROW_TYPE_ROUTINE_RUN: &str = "routine_run";
 /// `routines_capability`: older builds drop row types they do not know, for good.
 pub(crate) const ROW_TYPE_ROUTINE_DEF: &str = memory::OUTBOX_ROW_TYPE_ROUTINE_DEF;
 pub(crate) const ROW_TYPE_ROUTINES_CAPABILITY: &str = "routines_capability";
+/// An edit to another computer's meeting (`memory::meeting_edit`). Never held: an older build skips it, and reads it
+/// again once updated ([`TOMBSTONE_ROW_TYPES`]).
+pub(crate) const ROW_TYPE_MEETING_EDIT: &str = memory::OUTBOX_ROW_TYPE_MEETING_EDIT;
 pub(crate) const ROW_TYPE_MEETING_PREP: &str = "meeting_prep";
 pub(crate) const ROW_TYPE_PROFILE_SUGGESTION: &str = "profile_suggestion";
 pub(crate) const ROW_TYPE_PROFILE_SUGGESTION_STATUS: &str = "profile_suggestion_status";
@@ -526,6 +529,7 @@ pub(crate) fn outbox_entity_identity(op: &memory::ClaimedOutboxOperation) -> Opt
         | ROW_TYPE_TOPIC_ROLE
         | ROW_TYPE_TOPIC_NAMES
         | ROW_TYPE_TOPIC_PAGE_SNAPSHOT
+        | ROW_TYPE_MEETING_EDIT
         | ROW_TYPE_ROUTINE_DEF => Some(format!("{}:{}", op.row_type, op.aggregate_id)),
         // Client deletes (`client_item_forgotten`, `topic_seed_purged`) stay untagged, never compacted, like
         // `meeting_forgotten`: a seed row sent after its purge (a lease from a timed-out pass) must not
@@ -2560,6 +2564,10 @@ fn apply_parent_row(
                         local_seq,
                     )
                     .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+                // Edits from other computers that are newer than this snapshot, or came before the meeting did.
+                store
+                    .reapply_meeting_edits(peer_device_id, payload.origin_epoch.as_deref(), source_id, local_id)
+                    .map_err(query_err)?;
             }
             local_id
         }
@@ -2793,6 +2801,23 @@ fn apply_parent_row(
             store
                 .apply_synced_meeting_speaker(peer_device_id, &speaker)
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+            return Ok(());
+        }
+        ROW_TYPE_MEETING_EDIT => {
+            // The newer edit of each field wins (`memory::meeting_edit`); kept for a meeting not here yet. No
+            // local row id to map. An edit this build cannot read is skipped.
+            let Ok(edit) = serde_json::from_slice::<memory::meeting_edit::MeetingEdit>(plaintext) else {
+                return Ok(());
+            };
+            if forgotten_child(
+                store,
+                &edit.origin_device_id,
+                edit.origin_epoch.as_deref(),
+                Some(edit.source_meeting_id),
+            )? {
+                return Ok(());
+            }
+            store.apply_synced_meeting_edit(&edit).map_err(query_err)?;
             return Ok(());
         }
         ROW_TYPE_ROUTINE_DEF => {
@@ -3188,17 +3213,20 @@ pub(crate) async fn delete_forgotten_meeting_rows(
     }
 }
 
-/// The row types that delete something everywhere. A build that did not know one skipped its rows and moved
-/// its cursor past them for good, so a build that knows them reads them all again once ([`catch_up_tombstones`]).
-const TOMBSTONE_ROW_TYPES: [&str; 3] = [
+/// The row types that delete something everywhere, and edits to another computer's meetings. A build that did not
+/// know one skipped its rows and moved its cursor past them for good, so a build that knows them reads them all again
+/// once ([`catch_up_tombstones`]). None waits for every device to update: a computer that is gone (the old one, after a
+/// restore onto a new computer) never would.
+const TOMBSTONE_ROW_TYPES: [&str; 4] = [
     ROW_TYPE_MEETING_FORGOTTEN,
     ROW_TYPE_CLIENT_ITEM_FORGOTTEN,
     ROW_TYPE_TOPIC_SEED_PURGED,
+    ROW_TYPE_MEETING_EDIT,
 ];
 
 /// The set of [`TOMBSTONE_ROW_TYPES`] this build knows; bump it when one is added, so every device reads them
 /// all again once.
-const TOMBSTONE_TYPES_VERSION: &str = "1";
+const TOMBSTONE_TYPES_VERSION: &str = "2";
 
 /// kv: the [`TOMBSTONE_TYPES_VERSION`] this database has caught up to, with every peer done.
 const TOMBSTONE_CATCH_UP_KEY: &str = "sync_tombstone_types_caught_up";
@@ -3209,11 +3237,11 @@ fn catch_up_peer_key(peer: &str) -> String {
 }
 
 /// One page of a peer's tombstone rows in `(?2, ?3]` of `local_seq`: a seek on the primary key's
-/// `(device_id, local_seq)` prefix, filtered to the three types. The window bounds what one query reads, so a peer
+/// `(device_id, local_seq)` prefix, filtered to the four types. The window bounds what one query reads, so a peer
 /// with millions of other rows between two tombstones still moves forward query by query. Over pages and windows
 /// it reads every row of the peer, once per database per tombstone-types version.
 const CATCH_UP_SQL: &str = "SELECT local_seq, row_type, ciphertext FROM sync_row \
-     WHERE device_id = ?1 AND local_seq > ?2 AND local_seq <= ?3 AND row_type IN (?4, ?5, ?6) ORDER BY local_seq LIMIT ?7";
+     WHERE device_id = ?1 AND local_seq > ?2 AND local_seq <= ?3 AND row_type IN (?4, ?5, ?6, ?7) ORDER BY local_seq LIMIT ?8";
 
 /// A peer's highest `local_seq`: where its catch-up is done.
 const CATCH_UP_END_SQL: &str = "SELECT MAX(local_seq) FROM sync_row WHERE device_id = ?1";
@@ -3391,6 +3419,7 @@ async fn catch_up_peer(
                     TOMBSTONE_ROW_TYPES[0],
                     TOMBSTONE_ROW_TYPES[1],
                     TOMBSTONE_ROW_TYPES[2],
+                    TOMBSTONE_ROW_TYPES[3],
                     CATCH_UP_PAGE
                 ],
             )
@@ -6045,6 +6074,8 @@ pub(crate) mod tests {
             keep_media: None,
             trimmed_keep_ms: None,
             calendar_source: None,
+            title_edited_at_unix_ms: None,
+            summary_edited_at_unix_ms: None,
         }
     }
 
@@ -6443,9 +6474,13 @@ pub(crate) mod tests {
         }
 
         let store_b = Store::open_in_memory().unwrap();
-        pull_content(&conn, &group_key, &store_b, "device-b")
-            .await
-            .unwrap();
+        // The row cap alone: a pass also stops after `PULL_PEER_TIME_BUDGET`, which a busy machine reaches first.
+        let options = PullOptions::default();
+        let pull = || {
+            let pace = budget_only(std::time::Duration::from_secs(3600));
+            pull_content_with_budget(&conn, &group_key, &store_b, "device-b", pace, &options, false)
+        };
+        pull().await.unwrap();
 
         // First pass stops at the cap, not the full backlog -- proves one call can never
         // block on an arbitrarily large first-time peer history.
@@ -6458,9 +6493,7 @@ pub(crate) mod tests {
             0
         );
 
-        pull_content(&conn, &group_key, &store_b, "device-b")
-            .await
-            .unwrap();
+        pull().await.unwrap();
 
         // Second call resumes from the persisted cursor and finishes the backlog.
         assert_eq!(store_b.get_sync_cursor("device-a").unwrap(), total_rows);
@@ -10292,6 +10325,8 @@ mod newest_first_tests {
                 keep_media: None,
                 trimmed_keep_ms: None,
                 calendar_source: None,
+                title_edited_at_unix_ms: None,
+                summary_edited_at_unix_ms: None,
             },
         })
         .unwrap()
@@ -11985,6 +12020,8 @@ mod runner_round_tests {
                 keep_media: None,
                 trimmed_keep_ms: None,
                 calendar_source: None,
+                title_edited_at_unix_ms: None,
+                summary_edited_at_unix_ms: None,
             },
         })
         .unwrap()
@@ -13851,6 +13888,8 @@ mod filtered_pull_tests {
                 keep_media: None,
                 trimmed_keep_ms: None,
                 calendar_source: None,
+                title_edited_at_unix_ms: None,
+                summary_edited_at_unix_ms: None,
             },
         })
         .unwrap();
