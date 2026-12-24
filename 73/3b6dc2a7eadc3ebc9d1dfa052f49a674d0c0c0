@@ -1,0 +1,219 @@
+.github/workflows/quick-checks.yml
+  s_f50c1159f87758::t_b91e973345a2d1 20-21,83-89
+CHANGELOG.md
+  s_f50c1159f87758::t_ae1573860e0811 7-17
+README.md
+  s_f50c1159f87758::t_43ca8b2cffaaec 9-10
+VERSION
+  s_f50c1159f87758::t_d8347f48fc2450 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  s_f50c1159f87758::t_c94a759a077e29 2769,2969
+apps/macos/project.yml
+  s_f50c1159f87758::t_9e878c9b1b0cf7 222
+apps/macos/scripts/release-prepare.sh
+  s_f50c1159f87758::t_1b1e26804789d8 41-43,71
+apps/mobile/android/scripts/release-aab.sh
+  s_f50c1159f87758::t_18cd4cfd30bba2 9,40,57-58,60
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  s_f50c1159f87758::t_073fce390a32e1 609,799
+apps/mobile/ios/project.yml
+  s_f50c1159f87758::t_239ec2e35b3098 120
+apps/mobile/ios/scripts/testflight-upload.sh
+  s_f50c1159f87758::t_161614e8762f38 131-136
+apps/windows/README.md
+  s_f50c1159f87758::t_17b36523cda4fd 38-45
+apps/windows/package-lock.json
+  s_f50c1159f87758::t_a7fa1746c77f15 3,9
+apps/windows/package.json
+  s_f50c1159f87758::t_8136990e24ff88 3
+apps/windows/scripts/installer-needs-bundle-config.mjs
+  s_f50c1159f87758::t_95c4d46591d313 1-16
+apps/windows/src-tauri/Cargo.lock
+  s_f50c1159f87758::t_f0c79eb8877f8c 55,172,421,1470,3038,3498,3578,3612,5165,5435,5798,6031,6045,7038,7550
+apps/windows/src-tauri/Cargo.toml
+  s_f50c1159f87758::t_2923173957cd13 3
+apps/windows/src-tauri/src/app/mod.rs
+  s_f50c1159f87758::t_bafd44db282477 544-545
+apps/windows/src-tauri/src/backup/live.rs
+  s_f50c1159f87758::t_b2c03ac32b4fe5 174-183
+apps/windows/src-tauri/src/backup/new_computer_live.rs
+  s_f50c1159f87758::t_74d260f551a5ae 10,51-59,85,174-175,191-202
+apps/windows/src-tauri/src/backup/recovery_session.rs
+  s_f50c1159f87758::t_3b484e4a1ad5b7 15-20,24-46,97-99
+apps/windows/src-tauri/src/backup/scheduler.rs
+  s_f50c1159f87758::t_c922947cbc4adf 88,97-112,159-160,362-407,409,412,420-421,425-426
+apps/windows/src-tauri/src/backup/scheduler_tests.rs
+  s_f50c1159f87758::t_1b1c7164ff644e 40-44,88-90,171-184,679,762-870,875-876
+apps/windows/src-tauri/src/commands/backup_recovery.rs
+  s_f50c1159f87758::t_6209ccacd6e41c 10,15-16,35,55-60,64-185,289-305
+apps/windows/src-tauri/src/commands/schema.rs
+  s_f50c1159f87758::t_2ea4438a347b3f 38-40
+apps/windows/src-tauri/src/commands/workspace.rs
+  s_f50c1159f87758::t_5be6015b4733ff 67-69,274,279-280,296,357-362,410,1158-1167
+apps/windows/src-tauri/src/meetings/pipeline.rs
+  s_f50c1159f87758::t_31a3cd061aad90 557-561,566,1223-1234,1237-1252
+apps/windows/src-tauri/tauri.bundle.arm64.conf.json
+  s_f50c1159f87758::t_43e0f0d65760f7 2-4
+apps/windows/src-tauri/tauri.bundle.conf.json
+  s_f50c1159f87758::t_9b5fce1b1b7745 2-4
+apps/windows/src-tauri/tauri.conf.json
+  s_f50c1159f87758::t_3bba53fd43942a 4,16-19
+apps/windows/ui/e2e/audit/fixtures.ts
+  s_f50c1159f87758::t_92d3fa14b90a8c 64,676-677,718,799
+apps/windows/ui/e2e/primaryButton.spec.ts
+  s_f50c1159f87758::t_1215e8c8e6b475 1-27
+apps/windows/ui/package-lock.json
+  s_f50c1159f87758::t_abf033593f88d0 3,9
+apps/windows/ui/package.json
+  s_f50c1159f87758::t_e7b11159fb7c7f 3
+apps/windows/ui/src/api.ts
+  s_f50c1159f87758::t_92ac827bdb1118 48-50,810-812
+apps/windows/ui/src/app.css
+  s_f50c1159f87758::t_66a4bf666fcb31 214-216,223-226
+apps/windows/ui/src/generated/schema.json
+  s_f50c1159f87758::t_1baf999c7e8b50 7268,7403-7447,7501-7711,12131-12134,12267
+apps/windows/ui/src/generated/types.ts
+  s_f50c1159f87758::t_70e115e4029725 1013-1029,1047-1106,5200-5204
+apps/windows/ui/src/l10n/Localizable.xcstrings
+  s_f50c1159f87758::t_0bfe30b40a5ee6 12522-12555,14914-14947,23623-23656,47177-47210,66543,66548,66554,66560,66566,66572,67216-67249,71013-71046,79683-79716,80126-80159
+apps/windows/ui/src/meetings/Workspace.tsx
+  s_f50c1159f87758::t_d38754860b699a 323,479
+apps/windows/ui/src/meetings/redesign/FinishedNote.tsx
+  s_f50c1159f87758::t_5833f3542e9b98 216-217,343,378
+apps/windows/ui/src/meetings/workspaceModel.test.ts
+  s_f50c1159f87758::t_2041dddb03abdd 57
+apps/windows/ui/src/settings/redesign/sections/devices/BackupsCard.tsx
+  s_f50c1159f87758::t_a5078ca06e2d4e 7,35-36,120-121,137-138,167-180,194
+apps/windows/ui/src/settings/redesign/sections/devices/ConfirmKeyFlow.test.tsx
+  s_f50c1159f87758::t_113667b2bd20dd 1-107
+apps/windows/ui/src/settings/redesign/sections/devices/ConfirmKeyFlow.tsx
+  s_f50c1159f87758::t_d473ecf9c22215 1-138
+apps/windows/ui/src/settings/redesign/sections/devices/RecoveryKeyFlow.tsx
+  s_f50c1159f87758::t_926cc1ede5f9aa 11-24,26-27,47-51,77,107,237
+apps/windows/ui/src/settings/redesign/sections/devices/backupCardModel.test.ts
+  s_f50c1159f87758::t_9f2c015b542003 128,130-137,140-149,264
+apps/windows/ui/src/settings/redesign/sections/devices/backupCardModel.ts
+  s_f50c1159f87758::t_4d687c50083683 24-26,42-43,244-249,293-299
+apps/windows/ui/src/settings/redesign/sections/devices/recoveryHygiene.test.ts
+  s_f50c1159f87758::t_755138a9f9a82e 6
+apps/windows/ui/src/settings/redesign/sections/devices/recoveryKeyModel.test.ts
+  s_f50c1159f87758::t_f01dcfc962ab37 35
+apps/windows/ui/src/settings/redesign/sections/devices/recoveryKeyModel.ts
+  s_f50c1159f87758::t_746114615ac2d8 6,8,45,49-56,59-87,111,120
+apps/windows/ui/src/today/redesign/elements.test.ts
+  s_f50c1159f87758::t_1a523500e6ee4c 1,6-9,25-26,28,34-36
+changelog.d/website-star-on-github.md
+  s_f50c1159f87758::t_959af2395a6ccb 1-3
+core/Cargo.lock
+  s_f50c1159f87758::t_b5ab85553f0607 55,107,328,740,1107,1242,1305,2190,2499,2565,2618,2667,3040,3727,3962,4190,4326,4340,4738
+core/Cargo.toml
+  s_f50c1159f87758::t_ae1aab2e9560a4 32
+core/backup/src/hosted.rs
+  s_f50c1159f87758::t_9a6bd9d0364671 279-280,310,314-327,359-371,381
+core/backup/src/http.rs
+  s_f50c1159f87758::t_394f9c45a40788 592-597
+core/backup/tests/hosted.rs
+  s_f50c1159f87758::t_21675fc1cb883a 8,364-392
+core/backup/tests/kept_tables.txt
+  s_f50c1159f87758::t_952cbcf400a952 38
+core/ffi/src/lib.rs
+  s_f50c1159f87758::t_c712264b45bb7b 9333-9334
+core/memory/src/backup_io.rs
+  s_f50c1159f87758::t_9da5c9bae2e8f3 179-184
+core/memory/src/forget.rs
+  s_f50c1159f87758::t_7361e0878b48ed 753-757
+core/memory/src/lib.rs
+  s_f50c1159f87758::t_6c0b9706dc2568 52,141-143,963-968,2025-2026,2030-2055,2807,4053-4055,4057-4069,4095-4096,4120-4122,4144-4145,4467-4468,4512-4513,4583-4584,4630-4631,8176-8180,9579,9593,9618,9624,9819,9825,9838,9844,9926-9935,9937,9958-9959,13309-13310,16721-16722,16761-16762,19803-19804,26994-27043
+core/memory/src/limited_use.rs
+  s_f50c1159f87758::t_4cca3ad355fb39 391-392
+core/memory/src/live_alert.rs
+  s_f50c1159f87758::t_36b1caa7763d46 449-450
+core/memory/src/meeting_edit.rs
+  s_f50c1159f87758::t_0527d398e0959b 1-332
+core/memory/src/prep.rs
+  s_f50c1159f87758::t_a3bc6a7a873208 746-747
+core/memory/src/topics/exclusion.rs
+  s_f50c1159f87758::t_eba09cb0d089ef 2974
+core/sync-engine/src/content.rs
+  s_f50c1159f87758::t_3da76f66542cf6 31-33,532,2567-2570,2806-2822,3216-3220,3224,3229,3240,3244,3422,6077-6078,6477-6483,6496,10328-10329,12023-12024,13891-13892
+core/sync-engine/src/lib.rs
+  s_f50c1159f87758::t_4fb16ae9dd9175 35-38
+core/sync-engine/src/meeting_edit_tests.rs
+  s_f50c1159f87758::t_06b810e345ae6e 1-243
+core/sync-engine/src/outbox.rs
+  s_f50c1159f87758::t_e06aa0347ba54c 171-172,289-290,293-298,618-646,5399,5443,5653-5876
+core/sync-engine/src/restore_refusal_tests.rs
+  s_f50c1159f87758::t_3ec632d20d44c0 1-255
+core/sync-engine/src/restore_tests.rs
+  s_f50c1159f87758::t_5a7f073ee98eae 50-51,62,119,123,855-856,860,864,1707-1724,1867
+docs/RELEASING.md
+  s_f50c1159f87758::t_de5fd9bbb547bc 11,17-18
+mcp-servers/gmail/package-lock.json
+  s_f50c1159f87758::t_0f5b7fcc76f3ee 1461-1463
+mcp-servers/google-calendar/package-lock.json
+  s_f50c1159f87758::t_d02e848dc992b7 1461-1463
+mcp-servers/outlook365/package-lock.json
+  s_f50c1159f87758::t_7664c281fc464c 1461-1463
+scripts/publish-public.sh
+  s_f50c1159f87758::t_4e2af13f2bc59f 227-230
+scripts/release-homebrew.sh
+  s_f50c1159f87758::t_260724582eefca 1-71
+scripts/release-phones.sh
+  s_f50c1159f87758::t_f83ff67e1743bb 3-4,29-33,36,51-59
+scripts/store-notes.py
+  s_f50c1159f87758::t_e0f4e6d1ff634d 1-213
+scripts/test_release_homebrew.py
+  s_f50c1159f87758::t_941a22d988bfaf 1-111
+scripts/test_store_notes.py
+  s_f50c1159f87758::t_5a08960a600aea 1-207
+server/src/index.ts
+  s_f50c1159f87758::t_e8bb2b954c5511 2458-2461
+server/test/backup.realsql.test.ts
+  s_f50c1159f87758::t_744e9fceb21dcf 1865-1869
+store-notes/0.9.100/play.txt
+  s_f50c1159f87758::t_826ec833bb5801 1-15
+store-notes/0.9.100/testflight.txt
+  s_f50c1159f87758::t_79ae280bfddd3e 1-21
+store-notes/0.9.101/play.txt
+  s_f50c1159f87758::t_6db3e23509a4f0 1-15
+store-notes/0.9.101/testflight.txt
+  s_f50c1159f87758::t_b7499280aa0eba 1-21
+store-notes/README.md
+  s_f50c1159f87758::t_34e520e85a7a6a 1-18
+store-notes/maintenance/play.txt
+  s_f50c1159f87758::t_b2aab8afccd5fb 1-15
+store-notes/maintenance/testflight.txt
+  s_f50c1159f87758::t_b1e6c886b85cc3 1-21
+website/site/pages/de/download/thanks.html
+  s_f50c1159f87758::t_e6bcdaec8c6828 31
+website/site/pages/de/open-source.html
+  s_f50c1159f87758::t_d29fc0e4a45995 34,50
+website/site/pages/download/thanks.html
+  s_f50c1159f87758::t_3c55592c04f308 29
+website/site/pages/es/download/thanks.html
+  s_f50c1159f87758::t_d2c3668fb6e0fb 31
+website/site/pages/es/open-source.html
+  s_f50c1159f87758::t_ee9a02cdf16aaf 34,50
+website/site/pages/fr/download/thanks.html
+  s_f50c1159f87758::t_9737b4fe3fad8e 31
+website/site/pages/fr/open-source.html
+  s_f50c1159f87758::t_ee60c49cdb20a6 34,50
+website/site/pages/open-source.html
+  s_f50c1159f87758::t_bb28f8540e09fc 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "733b6dc2a7eadc3ebc9d1dfa052f49a674d0c0c0",
+  "prompts": {},
+  "sessions": {
+    "s_f50c1159f87758": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "378732d8-131e-5026-948a-e38389232931",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
