@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use llm::{build_ask_prompt, extract_citations, ChatRole, ChatTurn, ContextItem, ContextItemRef};
+use llm::{build_ask_prompt, extract_citations, ChatRole, ChatTurn, ContextItem, ContextItemRef, ItemDates};
 use memory::{CaptureItem, Episode, MeetingSnapshotHit, MeetingTranscriptSegment, RoutineRunWithName, RunStatus, Thread};
 
 fn fixture(name: &str) -> PathBuf {
@@ -91,13 +91,18 @@ fn items() -> Vec<ContextItem> {
     ]
 }
 
+/// Meeting 5's start, and a fixed zone so the files read the same on every computer.
+fn dates() -> ItemDates {
+    ItemDates::fixed([(5, 1_699_990_000_000)].into(), chrono::FixedOffset::west_opt(5 * 3600).unwrap())
+}
+
 fn turn(role: ChatRole, text: &str) -> ChatTurn {
     ChatTurn { role, text: text.into() }
 }
 
 #[test]
 fn every_kind_numbered_no_history() {
-    check("all_kinds.txt", &build_ask_prompt(&[], "What is due?", &items(), "", None));
+    check("all_kinds.txt", &build_ask_prompt(&[], "What is due?", &items(), "", None, &dates()));
 }
 
 #[test]
@@ -105,13 +110,23 @@ fn history_instructions_and_a_date_label() {
     let history = [turn(ChatRole::User, "What shipped?"), turn(ChatRole::Assistant, "The deck [2].")];
     check(
         "history_instructions_date.txt",
-        &build_ask_prompt(&history, "And today?", &items(), "Be terse.", Some("today, Friday, November 20, 2026")),
+        &build_ask_prompt(&history, "And today?", &items(), "Be terse.", Some("today, Friday, November 20, 2026"), &dates()),
     );
 }
 
 #[test]
 fn no_context_at_all() {
-    check("empty_context.txt", &build_ask_prompt(&[], "Anything?", &[], "", None));
+    check("empty_context.txt", &build_ask_prompt(&[], "Anything?", &[], "", None, &dates()));
+}
+
+/// A transcript line and a slide whose meeting is not known go without a date, never with a wrong one.
+#[test]
+fn an_item_of_an_unknown_meeting_is_undated() {
+    let undated = ItemDates::fixed(Default::default(), chrono::FixedOffset::east_opt(0).unwrap());
+    let labels: Vec<String> = items().iter().map(|i| undated.label(i)).collect();
+    assert_eq!(labels[0], "com.tinyspeck.slackmacgap, 2023-11-14 22:13");
+    assert_eq!(labels[1], "meeting \"Acme sync\", Ben");
+    assert_eq!(labels[5], "slide in meeting \"Acme sync\"");
 }
 
 #[test]
@@ -151,7 +166,7 @@ fn added_item_prompt_is_pinned() {
     let mut context = items();
     context.push(added);
     // The nonce is random in every prompt: written as NONCE so the file can hold the prompt.
-    let prompt = build_ask_prompt(&[], "What is due?", &context, "", None);
+    let prompt = build_ask_prompt(&[], "What is due?", &context, "", None, &dates());
     let at = prompt.find("<<<ADDED-").expect("the fence") + "<<<ADDED-".len();
     let nonce: String = prompt[at..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
     assert_eq!(nonce.len(), 16);

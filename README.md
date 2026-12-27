@@ -14,6 +14,7 @@ If Whimbrel is useful to you, a star on this repository helps other people find 
 |---|---|---|
 | macOS | macOS 14 or later, Apple silicon | [Download for Mac](https://whimbrelapp.com/download/mac/) (signed and notarized, no registration), or `brew install --cask futuremeanswered/whimbrel/whimbrel` |
 | Windows | Windows 11, x64 or Arm | [Download for Windows](https://whimbrelapp.com/download/windows/) (early access, no registration) |
+| Linux | | Coming soon |
 | Android (beta) | companion app | APK on the [Releases page](https://github.com/mpointer/whimbrel/releases) |
 | iPhone (beta) | companion app | [Ask to join](https://whimbrelapp.com/mobile-beta/) |
 

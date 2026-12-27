@@ -1221,12 +1221,22 @@ fn row_meeting_id(row: &SyncableRow) -> Option<i64> {
 /// This pass's rows: oldest `local_seq` first, at most `cap`. Ascending order is what
 /// makes saving the cursor after each chunk safe: every row at or below the saved
 /// value has been sent.
-/// Each row comes with its author. Also returns the number of the first row left for a later pass.
-fn plan_push_pass(mut rows: Vec<(String, SyncableRow)>, cap: usize) -> (Vec<(String, SyncableRow)>, Option<i64>) {
+/// Each row comes with its author. Also returns the number of the first row left for a later pass, and the same
+/// for each author.
+#[allow(clippy::type_complexity)]
+fn plan_push_pass(
+    mut rows: Vec<(String, SyncableRow)>,
+    cap: usize,
+) -> (Vec<(String, SyncableRow)>, Option<i64>, std::collections::HashMap<String, i64>) {
     rows.sort_by_key(|(_, row)| row_local_seq(row));
     let next = rows.get(cap).map(|(_, row)| row_local_seq(row));
+    let mut left = std::collections::HashMap::new();
+    for (author, row) in rows.iter().skip(cap) {
+        // Ascending: the first one seen is the author's lowest.
+        left.entry(author.clone()).or_insert_with(|| row_local_seq(row));
+    }
     rows.truncate(cap);
-    (rows, next)
+    (rows, next, left)
 }
 
 /// How a row sent under another id than this computer's is named.
@@ -1317,9 +1327,6 @@ pub async fn push_content(
             .map_err(|e| SyncEngineError::Query(e.to_string()))?;
     }
 
-    let last_pushed = store
-        .get_sync_push_cursor()
-        .map_err(|e| SyncEngineError::Query(e.to_string()))?;
     let cutover_ready = all_peers_items_capable(conn, device_id).await?;
     // Every other device reads `items` rows: stop writing the legacy `capture_item` copy of new
     // captures (perf item 35, step 3). Sticky, and not needed for correctness of the old format:
@@ -1328,6 +1335,26 @@ pub async fn push_content(
         let _ = store.stop_capture_item_writes();
     }
 
+    push_scan(conn, group_key, store, device_id, cutover_ready, None).await?;
+    Ok(())
+}
+
+/// The scan of [`push_content`]: one bounded pass over the rows past the push cursor. With nothing to send it makes no
+/// request. No chunk starts after `deadline`. Returns the lowest number left for a later pass, per author.
+///
+/// The outbox pass runs it again before each write. A peer's cursor is one number for all of a device's rows, so a row
+/// sent before a lower-numbered one hides that one from the peer for good (#1455).
+pub(crate) async fn push_scan(
+    conn: &Connection,
+    group_key: &GroupKey,
+    store: &Store,
+    device_id: &str,
+    cutover_ready: bool,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<std::collections::HashMap<String, i64>, SyncEngineError> {
+    let last_pushed = store
+        .get_sync_push_cursor()
+        .map_err(|e| SyncEngineError::Query(e.to_string()))?;
     // The epoch is created on first use, which writes: do that before the read snapshot below,
     // which must not write. An unreadable epoch never fails a round (the rows go untagged).
     let _ = store.sync_entity_epoch();
@@ -1373,7 +1400,7 @@ pub async fn push_content(
             Ok(all)
         })
         .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-    let (mut rows, after_pass) = plan_push_pass(rows, MAX_ROWS_PER_PUSH_PASS);
+    let (mut rows, after_pass, mut left) = plan_push_pass(rows, MAX_ROWS_PER_PUSH_PASS);
     // The number of the row after each chunk: two authors can share one, and the cursor must not pass the second.
     let after_chunk: Vec<Option<i64>> = (1..=rows.len().div_ceil(PUSH_CHUNK_ROWS))
         .map(|n| rows.get(n * PUSH_CHUNK_ROWS).map(|(_, row)| row_local_seq(row)).or(after_pass))
@@ -1397,6 +1424,13 @@ pub async fn push_content(
     let compress = !rows.is_empty() && compression_allowed(conn, device_id).await;
     let mut announced = std::collections::HashSet::new();
     for (chunk, next_seq) in rows.chunks_mut(PUSH_CHUNK_ROWS).zip(after_chunk) {
+        if deadline.is_some_and(|d| tokio::time::Instant::now() >= d) {
+            for (author, row) in chunk.iter() {
+                let seq = row_local_seq(row);
+                left.entry(author.clone()).and_modify(|first| *first = seq.min(*first)).or_insert(seq);
+            }
+            continue;
+        }
         let now = now_unix_ms();
         // One author at a time: the INSERT and the compaction name the device. Stable, so numbers stay in order.
         chunk.sort_by(|(a, _), (b, _)| a.cmp(b));
@@ -1504,7 +1538,7 @@ pub async fn push_content(
             highest = done;
         }
     }
-    Ok(())
+    Ok(left)
 }
 
 #[derive(Clone)]
@@ -2421,6 +2455,82 @@ fn decrypt_row(group_key: &GroupKey, peer_device_id: &str, env: &RowEnvelope) ->
     let ciphertext = STANDARD.decode(&env.ciphertext_base64).ok()?;
     let aad = content_row_aad(peer_device_id, env.local_seq, &env.row_type);
     sync::decrypt_payload(group_key, &ciphertext, &aad).ok()
+}
+
+/// The distinct entity tags of a device's rows of one type numbered in `(since, top]`; `None` stands for a row without
+/// one (all of them on a relay that has no such column).
+pub(crate) async fn entity_tags_between(
+    conn: &Connection,
+    device_id: &str,
+    row_type: &str,
+    since: i64,
+    top: i64,
+) -> Result<std::collections::HashSet<Option<String>>, SyncEngineError> {
+    let column = if ENTITY_TAG_COLUMN_SEEN.get() { "entity_tag" } else { "NULL" };
+    let mut rows = conn
+        .query(
+            &format!(
+                "SELECT DISTINCT {column} FROM sync_row \
+                 WHERE device_id = ?1 AND local_seq > ?2 AND local_seq <= ?3 AND row_type = ?4"
+            ),
+            params![device_id, since, top, row_type],
+        )
+        .await
+        .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+    let mut tags = std::collections::HashSet::new();
+    while let Some(row) = rows.next().await.map_err(|e| SyncEngineError::Query(e.to_string()))? {
+        tags.insert(row.get(0).map_err(|e| SyncEngineError::Query(e.to_string()))?);
+    }
+    Ok(tags)
+}
+
+/// One page of [`open_rows_between`].
+pub(crate) struct OpenedRows {
+    /// The number of the page's last row; `None` when there are no more.
+    pub last: Option<i64>,
+    /// The rows this account's key opens.
+    pub plaintexts: Vec<Vec<u8>>,
+}
+
+/// A device's rows of one type numbered in `(since, top]`, opened, at most `limit`. With `slices`, rows of another slice
+/// are left out where the relay knows it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn open_rows_between(
+    conn: &Connection,
+    group_key: &GroupKey,
+    device_id: &str,
+    row_type: &str,
+    slices: &[String],
+    since: i64,
+    top: i64,
+    limit: i64,
+) -> Result<OpenedRows, SyncEngineError> {
+    let mut values = vec![
+        Value::Text(device_id.to_string()),
+        Value::Integer(since),
+        Value::Integer(top),
+        Value::Text(row_type.to_string()),
+        Value::Integer(limit),
+    ];
+    let slice_filter = if slices.is_empty() || !SLICE_TAG_COLUMN_SEEN.get() {
+        String::new()
+    } else {
+        values.extend(slices.iter().map(|s| Value::Text(s.clone())));
+        format!(" AND (slice_tag IS NULL OR slice_tag IN ({}))", numbered_placeholders(6, slices.len()))
+    };
+    let sql = format!(
+        "SELECT local_seq, row_type, ciphertext FROM sync_row WHERE device_id = ?1 AND local_seq > ?2 \
+         AND local_seq <= ?3 AND row_type = ?4{slice_filter} ORDER BY local_seq ASC LIMIT ?5"
+    );
+    let rows = conn
+        .query(&sql, Params::Positional(values))
+        .await
+        .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+    let envelopes = read_envelopes(rows).await?;
+    Ok(OpenedRows {
+        last: envelopes.last().map(|e| e.local_seq),
+        plaintexts: envelopes.iter().filter_map(|e| decrypt_row(group_key, device_id, e)).collect(),
+    })
 }
 
 /// Applies a decrypted `capture_item` or `meeting` row (never `transcript_segment` —

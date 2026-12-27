@@ -1,3 +1,4 @@
+import { hasDeviceLimit } from "../src/allowlist";
 import { it, expect } from "vitest";
 import { isCloud, kindOf, limitCheck } from "../src/limits";
 import type { DeviceRecord } from "../src/accounts";
@@ -80,4 +81,11 @@ it("isCloud_needs_cloud_and_a_future_until", () => {
   expect(isCloud({ plan: "cloud", planUntilUnixMs: now - 1 }, now)).toBe(false);
   expect(isCloud({ plan: "cloud", planUntilUnixMs: null }, now)).toBe(false);
   expect(isCloud({ plan: "free", planUntilUnixMs: now + 1 }, now)).toBe(false);
+});
+
+it("a trial or gift account, free with an end date ahead, keeps the device limit", () => {
+  const now = Date.now();
+  const cloud = isCloud({ plan: "free", planUntilUnixMs: now + 1 }, now);
+  expect(cloud).toBe(false);
+  expect(hasDeviceLimit("trial@example.com", { OPEN_SIGN_IN: "true" }, cloud)).toBe(true);
 });

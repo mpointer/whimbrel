@@ -3,7 +3,7 @@ import { isUnlimited } from "./allowlist";
 import { deleteAccountDatabase } from "./turso";
 import { stripeRequest } from "./stripe";
 import { EMAIL_FROM, EMAIL_REPLY_TO, sendEmail } from "./email";
-import { queueAccountPurge } from "./backup";
+import { BACKUP_LIMITS, queueAccountPurge } from "./backup";
 import {
   accountsToDelete,
   accountsToWarn,
@@ -18,6 +18,7 @@ import {
   findAccountById,
   forgetRetiredDatabase,
   isCurrentDatabase,
+  listedMarks,
   markWarned,
   pendingResetNotices,
   recoverStuckReset,
@@ -165,6 +166,23 @@ export async function runInactivity(
     deleteAccount(db, env, a, fetcher),
   );
 
+  // An account taken off UNLIMITED_EMAILS gets the same 30 days here as its backups do, counted from the
+  // nightly run that found it gone. Marked and no longer listed means no run has seen that yet, so it is
+  // held too. If the marks can't be read (migration 0012 not applied), no inactive account is warned or
+  // deleted: a removed account could not be told apart.
+  const marks = await listedMarks(db).catch((err) => {
+    console.error("inactivity: listed marks unreadable, no inactive account is warned or deleted", err);
+    return null;
+  });
+  const removedBefore = now - BACKUP_LIMITS.lapseGraceMs;
+  /** True unless unlisted, and either never marked or removed at or before `cutoff`. */
+  const spared = (a: { id: string; email: string }, cutoff: number) => {
+    if (!marks || isUnlimited(a.email, env.UNLIMITED_EMAILS)) return true;
+    if (!marks.has(a.id)) return false;
+    const removedAt = marks.get(a.id);
+    return removedAt == null || removedAt > cutoff;
+  };
+
   const apiKey = env.RESEND_API_KEY;
   let warned = 0;
   if (apiKey) {
@@ -188,7 +206,7 @@ export async function runInactivity(
     });
 
     const seenBefore = now - INACTIVE_MS;
-    const toWarn = (await accountsToWarn(db, seenBefore)).filter((a) => !isUnlimited(a.email, env.UNLIMITED_EMAILS));
+    const toWarn = (await accountsToWarn(db, seenBefore)).filter((a) => !spared(a, removedBefore + WARNING_MS));
     warned = await each("warning", toWarn, async (a) => {
       const date = longDate(now + WARNING_MS);
       const sent = await sendEmail(
@@ -215,13 +233,13 @@ export async function runInactivity(
   // The claim re-checks inactivity atomically, so an account that made
   // contact since this read is skipped, and from the claim on no route can
   // use it (so nothing can reconnect halfway through the deletion).
-  const toDelete = (await accountsToDelete(db, now - WARNING_MS)).filter((a) => !isUnlimited(a.email, env.UNLIMITED_EMAILS));
+  const toDelete = (await accountsToDelete(db, now - WARNING_MS)).filter((a) => !spared(a, removedBefore));
   // The claim is the commit point: once it succeeds the account is deleted,
   // by this run or, if this attempt fails, by a later run's unfinished step.
   const deleted =
     finished +
     (await each("deletion", toDelete, async (a) => {
-      if (!(await claimInactiveForDeletion(db, a.id, now, now - WARNING_MS))) return false;
+      if (!(await claimInactiveForDeletion(db, a.id, now, now - WARNING_MS, removedBefore))) return false;
       await deleteAccount(db, env, a, fetcher);
     }));
 

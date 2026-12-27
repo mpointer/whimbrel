@@ -130,7 +130,7 @@ it("a warned account that holds Whimbrel AI credit is never deleted", async () =
   expect(del).not.toHaveBeenCalled();
   expect(db.rawAccount(account.id)).toBeDefined();
   // The claim itself refuses too, in case the account is read before the credit lands.
-  expect(await accounts.claimInactiveForDeletion(db, account.id, NOW + 30 * DAY, NOW + 30 * DAY)).toBe(false);
+  expect(await accounts.claimInactiveForDeletion(db, account.id, NOW + 30 * DAY, NOW + 30 * DAY, NOW)).toBe(false);
 });
 
 it("unlimited accounts are never warned", async () => {

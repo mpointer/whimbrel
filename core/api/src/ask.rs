@@ -453,16 +453,17 @@ fn link_answer(
     context: &[llm::ContextItem],
     instructions: &str,
     label: Option<&str>,
+    dates: &llm::ItemDates,
     cal: Option<&llm::calendar_ask::ScheduleQuestion>,
     may_receive_google: bool,
     hosted: bool,
     filter: &llm::ContextFilter,
 ) -> Result<(llm::ChatAnswer, bool), llm::LlmError> {
     match cal {
-        None => Ok((llm::answer_with_citations(entry.client.as_ref(), history, query, context, instructions, label)?, false)),
+        None => Ok((llm::answer_with_citations(entry.client.as_ref(), history, query, context, instructions, label, dates)?, false)),
         Some(q) => {
             let part = calendar_part_for_link(q, may_receive_google, hosted, filter)?;
-            let answer = llm::answer_with_calendar(entry.client.as_ref(), history, query, context, instructions, label, &part)?;
+            let answer = llm::answer_with_calendar(entry.client.as_ref(), history, query, context, instructions, label, &part, dates)?;
             Ok((answer, part.google))
         }
     }
@@ -492,7 +493,7 @@ fn calendar_withheld_answer<'a>(
     let part = q.withheld_part();
     let (answer, entry) = llm::try_chain_with_failures(chain, |entry| {
         let (history, _) = history_for_link(store, history, false);
-        let answer = llm::answer_with_calendar(entry.client.as_ref(), &history, query, &[], instructions, None, &part)?;
+        let answer = llm::answer_with_calendar(entry.client.as_ref(), &history, query, &[], instructions, None, &part, &llm::ItemDates::default())?;
         record_answer_provenance(store, &answer.text, false);
         Ok(answer)
     })
@@ -554,7 +555,7 @@ pub(crate) fn answer_scoped_by(
             let may_receive = llm::limited_use::link_may_receive_google_data(entry, policy);
             let context = llm::limited_use::filter_context_in(store, &context, may_receive);
             let (history, history_google) = history_for_link(store, history, may_receive);
-            let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), cal.as_ref(), may_receive, false, &open)?;
+            let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), &llm::ItemDates::load(store, &context), cal.as_ref(), may_receive, false, &open)?;
             record_answer_provenance(store, &answer.text, history_google || cal_google || context.iter().any(|c| c.is_google_user_data()));
             Ok((answer, context.iter().map(llm::ContextItem::citation_ref).collect::<Vec<_>>()))
         })
@@ -591,7 +592,7 @@ pub(crate) fn answer_scoped_by(
         let may_receive = llm::limited_use::link_may_receive_google_data(entry, policy);
         let context = llm::limited_use::filter_context_in(store, context, may_receive);
         let (history, history_google) = history_for_link(store, history, may_receive);
-        let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), cal.as_ref(), may_receive, link_hosted, &filter)?;
+        let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), &llm::ItemDates::load(store, &context), cal.as_ref(), may_receive, link_hosted, &filter)?;
         // The answer inherits the taint of the context and the turns this link received.
         record_answer_provenance(store, &answer.text, history_google || cal_google || context.iter().any(|c| c.is_google_user_data()));
         Ok((answer, context.iter().map(llm::ContextItem::citation_ref).collect::<Vec<_>>()))
@@ -1117,9 +1118,10 @@ fn prepare_ask_scoped_in(
             q.part(|e| !hosted || event_may_go_hosted(&filter, e))
         }
     });
+    let dates = llm::ItemDates::load(store, &context);
     let prompt = match &calendar_part {
-        Some(part) => llm::build_ask_prompt_with_calendar(&history, query, &context, &instructions, date_scope_label.as_deref(), part),
-        None => llm::build_ask_prompt(&history, query, &context, &instructions, date_scope_label.as_deref()),
+        Some(part) => llm::build_ask_prompt_with_calendar(&history, query, &context, &instructions, date_scope_label.as_deref(), part, &dates),
+        None => llm::build_ask_prompt(&history, query, &context, &instructions, date_scope_label.as_deref(), &dates),
     };
     // The shell streams this prompt to `provider`: a hosted one that must not see it is refused here.
     crate::exclusion::check_stream(store, provider, &prompt)?;
@@ -2285,6 +2287,23 @@ mod tests {
         assert!(with.prompt.contains("be terse"), "custom instructions survive");
         let without = prepare_ask(&store, "roadmap", 5, &[], &cfo_routing("")).unwrap();
         assert!(!without.prompt.contains("About the user"));
+    }
+
+    /// Issue 1479: the streamed Ask says when a meeting line was said; one meeting's own Ask stays undated.
+    #[test]
+    fn an_ask_dates_its_items_and_a_meeting_ask_does_not() {
+        use chrono::TimeZone;
+        let _serial = serialize_prepared_asks();
+        let store = memory::Store::open_in_memory().unwrap();
+        let id = meeting_with_transcript(&store, &["the zebra budget is final"]);
+        let start = store.get_meeting(id).unwrap().unwrap().start_unix_ms;
+        let at = chrono::Local.timestamp_millis_opt(start).unwrap().format("%Y-%m-%d");
+        let ask = prepare_ask(&store, "zebra budget", 5, &[], &RoutingConfig::default()).unwrap();
+        assert!(ask.prompt.contains(&format!("(meeting \"Acme sync\", Ben, {at} ")), "{}", ask.prompt);
+        assert!(ask.prompt.contains(llm::ITEM_DATES_RULE));
+        let one = prepare_meeting_ask(&store, id, "zebra budget", &[], &RoutingConfig::default()).unwrap();
+        assert!(one.prompt.contains("(meeting \"Acme sync\", Ben) the zebra"), "{}", one.prompt);
+        assert!(!one.prompt.contains(llm::ITEM_DATES_RULE));
     }
 
     #[test]

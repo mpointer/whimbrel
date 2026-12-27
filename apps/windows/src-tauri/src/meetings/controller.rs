@@ -288,11 +288,13 @@ impl MeetingController {
             let orphans = orphaned_recordings(&meetings, &device_id);
             let now = now_ms();
             for meeting in meetings.iter().filter(|m| orphans.contains(&m.id)) {
-                let (audio_path, end) = stranded_completion(meeting.audio_path.as_deref(), &recordings, now);
+                let parts = s.meeting_parts(meeting.id).map_err(|e| e.to_string())?;
+                let open_audio = parts.iter().rev().find(|p| p.end_unix_ms.is_none()).and_then(|p| p.audio_path.as_deref());
+                let (audio_path, end) = stranded_completion(open_audio.or(meeting.audio_path.as_deref()), &recordings, now);
                 if let Some(path) = &audio_path {
                     tracing::info!(meeting_id = meeting.id, path, "re-linked a recording a previous run left behind");
                 }
-                s.complete_meeting(meeting.id, end, audio_path.as_deref()).map_err(|e| e.to_string())?;
+                complete_recording(s, meeting.id, end, audio_path.as_deref())?;
             }
             Ok(orphans.len())
         });
@@ -412,6 +414,7 @@ impl MeetingController {
 
         let audio_t0 = now_ms();
         let audio = (self.start_audio)(target, &stamp, &AudioMeeting { meeting_id, title: snapshot_title.clone() });
+        self.begin_first_part(meeting_id, audio_t0, &expected);
         let root_pid = match target {
             AudioTarget::Process(pid) => Some(pid),
             AudioTarget::Endpoint => None,
@@ -446,6 +449,19 @@ impl MeetingController {
         Ok(self.status())
     }
 
+    /// Writes the recording as the meeting's first part (#1438), from the recorder's clock zero:
+    /// the row's start can be the scheduled time. A failure costs only the part.
+    fn begin_first_part(&self, meeting_id: i64, audio_t0_unix_ms: i64, expected: &Path) {
+        let expected = expected.to_string_lossy().into_owned();
+        let begun = self.store.call_blocking(move |s| -> Result<(), String> {
+            let part = s.begin_meeting_part(meeting_id, audio_t0_unix_ms, None).map_err(|e| e.to_string())?;
+            s.set_meeting_part_audio(meeting_id, part, &expected).map_err(|e| e.to_string())
+        });
+        if let Err(e) = begun.map_err(|e| e.to_string()).and_then(|r| r) {
+            tracing::warn!(meeting_id, error = %e, "could not record the meeting's first part");
+        }
+    }
+
     /// Removes the row of a start a stop cancelled before any audio was captured, as the Mac's
     /// `MeetingSplit.discard` does: core's plain delete (`delete_meeting_returning_files`), then its files.
     /// No tombstone: a `recording` row is never pushed (`unpushed_rows` selects a meeting only once it
@@ -476,7 +492,7 @@ impl MeetingController {
 
     fn complete(&self, meeting_id: i64, files: RecordingFiles, transcribed: Accumulated) {
         let audio_path = files.audio_path().map(|p| p.to_string_lossy().into_owned());
-        let result = self.store.call_blocking(move |s| s.complete_meeting(meeting_id, now_ms(), audio_path.as_deref()).map_err(|e| e.to_string()));
+        let result = self.store.call_blocking(move |s| complete_recording(s, meeting_id, now_ms(), audio_path.as_deref()));
         match result {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::error!(meeting_id, error = %e, "could not complete the meeting row"),
@@ -650,6 +666,15 @@ const RECORDING_START_RETRY: std::time::Duration = std::time::Duration::from_sec
 /// How long a start waits for a compaction already running when it was pressed: past a minute-long
 /// VACUUM of a few GB, with room for a slow disk.
 const RECORDING_WAITS_FOR_COMPACTION: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Ends the meeting's open part and then the meeting, on the file that got audio. A part that
+/// can't be ended doesn't stop the meeting completing.
+fn complete_recording(s: &memory::Store, meeting_id: i64, end_unix_ms: i64, audio_path: Option<&str>) -> Result<(), String> {
+    if let Err(e) = s.end_open_meeting_part(meeting_id, end_unix_ms, audio_path) {
+        tracing::warn!(meeting_id, error = %e, "could not end the meeting's part");
+    }
+    s.complete_meeting(meeting_id, end_unix_ms, audio_path).map_err(|e| e.to_string())
+}
 
 /// The insert that starts a recording, which must not fail on a lock another lane holds briefly
 /// (a sync round, a capture write, the retention sweep): it waits up to
@@ -957,6 +982,27 @@ mod tests {
         assert_eq!(row.audio_path, Some(format!(r"C:\rec\system-audio-{stamp}.wav")), "the row names the recorder's files");
     }
 
+    fn parts_of(store: &StoreHandle, id: i64) -> Vec<memory::meeting_parts::MeetingPart> {
+        store.call_blocking(move |s| s.meeting_parts(id).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_recording_is_the_meeting_s_first_part() {
+        let mic = r"C:\rec\mic-audio-S.wav";
+        let (c, store) = controller(RecordingFiles { mic: Some(PathBuf::from(mic)), ..Default::default() });
+        let id = c.start_manual().unwrap().meeting_id.unwrap();
+        let open = parts_of(&store, id);
+        let named = store.call_blocking(move |s| s.get_meeting(id).unwrap().unwrap().audio_path).unwrap();
+        assert_eq!((open.len(), open[0].end_unix_ms, &open[0].audio_path), (1, None, &named));
+
+        c.stop().unwrap();
+        let row = store.call_blocking(move |s| s.get_meeting(id).unwrap().unwrap()).unwrap();
+        let parts = parts_of(&store, id);
+        // Only the mic got audio, so both name it instead of the expected system file.
+        assert_eq!((row.audio_path.as_deref(), parts[0].audio_path.as_deref()), (Some(mic), Some(mic)));
+        assert_eq!((parts.len(), parts[0].end_unix_ms), (1, row.end_unix_ms));
+    }
+
     #[test]
     fn a_stop_that_got_no_audio_clears_the_named_path() {
         let (c, store) = controller(RecordingFiles::default());
@@ -964,6 +1010,7 @@ mod tests {
         c.stop().unwrap();
         let row = store.call_blocking(move |s| s.get_meeting(id).unwrap().unwrap()).unwrap();
         assert_eq!((row.status, row.audio_path), (MeetingStatus::Completed, None));
+        assert_eq!(parts_of(&store, id)[0].audio_path, None);
     }
 
     #[test]
@@ -1047,6 +1094,26 @@ mod tests {
         assert_eq!(relinked.end_unix_ms, Some(started_at(stamp).unwrap().timestamp_millis() + 1_000));
         assert_eq!((lost.status, lost.audio_path), (MeetingStatus::Completed, None));
         assert_eq!(crate::meetings::pipeline::needs_pipeline(&recent, "this-pc"), vec![ids.0], "only the re-linked one is transcribed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_launch_after_a_crash_ends_the_part_on_the_audio_it_left() {
+        let dir = scratch("crashed-part");
+        let seen = Arc::new(Mutex::new(None));
+        let (c, store) = controller_in(RecordingFiles::default(), dir.clone(), seen.clone());
+        let id = c.start_manual().unwrap().meeting_id.unwrap();
+        // No stop: the app died. Only the mic got audio.
+        let stamp = seen.lock().unwrap().clone().unwrap();
+        let mic = dir.join(format!("mic-audio-{stamp}.wav"));
+        wav(&mic, 32_000);
+        c.reconcile_at_launch();
+
+        let (row, parts) = (store.call_blocking(move |s| s.get_meeting(id).unwrap().unwrap()).unwrap(), parts_of(&store, id));
+        let mic = mic.to_string_lossy().into_owned();
+        assert_eq!(row.status, MeetingStatus::Completed);
+        assert_eq!((row.audio_path.as_deref(), parts[0].audio_path.as_deref()), (Some(mic.as_str()), Some(mic.as_str())));
+        assert_eq!((parts.len(), parts[0].end_unix_ms), (1, row.end_unix_ms));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

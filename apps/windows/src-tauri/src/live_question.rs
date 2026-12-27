@@ -57,6 +57,11 @@ pub trait Hooks {
     /// Stores the alert (origin NULL, so it syncs out); `None` when the write failed.
     fn insert(&mut self, alert: &NewLiveAlert) -> Option<i64>;
     fn now_ms(&self) -> i64;
+    /// Centiseconds from the meeting's first recording to the one being heard. Read when a
+    /// candidate is judged: the watcher can start before a later recording's row exists.
+    fn offset_cs(&mut self, _meeting_id: i64) -> i64 {
+        0
+    }
 }
 
 /// An alert under the ceiling: it gets a popup now and a draft next.
@@ -182,7 +187,9 @@ impl Watcher {
     }
 
     fn judge(&mut self, candidate: &LiveLine, window: &[LiveLine], at: usize, recent: Vec<LiveLine>, hooks: &mut dyn Hooks) -> Option<Alerted> {
-        if candidate.start_cs <= self.high_water_cs {
+        // Stored alerts count from the meeting's first recording; the lines from this one.
+        let at_cs = candidate.start_cs + hooks.offset_cs(self.meeting_id);
+        if at_cs <= self.high_water_cs {
             return None;
         }
         let verdict = hooks.detect(self.meeting_id, window, at)?;
@@ -197,7 +204,7 @@ impl Watcher {
             quote: verdict.quote.clone(),
             restatement: verdict.restatement.clone(),
             asker: verdict.asker.clone(),
-            at_cs: candidate.start_cs,
+            at_cs,
             created_at_unix_ms: now,
         };
         let id = hooks.insert(&new);
@@ -414,6 +421,20 @@ impl Hooks for LiveHooks<'_> {
     fn now_ms(&self) -> i64 {
         chrono::Utc::now().timestamp_millis()
     }
+
+    fn offset_cs(&mut self, meeting_id: i64) -> i64 {
+        match self.runtime.store.call_blocking(move |s| crate::meetings::live_rows::latest_part_offset_cs(s, meeting_id)) {
+            Ok(Ok(offset)) => offset,
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "could not read the recording's start for a question alert");
+                0
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read the recording's start for a question alert");
+                0
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -441,6 +462,7 @@ mod tests {
         stored: Vec<NewLiveAlert>,
         now: i64,
         fail_insert: bool,
+        offset_cs: i64,
     }
 
     impl Hooks for Fake {
@@ -461,6 +483,9 @@ mod tests {
         }
         fn now_ms(&self) -> i64 {
             self.now
+        }
+        fn offset_cs(&mut self, _meeting_id: i64) -> i64 {
+            self.offset_cs
         }
     }
 
@@ -553,6 +578,18 @@ mod tests {
         assert_eq!(alerted, MAX_ALERTS);
         assert_eq!(fake.stored.len(), 8, "every one is stored for the meeting page");
         assert_eq!(w.flush(&mut fake).1, 2);
+    }
+
+    #[test]
+    fn a_later_recording_s_question_is_timed_from_the_meeting_s_first() {
+        // An earlier recording's last alert is 100 s in; this one started 600 s in.
+        let mut fake = Fake { offset_cs: 60_000, ..Fake::default() };
+        let mut w = watcher();
+        w.high_water_cs = 10_000;
+        let heard = state(vec![seg(20, "Mike, can you send the numbers?")], vec![], 60);
+        let alerted = w.ingest(&heard, &mut fake);
+        assert_eq!(alerted.len(), 1, "20 s into this recording is past the earlier alert");
+        assert_eq!(alerted[0].alert.at_cs, 62_000);
     }
 
     #[test]

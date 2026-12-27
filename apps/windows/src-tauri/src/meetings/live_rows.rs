@@ -63,15 +63,42 @@ pub fn plan(written: &mut Written, meeting_id: i64, state: &Accumulated) -> Upda
     Update { clear, rows }
 }
 
+/// Centiseconds from the meeting's first recording to its latest, 0 with one. Live rows and
+/// the worker's lines count from the latest one's start; marks, alerts and the finished
+/// transcript count from the first's.
+pub fn latest_part_offset_cs(store: &memory::Store, meeting_id: i64) -> Result<i64, String> {
+    let parts = store.meeting_parts(meeting_id).map_err(|e| e.to_string())?;
+    Ok(match (parts.first(), parts.last()) {
+        (Some(first), Some(last)) => ((last.start_unix_ms - first.start_unix_ms) / 10).max(0),
+        _ => 0,
+    })
+}
+
+/// Whether the latest recording already has its real transcript. An earlier one's lines
+/// don't count: they are there while a later one records.
+fn has_real_transcript(store: &memory::Store, meeting_id: i64) -> Result<bool, String> {
+    let parts = store.meeting_parts(meeting_id).map_err(|e| e.to_string())?;
+    if parts.len() > 1 && parts.last().is_some_and(|p| p.transcribed) {
+        return Ok(true);
+    }
+    let from_cs = latest_part_offset_cs(store, meeting_id)?;
+    let (_, total) = store.get_transcript_segments_page(meeting_id, 0, 1).map_err(|e| e.to_string())?;
+    if total == 0 {
+        return Ok(false);
+    }
+    // In time order, so the last line tells.
+    let (last, _) = store.get_transcript_segments_page(meeting_id, total - 1, 1).map_err(|e| e.to_string())?;
+    Ok(last.first().is_some_and(|line| line.start_cs >= from_cs))
+}
+
 /// Applies one update, unless the live transcript was turned off (`enabled` reads the
-/// setting here, serialized with the clear that turning it off runs) or the meeting already
+/// setting here, serialized with the clear that turning it off runs) or the recording already
 /// has its real transcript, so a late write can't bring rows back. Returns whether it wrote.
 pub fn apply(store: &memory::Store, meeting_id: i64, update: &Update, enabled: bool) -> Result<bool, String> {
     if !enabled {
         return Ok(false);
     }
-    let (real, _) = store.get_transcript_segments_page(meeting_id, 0, 1).map_err(|e| e.to_string())?;
-    if !real.is_empty() {
+    if has_real_transcript(store, meeting_id)? {
         return Ok(false);
     }
     if update.clear {
@@ -99,6 +126,13 @@ pub fn listener(store: StoreHandle, settings: Arc<Mutex<SettingsFile>>, meeting_
 }
 
 fn write_all(store: &StoreHandle, settings: &Arc<Mutex<SettingsFile>>, meeting_id: i64, rx: &mpsc::Receiver<Accumulated>) {
+    // Rows left by an earlier recording of this meeting count from its start, not this one's.
+    if let Ok(Err(e)) | Err(e) = store
+        .call_blocking(move |s| s.clear_live_segments(meeting_id).map(|_| ()).map_err(|e| e.to_string()))
+        .map_err(|e| e.to_string())
+    {
+        tracing::warn!(error = %e, "could not clear the earlier live transcript");
+    }
     let mut written = Written::default();
     while let Ok(mut state) = rx.recv() {
         while let Ok(newer) = rx.try_recv() {
@@ -169,6 +203,47 @@ mod tests {
         let again = store.list_live_segments(id).unwrap();
         assert_eq!(first.iter().map(|s| s.id).collect::<Vec<_>>(), again[..2].iter().map(|s| s.id).collect::<Vec<_>>(), "ids are stable");
         assert_eq!(written, Written { system: 2, mic: 2 });
+    }
+
+    #[test]
+    fn a_later_recording_gets_live_lines_beside_the_earlier_transcript() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let id = meeting(&store);
+        store.begin_meeting_part(id, 1_000, None).unwrap();
+        store.end_open_meeting_part(id, 31_000, None).unwrap();
+        let earlier = memory::NewTranscriptSegment { meeting_id: id, start_cs: 100, speaker_label: "Me".into(), text: "earlier".into() };
+        store.replace_part_transcript_segments(id, 1, &[earlier]).unwrap();
+        store.begin_meeting_part(id, 61_000, None).unwrap();
+        assert_eq!(latest_part_offset_cs(&store, id).unwrap(), 6_000);
+
+        let state = Accumulated { mic: vec![seg(0, "now")], ..Accumulated::default() };
+        let update = plan(&mut Written::default(), id, &state);
+        assert!(apply(&store, id, &update, true).unwrap());
+        assert_eq!(texts(&store, id), [("Me".into(), "now".into())]);
+
+        // Once that recording is transcribed, silent or not, a late write is dropped.
+        store.set_meeting_part_transcript(id, 2, "b.txt").unwrap();
+        assert!(!apply(&store, id, &update, true).unwrap());
+    }
+
+    #[test]
+    fn a_new_recording_starts_from_an_empty_pane() {
+        let store = StoreHandle::spawn(|| memory::Store::open_in_memory().map_err(|e| e.to_string())).unwrap();
+        let id = store.call_blocking(meeting).unwrap();
+        store
+            .call_blocking(move |s| {
+                let state = Accumulated { mic: vec![seg(0, "left over")], ..Accumulated::default() };
+                apply(s, id, &plan(&mut Written::default(), id, &state), true).unwrap();
+            })
+            .unwrap();
+        let path = std::env::temp_dir().join(format!("whimbrel-live-rows-clear-{}.json", std::process::id()));
+        let settings = Arc::new(Mutex::new(SettingsFile::load(&path)));
+        let _listener = listener(store.clone(), settings, id).unwrap();
+        let empty = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            store.call_blocking(move |s| s.list_live_segments(id).unwrap().is_empty()).unwrap()
+        });
+        assert!(empty, "the earlier recording's rows stayed");
     }
 
     #[test]

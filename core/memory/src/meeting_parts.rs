@@ -81,26 +81,48 @@ pub(crate) fn ensure_meeting_part_schema(conn: &Connection) -> rusqlite::Result<
 impl Store {
     /// Adds the next part (1-based) and returns its index. The first part also sets the
     /// meeting's `continue_key`. An error for a trimmed meeting ([`Store::is_trimmed`]).
+    ///
+    /// A finished meeting that recorded something before parts were kept gets its part 1 written
+    /// first, so the new recording is part 2 and doesn't take the old one's place.
     pub fn begin_meeting_part(
         &self,
         meeting_id: i64,
         start_unix_ms: i64,
         continue_key: Option<&str>,
     ) -> rusqlite::Result<i64> {
+        self.begin_meeting_part_with_audio(meeting_id, start_unix_ms, continue_key, None)
+    }
+
+    /// [`Store::begin_meeting_part`] with the length of the earlier recording's audio, which
+    /// places a part 1 written here: the meeting's stored start can be the scheduled time, later
+    /// than when recording began, and part 1's lines must end before the new part starts.
+    /// Without the length, the furthest line end or mark stands in for it.
+    pub fn begin_meeting_part_with_audio(
+        &self,
+        meeting_id: i64,
+        start_unix_ms: i64,
+        continue_key: Option<&str>,
+        part1_audio_ms: Option<i64>,
+    ) -> rusqlite::Result<i64> {
         if self.is_trimmed(meeting_id)? {
             return Err(bad("cannot continue a trimmed meeting"));
         }
         let tx = self.conn.unchecked_transaction()?;
-        let index: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(part_index), 0) + 1 FROM meeting_part WHERE meeting_id = ?1",
+        let last: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(part_index), 0) FROM meeting_part WHERE meeting_id = ?1",
             params![meeting_id],
             |r| r.get(0),
         )?;
+        let index = if last == 0 && Self::write_earlier_part_tx(&tx, meeting_id, start_unix_ms, part1_audio_ms)? {
+            2
+        } else {
+            last + 1
+        };
         tx.execute(
             "INSERT INTO meeting_part (meeting_id, part_index, start_unix_ms) VALUES (?1, ?2, ?3)",
             params![meeting_id, index, start_unix_ms],
         )?;
-        if index == 1 {
+        if last == 0 {
             if let Some(key) = continue_key.filter(|k| !k.is_empty()) {
                 tx.execute(
                     "UPDATE meeting SET continue_key = ?1 WHERE id = ?2",
@@ -110,6 +132,63 @@ impl Store {
         }
         tx.commit()?;
         Ok(index)
+    }
+
+    /// Writes part 1 from the meeting row when the meeting has ended and holds a recording, a
+    /// transcript or lines. It matches what [`Store::meeting_parts`] reads for a meeting without
+    /// rows, except that the start moves back far enough for that recording to end by
+    /// `next_start_unix_ms`, and always to before both that and the meeting's end, so the two
+    /// parts never share an offset. Returns whether it wrote one.
+    fn write_earlier_part_tx(
+        tx: &rusqlite::Transaction<'_>,
+        meeting_id: i64,
+        next_start_unix_ms: i64,
+        audio_ms: Option<i64>,
+    ) -> rusqlite::Result<bool> {
+        let earlier = tx
+            .query_row(
+                "SELECT start_unix_ms, end_unix_ms, audio_path, transcript_path, \
+                 (SELECT MAX(t.start_cs + COALESCE(e.dur_cs, 1)) FROM transcript_segment t \
+                  LEFT JOIN transcript_segment_end e ON e.segment_id = t.id WHERE t.meeting_id = meeting.id), \
+                 (SELECT MAX(at_cs) + 1 FROM meeting_marker WHERE meeting_id = meeting.id), \
+                 (SELECT MAX(at_cs) + 1 FROM live_alert WHERE meeting_id = meeting.id) \
+                 FROM meeting WHERE id = ?1 AND end_unix_ms IS NOT NULL",
+                params![meeting_id],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                        r.get::<_, Option<i64>>(5)?.max(r.get(6)?),
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((start, end, audio, transcript, lines_cs, marked_cs)) = earlier else {
+            return Ok(false);
+        };
+        if audio.is_none() && transcript.is_none() && lines_cs.is_none() {
+            return Ok(false);
+        }
+        let seen_ms = lines_cs.max(marked_cs).map_or(0, |cs| cs.saturating_mul(10));
+        let length = audio_ms.unwrap_or(0).max(seen_ms);
+        // One centisecond, the clock's step, before the earlier of the two.
+        let latest_start = next_start_unix_ms.min(end).saturating_sub(10);
+        tx.execute(
+            "INSERT INTO meeting_part (meeting_id, part_index, start_unix_ms, end_unix_ms, audio_path, transcript_path, transcribed) \
+             VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                meeting_id,
+                start.min(next_start_unix_ms.saturating_sub(length)).min(latest_start),
+                end,
+                audio,
+                transcript,
+                transcript.is_some()
+            ],
+        )?;
+        Ok(true)
     }
 
     /// The completed, untrimmed meeting with `continue_key` that ended within the window,
@@ -177,6 +256,43 @@ impl Store {
         tx.commit()
     }
 
+    /// Names the file a part is recording to, so a crash leaves a part that knows its audio.
+    pub fn set_meeting_part_audio(&self, meeting_id: i64, part_index: i64, audio_path: &str) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE meeting_part SET audio_path = ?1 WHERE meeting_id = ?2 AND part_index = ?3",
+            params![audio_path, meeting_id, part_index],
+        )?;
+        Ok(())
+    }
+
+    /// Ends the part still being recorded and returns its index, `None` when there is none.
+    /// `audio_path` is the file that got audio, if any. For part 1 the meeting row takes it too,
+    /// replacing the expected name, which [`Store::complete_meeting`] otherwise keeps once a
+    /// meeting has parts. Call it before `complete_meeting`.
+    pub fn end_open_meeting_part(
+        &self,
+        meeting_id: i64,
+        end_unix_ms: i64,
+        audio_path: Option<&str>,
+    ) -> rusqlite::Result<Option<i64>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let open: Option<i64> = tx.query_row(
+            "SELECT MAX(part_index) FROM meeting_part WHERE meeting_id = ?1 AND end_unix_ms IS NULL",
+            params![meeting_id],
+            |r| r.get(0),
+        )?;
+        let Some(part) = open else { return Ok(None) };
+        tx.execute(
+            "UPDATE meeting_part SET end_unix_ms = ?1, audio_path = ?2 WHERE meeting_id = ?3 AND part_index = ?4",
+            params![end_unix_ms, audio_path, meeting_id, part],
+        )?;
+        if part == 1 {
+            tx.execute("UPDATE meeting SET audio_path = ?1 WHERE id = ?2", params![audio_path, meeting_id])?;
+        }
+        tx.commit()?;
+        Ok(Some(part))
+    }
+
     pub fn complete_meeting_part(
         &self,
         meeting_id: i64,
@@ -229,7 +345,9 @@ impl Store {
 
     /// Replaces this device's segments for one part: stores `segments` (part-relative
     /// `start_cs`) shifted by the part's offset, after deleting the segments, and their
-    /// `items` mirrors, already in `[offset, next_part_offset)`. One transaction. Returns
+    /// `items` mirrors, already in `[offset, next_part_offset)`. A new line that would start at
+    /// or after the next part is moved to the last centisecond before it, so replacing that part
+    /// can't delete it and replacing this one again can. One transaction. Returns
     /// the number inserted; a missing meeting inserts nothing. A meeting authored by
     /// another device is left untouched (`transcript_segment` has no `device_id`, so
     /// meeting ownership is the only available "this device's segments" test).
@@ -278,17 +396,22 @@ impl Store {
             .map_or(i64::MAX, |p| {
                 (p.start_unix_ms - parts[0].start_unix_ms) / 10
             });
+        // A next part at or before this one (a clock set back) leaves no window to clip into.
+        let latest = if end > offset && end != i64::MAX { end - 1 } else { i64::MAX };
         let shifted: Vec<NewTranscriptSegment> = segments
             .iter()
             .map(|s| NewTranscriptSegment {
                 meeting_id,
-                start_cs: s.start_cs.saturating_add(offset),
+                start_cs: s.start_cs.saturating_add(offset).min(latest),
                 ..s.clone()
             })
             .collect();
         // An end that would overflow once shifted is dropped (the line is kept without one); the
-        // insert then drops any that is not after its start or is absurdly long.
-        let shifted_ends: Vec<Option<i64>> = ends.iter().map(|e| e.and_then(|e| e.checked_add(offset))).collect();
+        // insert then drops any that is not after its start or is absurdly long. None runs past
+        // the next part.
+        let last_end = if latest == i64::MAX { i64::MAX } else { end };
+        let shifted_ends: Vec<Option<i64>> =
+            ends.iter().map(|e| e.and_then(|e| e.checked_add(offset)).map(|e| e.min(last_end))).collect();
         let embeddings = self.embed_segments(&shifted);
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
@@ -1021,6 +1144,40 @@ mod tests {
         id
     }
 
+    /// A single recording kept as a part reads like one that never had a part: the file that
+    /// got audio (or none), and transcribed once its transcript is saved.
+    #[test]
+    fn ending_part_one_leaves_the_meeting_as_an_unparted_one() {
+        for audio in [Some("/r/mic-audio-A.wav"), Some("/r/system-audio-A.wav"), None] {
+            let s = Store::open_in_memory().unwrap();
+            let id = mk(&s, MeetingStatus::Recording, Some("/r/system-audio-A.wav"));
+            let part = s.begin_meeting_part(id, 1_000, None).unwrap();
+            s.set_meeting_part_audio(id, part, "/r/system-audio-A.wav").unwrap();
+            assert_eq!(s.end_open_meeting_part(id, 4_000, audio).unwrap(), Some(1));
+            s.complete_meeting(id, 4_000, audio).unwrap();
+            assert_eq!(s.get_meeting(id).unwrap().unwrap().audio_path.as_deref(), audio);
+            let parts = s.meeting_parts(id).unwrap();
+            assert_eq!((parts[0].audio_path.as_deref(), parts[0].end_unix_ms), (audio, Some(4_000)));
+            assert_eq!(s.end_open_meeting_part(id, 9_000, None).unwrap(), None, "nothing left open");
+            if audio.is_some() {
+                assert!(!s.media_meetings().unwrap()[0].all_transcribed);
+                s.set_meeting_part_transcript(id, 1, "/r/t.txt").unwrap();
+                assert!(s.media_meetings().unwrap()[0].all_transcribed);
+            }
+        }
+    }
+
+    #[test]
+    fn ending_a_later_part_leaves_the_meeting_s_own_recording() {
+        let s = Store::open_in_memory().unwrap();
+        let id = mk(&s, MeetingStatus::Recording, Some("/r/system-audio-A.wav"));
+        s.begin_meeting_part(id, 1_000, None).unwrap();
+        s.end_open_meeting_part(id, 2_000, Some("/r/system-audio-A.wav")).unwrap();
+        s.begin_meeting_part(id, 3_000, None).unwrap();
+        assert_eq!(s.end_open_meeting_part(id, 4_000, Some("/r/system-audio-B.wav")).unwrap(), Some(2));
+        assert_eq!(s.get_meeting(id).unwrap().unwrap().audio_path.as_deref(), Some("/r/system-audio-A.wav"));
+    }
+
     #[test]
     fn complete_meeting_keeps_part1_audio_path() {
         let s = Store::open_in_memory().unwrap();
@@ -1176,6 +1333,208 @@ mod tests {
         s.begin_meeting_part(id, 1_000, Some("k")).unwrap();
         s.begin_meeting_part(id, 61_000, None).unwrap();
         id
+    }
+
+    /// A finished meeting from before part rows: stored start 600 s, ended at 2_000 s, with
+    /// recorded audio and one line at `line_cs`.
+    fn unparted_meeting(s: &Store, line_cs: i64) -> i64 {
+        let id = s
+            .insert_meeting(&NewMeeting {
+                device_id: "d".into(),
+                start_unix_ms: 600_000,
+                end_unix_ms: None,
+                title: "t".into(),
+                attendees: vec![],
+                trigger: MeetingTrigger::Calendar,
+                audio_path: Some("a.m4a".into()),
+                status: MeetingStatus::Recording,
+            })
+            .unwrap();
+        s.complete_meeting(id, 2_000_000, Some("a.m4a")).unwrap();
+        s.replace_part_transcript_segments(id, 1, &[seg(id, line_cs, "old")]).unwrap();
+        id
+    }
+
+    fn texts_of(s: &Store, id: i64) -> Vec<String> {
+        cs_of(s, id).into_iter().map(|(_, text)| text).collect()
+    }
+
+    #[test]
+    fn resuming_an_unparted_meeting_writes_its_part_one() {
+        let s = Store::open_in_memory().unwrap();
+        let id = unparted_meeting(&s, 100);
+        let before = s.meeting_parts(id).unwrap().remove(0);
+        assert_eq!(s.begin_meeting_part(id, 1_200_000, Some("k")).unwrap(), 2);
+        let parts = s.meeting_parts(id).unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0], before, "as it was read before, start included");
+        assert_eq!(key_of(&s, id).as_deref(), Some("k"));
+    }
+
+    #[test]
+    fn cancelling_the_resume_keeps_the_lines_and_the_next_one_is_still_part_two() {
+        let s = Store::open_in_memory().unwrap();
+        let id = unparted_meeting(&s, 100);
+        let lines = cs_of(&s, id);
+        s.reopen_meeting(id).unwrap();
+        let part = s.begin_meeting_part(id, 1_200_000, None).unwrap();
+        s.undo_meeting_reopen(id, part).unwrap();
+        assert_eq!(cs_of(&s, id), lines);
+        assert_eq!(s.begin_meeting_part(id, 1_300_000, None).unwrap(), 2);
+    }
+
+    /// Compress and Delete old recordings read this; the part 1 left by a cancel must not change it.
+    #[test]
+    fn a_cancelled_resume_leaves_the_media_entry_as_it_was() {
+        for transcript in [Some("t.txt"), None] {
+            let s = Store::open_in_memory().unwrap();
+            let id = unparted_meeting(&s, 100);
+            s.conn
+                .execute("UPDATE meeting SET transcript_path = ?1 WHERE id = ?2", params![transcript, id])
+                .unwrap();
+            let before = s.media_meetings().unwrap();
+            assert_eq!(before[0].all_transcribed, transcript.is_some());
+            s.reopen_meeting(id).unwrap();
+            let part = s.begin_meeting_part(id, 1_200_000, None).unwrap();
+            s.undo_meeting_reopen(id, part).unwrap();
+            assert_eq!(s.media_meetings().unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn a_meeting_with_nothing_recorded_still_gets_part_one() {
+        let s = Store::open_in_memory().unwrap();
+        let id = mk(&s, MeetingStatus::Recording, None);
+        s.complete_meeting(id, 90_000, None).unwrap();
+        assert_eq!(s.begin_meeting_part(id, 100_000, None).unwrap(), 1);
+        let unfinished = mk(&s, MeetingStatus::Recording, Some("a.m4a"));
+        assert_eq!(s.begin_meeting_part(unfinished, 1_000, None).unwrap(), 1);
+    }
+
+    /// The stored start is the scheduled time, later than when recording began, so the last
+    /// line is further from it than the new part is.
+    #[test]
+    fn part_one_starts_early_enough_for_its_lines() {
+        let s = Store::open_in_memory().unwrap();
+        let id = unparted_meeting(&s, 90_000);
+        s.begin_meeting_part(id, 1_200_000, None).unwrap();
+        s.replace_part_transcript_segments(id, 2, &[seg(id, 0, "new")]).unwrap();
+        assert_eq!(texts_of(&s, id), ["old", "new"]);
+    }
+
+    /// A later transcription finds speech after the old last line: the audio length covers it.
+    #[test]
+    fn part_one_leaves_room_for_the_whole_recording() {
+        let s = Store::open_in_memory().unwrap();
+        let id = unparted_meeting(&s, 90_000);
+        s.begin_meeting_part_with_audio(id, 1_200_000, None, Some(1_000_000)).unwrap();
+        for _ in 0..2 {
+            s.replace_part_transcript_segments(id, 1, &[seg(id, 95_000, "later")]).unwrap();
+        }
+        s.replace_part_transcript_segments(id, 2, &[seg(id, 0, "new")]).unwrap();
+        assert_eq!(cs_of(&s, id), [(95_000, "later".to_string()), (100_000, "new".to_string())]);
+    }
+
+    #[test]
+    fn a_later_resume_does_not_move_part_one() {
+        let s = Store::open_in_memory().unwrap();
+        let id = unparted_meeting(&s, 100);
+        s.begin_meeting_part(id, 1_200_000, None).unwrap();
+        let first = s.meeting_parts(id).unwrap().remove(0);
+        s.begin_meeting_part_with_audio(id, 1_300_000, None, Some(9_000_000)).unwrap();
+        assert_eq!(s.meeting_parts(id).unwrap()[0], first);
+    }
+
+    #[test]
+    fn a_line_past_the_next_part_is_clipped_into_its_own() {
+        let s = Store::open_in_memory().unwrap();
+        let id = two_part_meeting(&s);
+        for _ in 0..2 {
+            s.replace_part_transcript_segments(id, 1, &[seg(id, 7_000, "one")]).unwrap();
+        }
+        assert_eq!(cs_of(&s, id), [(5_999, "one".to_string())]);
+        s.replace_part_transcript_segments(id, 2, &[seg(id, 0, "two")]).unwrap();
+        assert_eq!(texts_of(&s, id), ["one", "two"]);
+    }
+
+    /// A calendar meeting recorded before its scheduled start, resumed before it too, with
+    /// nothing transcribed yet: part 1 must still get its own place on the clock.
+    #[test]
+    fn an_untranscribed_part_one_keeps_its_lines_when_part_two_lands() {
+        for part_two_first in [false, true] {
+            let s = Store::open_in_memory().unwrap();
+            let id = mk(&s, MeetingStatus::Recording, None);
+            s.conn
+                .execute("UPDATE meeting SET start_unix_ms = 600000 WHERE id = ?1", params![id])
+                .unwrap();
+            s.complete_meeting(id, 420_000, Some("a.m4a")).unwrap();
+            assert_eq!(s.begin_meeting_part(id, 480_000, None).unwrap(), 2);
+            assert!(s.part_offset_cs(id, 2).unwrap() > 0);
+            let mut order = [(1, "one"), (2, "two")];
+            if part_two_first {
+                order.reverse();
+            }
+            for (part, text) in order {
+                s.replace_part_transcript_segments(id, part, &[seg(id, 0, text)]).unwrap();
+            }
+            assert_eq!(texts_of(&s, id), ["one", "two"]);
+        }
+    }
+
+    #[test]
+    fn a_line_never_ends_past_the_next_part() {
+        let s = Store::open_in_memory().unwrap();
+        let id = two_part_meeting(&s);
+        s.replace_part_transcript_segments_with_ends(
+            id,
+            1,
+            &[seg(id, 5_000, "runs over"), seg(id, 7_000, "starts over")],
+            &[Some(6_500), Some(7_300)],
+        )
+        .unwrap();
+        let ran: Vec<(i64, i64)> = s
+            .conn
+            .prepare(
+                "SELECT t.start_cs, e.dur_cs FROM transcript_segment t \
+                 JOIN transcript_segment_end e ON e.segment_id = t.id ORDER BY t.start_cs",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(ran, [(5_000, 1_000), (5_999, 1)]);
+    }
+
+    /// Stored start 600 s, resumed at 610 s: part 1 moves back by as far as anything in it
+    /// is known to reach, here 20 s (a line's end) and then 30 s (a marker).
+    #[test]
+    fn part_one_is_as_long_as_its_last_line_end_or_marker() {
+        for (marker_cs, start) in [(None, 590_000), (Some(3_000), 579_990)] {
+            let s = Store::open_in_memory().unwrap();
+            let id = unparted_meeting(&s, 100);
+            s.replace_part_transcript_segments_with_ends(id, 1, &[seg(id, 100, "old")], &[Some(2_000)])
+                .unwrap();
+            if let Some(at) = marker_cs {
+                s.add_meeting_marker(id, at, None, 0).unwrap();
+            }
+            s.begin_meeting_part(id, 610_000, None).unwrap();
+            assert_eq!(s.meeting_parts(id).unwrap()[0].start_unix_ms, start);
+        }
+    }
+
+    /// Offsets are whole centiseconds: parts at 0, 10 and 25 ms sit at 0, 1 and 2 cs, so a
+    /// line 14 ms into part 2 would land in part 3.
+    #[test]
+    fn clipping_counts_in_centiseconds() {
+        let s = Store::open_in_memory().unwrap();
+        let id = mk(&s, MeetingStatus::Recording, None);
+        for start in [1_000, 1_010, 1_025] {
+            s.begin_meeting_part(id, start, None).unwrap();
+        }
+        s.replace_part_transcript_segments(id, 2, &[seg(id, 1, "two")]).unwrap();
+        s.replace_part_transcript_segments(id, 3, &[seg(id, 0, "three")]).unwrap();
+        assert_eq!(cs_of(&s, id), [(1, "two".to_string()), (2, "three".to_string())]);
     }
 
     #[test]

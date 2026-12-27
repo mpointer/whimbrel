@@ -161,8 +161,19 @@ impl Store {
 
     /// Marks the restore's flush as done.
     pub fn clear_restore_flush_owed(&self) -> rusqlite::Result<()> {
-        self.conn.execute("DELETE FROM kv_meta WHERE key = 'restore_flush_owed'", [])?;
+        self.conn.execute("DELETE FROM kv_meta WHERE key IN ('restore_flush_owed', 'restore_flush_top')", [])?;
         Ok(())
+    }
+
+    /// The highest number the relay held for the former self before this library's flush sent anything: `top` the first
+    /// time, and the same number again when a flush that was cut off is run again.
+    pub fn restore_flush_top(&self, top: i64) -> rusqlite::Result<i64> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO kv_meta (key, value) VALUES ('restore_flush_top', ?1)",
+            [top.to_string()],
+        )?;
+        self.conn
+            .query_row("SELECT CAST(value AS INTEGER) FROM kv_meta WHERE key = 'restore_flush_top'", [], |r| r.get(0))
     }
 
     /// The highest number the former self had handed out when the snapshot was taken (a restore sets the
@@ -248,19 +259,50 @@ impl Store {
         Ok(edited.len())
     }
 
-    /// Marks every operation that was waiting in the outbox when the library was restored as delivered with the
-    /// receipt `dropped:restore_superseded`. For a restore whose former self kept sending after the snapshot: what
-    /// it held pending was sent by it (or superseded by newer versions), and sending the older copy again
-    /// under a newer number would put the old version over the new one on every peer. Operations queued after the
-    /// restore (edits made while syncing was paused) are this library's own and are left to be sent.
-    pub fn supersede_pending_outbox(&self, now_unix_ms: i64) -> rusqlite::Result<usize> {
-        self.conn.execute(
-            "UPDATE sync_outbox SET state = 'delivered', delivered_at_unix_ms = ?1, updated_at_unix_ms = ?1, \
-             remote_receipt = 'dropped:restore_superseded', lease_owner = NULL, lease_expires_at_unix_ms = NULL \
-             WHERE state IN ('pending', 'leased', 'blocked') AND updated_at_unix_ms < COALESCE(\
-             (SELECT CAST(value AS INTEGER) FROM kv_meta WHERE key = 'restore_outbox_cutoff_ms'), 9223372036854775807)",
-            [now_unix_ms],
-        )
+    /// The operations that were waiting in the outbox when the library was restored. Ones queued after the restore (edits
+    /// made while syncing was paused) are this library's own and are not among them.
+    pub fn outbox_waiting_at_restore(&self) -> rusqlite::Result<Vec<crate::ClaimedOutboxOperation>> {
+        self.conn
+            .prepare(
+                "SELECT operation_id, device_id, local_seq, row_type, aggregate_type, aggregate_id, operation_kind, \
+                 payload_json, connector, attempts FROM sync_outbox \
+                 WHERE state IN ('pending', 'leased', 'blocked') AND updated_at_unix_ms < COALESCE(\
+                 (SELECT CAST(value AS INTEGER) FROM kv_meta WHERE key = 'restore_outbox_cutoff_ms'), 9223372036854775807)",
+            )?
+            .query_map([], |r| {
+                Ok(crate::ClaimedOutboxOperation {
+                    operation_id: r.get(0)?,
+                    device_id: r.get(1)?,
+                    local_seq: r.get(2)?,
+                    row_type: r.get(3)?,
+                    aggregate_type: r.get(4)?,
+                    aggregate_id: r.get(5)?,
+                    operation_kind: match r.get::<_, String>(6)?.as_str() {
+                        "tombstone" => crate::OutboxOperationKind::Tombstone,
+                        _ => crate::OutboxOperationKind::Upsert,
+                    },
+                    payload_json: r.get(7)?,
+                    connector: r.get(8)?,
+                    attempts: r.get(9)?,
+                })
+            })?
+            .collect()
+    }
+
+    /// Marks these waiting operations as delivered with the receipt `dropped:restore_superseded`: the former self sent the
+    /// same thing, or a newer version of it, after the snapshot. Sending the older copy again under a newer number would
+    /// put the old version over the new one on every peer.
+    pub fn supersede_outbox_operations(&self, operation_ids: &[&str], now_unix_ms: i64) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for id in operation_ids {
+            tx.execute(
+                "UPDATE sync_outbox SET state = 'delivered', delivered_at_unix_ms = ?1, updated_at_unix_ms = ?1, \
+                 remote_receipt = 'dropped:restore_superseded', lease_owner = NULL, lease_expires_at_unix_ms = NULL \
+                 WHERE operation_id = ?2 AND state IN ('pending', 'leased', 'blocked')",
+                rusqlite::params![now_unix_ms, id],
+            )?;
+        }
+        tx.commit()
     }
 }
 

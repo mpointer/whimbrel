@@ -18,6 +18,10 @@ use super::recorder::RecordingFiles;
 /// the cut snapshots' files deleted. `None` is nothing to trim (core's no-op: recording, another
 /// device's, or keep at or past the length). File errors are logged: the cut has happened.
 pub fn cut(store: &memory::Store, recordings: &Path, meeting_id: i64, keep_ms: i64) -> Result<Option<TrimResult>, String> {
+    // Only one recording is cut here; a continued meeting isn't trimmed yet (#1438).
+    if store.meeting_parts(meeting_id).map_err(|e| e.to_string())?.len() > 1 {
+        return Ok(None);
+    }
     let Some(result) = api::meetings::trim_meeting(store, meeting_id, keep_ms).map_err(|e| e.to_string())? else { return Ok(None) };
     let audio = store.get_meeting(meeting_id).map_err(|e| e.to_string())?.and_then(|m| m.audio_path);
     let files = audio
@@ -151,6 +155,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_continued_meeting_is_left_whole() {
+        let dir = scratch("continued");
+        let (store, id, file) = recorded(&dir, "pc");
+        let later = 1_793_872_800_000 + 700_000;
+        store.begin_meeting_part(id, later, None).unwrap();
+        store.end_open_meeting_part(id, later + 60_000, None).unwrap();
+        assert!(trim(&store, &dir, id, 5 * 60_000).unwrap().is_none());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "the old file");
+        assert_eq!(store.get_transcript_segments_page(id, 0, 100).unwrap().1, 10);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

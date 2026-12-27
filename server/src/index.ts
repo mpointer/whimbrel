@@ -1969,7 +1969,7 @@ async function backupCaller(
   db: SqlExecutor,
   now: number,
   opts: { computerOnly?: boolean; requireRollout?: boolean } = {},
-): Promise<{ account: AccountRecord; device: DeviceRecord; access: bk.BackupAccess; rolledOut: boolean } | Response> {
+): Promise<{ account: AccountRecord; device: DeviceRecord; access: bk.BackupAccess; rolledOut: boolean; removedAt: number | null } | Response> {
   const auth = await authenticateApprovedDevice(body, env, db);
   if (auth instanceof Response) return auth;
   const { account, device, phone } = auth;
@@ -1981,7 +1981,8 @@ async function backupCaller(
   if (opts.requireRollout && !rolledOut) {
     return Response.json({ error: "backups_not_available", reason: "not_rolled_out" }, { status: 403 });
   }
-  return { account, device, access: bk.backupAccessFor(env, account, now), rolledOut };
+  const removedAt = await bk.removedFromListAt(db, account.id, now);
+  return { account, device, access: bk.backupAccessFor(env, account, now, bk.BACKUP_LIMITS, removedAt), rolledOut, removedAt };
 }
 
 /** What the app shows on its Backups card. The app decides nothing from the plan: it renders this. */
@@ -1997,7 +1998,7 @@ export async function handleBackupStatus(
   try {
     const caller = await backupCaller(body, env, db, now);
     if (caller instanceof Response) return caller;
-    const { account, access, rolledOut } = caller;
+    const { account, access, rolledOut, removedAt } = caller;
     const row = await bk.getBackupAccount(db, account.id);
     const why = !rolledOut ? { reason: "not_rolled_out", message: "Hosted backups are not available on your account yet." } : await backupReason(db, account, access);
     const stored = row?.bytesStored ?? 0;
@@ -2019,7 +2020,7 @@ export async function handleBackupStatus(
       series: await bk.seriesCount(db, account.id),
       series_devices: devices,
       last_backup_device_id: devices.find((d) => d.last_backup_at != null)?.device_id ?? null,
-      restorable_until: access === "restore_only" ? bk.restorableUntil(account, limits) : null,
+      restorable_until: access === "restore_only" ? bk.restorableUntil(account, limits, removedAt) : null,
       recovery_key: {
         exists: !!row?.recoveryBlob,
         version: row?.recoveryVersion ?? null,

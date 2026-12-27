@@ -1,0 +1,15 @@
+<en-US>
+Maintenance update. There are no new features in the Android app this time. It includes the latest version of the code Whimbrel shares with its Mac and Windows apps.
+</en-US>
+<es-ES>
+Actualización de mantenimiento. Esta vez no hay funciones nuevas en la app para Android. Incluye la versión más reciente del código que Whimbrel comparte con sus apps para Mac y Windows.
+</es-ES>
+<es-419>
+Actualización de mantenimiento. Esta vez no hay funciones nuevas en la app para Android. Incluye la versión más reciente del código que Whimbrel comparte con sus apps para Mac y Windows.
+</es-419>
+<fr-FR>
+Mise à jour de maintenance. Il n'y a pas de nouvelles fonctions dans l'app Android cette fois-ci. Elle contient la dernière version du code que Whimbrel partage avec ses apps Mac et Windows.
+</fr-FR>
+<fr-CA>
+Mise à jour de maintenance. Il n'y a pas de nouvelles fonctions dans l'application Android cette fois-ci. Elle contient la plus récente version du code que Whimbrel partage avec ses applications Mac et Windows.
+</fr-CA>

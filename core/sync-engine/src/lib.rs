@@ -36,6 +36,8 @@ mod restore_tests;
 mod meeting_edit_tests;
 #[cfg(test)]
 mod restore_refusal_tests;
+#[cfg(test)]
+mod scan_order_tests;
 mod slice_backfill;
 mod tls;
 pub use kind_backfill::{
@@ -962,7 +964,7 @@ async fn runner_dispatch_phased(
         .max_routine_run_id()
         .and_then(|max_run| store.raise_local_seq_floor(top.max(max_run) + 1))
         .map_err(|e| SyncEngineError::Query(e.to_string()))?;
-    outbox::dispatch_outbox(conn, group_key, store, device_id).await?;
+    outbox::dispatch_outbox_without_scan(conn, group_key, store, device_id).await?;
     *phase.lock().unwrap() = "forgotten cleanup";
     content::delete_forgotten_meeting_rows(conn, group_key, store, device_id).await;
     content::delete_forgotten_client_rows(conn, store, device_id).await;

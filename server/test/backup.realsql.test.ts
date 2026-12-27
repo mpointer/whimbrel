@@ -24,6 +24,8 @@ import {
   BACKUP_LIMITS,
   accountPrefix,
   backupAccess,
+  backupAccessFor,
+  removedFromListAt,
   backupRolledOut,
   chunkKey,
   gcAccount,
@@ -776,6 +778,253 @@ it("a_failed_send_is_not_stamped_so_it_is_retried", async () => {
   expect(await runWarnings(w.db, "re_test", w.now + 8 * DAY, refuse, LIMITS)).toBe(0);
   const ok = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
   expect(await runWarnings(w.db, "re_test", w.now + 9 * DAY, ok, LIMITS)).toBe(1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Accounts in UNLIMITED_EMAILS
+
+// Spelled unlike the stored address, so case and spaces are matched the same way in code and in SQL.
+const LISTED = " someone@else.test , Owner@Example.COM ";
+
+const setUntil = (w: World, until: number | null) =>
+  w.db.execute("UPDATE account SET plan = 'free', plan_tier = NULL, plan_until_unix_ms = ?", [until]);
+
+function subjects() {
+  const sent: string[] = [];
+  const fetcher = (async (_url: string, init: RequestInit) => {
+    sent.push((JSON.parse(String(init.body)) as { subject: string }).subject);
+    return new Response("{}", { status: 200 });
+  }) as unknown as typeof fetch;
+  return { sent, fetcher };
+}
+
+it("a_listed_account_has_full_backup_access_whatever_its_end_date", async () => {
+  const w = await world("plus", { UNLIMITED_EMAILS: LISTED });
+  for (const until of [null, NOW - DAY, NOW - 31 * DAY]) {
+    await setUntil(w, until);
+    expect((await begin(w, { manual: true })).res.status).toBe(200);
+    const res = await handleBackupStatus(json(authBody()), w.env, w.db, NOW, LIMITS);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.access).toBe("full");
+    expect(body.restorable_until).toBeNull();
+  }
+});
+
+it("lapse_deletion_never_picks_a_listed_account_and_listed_ones_do_not_use_up_the_run", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, NOW - 31 * DAY);
+  expect(await runLapseDeletion(w.db, NOW, LIMITS, LISTED)).toBe(0);
+  const viaCron = await runBackupCron(w.db, { BACKUPS: w.bucket as never, OPEN_SIGN_IN: "true", UNLIMITED_EMAILS: LISTED }, NOW, fetch, LIMITS);
+  expect(viaCron.lapsed).toBe(0);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+
+  // The listed account comes first by row and by id. With one account a run, the unlisted one behind it
+  // still goes, which it would not if listed accounts were dropped after the LIMIT.
+  await w.db.execute("INSERT INTO account (id, email, google_sub, created_at_unix_ms, data_db_name, data_db_url, plan, plan_until_unix_ms) SELECT 'zzzz-other', 'other@example.com', 'g-other', created_at_unix_ms, data_db_name, data_db_url, 'free', ? FROM account WHERE id = ?", [NOW - 31 * DAY, w.accountId]);
+  await w.db.execute("INSERT INTO backup_account (account_id) VALUES ('zzzz-other')", []);
+  await w.db.execute("INSERT INTO backup_series (account_id, id, created_at_unix_ms, last_upload_at_unix_ms) VALUES ('zzzz-other', 's-other', 1, 1)", []);
+  expect(await runLapseDeletion(w.db, NOW, { ...LIMITS, lapseAccountsPerRun: 1 }, LISTED)).toBe(1);
+  expect((await w.db.execute("SELECT COUNT(*) AS n FROM backup_series WHERE account_id = 'zzzz-other'", []))[0].n).toBe(0);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+});
+
+it("a_listed_account_gets_the_week_and_month_mails_and_never_a_plan_ended_one", async () => {
+  for (const until of [null, NOW - DAY]) {
+    const w = await world("plus");
+    await uploadSnapshot(w, [1]);
+    await setUntil(w, until);
+    const { sent, fetcher } = subjects();
+    const run = (at: number) => runWarnings(w.db, "re_test", at, fetcher, LIMITS, LISTED);
+    expect(await run(w.now)).toBe(0);
+    expect(await run(w.now + 8 * DAY)).toBe(1);
+    expect(await run(w.now + 31 * DAY)).toBe(1);
+    expect(sent).toEqual(["Your Whimbrel backup is a week old", "Your Whimbrel backup is a month old"]);
+  }
+});
+
+it("a_listed_free_account_with_no_end_date_completes_a_whole_upload", async () => {
+  const w = await world("free", { UNLIMITED_EMAILS: LISTED });
+  const up = await uploadSnapshot(w, [1]);
+  expect(up.commit.status).toBe(200);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+});
+
+it("a_listed_account_in_its_grace_days_does_not_take_the_warning_slot_from_the_next_one", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, NOW - DAY);
+  await w.db.execute("INSERT INTO account (id, email, google_sub, created_at_unix_ms, data_db_name, data_db_url, plan, plan_until_unix_ms) SELECT 'zzzz-other', 'other@example.com', 'g-other', created_at_unix_ms, data_db_name, data_db_url, 'free', ? FROM account WHERE id = ?", [NOW - DAY, w.accountId]);
+  await w.db.execute("INSERT INTO backup_account (account_id) VALUES ('zzzz-other')", []);
+  const cols = (await w.db.execute("SELECT name FROM pragma_table_info('backup_snapshot')", [])).map((c) => c.name as string);
+  const picked = cols.map((c) => (c === "id" ? "'snap-other'" : c === "account_id" ? "'zzzz-other'" : c)).join(", ");
+  await w.db.execute(`INSERT INTO backup_snapshot (${cols.join(", ")}) SELECT ${picked} FROM backup_snapshot WHERE account_id = ?`, [w.accountId]);
+  const { sent, fetcher } = subjects();
+  // The listed account has nothing due (its backup is new), so the one mail of this run is the other account's.
+  expect(await runWarnings(w.db, "re_test", NOW, fetcher, { ...LIMITS, warnAccountsPerRun: 1 }, LISTED)).toBe(1);
+  expect(sent).toEqual(["Your Whimbrel backups are kept for 30 days"]);
+});
+
+it("a_listed_address_sqlite_cannot_normalize_keeps_its_backups", async () => {
+  // SQLite's LOWER changes only A to Z and its TRIM removes only spaces; the code's matching does more.
+  for (const [stored, listed] of [["JOS\u00c9@example.com", "jos\u00e9@example.com"], ["\towner@example.com\u00a0", "owner@example.com"]]) {
+    const w = await world("plus");
+    await uploadSnapshot(w, [1]);
+    await setUntil(w, NOW - 31 * DAY);
+    await w.db.execute("UPDATE account SET email = ?", [stored]);
+    expect(await runLapseDeletion(w.db, NOW, LIMITS, listed)).toBe(0);
+    expect(await countRows(w, "backup_snapshot")).toBe(1);
+  }
+});
+
+it("an_empty_unlimited_list_matches_nobody", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, NOW - 31 * DAY);
+  expect(backupAccessFor({ OPEN_SIGN_IN: "true", UNLIMITED_EMAILS: " , " }, { email: "owner@example.com", plan: "free", planUntilUnixMs: null }, NOW)).toBe("none");
+  expect(await runLapseDeletion(w.db, NOW, LIMITS, "  ")).toBe(1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Notice for accounts taken off UNLIMITED_EMAILS
+
+const GRACE = BACKUP_LIMITS.lapseGraceMs;
+
+const cron = (w: World, at: number, list: string, fetcher: typeof fetch = fetch) =>
+  runBackupCron(w.db, { BACKUPS: w.bucket as never, OPEN_SIGN_IN: "true", UNLIMITED_EMAILS: list, RESEND_API_KEY: "re_test" }, at, fetcher, LIMITS);
+
+const statusAt = async (w: World, at: number) =>
+  (await (await handleBackupStatus(json(authBody()), w.env, w.db, at, LIMITS)).json()) as { access: string; restorable_until: number | null };
+
+/** A listed account with a backup, its plan long ended, marked by one run and then taken off the list at NOW. */
+async function removedWorld(until = NOW - 100 * DAY) {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, until);
+  await cron(w, NOW - DAY, LISTED, subjects().fetcher);
+  return w;
+}
+
+it("a_removed_account_keeps_restore_and_its_backups_for_exactly_30_days_and_is_mailed_twice", async () => {
+  const w = await removedWorld();
+  // Before any run has seen the removal: restore only, not "none".
+  expect((await statusAt(w, NOW)).access).toBe("restore_only");
+  const { sent, fetcher } = subjects();
+  expect((await cron(w, NOW, "", fetcher)).lapsed).toBe(0);
+  expect(await statusAt(w, NOW)).toMatchObject({ access: "restore_only", restorable_until: NOW + GRACE });
+  await cron(w, NOW + DAY, "", fetcher);
+  expect(sent).toEqual(["Your Whimbrel backups are kept for 30 days"]);
+  await cron(w, NOW + GRACE - 6 * DAY, "", fetcher);
+  await cron(w, NOW + GRACE - 5 * DAY, "", fetcher);
+  expect(sent.length).toBe(2);
+  expect(sent[1]).toMatch(/^Your Whimbrel backups will be deleted on /);
+  expect((await statusAt(w, NOW + GRACE - 1)).access).toBe("restore_only");
+  expect((await cron(w, NOW + GRACE - 1, "", fetcher)).lapsed).toBe(0);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+  expect((await statusAt(w, NOW + GRACE)).access).toBe("none");
+  expect((await cron(w, NOW + GRACE, "", fetcher)).lapsed).toBe(1);
+  expect(await countRows(w, "backup_snapshot")).toBe(0);
+});
+
+it("mail_stamps_from_before_the_removal_do_not_silence_the_new_mails", async () => {
+  const w = await removedWorld();
+  await w.db.execute("UPDATE backup_account SET lapse_notified_at_unix_ms = ?, lapse_final_notified_at_unix_ms = ?", [NOW - 99 * DAY, NOW - 75 * DAY]);
+  const { sent, fetcher } = subjects();
+  await cron(w, NOW, "", fetcher);
+  await cron(w, NOW + GRACE - 6 * DAY, "", fetcher);
+  expect(sent.length).toBe(2);
+});
+
+it("listing_again_or_renewing_cancels_the_removal", async () => {
+  const w = await removedWorld();
+  await cron(w, NOW, "", subjects().fetcher);
+  await cron(w, NOW + 10 * DAY, LISTED, subjects().fetcher);
+  expect((await cron(w, NOW + 100 * DAY, LISTED, subjects().fetcher)).lapsed).toBe(0);
+  // Removed a second time: 30 days again, from the run that sees it.
+  await cron(w, NOW + 101 * DAY, "", subjects().fetcher);
+  expect((await cron(w, NOW + 101 * DAY + GRACE - 1, "", subjects().fetcher)).lapsed).toBe(0);
+  // A renewal: the lapse counts from the new end date.
+  await setUntil(w, NOW + 200 * DAY);
+  expect((await statusAt(w, NOW + 150 * DAY)).access).toBe("full");
+  expect((await cron(w, NOW + 200 * DAY + GRACE - 1, "", subjects().fetcher)).lapsed).toBe(0);
+  expect((await cron(w, NOW + 200 * DAY + GRACE, "", subjects().fetcher)).lapsed).toBe(1);
+});
+
+it("a_removed_account_with_no_end_date_keeps_its_backups", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, null);
+  await cron(w, NOW - DAY, LISTED);
+  await cron(w, NOW, "");
+  expect((await cron(w, NOW + 400 * DAY, "")).lapsed).toBe(0);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+});
+
+it("nothing_is_deleted_when_the_list_cannot_be_recorded", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, NOW - 100 * DAY);
+  await w.db.execute("DROP TABLE backup_listed", []);
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect((await cron(w, NOW, "", subjects().fetcher)).lapsed).toBe(0);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+  expect(error).toHaveBeenCalledWith("backup cron: listed failed", expect.anything());
+  // Before the migration the routes answer as they did.
+  expect((await statusAt(w, NOW)).access).toBe("none");
+});
+
+it("a_run_that_cannot_write_the_marks_deletes_nothing_even_where_deletion_would_work", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, NOW - 100 * DAY);
+  const real = w.db;
+  const broken = { ...real, batch: real.batch.bind(real), execute: (sql: string, params: unknown[]) => (sql.startsWith("UPDATE backup_listed") ? Promise.reject(new Error("write refused")) : real.execute(sql, params)) };
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  expect((await cron({ ...w, db: broken as World["db"] }, NOW, "", subjects().fetcher)).lapsed).toBe(0);
+  expect(await countRows(w, "backup_snapshot")).toBe(1);
+  expect((await cron(w, NOW, "", subjects().fetcher)).lapsed).toBe(1);
+});
+
+it("deleting_an_account_removes_its_mark", async () => {
+  const w = await removedWorld();
+  await accounts.deleteAccountRows(w.db, w.accountId);
+  expect(await countRows(w, "backup_listed")).toBe(0);
+});
+
+it("an_address_sqlite_cannot_normalize_is_marked_and_given_the_same_notice", async () => {
+  const w = await world("plus");
+  await uploadSnapshot(w, [1]);
+  await setUntil(w, NOW - 100 * DAY);
+  await w.db.execute("UPDATE account SET email = ?", ["JOS\u00c9@example.com"]);
+  await cron(w, NOW - DAY, "jos\u00e9@example.com");
+  expect(await countRows(w, "backup_listed")).toBe(1);
+  expect((await cron(w, NOW, "", subjects().fetcher)).lapsed).toBe(0);
+  expect((await cron(w, NOW + GRACE, "", subjects().fetcher)).lapsed).toBe(1);
+});
+
+it("lapse_deletion_only_ever_picks_an_account_whose_access_is_none", async () => {
+  const w = await world("plus");
+  const env = { OPEN_SIGN_IN: "true" };
+  let picked = 0;
+  for (const until of [NOW - GRACE - 1, NOW - GRACE, NOW - GRACE + 1, NOW, NOW + DAY, null]) {
+    for (const mark of ["no row", null, NOW - GRACE - 1, NOW - GRACE, NOW - GRACE + 1, NOW]) {
+      for (const list of ["", LISTED]) {
+        await setUntil(w, until);
+        await w.db.execute("DELETE FROM backup_listed", []);
+        if (mark !== "no row") await w.db.execute("INSERT INTO backup_listed (account_id, removed_at_unix_ms) VALUES (?, ?)", [w.accountId, mark]);
+        await w.db.execute("INSERT OR IGNORE INTO backup_account (account_id) VALUES (?)", [w.accountId]);
+        await w.db.execute("INSERT INTO backup_series (account_id, id, created_at_unix_ms, last_upload_at_unix_ms) VALUES (?, 'grid', 1, 1)", [w.accountId]);
+        const removedAt = await removedFromListAt(w.db, w.accountId, NOW);
+        const access = backupAccessFor({ ...env, UNLIMITED_EMAILS: list }, { email: "owner@example.com", plan: "free", planUntilUnixMs: until }, NOW, BACKUP_LIMITS, removedAt);
+        const deleted = await runLapseDeletion(w.db, NOW, LIMITS, list);
+        if (deleted) expect({ until, mark, list, access }).toMatchObject({ access: "none" });
+        picked += deleted;
+        await w.db.execute("DELETE FROM backup_series", []);
+      }
+    }
+  }
+  expect(picked).toBeGreaterThan(0);
 });
 
 // ---------------------------------------------------------------------------------------------

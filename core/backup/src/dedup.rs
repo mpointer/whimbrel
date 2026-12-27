@@ -23,6 +23,8 @@ pub const KV_FORMER_DEVICE: &str = "restore_former_device_id";
 pub const KV_FORMER_PUSH_CURSOR: &str = "restore_former_push_cursor";
 pub const KV_FORMER_PULL_CURSOR: &str = "restore_former_pull_cursor";
 pub const KV_FLUSH_OWED: &str = "restore_flush_owed";
+/// Set by the flush itself (`Store::restore_flush_top`).
+pub const KV_FLUSH_TOP: &str = "restore_flush_top";
 pub const KV_REINDEX_CURSOR: &str = "embedding_reindex_cursor";
 /// Set by a restore; the sweep rebuilds `topic_source_vec` above this source id, then removes the key.
 pub const KV_TOPIC_VEC_REBUILD: &str = "topic_vec_rebuild_after";
@@ -166,6 +168,8 @@ pub fn prepare_restored_library(
     )?;
     kv_set(conn, KV_FORMER_PULL_CURSOR, &former_cursor.to_string())?;
     kv_set(conn, KV_FLUSH_OWED, "1")?;
+    // A snapshot taken while an earlier restore's flush was still owed carries that flush's number.
+    conn.execute("DELETE FROM kv_meta WHERE key = ?1", [KV_FLUSH_TOP])?;
 
     // Audio and snapshot files are not backed up.
     for (table, column, value) in PATH_COLUMNS {

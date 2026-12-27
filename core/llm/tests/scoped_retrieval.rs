@@ -56,7 +56,7 @@ fn no_bound_retrieves_exactly_what_the_old_call_does() {
     let new = gather_and_assemble_context_scoped(&s, "what was the budget review", 9_000_000, 10, true, true, &ContextFilter::none(), &ctx(&s, &FindFilter::default())).unwrap();
     assert!(!old.is_empty());
     assert_eq!(refs(&old), refs(&new));
-    let prompt = |items: &[llm::ContextItem]| build_ask_prompt(&[], "what was the budget review", items, "", None);
+    let prompt = |items: &[llm::ContextItem]| build_ask_prompt(&[], "what was the budget review", items, "", None, &llm::ItemDates::default());
     assert_eq!(prompt(&old), prompt(&new), "the same prompt bytes");
     // A filter that holds nothing but blanks is refused when its context is built, never read as no filter.
     let blank = FindFilter { app_bundle_id: Some(" ".into()), ..Default::default() };
@@ -66,6 +66,18 @@ fn no_bound_retrieves_exactly_what_the_old_call_does() {
     let new_w = gather_and_assemble_context_for_window_scoped(&s, 9_000_000, 1_000_000, 1_500_000, 10, true, &none, &ctx(&s, &FindFilter::default())).unwrap();
     assert!(!old_w.is_empty());
     assert_eq!(refs(&old_w), refs(&new_w));
+}
+
+/// Issue 1479: a transcript line is dated by its meeting's start plus its own offset.
+#[test]
+fn dates_come_from_the_store_for_transcript_lines() {
+    use chrono::TimeZone;
+    let s = store();
+    let items = gather_and_assemble_context(&s, "budget approved", 9_000_000, 10, true, true, &ContextFilter::none());
+    let line = items.iter().find(|i| i.text() == "budget approved").expect("the transcript line");
+    let at = chrono::Local.timestamp_millis_opt(1_100_000 + 5_000).unwrap().format("%Y-%m-%d %H:%M");
+    let prompt = build_ask_prompt(&[], "budget approved", &items, "", None, &llm::ItemDates::load(&s, &items));
+    assert!(prompt.contains(&format!("({}, {at}) budget approved", line.display_label())), "{prompt}");
 }
 
 #[test]

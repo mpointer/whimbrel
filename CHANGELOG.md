@@ -4,6 +4,24 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.102] - 2026-12-25
+
+### Mac and Windows
+- Ask now knows when each thing it reads was saved. When something changed, it answers with the newest version and says what it was before.
+- Fixed: after restoring a backup and choosing Keep this library, changes that were still waiting to sync when the backup was made could be missing on your other devices.
+- Fixed: a screen capture or calendar event saved while a sync was running could be missing on your other devices.
+- Fixed: the transcript of a meeting that ended during a sync could be missing on a device that runs an older version of Whimbrel.
+
+### Mac
+- Fixed: when you continue a meeting with a second recording, Ask during that recording now includes what is being said, not only the earlier recording.
+
+### Windows
+- If you join a calendar meeting late, its length now counts from when recording began, not from the scheduled start.
+
+### Website
+- The home page now links to the GitHub repository with a request for a star, next to the open source line under the download buttons.
+- The page you see after downloading and the open-source page now ask for a star on GitHub, in all four languages.
+
 ## [0.9.101] - 2026-12-24
 
 ### Mac and Windows

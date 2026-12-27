@@ -2,14 +2,16 @@ Answer the question using ONLY the numbered context items below. Cite the item n
 
 The question is about today, Friday, November 20, 2026. Some items below (rolling thread summaries especially) may describe activity from OTHER days too -- only use items that actually describe today, Friday, November 20, 2026 in your answer; ignore anything describing a different day, even if it appears inside an item's own text.
 
+Each item's label ends with when it was saved, in local time (year-month-day hour:minute). If two items state different values for the same fact, the later one is current: answer with it, then say briefly what it was before. An item that only mentions the subject, without stating a value, does not replace one that does.
+
 Additional instructions: Be terse.
 
-[1] (com.tinyspeck.slackmacgap) We ship on Friday.
-[2] (meeting "Acme sync", Ben) I will send the deck on Monday.
-[3] (routine "Daily brief" (run at 1700000100000)) Two meetings and a deadline.
-[4] (episode "Budget notes") Edited the budget.
-[5] (thread: Contract) Waiting on the signed copy.
-[6] (slide in meeting "Acme sync") Roadmap Q3
+[1] (com.tinyspeck.slackmacgap, 2023-11-14 17:13) We ship on Friday.
+[2] (meeting "Acme sync", Ben, 2023-11-14 14:26) I will send the deck on Monday.
+[3] (routine "Daily brief", 2023-11-14 17:15) Two meetings and a deadline.
+[4] (episode "Budget notes", 2023-11-14 17:17) Edited the budget.
+[5] (thread: Contract, 2023-11-14 17:18) Waiting on the signed copy.
+[6] (slide in meeting "Acme sync", 2023-11-14 14:26) Roadmap Q3
 
 Conversation so far:
 User: What shipped?

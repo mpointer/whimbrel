@@ -13,7 +13,7 @@ use serde::Serialize;
 use tauri::State;
 
 use super::library::{meeting_row, MeetingRow};
-use crate::meetings::pipeline::{transcription_notice, TranscriptionNotice};
+use crate::meetings::pipeline::TranscriptionNotice;
 use crate::error::CommandError;
 use crate::state::AppState;
 use crate::l10n::tr;
@@ -288,9 +288,9 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
         .await?
         .map_err(CommandError::store)?;
     let multilingual = state.settings.lock().unwrap().multilingual();
-    let audio = match &workspace {
-        api::meeting_workspace::WorkspaceState::After(note) => note.meeting.audio_path.clone(),
-        _ => None,
+    let (audio, recorded) = match &workspace {
+        api::meeting_workspace::WorkspaceState::After(note) => (note.meeting.audio_path.clone(), Some(note.meeting.clone())),
+        _ => (None, None),
     };
     let mut view = view_of(workspace, &labeler, read_only);
     view.can_resummarize = !read_only || restored_from_backup;
@@ -301,10 +301,29 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
             .call(move |s| s.get_transcript_segments_page(id, 0, 0).map(|(_, total)| total > 0).unwrap_or(false))
             .await?;
     }
-    view.can_choose_language = can_choose_language(multilingual, &view, has_audio(&state.paths.recordings, audio.as_deref()));
+    // Any recording of the meeting still on this PC can be transcribed again.
+    let has_audio = match &recorded {
+        Some(meeting) => {
+            let meeting = meeting.clone();
+            let recordings = state.paths.recordings.clone();
+            state
+                .store()?
+                .call(move |s| crate::meetings::pipeline::stored_recordings(s, &meeting, &recordings).is_ok_and(|files| !files.is_empty()))
+                .await?
+        }
+        None => false,
+    };
+    view.can_choose_language = can_choose_language(multilingual, &view, has_audio);
     view.spoken_language = spoken_language;
-    let shows_notice = view.phase == WorkspacePhase::After && !view.read_only && !view.has_transcript && view.processing_stage.is_none();
-    view.transcription = notice_for(shows_notice, audio.as_deref().map(Path::new));
+    let shows_notice = view.phase == WorkspacePhase::After && !view.read_only && view.processing_stage.is_none();
+    if let Some(meeting) = recorded.filter(|_| shows_notice) {
+        let has_transcript = view.has_transcript;
+        view.transcription = state
+            .store()?
+            .call(move |s| crate::meetings::pipeline::meeting_notice(s, &meeting, has_transcript))
+            .await?
+            .map_err(CommandError::store)?;
+    }
     let shows_summary_failure = !view.read_only && view.has_transcript && view.processing_stage.is_none();
     view.summary_failure = summary_failure_for(shows_summary_failure, audio.as_deref().map(Path::new));
     if view.summary.is_some() {
@@ -324,22 +343,6 @@ fn summary_failure_for(applies: bool, audio: Option<&Path>) -> Option<String> {
         return None;
     }
     crate::meetings::pipeline::summary_failure(audio?)
-}
-
-/// The notice applies (`applies`) to this device's finished meeting that has no transcript
-/// and isn't being worked on; its markers say which one. Reads only the markers.
-fn notice_for(applies: bool, audio: Option<&Path>) -> Option<TranscriptionNotice> {
-    if !applies {
-        return None;
-    }
-    transcription_notice(audio?)
-}
-
-/// Whether this PC still has the recording `audio_path` names, in a form the pipeline reads.
-fn has_audio(recordings: &Path, audio_path: Option<&str>) -> bool {
-    audio_path
-        .and_then(|audio| crate::meetings::pipeline::stamp_of(Path::new(audio)))
-        .is_some_and(|stamp| crate::meetings::recorder::RecordingFiles::stored(recordings, &stamp).audio_path().is_some())
 }
 
 /// The Mac shows "Transcript language" only in multilingual mode, for a completed meeting
@@ -651,9 +654,10 @@ pub struct TrimInfo {
 }
 
 /// Trim is offered on the PC that recorded the meeting (it owns the row and the audio), once the
-/// recording has stopped, for a meeting over a minute long (the sheet's smallest step).
-pub fn trim_offered(own: bool, recording: bool, length_ms: i64) -> bool {
-    own && !recording && length_ms > 60_000
+/// recording has stopped, for a meeting over a minute long (the sheet's smallest step) that
+/// has one recording.
+pub fn trim_offered(own: bool, recording: bool, recordings: usize, length_ms: i64) -> bool {
+    own && !recording && recordings < 2 && length_ms > 60_000
 }
 
 #[tauri::command]
@@ -668,7 +672,8 @@ pub async fn meeting_trim_info(state: State<'_, AppState>, id: i64) -> Result<Tr
             let length_ms = api::meetings::meeting_length_ms(s, id).map_err(|e| e.to_string())?;
             let own = own_device_id.as_deref() == Some(meeting.device_id.as_str());
             let recording = meeting.status == memory::MeetingStatus::Recording;
-            Ok(TrimInfo { offered: trim_offered(own, recording, length_ms), length_ms })
+            let recordings = s.meeting_parts(id).map_err(|e| e.to_string())?.len();
+            Ok(TrimInfo { offered: trim_offered(own, recording, recordings, length_ms), length_ms })
         })
         .await?
         .map_err(CommandError::store)
@@ -967,8 +972,19 @@ pub async fn meeting_live_transcript(state: State<'_, AppState>, id: i64, after_
     if !state.settings.lock().unwrap().live_transcript_enabled() {
         return Ok(LiveTranscriptView { enabled: false, lines: Vec::new(), delta: false, total: 0 });
     }
-    let rows = state.store()?.call(move |s| s.list_live_segments(id).map_err(|e| e.to_string())).await?.map_err(CommandError::store)?;
+    let rows = state.store()?.call(move |s| live_rows_on_the_meeting_clock(s, id)).await?.map_err(CommandError::store)?;
     Ok(live_transcript_view(rows, after_id))
+}
+
+/// A meeting's live rows, timed from its first recording as its marks and alerts are.
+fn live_rows_on_the_meeting_clock(s: &memory::Store, id: i64) -> Result<Vec<memory::live::LiveSegment>, String> {
+    let offset = crate::meetings::live_rows::latest_part_offset_cs(s, id)?;
+    let mut rows = s.list_live_segments(id).map_err(|e| e.to_string())?;
+    for row in &mut rows {
+        row.start_cs += offset;
+        row.end_cs += offset;
+    }
+    Ok(rows)
 }
 
 /// The view of a meeting's live rows (in transcript order), whole or only what follows `after_id`.
@@ -1058,6 +1074,30 @@ pub async fn meeting_most_relevant(state: State<'_, AppState>) -> Result<Option<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn live_lines_of_a_later_recording_show_the_meeting_s_time() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let id = store
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "dev".into(),
+                start_unix_ms: 1_000,
+                end_unix_ms: None,
+                title: "Acme sync".into(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: None,
+                status: memory::MeetingStatus::Recording,
+            })
+            .unwrap();
+        store.begin_meeting_part(id, 1_000, None).unwrap();
+        store.end_open_meeting_part(id, 31_000, None).unwrap();
+        store.begin_meeting_part(id, 61_000, None).unwrap();
+        let line = memory::live::NewLiveSegment { meeting_id: id, channel: "mic".into(), chunk_index: 0, speaker_label: "Me".into(), start_cs: 100, end_cs: 190, text: "now".into() };
+        store.insert_live_segments(&[line]).unwrap();
+        let rows = super::live_rows_on_the_meeting_clock(&store, id).unwrap();
+        assert_eq!((rows[0].start_cs, rows[0].end_cs), (6_100, 6_190));
+    }
+
     use super::*;
     use memory::{MeetingTrigger, NewMeeting, Store};
 
@@ -1167,10 +1207,11 @@ mod tests {
 
     #[test]
     fn trim_is_offered_on_the_recording_pc_once_stopped_and_over_a_minute() {
-        assert!(trim_offered(true, false, 10 * 60_000));
-        assert!(!trim_offered(false, false, 10 * 60_000), "another device owns its audio");
-        assert!(!trim_offered(true, true, 10 * 60_000), "not while recording");
-        assert!(!trim_offered(true, false, 60_000), "nothing shorter than the sheet's minute");
+        assert!(trim_offered(true, false, 1, 10 * 60_000));
+        assert!(!trim_offered(true, false, 2, 10 * 60_000), "a continued meeting");
+        assert!(!trim_offered(false, false, 1, 10 * 60_000), "another device owns its audio");
+        assert!(!trim_offered(true, true, 1, 10 * 60_000), "not while recording");
+        assert!(!trim_offered(true, false, 1, 60_000), "nothing shorter than the sheet's minute");
     }
 
     #[test]
@@ -1212,16 +1253,20 @@ mod tests {
     }
 
     #[test]
-    fn the_transcription_notice_shows_only_where_it_applies_and_only_from_a_marker() {
+    fn the_transcription_notice_of_one_recording_comes_from_its_marker_while_it_has_no_transcript() {
         let dir = std::env::temp_dir().join(format!("whimbrel-notice-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let audio = dir.join("system-audio-W.wav");
         std::fs::write(&audio, b"x").unwrap();
-        assert_eq!(notice_for(true, Some(&audio)), None, "no marker, no notice");
+        let (s, ids) = store_with(&[(MeetingStatus::Completed, 1_000)]);
+        let mut meeting = s.get_meeting(ids[0]).unwrap().unwrap();
+        let notice = |meeting: &memory::Meeting, has_transcript| crate::meetings::pipeline::meeting_notice(&s, meeting, has_transcript).unwrap();
+        assert_eq!(notice(&meeting, false), None, "no audio");
+        meeting.audio_path = Some(audio.to_string_lossy().into_owned());
+        assert_eq!(notice(&meeting, false), None, "no marker, no notice");
         std::fs::write(dir.join("transcription-failed-W.marker"), "Model missing").unwrap();
-        assert_eq!(notice_for(true, Some(&audio)), Some(TranscriptionNotice::Failed { message: "Model missing".into() }));
-        assert_eq!(notice_for(false, Some(&audio)), None, "another device's, transcribed, or being worked on");
-        assert_eq!(notice_for(true, None), None, "no audio");
+        assert_eq!(notice(&meeting, false), Some(TranscriptionNotice::Failed { message: "Model missing".into() }));
+        assert_eq!(notice(&meeting, true), None, "transcribed");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

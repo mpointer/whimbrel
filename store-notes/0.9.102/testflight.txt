@@ -1,0 +1,21 @@
+<en-US>
+Maintenance update. There are no new features in the iPhone app this time. It includes the latest version of the code Whimbrel shares with its Mac and Windows apps.
+</en-US>
+<es-ES>
+Actualización de mantenimiento. Esta vez no hay funciones nuevas en la app para iPhone. Incluye la versión más reciente del código que Whimbrel comparte con sus apps para Mac y Windows.
+</es-ES>
+<es-MX>
+Actualización de mantenimiento. Esta vez no hay funciones nuevas en la app para iPhone. Incluye la versión más reciente del código que Whimbrel comparte con sus apps para Mac y Windows.
+</es-MX>
+<fr-FR>
+Mise à jour de maintenance. Il n'y a pas de nouvelles fonctions dans l'app iPhone cette fois-ci. Elle contient la dernière version du code que Whimbrel partage avec ses apps Mac et Windows.
+</fr-FR>
+<fr-CA>
+Mise à jour de maintenance. Il n'y a pas de nouvelles fonctions dans l'application iPhone cette fois-ci. Elle contient la plus récente version du code que Whimbrel partage avec ses applications Mac et Windows.
+</fr-CA>
+<de-DE>
+Wartungsupdate. Diesmal gibt es keine neuen Funktionen in der iPhone-App. Es enthält die neueste Version des Codes, den Whimbrel mit seinen Apps für Mac und Windows teilt.
+</de-DE>
+<pt-BR>
+Atualização de manutenção. Desta vez, não há novos recursos no app para iPhone. Ela inclui a versão mais recente do código que o Whimbrel compartilha com seus apps para Mac e Windows.
+</pt-BR>

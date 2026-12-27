@@ -126,7 +126,7 @@ pub fn named_transcript(raw: &str, speakers: &[memory::speaker_names::MeetingSpe
             format!("{stamp}] {}: {text}", memory::speaker_names::transcript_label(label, speakers))
         })
         .collect();
-    if lines.iter().all(|l| l.trim().is_empty()) || invitees.is_empty() {
+    if lines.iter().all(|l| l.trim().is_empty()) || invitees.is_empty() || raw.starts_with("Invitees: ") {
         return lines.join("\n");
     }
     let names: Vec<&str> = invitees.iter().map(|a| a.name.as_str()).collect();
@@ -140,6 +140,126 @@ fn with_names(s: &memory::Store, meeting_id: i64, raw: &str) -> String {
         (Ok(speakers), Ok(invitees)) => named_transcript(raw, &speakers, &invitees),
         _ => raw.to_string(),
     }
+}
+
+/// Room for one part's speaker numbers, the Mac's `speakerIdStride`: diarization starts again
+/// at "Speaker 1" in every recording.
+const SPEAKER_STRIDE: i64 = 100;
+
+/// Which of its meeting's recordings a pipeline run is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub index: i64,
+    /// The meeting has more than this one recording (#1438).
+    pub continued: bool,
+}
+
+/// The part recorded to `audio`, matched on the file stamp so the mic's file or a compressed
+/// one still finds it. A meeting of one recording is that part; in a longer one a file no part
+/// names is an error, so its lines can't replace another recording's.
+pub fn part_of(s: &memory::Store, meeting_id: i64, audio: &Path) -> Result<Part, String> {
+    let parts = s.meeting_parts(meeting_id).map_err(|e| e.to_string())?;
+    let stamp = stamp_of(audio);
+    let named = parts
+        .iter()
+        .find(|p| stamp.is_some() && p.audio_path.as_deref().and_then(|a| stamp_of(Path::new(a))) == stamp);
+    let index = match (named, parts.as_slice()) {
+        (Some(part), _) => part.part_index,
+        (None, []) => 1,
+        (None, [only]) => only.part_index,
+        (None, _) => return Err(tr("This meeting has no audio to transcribe.", &[])),
+    };
+    Ok(Part { index, continued: index > 1 || parts.len() > 1 })
+}
+
+/// The recordings of a meeting this PC can still transcribe, in part order. A part still
+/// being recorded, or whose audio is gone, is left out. A meeting of one recording goes by
+/// its row.
+pub fn stored_recordings(s: &memory::Store, meeting: &Meeting, recordings: &Path) -> Result<Vec<RecordingFiles>, String> {
+    let parts = s.meeting_parts(meeting.id).map_err(|e| e.to_string())?;
+    let stored = |audio: &str| {
+        stamp_of(Path::new(audio))
+            .map(|stamp| RecordingFiles::stored(recordings, &stamp))
+            .filter(|files| files.audio_path().is_some())
+    };
+    Ok(if parts.len() > 1 {
+        parts.iter().filter(|p| p.end_unix_ms.is_some()).filter_map(|p| p.audio_path.as_deref().and_then(stored)).collect()
+    } else {
+        meeting.audio_path.as_deref().and_then(stored).into_iter().collect()
+    })
+}
+
+/// Every part's stored lines as one transcript, for a meeting of more than one recording:
+/// its transcript file holds part 1 alone. `None` for a single recording, or with no lines.
+fn continued_transcript(s: &memory::Store, meeting_id: i64) -> Result<Option<String>, String> {
+    if s.meeting_parts(meeting_id).map_err(|e| e.to_string())?.len() < 2 {
+        return Ok(None);
+    }
+    let whole = s.meeting_transcript_text(meeting_id).map_err(|e| e.to_string())?;
+    Ok(Some(whole).filter(|text| !text.trim().is_empty()))
+}
+
+/// Records a part's saved transcript file and the notes. The meeting row's file stays part 1's.
+fn store_transcript_file(s: &memory::Store, meeting_id: i64, part: Part, file: &str, notes: Option<&str>) -> Result<(), String> {
+    if part.index == 1 {
+        s.update_meeting_transcript_and_notes(meeting_id, file, notes).map_err(|e| e.to_string())?;
+    } else if notes.is_some() {
+        s.set_meeting_notes(meeting_id, notes).map_err(|e| e.to_string())?;
+    }
+    // Compress and Delete old recordings skip a meeting with a part not yet transcribed.
+    s.set_meeting_part_transcript(meeting_id, part.index, file).map_err(|e| e.to_string())
+}
+
+/// Stores a part's lines at its place in the meeting, its speakers numbered clear of the
+/// other parts'.
+fn store_lines(s: &memory::Store, meeting_id: i64, part: Part, lines: &[Line]) -> Result<(), String> {
+    let offset = (part.index - 1) * SPEAKER_STRIDE;
+    let segments: Vec<NewTranscriptSegment> = lines
+        .iter()
+        .map(|line| NewTranscriptSegment {
+            meeting_id,
+            start_cs: line.start_cs,
+            speaker_label: shifted_label(&line.speaker_label, offset),
+            text: line.text.clone(),
+        })
+        .collect();
+    // Each line's end is kept on this device too (the speaker lanes). A line
+    // whose end is missing or not after its start has no end to keep.
+    let ends: Vec<Option<i64>> = lines.iter().map(|line| (line.end_cs > line.start_cs).then_some(line.end_cs)).collect();
+    // A replace, not an insert, so transcribing a meeting again doesn't add a second copy.
+    s.replace_part_transcript_segments_with_ends(meeting_id, part.index, &segments, &ends).map_err(|e| e.to_string())?;
+    // The real transcript replaces the provisional live one (`live_rows`), unless a later
+    // part is recording and the live rows are its own.
+    let recording = matches!(s.get_meeting(meeting_id), Ok(Some(m)) if m.status == MeetingStatus::Recording);
+    if !recording {
+        if let Err(e) = s.clear_live_segments(meeting_id) {
+            tracing::warn!(error = %e, "could not clear the live transcript");
+        }
+    }
+    Ok(())
+}
+
+fn shifted_label(label: &str, offset: i64) -> String {
+    match label.strip_prefix("Speaker ").and_then(|n| n.parse::<i64>().ok()) {
+        Some(n) if offset > 0 => format!("Speaker {}", n + offset),
+        _ => label.to_string(),
+    }
+}
+
+/// Later parts of this device's finished meetings that have audio and no transcript yet. A
+/// part 1 is [`needs_pipeline`]'s, which goes by the meeting row.
+fn later_parts_needing_pipeline(s: &memory::Store, meetings: &[Meeting], own_device_id: &str) -> Vec<(i64, String)> {
+    let mut due = Vec::new();
+    for m in meetings.iter().filter(|m| m.device_id == own_device_id && m.status == MeetingStatus::Completed) {
+        let Ok(parts) = s.meeting_parts(m.id) else { continue };
+        for part in parts.into_iter().filter(|p| p.part_index > 1 && !p.transcribed) {
+            let Some(audio) = part.audio_path else { continue };
+            if Path::new(&audio).is_file() && transcription_notice(Path::new(&audio)).is_none() {
+                due.push((m.id, audio));
+            }
+        }
+    }
+    due
 }
 
 /// The text of the meeting's saved slides, for the summary's "Slides shown" input: one
@@ -290,6 +410,56 @@ pub fn transcription_notice(audio_path: &Path) -> Option<TranscriptionNotice> {
         return Some(TranscriptionNotice::Failed { message });
     }
     no_speech_marker(audio_path).filter(|m| m.is_file()).map(|_| TranscriptionNotice::NoSpeech)
+}
+
+/// The notice for a finished meeting's page. With one recording it is that recording's,
+/// while there is no transcript. With more, a failure of any of them shows even beside the
+/// others' transcript, and silence only when none of them has a line.
+pub fn meeting_notice(s: &memory::Store, meeting: &Meeting, has_transcript: bool) -> Result<Option<TranscriptionNotice>, String> {
+    let parts = s.meeting_parts(meeting.id).map_err(|e| e.to_string())?;
+    if parts.len() < 2 {
+        let audio = meeting.audio_path.as_deref().filter(|_| !has_transcript);
+        return Ok(audio.and_then(|audio| transcription_notice(Path::new(audio))));
+    }
+    let failed = parts
+        .iter()
+        .filter_map(|p| p.audio_path.as_deref().and_then(|audio| transcription_notice(Path::new(audio))))
+        .find(|notice| matches!(notice, TranscriptionNotice::Failed { .. }));
+    if failed.is_some() {
+        return Ok(failed);
+    }
+    // A silent part leaves no marker and an empty transcript file, so go by the lines.
+    let (_, lines) = s.get_transcript_segments_page(meeting.id, 0, 0).map_err(|e| e.to_string())?;
+    // A recording has been run if it is marked transcribed, or was found silent while it was
+    // the only one.
+    let all_run = parts.iter().all(|p| {
+        p.transcribed || p.audio_path.as_deref().is_some_and(|audio| transcription_notice(Path::new(audio)).is_some())
+    });
+    Ok((lines == 0 && all_run).then_some(TranscriptionNotice::NoSpeech))
+}
+
+/// Puts a new summary's action items on the note, unless the user has edited it.
+fn apply_generated_action_items(s: &memory::Store, meeting_id: i64, now_unix_ms: i64) -> Result<(), String> {
+    if !crate::commands::workspace::regeneration_conflict(s, meeting_id)? {
+        let generated = s.get_meeting(meeting_id).map_err(|e| e.to_string())?.map(|m| m.summary_action_items).unwrap_or_default();
+        s.replace_meeting_action_items_from_generated(meeting_id, &generated, now_unix_ms).map_err(|e| e.to_string())?;
+    }
+    s.mark_meeting_regeneration_seen(meeting_id, now_unix_ms).map_err(|e| e.to_string())
+}
+
+/// For a meeting of several recordings, which isn't named automatically: transcribing one
+/// again can hand its speaker numbers to other voices, so core drops a name whose voice no
+/// longer matches. Only speakers the meeting already holds are touched.
+fn recheck_part_names(s: &memory::Store, meeting_id: i64, part: Part, voices: &[(i32, Vec<f32>)], remember: bool) -> Result<(), String> {
+    // As the labels are shifted: "Speaker n + 1" is speaker n.
+    let offset = i32::try_from((part.index - 1) * SPEAKER_STRIDE).map_err(|e| e.to_string())?;
+    let held = s.meeting_speakers(meeting_id).map_err(|e| e.to_string())?;
+    let again: Vec<(i32, Vec<f32>)> = voices
+        .iter()
+        .map(|(id, voice)| (id + offset, voice.clone()))
+        .filter(|(id, _)| held.iter().any(|speaker| speaker.speaker_id == *id))
+        .collect();
+    s.save_meeting_voices(meeting_id, &again, remember).map_err(|e| e.to_string())
 }
 
 /// Removes both markers, before a new run of the same recording.
@@ -453,10 +623,12 @@ impl Pipeline {
             .store
             .call_blocking(move |s| {
                 let meetings = s.recent_meetings(REPAIR_WINDOW).unwrap_or_default();
-                needs_pipeline(&meetings, &device_id)
+                let mut due: Vec<(i64, Option<String>)> = needs_pipeline(&meetings, &device_id)
                     .into_iter()
                     .filter_map(|id| meetings.iter().find(|m| m.id == id).map(|m| (id, m.audio_path.clone())))
-                    .collect::<Vec<_>>()
+                    .collect();
+                due.extend(later_parts_needing_pipeline(s, &meetings, &device_id).into_iter().map(|(id, audio)| (id, Some(audio))));
+                due
             })
             .unwrap_or_default();
         for (meeting_id, audio_path) in candidates {
@@ -488,19 +660,114 @@ impl Pipeline {
             .call_blocking(move |s| s.get_meeting(meeting_id).map_err(|e| e.to_string()))?
             .map_err(CommandError::store)?
             .ok_or_else(|| CommandError::invalid_input(crate::l10n::tr("That meeting is gone.", &[])))?;
-        let files = meeting
-            .audio_path
-            .as_deref()
-            .and_then(|audio| stamp_of(Path::new(audio)))
-            .map(|stamp| RecordingFiles::stored(&self.paths.recordings, &stamp))
-            .filter(|files| files.audio_path().is_some())
-            .ok_or_else(|| CommandError::invalid_input(crate::l10n::tr("This meeting's audio is no longer on this PC.", &[])))?;
-        tracing::info!(meeting_id, "transcribing the meeting again");
-        if let Some(audio) = files.audio_path() {
+        // A later part is being recorded: its own run is still to come.
+        if meeting.status == MeetingStatus::Recording {
+            return Err(CommandError::invalid_input(crate::l10n::tr(
+                "Whimbrel is still working on a meeting. Try again when it's done.",
+                &[],
+            )));
+        }
+        let recordings = self.paths.recordings.clone();
+        let mut files = self
+            .store
+            .call_blocking(move |s| stored_recordings(s, &meeting, &recordings))?
+            .map_err(CommandError::store)?;
+        if files.is_empty() {
+            return Err(CommandError::invalid_input(crate::l10n::tr("This meeting's audio is no longer on this PC.", &[])));
+        }
+        tracing::info!(meeting_id, recordings = files.len(), "transcribing the meeting again");
+        for audio in files.iter().filter_map(RecordingFiles::audio_path) {
             clear_markers(audio);
         }
-        self.run_in_background(meeting_id, files, Default::default());
+        if files.len() == 1 {
+            self.run_in_background(meeting_id, files.remove(0), Default::default());
+        } else {
+            self.run_parts_in_background(meeting_id, files);
+        }
         Ok(())
+    }
+
+    /// [`run_in_background`](Self::run_in_background) for several recordings of one meeting:
+    /// one thread, in part order (part 1 may detect the language the others read), with one
+    /// summary at the end.
+    fn run_parts_in_background(self: &Arc<Self>, meeting_id: i64, files: Vec<RecordingFiles>) {
+        let me = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("whimbrel-meeting-pipeline".into())
+            .spawn(move || me.run_parts(meeting_id, files));
+        if let Err(e) = spawned {
+            tracing::error!(meeting_id, error = %e, "could not start the meeting pipeline");
+        }
+    }
+
+    fn run_parts(&self, meeting_id: i64, files: Vec<RecordingFiles>) {
+        let _work = self.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        api::local_model::stop();
+        let mut failure = None;
+        let mut transcribed_any = false;
+        for part in &files {
+            match self.transcribe_and_summarize(meeting_id, part, Default::default(), true) {
+                Ok(_) => {
+                    transcribed_any = true;
+                    if let Some(audio) = part.audio_path() {
+                        clear_markers(audio);
+                    }
+                }
+                // The other recordings are still transcribed.
+                Err(e) => {
+                    tracing::error!(meeting_id, error = %e, "meeting pipeline failed on one recording");
+                    self.mark_failed(meeting_id, part.audio_path(), &e);
+                    failure.get_or_insert(e);
+                }
+            }
+        }
+        if transcribed_any {
+            // A failed summary is left as its own notice, not as a transcription failure.
+            if let Err(e) = self.summarize_whole(meeting_id) {
+                failure.get_or_insert(e);
+            }
+        }
+        self.finished(meeting_id, failure);
+    }
+
+    /// Summarizes a meeting of several recordings once, from every part's stored lines. The
+    /// outer `Err` is a store failure; the inner one is the summary's.
+    fn summarize_whole(&self, meeting_id: i64) -> Result<Result<(), String>, String> {
+        let (meeting, notes, whole) = self
+            .store
+            .call_blocking(move |s| -> Result<_, String> {
+                let meeting = s.get_meeting(meeting_id).map_err(|e| e.to_string())?;
+                let notes = s.get_meeting_note_draft(meeting_id).ok().flatten().and_then(|d| d.personal_notes);
+                let whole = s.meeting_transcript_text(meeting_id).map_err(|e| e.to_string())?;
+                Ok((meeting, notes.unwrap_or_default(), whole))
+            })
+            .map_err(|e| e.to_string())??;
+        let meeting = meeting.ok_or_else(|| tr("That meeting is gone.", &[]))?;
+        // While a later part records, its own run summarizes the lot.
+        let recording = meeting.status == MeetingStatus::Recording;
+        let summary = if recording || (whole.trim().is_empty() && notes.trim().is_empty()) {
+            Ok(())
+        } else {
+            self.set_stage(meeting_id, Stage::Summarizing);
+            let summary = self.summarize(meeting_id, &whole, &notes);
+            // The note may already hold the earlier summary's items.
+            if summary.is_ok() {
+                let now = now_ms();
+                let applied = self.store.call_blocking(move |s| apply_generated_action_items(s, meeting_id, now));
+                if let Err(e) | Ok(Err(e)) = applied.map_err(|e| e.to_string()) {
+                    tracing::warn!(meeting_id, error = %e, "could not apply the summary's action items");
+                }
+            }
+            summary
+        };
+        // The meeting's summary notices sit beside its first recording.
+        if !recording {
+            record_summary(meeting_id, meeting.audio_path.as_deref().map(Path::new), &summary);
+        }
+        if let Err(e) = &summary {
+            tracing::warn!(meeting_id, error = %e, "the meeting summary failed");
+        }
+        Ok(summary)
     }
 
     /// Summarizes an existing transcript again (the workspace's Regenerate). `keep_edits`
@@ -554,6 +821,9 @@ impl Pipeline {
     /// The meeting's transcript: its file if this PC has one, else the stored segments.
     fn stored_transcript(&self, meeting: &Meeting) -> Result<String, CommandError> {
         let (id, start) = (meeting.id, meeting.start_unix_ms);
+        if let Some(whole) = self.store.call_blocking(move |s| continued_transcript(s, id))?.map_err(CommandError::store)? {
+            return Ok(whole);
+        }
         let unopened = match meeting.transcript_path.as_ref().map(std::fs::read_to_string) {
             Some(Ok(text)) => return Ok(text),
             Some(Err(e)) => Some(e),
@@ -655,7 +925,7 @@ impl Pipeline {
         // Transcription gets the memory the local model holds; its next call starts it again.
         api::local_model::stop();
         let started = Instant::now();
-        match self.transcribe_and_summarize(meeting_id, &files, transcribed) {
+        match self.transcribe_and_summarize(meeting_id, &files, transcribed, false) {
             Ok(seconds) => {
                 tracing::info!(meeting_id, audio_s = seconds, total_ms = started.elapsed().as_millis() as u64, "meeting pipeline finished");
                 if let Some(audio) = files.audio_path() {
@@ -680,9 +950,14 @@ impl Pipeline {
         if no_speech_marker(audio).is_some_and(|m| m.is_file()) {
             return;
         }
+        let path = audio.to_path_buf();
         let has_transcript = matches!(
-            self.store.call_blocking(move |s| s.get_meeting(meeting_id).map(|m| m.and_then(|m| m.transcript_path))),
-            Ok(Ok(Some(_)))
+            self.store.call_blocking(move |s| {
+                let part = part_of(s, meeting_id, &path)?;
+                let parts = s.meeting_parts(meeting_id).map_err(|e| e.to_string())?;
+                Ok::<_, String>(parts.iter().any(|p| p.part_index == part.index && p.transcribed))
+            }),
+            Ok(Ok(true))
         );
         if has_transcript {
             return;
@@ -694,7 +969,8 @@ impl Pipeline {
         }
     }
 
-    fn transcribe_and_summarize(&self, meeting_id: i64, files: &RecordingFiles, transcribed: super::live::Accumulated) -> Result<f64, String> {
+    /// `summary_later`: the caller summarizes the meeting once it has run all its parts.
+    fn transcribe_and_summarize(&self, meeting_id: i64, files: &RecordingFiles, transcribed: super::live::Accumulated, summary_later: bool) -> Result<f64, String> {
         let Some(audio) = files.audio_path() else {
             return Err(tr("This meeting has no audio to transcribe.", &[]));
         };
@@ -728,6 +1004,8 @@ impl Pipeline {
             .map_err(|e| e.to_string())??
             .ok_or_else(|| tr("That meeting is gone.", &[]))?;
         let speakers = expected_speakers(&meeting);
+        let part_audio = audio.to_path_buf();
+        let part = self.store.call_blocking(move |s| part_of(s, meeting_id, &part_audio)).map_err(|e| e.to_string())??;
 
         let _full_speed = FullSpeed::acquire();
         let threads = pipeline_threads();
@@ -779,7 +1057,8 @@ impl Pipeline {
                 tracing::warn!(meeting_id, error = %e, "could not store the meeting's language");
             }
         }
-        if system_segments.is_empty() && mic_segments.is_empty() {
+        // A silent part of a longer meeting goes on: the others still want their summary.
+        if system_segments.is_empty() && mic_segments.is_empty() && !part.continued {
             // Remember it, so the launch repair doesn't transcribe this silence again.
             if let Some(marker) = no_speech_marker(audio) {
                 if let Err(io) = std::fs::write(&marker, b"") {
@@ -792,7 +1071,8 @@ impl Pipeline {
         // "Still in a meeting?" stopped it: trim to 30 s after the last words now, before the
         // summary, diarization and the stored segments read anything (spec: after the full
         // transcription, before anything reads the transcript).
-        let (system_segments, mic_segments) = if self.trim_after.lock().unwrap().remove(&meeting_id) {
+        // Trim only handles a single recording (#1438, decision 2).
+        let (system_segments, mic_segments) = if self.trim_after.lock().unwrap().remove(&meeting_id) && !part.continued {
             self.auto_trim(meeting_id, system_segments, mic_segments)
         } else {
             (system_segments, mic_segments)
@@ -812,43 +1092,50 @@ impl Pipeline {
         let transcript_file = path.to_string_lossy().into_owned();
         let saved_notes = notes.clone();
         self.store
-            .call_blocking(move |s| s.update_meeting_transcript_and_notes(meeting_id, &transcript_file, saved_notes.as_deref()).map_err(|e| e.to_string()))
+            .call_blocking(move |s| store_transcript_file(s, meeting_id, part, &transcript_file, saved_notes.as_deref()))
             .map_err(|e| e.to_string())??;
 
         // The summary reads the transcript as text, so it doesn't wait for speaker labels.
         self.set_stage(meeting_id, Stage::Summarizing);
         let summarizing = Instant::now();
         let transcript = transcript_text(&lines, started);
-        let (routing, ollama_model, instructions) = {
-            let settings = self.settings.lock().unwrap();
-            let routing = settings.routing();
-            let instructions = settings.instructions(PromptSurface::MeetingSummary);
-            (routing.clone(), routing.ollama_model.clone(), instructions)
-        };
-        let keys = ApiKeys::load(&*self.secrets).map_err(|e| e.to_string())?;
-        let config = routing.routing_config(&keys, &instructions);
         let summary_notes = notes.unwrap_or_default();
         let named_notes = summary_notes.clone();
-        let custom = instructions.custom.clone();
-        // The meeting just ended and its summary is awaited: background model requests hold back (PR 874).
-        let _gate = crate::user_model_gate::enter();
-        let summary = self
-            .slow_store
-            .call_blocking(move |s| {
-                let transcript = with_names(s, meeting_id, &transcript);
-                // The model is also asked where each line came from. The stored rows are written after this (or are the
-                // previous pass's, about to be replaced), so the sources are checked against this transcript alone;
-                // writing the rows prunes the ones they do not fit.
-                api::summary::summarize_meeting_options(s, meeting_id, &summary_notes, &transcript, &slides_text(s, meeting_id), &ollama_model, &config, &custom, false, api::summary::SourceMode::RowsPending)
-                    .map_err(|e| summary_failure_message(&crate::error::CommandError::from(e)))
-            })
-            .map_err(|e| summary_failure_unreadable(&e.to_string()))?;
-        let summary_ms = summarizing.elapsed().as_millis() as u64;
-        record_summary(meeting_id, Some(audio), &summary);
-        match &summary {
-            Ok(_) => {}
+        let early = if part.continued {
+            None
+        } else {
+            let summary_notes = named_notes.clone();
+            let (routing, ollama_model, instructions) = {
+                let settings = self.settings.lock().unwrap();
+                let routing = settings.routing();
+                let instructions = settings.instructions(PromptSurface::MeetingSummary);
+                (routing.clone(), routing.ollama_model.clone(), instructions)
+            };
+            let keys = ApiKeys::load(&*self.secrets).map_err(|e| e.to_string())?;
+            let config = routing.routing_config(&keys, &instructions);
+            let custom = instructions.custom.clone();
+            // The meeting just ended and its summary is awaited: background model requests hold back (PR 874).
+            let _gate = crate::user_model_gate::enter();
+            Some(self
+                .slow_store
+                .call_blocking(move |s| {
+                    let transcript = with_names(s, meeting_id, &transcript);
+                    // The model is also asked where each line came from. The stored rows are written after this (or are the
+                    // previous pass's, about to be replaced), so the sources are checked against this transcript alone;
+                    // writing the rows prunes the ones they do not fit.
+                    api::summary::summarize_meeting_options(s, meeting_id, &summary_notes, &transcript, &slides_text(s, meeting_id), &ollama_model, &config, &custom, false, api::summary::SourceMode::RowsPending)
+                        .map(|_| ())
+                        .map_err(|e| summary_failure_message(&crate::error::CommandError::from(e)))
+                })
+                .map_err(|e| summary_failure_unreadable(&e.to_string()))?)
+        };
+        let mut summary_ms = summarizing.elapsed().as_millis() as u64;
+        if let Some(summary) = &early {
+            record_summary(meeting_id, Some(audio), summary);
             // A failed summary leaves the transcript in place; the workspace offers Regenerate.
-            Err(e) => tracing::warn!(meeting_id, error = %e, "the meeting summary failed"),
+            if let Err(e) = summary {
+                tracing::warn!(meeting_id, error = %e, "the meeting summary failed");
+            }
         }
 
         // Speaker labels last: they cost more than everything above put together.
@@ -857,39 +1144,39 @@ impl Pipeline {
         let (labelled, voices) = self.label_system_channel(&system_segments, readable.files.system.as_deref(), speakers);
         let (final_lines, _) = transcribe::postprocess::postprocess(&mic_lines, &labelled);
         std::fs::write(&path, transcript_text(&final_lines, started)).map_err(|e| tr("The transcript didn't save: {error}", &[("error", &e.to_string())]))?;
-        let segments: Vec<NewTranscriptSegment> = final_lines
-            .iter()
-            .map(|line| NewTranscriptSegment {
-                meeting_id,
-                start_cs: line.start_cs,
-                speaker_label: line.speaker_label.clone(),
-                text: line.text.clone(),
-            })
-            .collect();
-        let count = segments.len();
-        // Each line's end is kept on this device too (the speaker lanes). A line
-        // whose end is missing or not after its start has no end to keep.
-        let ends: Vec<Option<i64>> = final_lines.iter().map(|line| (line.end_cs > line.start_cs).then_some(line.end_cs)).collect();
-        // A replace, not an insert, so transcribing a meeting again doesn't add a second copy.
-        // A Windows meeting is one part (core synthesizes part 1 at offset 0), so on a first
-        // run this is the insert it always was.
+        let count = final_lines.len();
+        let rows = final_lines.clone();
         self.store
-            .call_blocking(move |s| {
-                s.replace_part_transcript_segments_with_ends(meeting_id, 1, &segments, &ends).map_err(|e| e.to_string())?;
-                // The real transcript replaces the provisional live one (`live_rows`).
-                if let Err(e) = s.clear_live_segments(meeting_id) {
-                    tracing::warn!(error = %e, "could not clear the live transcript");
-                }
-                Ok::<(), String>(())
-            })
+            .call_blocking(move |s| store_lines(s, meeting_id, part, &rows))
             .map_err(|e| e.to_string())??;
+        // Before the whole-meeting summary, which puts the names in.
+        if part.continued {
+            let remember = self.settings.lock().unwrap().remember_voices();
+            let heard = voices.clone();
+            let checked = self.store.call_blocking(move |s| recheck_part_names(s, meeting_id, part, &heard, remember));
+            if let Err(e) | Ok(Err(e)) = checked.map_err(|e| e.to_string()) {
+                tracing::warn!(meeting_id, error = %e, "could not check the speaker names against the new voices");
+            }
+        }
+
+        // A longer meeting is summarized once, from every part's stored lines.
+        let summary = match early {
+            Some(summary) => summary,
+            None if summary_later => Ok(()),
+            None => {
+                let summarizing = Instant::now();
+                let summary = self.summarize_whole(meeting_id)?;
+                summary_ms = summarizing.elapsed().as_millis() as u64;
+                summary
+            }
+        };
 
         // A calendar recording where nothing came from the call (only this PC's own
         // microphone) is room audio, not the event: say so rather than file it under the
         // event's name (the Mac's #203).
         let labels: Vec<&str> = final_lines.iter().map(|line| line.speaker_label.as_str()).collect();
         let is_calendar = matches!(meeting.trigger, memory::MeetingTrigger::Calendar);
-        if let Some(title) = api::meetings::in_call::room_audio_title(is_calendar, &meeting.title, &labels, ME) {
+        if let Some(title) = api::meetings::in_call::room_audio_title(is_calendar, &meeting.title, &labels, ME).filter(|_| part.index == 1) {
             let renamed = self
                 .store
                 .call_blocking(move |s| s.set_meeting_title(meeting_id, &title).map_err(|e| e.to_string()))
@@ -915,13 +1202,7 @@ impl Pipeline {
                 // What Regenerate gives: with no edits, the new summary's action items replace
                 // the first one's (seeded if the meeting was opened meanwhile); edits are kept.
                 let now = now_ms();
-                let applied = self.store.call_blocking(move |s| -> Result<(), String> {
-                    if !crate::commands::workspace::regeneration_conflict(s, meeting_id)? {
-                        let generated = s.get_meeting(meeting_id).map_err(|e| e.to_string())?.map(|m| m.summary_action_items).unwrap_or_default();
-                        s.replace_meeting_action_items_from_generated(meeting_id, &generated, now).map_err(|e| e.to_string())?;
-                    }
-                    s.mark_meeting_regeneration_seen(meeting_id, now).map_err(|e| e.to_string())
-                });
+                let applied = self.store.call_blocking(move |s| apply_generated_action_items(s, meeting_id, now));
                 if let Err(e) | Ok(Err(e)) = applied.map_err(|e| e.to_string()) {
                     tracing::warn!(meeting_id, error = %e, "could not apply the named summary's action items");
                 }
@@ -982,7 +1263,7 @@ impl Pipeline {
     /// the rest guessed from the invitees, on the slow lane with the summary's model and
     /// routing. True when some speaker has a name to put in the summary. Never fails the
     /// meeting: any error leaves "Speaker N". A meeting of several parts isn't named, since
-    /// speaker ids restart in each part (Windows records one part; a merged one has more).
+    /// speaker ids restart in each part (`recheck_part_names` checks its earlier ones).
     fn name_speakers(&self, meeting_id: i64, voices: &[(i32, Vec<f32>)]) -> bool {
         if voices.is_empty() {
             return false;
@@ -1278,10 +1559,254 @@ mod tests {
             "Invitees: Sam, Ana\n[10:00:01] Me: Hi.\n[10:00:03] Sam: Hello: all.\n[10:00:05] Ana (unconfirmed): Hey.\n[10:00:07] Speaker 3: Late."
         );
         assert_eq!(super::named_transcript(raw, &[], &[]), raw, "no names and no invitees: as written");
+        let headed = "Invitees: Sam\n[10:00:01] Me: Hi.";
+        assert_eq!(super::named_transcript(headed, &speakers, &invitees), headed, "one header, not two");
         assert_eq!(super::named_transcript("", &speakers, &invitees), "", "an empty transcript gets no header");
     }
 
     use super::*;
+
+    /// A finished two-recording meeting: part 2 starts 60 s after part 1.
+    fn continued_meeting(s: &memory::Store, audio: [&str; 2]) -> i64 {
+        let id = s
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "this-pc".into(),
+                start_unix_ms: 1_000,
+                end_unix_ms: None,
+                title: "M".into(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: Some(audio[0].into()),
+                status: MeetingStatus::Recording,
+            })
+            .unwrap();
+        for (start, path) in [(1_000, audio[0]), (61_000, audio[1])] {
+            s.begin_meeting_part(id, start, None).unwrap();
+            s.end_open_meeting_part(id, start + 30_000, Some(path)).unwrap();
+        }
+        s.complete_meeting(id, 91_000, Some(audio[1])).unwrap();
+        id
+    }
+
+    fn line(speaker: &str, text: &str) -> Line {
+        Line { speaker_label: speaker.into(), start_cs: 100, end_cs: 200, text: text.into() }
+    }
+
+    #[test]
+    fn a_run_is_for_the_part_that_recorded_its_file() {
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, [r"C:\rec\system-audio-A.wav", r"C:\rec\system-audio-B.wav"]);
+        // Either channel's file, compressed or not.
+        for (file, index) in [(r"C:\rec\mic-audio-A.wav", 1), (r"C:\rec\system-audio-B.m4a", 2)] {
+            assert_eq!(part_of(&s, id, Path::new(file)).unwrap(), Part { index, continued: true });
+        }
+        assert!(part_of(&s, id, Path::new(r"C:\rec\system-audio-C.wav")).is_err(), "no part recorded it");
+    }
+
+    #[test]
+    fn a_later_part_lands_after_the_first_with_its_own_speaker_numbers() {
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, [r"C:\rec\system-audio-A.wav", r"C:\rec\system-audio-B.wav"]);
+        let (one, two) = (Part { index: 1, continued: true }, Part { index: 2, continued: true });
+        store_transcript_file(&s, id, one, "a.txt", None).unwrap();
+        store_lines(&s, id, one, &[line("Speaker 1", "first")]).unwrap();
+        store_transcript_file(&s, id, two, "b.txt", Some("typed")).unwrap();
+        for _ in 0..2 {
+            store_lines(&s, id, two, &[line("Speaker 1", "second"), line(ME, "mine")]).unwrap();
+        }
+
+        let rows = s.get_transcript_segments_page(id, 0, 10).unwrap().0;
+        let got: Vec<_> = rows.iter().map(|r| (r.start_cs, r.speaker_label.as_str(), r.text.as_str())).collect();
+        assert_eq!(got, [(100, "Speaker 1", "first"), (6_100, "Speaker 101", "second"), (6_100, ME, "mine")]);
+        let meeting = s.get_meeting(id).unwrap().unwrap();
+        assert_eq!((meeting.transcript_path.as_deref(), meeting.notes.as_deref()), (Some("a.txt"), Some("typed")));
+        assert!(s.meeting_parts(id).unwrap().iter().all(|p| p.transcribed));
+    }
+
+    #[test]
+    fn the_launch_repair_finds_a_later_part_with_no_transcript() {
+        let dir = std::env::temp_dir().join(format!("whimbrel-later-part-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = ["A", "B"].map(|stamp| dir.join(format!("system-audio-{stamp}.wav")).to_string_lossy().into_owned());
+        for path in &audio {
+            std::fs::write(path, b"x").unwrap();
+        }
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, [&audio[0], &audio[1]]);
+        let recent = s.recent_meetings(10).unwrap();
+        assert_eq!(later_parts_needing_pipeline(&s, &recent, "this-pc"), [(id, audio[1].clone())]);
+        assert!(later_parts_needing_pipeline(&s, &recent, "a-mac").is_empty());
+        s.set_meeting_part_transcript(id, 2, "b.txt").unwrap();
+        assert!(later_parts_needing_pipeline(&s, &recent, "this-pc").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An empty folder of this test's own.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("whimbrel-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Three recordings, A, B and C, a minute apart, with A and C's audio in `dir`.
+    fn three_recordings(s: &memory::Store, dir: &Path) -> i64 {
+        let audio = ["A", "B", "C"].map(|stamp| dir.join(format!("system-audio-{stamp}.wav")).to_string_lossy().into_owned());
+        for path in [&audio[0], &audio[2]] {
+            std::fs::write(path, b"x").unwrap();
+        }
+        let id = continued_meeting(s, [&audio[0], &audio[1]]);
+        s.begin_meeting_part(id, 121_000, None).unwrap();
+        s.end_open_meeting_part(id, 151_000, Some(&audio[2])).unwrap();
+        id
+    }
+
+    fn stamps(files: &[RecordingFiles]) -> Vec<String> {
+        files.iter().filter_map(|f| f.audio_path().and_then(stamp_of)).collect()
+    }
+
+    #[test]
+    fn transcribe_again_takes_every_recording_still_on_this_pc() {
+        let dir = scratch("again-three");
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = three_recordings(&s, &dir);
+        let found = |s: &memory::Store| stamps(&stored_recordings(s, &s.get_meeting(id).unwrap().unwrap(), &dir).unwrap());
+        assert_eq!(found(&s), ["A", "C"], "B's audio is gone");
+        // A compressed microphone track is enough.
+        std::fs::write(dir.join("mic-audio-B.m4a"), b"x").unwrap();
+        assert_eq!(found(&s), ["A", "B", "C"]);
+        // A part still being recorded is left alone.
+        std::fs::write(dir.join("system-audio-D.wav"), b"x").unwrap();
+        let open = s.begin_meeting_part(id, 181_000, None).unwrap();
+        s.set_meeting_part_audio(id, open, &dir.join("system-audio-D.wav").to_string_lossy()).unwrap();
+        assert_eq!(found(&s), ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn a_meeting_without_part_rows_is_its_row_s_recording() {
+        let dir = scratch("again-one");
+        let audio = dir.join("system-audio-A.wav");
+        std::fs::write(&audio, b"x").unwrap();
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = s
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "this-pc".into(),
+                start_unix_ms: 1_000,
+                end_unix_ms: Some(2_000),
+                title: "M".into(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: Some(audio.to_string_lossy().into_owned()),
+                status: MeetingStatus::Completed,
+            })
+            .unwrap();
+        let meeting = s.get_meeting(id).unwrap().unwrap();
+        assert_eq!(stamps(&stored_recordings(&s, &meeting, &dir).unwrap()), ["A"]);
+        std::fs::remove_file(&audio).unwrap();
+        assert!(stored_recordings(&s, &meeting, &dir).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_continued_meeting_s_transcript_is_every_part_s_lines() {
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, [r"C:\rec\system-audio-A.wav", r"C:\rec\system-audio-B.wav"]);
+        for (index, text) in [(1, "first"), (2, "second")] {
+            store_lines(&s, id, Part { index, continued: true }, &[line(ME, text)]).unwrap();
+        }
+        let whole = continued_transcript(&s, id).unwrap().expect("two recordings");
+        assert!(whole.contains("first") && whole.contains("second"), "{whole}");
+
+        let one = s
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "this-pc".into(),
+                start_unix_ms: 1_000,
+                end_unix_ms: Some(2_000),
+                title: "M".into(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: None,
+                status: MeetingStatus::Completed,
+            })
+            .unwrap();
+        assert_eq!(continued_transcript(&s, one).unwrap(), None, "one recording reads its own file");
+    }
+
+    #[test]
+    fn a_continued_meeting_says_when_any_recording_failed_or_all_were_silent() {
+        let dir = scratch("part-notices");
+        let audio = ["A", "B"].map(|stamp| dir.join(format!("system-audio-{stamp}.wav")).to_string_lossy().into_owned());
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, [&audio[0], &audio[1]]);
+        let notice = |has_transcript| meeting_notice(&s, &s.get_meeting(id).unwrap().unwrap(), has_transcript).unwrap();
+        assert_eq!(notice(false), None, "not run yet");
+
+        std::fs::write(dir.join("transcription-failed-B.marker"), "It broke.").unwrap();
+        let failed = Some(TranscriptionNotice::Failed { message: "It broke.".into() });
+        assert_eq!(notice(true), failed, "part 1's transcript doesn't hide part 2's failure");
+        std::fs::remove_file(dir.join("transcription-failed-B.marker")).unwrap();
+
+        for index in [1, 2] {
+            s.set_meeting_part_transcript(id, index, "t.txt").unwrap();
+        }
+        assert_eq!(notice(true), Some(TranscriptionNotice::NoSpeech), "both run, no lines");
+        store_lines(&s, id, Part { index: 2, continued: true }, &[line(ME, "hello")]).unwrap();
+        assert_eq!(notice(true), None, "one silent part is nothing to report");
+
+        // Part 1 found silent before the resume: a marker, and never marked transcribed.
+        let resumed = continued_meeting(&s, [&audio[0], &audio[1]]);
+        std::fs::write(dir.join("no-speech-A.marker"), b"").unwrap();
+        s.set_meeting_part_transcript(resumed, 2, "t.txt").unwrap();
+        let after = meeting_notice(&s, &s.get_meeting(resumed).unwrap().unwrap(), false).unwrap();
+        assert_eq!(after, Some(TranscriptionNotice::NoSpeech));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_summary_s_action_items_reach_an_unedited_note() {
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, [r"C:\rec\system-audio-A.wav", r"C:\rec\system-audio-B.wav"]);
+        let summarized = |item: &str| {
+            s.update_meeting_summary(id, "t", &[], &[item.to_string()], &[], "p", "m").unwrap();
+        };
+        let items = || s.list_meeting_action_items(id).unwrap().into_iter().map(|a| a.text).collect::<Vec<_>>();
+        summarized("from part 1");
+        s.seed_meeting_action_items_from_generated(id, &["from part 1".into()], 10).unwrap();
+        summarized("from both");
+        apply_generated_action_items(&s, id, 20).unwrap();
+        assert_eq!(items(), ["from both"]);
+
+        // An item the user touched keeps the note as it is.
+        let first = s.list_meeting_action_items(id).unwrap().remove(0);
+        s.set_meeting_action_item_completed(first.id, true, 30).unwrap();
+        summarized("later");
+        apply_generated_action_items(&s, id, 40).unwrap();
+        assert_eq!(items(), ["from both"]);
+    }
+
+    #[test]
+    fn a_part_transcribed_again_drops_the_names_whose_voice_changed() {
+        use memory::speaker_names::NameStatus;
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, [r"C:\rec\system-audio-A.wav", r"C:\rec\system-audio-B.wav"]);
+        let (one, other) = (vec![1.0_f32, 0.0], vec![0.0_f32, 1.0]);
+        // Speakers 1 and 2 of part 1, and speaker 1 of part 2.
+        s.save_meeting_voices(id, &[(0, one.clone()), (1, other.clone()), (100, one.clone())], true).unwrap();
+        for speaker in [0, 1, 100] {
+            s.set_meeting_speaker(id, speaker, Some("someone"), Some(NameStatus::Confirmed)).unwrap();
+        }
+        let named = || {
+            let mut ids: Vec<i32> = s.meeting_speakers(id).unwrap().into_iter().filter(|p| p.person_key.is_some()).map(|p| p.speaker_id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        // Part 2 again, its first speaker now the other voice. Part 1's names are not its business.
+        recheck_part_names(&s, id, Part { index: 2, continued: true }, &[(0, other.clone()), (1, one.clone())], true).unwrap();
+        assert_eq!(named(), [0, 1]);
+        assert_eq!(s.meeting_speakers(id).unwrap().len(), 3, "no new speaker rows");
+        // Part 1 again, its voices unchanged.
+        recheck_part_names(&s, id, Part { index: 1, continued: true }, &[(0, one), (1, other)], true).unwrap();
+        assert_eq!(named(), [0, 1]);
+    }
 
     fn meeting(attendees: &[&str], estimated: Option<i32>) -> Meeting {
         Meeting {

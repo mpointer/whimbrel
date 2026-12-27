@@ -317,7 +317,7 @@ pub fn build_meeting_ask_prompt(
         format!("{custom_instructions}\n\n{block}")
     };
     let mut prompt = format!("{MEETING_ASK_RULES}Additional instructions: {instructions}\n\n");
-    push_items_and_question(&mut prompt, history, query, items);
+    push_items_and_question(&mut prompt, history, query, items, None);
     prompt
 }
 

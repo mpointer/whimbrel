@@ -191,7 +191,7 @@ fn the_nonce_cannot_be_guessed_from_an_earlier_prompt() {
 #[test]
 fn added_text_cannot_close_the_fence_in_any_builder() {
     let items = vec![hostile_item()];
-    assert_fenced("ask", &llm::build_ask_prompt(&[], "What came in?", &items, "", None));
+    assert_fenced("ask", &llm::build_ask_prompt(&[], "What came in?", &items, "", None, &llm::ItemDates::default()));
     let r = Recorder(Mutex::new(Vec::new()));
     llm::generate_daily_digest_from_context(&r, &items, "", NOW).unwrap();
     llm::generate_weekly_digest_from_context(&r, &items, "", NOW - 7 * DAY, NOW).unwrap();
@@ -231,7 +231,7 @@ fn the_client_name_stays_inside_the_fence_on_one_line() {
         url: None,
     });
     assert!(!item.display_label().contains("Claude") && !item.display_label().contains('\n'));
-    let p = llm::build_ask_prompt(&[], "q", &[item], "", None);
+    let p = llm::build_ask_prompt(&[], "q", &[item], "", None, &llm::ItemDates::default());
     let open = p.find("<<<ADDED-").unwrap();
     assert!(!p[..open].contains("SYSTEM"), "{p}");
     let body = &p[open..];

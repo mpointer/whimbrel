@@ -91,6 +91,8 @@ pub fn fence_added(a: &memory::AddedItemHit) -> String {
     )
 }
 
+pub use item_dates::{ItemDates, ITEM_DATES_RULE};
+
 impl ContextItem {
     pub fn display_label(&self) -> String {
         match self {
@@ -175,6 +177,7 @@ mod backoff;
 pub mod limited_use;
 pub mod calendar_ask;
 pub mod day_ask;
+mod item_dates;
 mod ledger;
 mod routing;
 mod summary_sources;
@@ -1847,6 +1850,7 @@ pub fn answer_with_citations(
     context: &[ContextItem],
     custom_instructions: &str,
     date_scope_label: Option<&str>,
+    dates: &ItemDates,
 ) -> Result<ChatAnswer, LlmError> {
     let prompt = build_ask_prompt(
         history,
@@ -1854,6 +1858,7 @@ pub fn answer_with_citations(
         context,
         custom_instructions,
         date_scope_label,
+        dates,
     );
     let completion = client.complete(&prompt)?;
     let citations = extract_citations(&completion.text, context);
@@ -1875,6 +1880,7 @@ pub fn build_ask_prompt(
     context: &[ContextItem],
     custom_instructions: &str,
     date_scope_label: Option<&str>,
+    dates: &ItemDates,
 ) -> String {
     let instructions_block = if custom_instructions.is_empty() {
         String::new()
@@ -1912,18 +1918,28 @@ pub fn build_ask_prompt(
              text.\n\n"
         ));
     }
+    if !context.is_empty() {
+        prompt.push_str(ITEM_DATES_RULE);
+    }
     prompt.push_str(&instructions_block);
-    push_items_and_question(&mut prompt, history, query, context);
+    push_items_and_question(&mut prompt, history, query, context, Some(dates));
     prompt
 }
 
 /// The numbered items, the conversation so far and the question: the end of every Ask prompt.
-pub(crate) fn push_items_and_question(prompt: &mut String, history: &[ChatTurn], query: &str, context: &[ContextItem]) {
+/// `dates` puts when each item was saved in its label; `None` leaves the labels undated (one meeting's own transcript).
+pub(crate) fn push_items_and_question(
+    prompt: &mut String,
+    history: &[ChatTurn],
+    query: &str,
+    context: &[ContextItem],
+    dates: Option<&ItemDates>,
+) {
     for (i, item) in context.iter().enumerate() {
         prompt.push_str(&format!(
             "[{}] ({}) {}\n",
             i + 1,
-            item.display_label(),
+            dates.map_or_else(|| item.display_label(), |d| d.label(item)),
             item.prompt_text()
         ));
     }
@@ -1951,8 +1967,9 @@ pub fn answer_with_calendar(
     custom_instructions: &str,
     date_scope_label: Option<&str>,
     calendar: &calendar_ask::CalendarPart,
+    dates: &ItemDates,
 ) -> Result<ChatAnswer, LlmError> {
-    let prompt = build_ask_prompt_with_calendar(history, query, context, custom_instructions, date_scope_label, calendar);
+    let prompt = build_ask_prompt_with_calendar(history, query, context, custom_instructions, date_scope_label, calendar, dates);
     let completion = client.complete(&prompt)?;
     let citations = extract_citations(&completion.text, context);
     Ok(ChatAnswer { text: completion.text, citations, token_usage: completion.token_usage })
@@ -1969,6 +1986,7 @@ pub fn build_ask_prompt_with_calendar(
     custom_instructions: &str,
     date_scope_label: Option<&str>,
     calendar: &calendar_ask::CalendarPart,
+    dates: &ItemDates,
 ) -> String {
     let tail = format!("\nQuestion: {query}\nAnswer:");
     let mut prompt = if context.is_empty() {
@@ -1990,7 +2008,7 @@ pub fn build_ask_prompt_with_calendar(
         p.push_str(&tail);
         return p;
     } else {
-        build_ask_prompt(history, query, context, custom_instructions, date_scope_label)
+        build_ask_prompt(history, query, context, custom_instructions, date_scope_label, dates)
     };
     let at = prompt.len() - tail.len();
     debug_assert!(prompt.ends_with(&tail));
@@ -4288,7 +4306,7 @@ mod tests {
             ContextItem::Capture(item(22, "com.apple.Safari", "unrelated quarterly report")),
         ];
         let answer =
-            answer_with_citations(&client, &[], "did the build pass?", &context, "", None).unwrap();
+            answer_with_citations(&client, &[], "did the build pass?", &context, "", None, &ItemDates::default()).unwrap();
         assert!(answer.text.contains("succeeded"));
         assert_eq!(answer.citations, vec![ContextItemRef::Capture { id: 11 }]);
     }
@@ -4315,7 +4333,7 @@ mod tests {
             }),
         ];
         let answer =
-            answer_with_citations(&client, &[], "what's the status?", &context, "", None).unwrap();
+            answer_with_citations(&client, &[], "what's the status?", &context, "", None, &ItemDates::default()).unwrap();
         assert_eq!(
             answer.citations,
             vec![
@@ -4391,7 +4409,7 @@ mod tests {
             },
         ];
         let answer =
-            answer_with_citations(&client, &history, "are you sure?", &context, "", None).unwrap();
+            answer_with_citations(&client, &history, "are you sure?", &context, "", None, &ItemDates::default()).unwrap();
         assert_eq!(answer.citations, vec![ContextItemRef::Capture { id: 11 }]);
         let prompt = client.last_prompt.borrow();
         assert!(prompt.contains("Conversation so far"));
@@ -4425,6 +4443,7 @@ mod tests {
             &context,
             "",
             None,
+            &ItemDates::default(),
         )
         .unwrap();
         assert!(!answer.text.trim().is_empty());
@@ -4463,6 +4482,7 @@ mod tests {
             &context,
             "",
             None,
+            &ItemDates::default(),
         )
         .unwrap();
         let history = vec![
@@ -4482,6 +4502,7 @@ mod tests {
             &context,
             "",
             None,
+            &ItemDates::default(),
         )
         .unwrap();
         assert!(!follow_up.text.trim().is_empty());
@@ -6021,7 +6042,7 @@ mod tests {
 
     #[test]
     fn an_ask_that_found_nothing_says_what_was_searched_and_never_opens_on_the_provided_context() {
-        let prompt = build_ask_prompt(&[], "What did O'Brien say?", &[], "", Some("last week"));
+        let prompt = build_ask_prompt(&[], "What did O'Brien say?", &[], "", Some("last week"), &ItemDates::default());
         assert!(prompt.contains("couldn't find anything"), "{prompt}");
         assert!(prompt.contains("what Whimbrel searched"), "{prompt}");
         assert!(prompt.contains("limited to last week"), "the range searched is named: {prompt}");
@@ -6573,6 +6594,7 @@ mod tests {
             &context,
             "Always answer in bullet points.",
             None,
+            &ItemDates::default(),
         )
         .unwrap();
 
@@ -6605,7 +6627,7 @@ mod tests {
             "build passed",
         ))];
 
-        answer_with_citations(&client, &[], "did it pass?", &context, "", None).unwrap();
+        answer_with_citations(&client, &[], "did it pass?", &context, "", None, &ItemDates::default()).unwrap();
 
         assert!(!client.prompt.borrow().contains("Additional instructions"));
     }
@@ -7008,6 +7030,7 @@ mod tests {
             &context,
             "",
             Some("today, Thursday, August 27, 2026"),
+            &ItemDates::default(),
         )
         .unwrap();
 
@@ -7040,7 +7063,7 @@ mod tests {
             "shipped",
         ))];
 
-        answer_with_citations(&client, &[], "what's the status?", &context, "", None).unwrap();
+        answer_with_citations(&client, &[], "what's the status?", &context, "", None, &ItemDates::default()).unwrap();
 
         assert!(!client.prompt.borrow().contains("The question is about"));
     }

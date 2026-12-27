@@ -182,6 +182,11 @@ CREATE TABLE IF NOT EXISTS backup_account (
   recovery_set_by_device TEXT
 );
 
+CREATE TABLE IF NOT EXISTS backup_listed (
+  account_id TEXT PRIMARY KEY,
+  removed_at_unix_ms INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS backup_series (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL,
@@ -766,7 +771,9 @@ export async function touchLastSeen(
 // ---- account deletion and the inactivity cron ----
 
 /** Claims an inactive account for deletion, re-checking the inactivity
- * conditions in the same statement so a contact since it was read wins.
+ * conditions in the same statement so a contact since it was read wins. An
+ * account on UNLIMITED_EMAILS (marked in backup_listed), or taken off it after
+ * `removedBeforeUnixMs`, is refused: it is still inside its notice.
  * Both claims refuse while a device is resetting (a reset could otherwise
  * switch the account to a database the deletion never sees). */
 export async function claimInactiveForDeletion(
@@ -774,10 +781,11 @@ export async function claimInactiveForDeletion(
   accountId: string,
   nowUnixMs: number,
   warnedBeforeUnixMs: number,
+  removedBeforeUnixMs: number,
 ): Promise<boolean> {
   const rows = await db.execute(
-    "UPDATE account SET deleting_since_unix_ms = ? WHERE id = ? AND deleting_since_unix_ms IS NULL AND warned_at_unix_ms < ? AND last_seen_unix_ms < warned_at_unix_ms AND (plan_until_unix_ms IS NULL OR plan_until_unix_ms < warned_at_unix_ms) AND ai_credit_micros <= 0 AND NOT EXISTS (SELECT 1 FROM device WHERE device.account_id = account.id AND device.status = 'resetting') RETURNING id",
-    [nowUnixMs, accountId, warnedBeforeUnixMs],
+    "UPDATE account SET deleting_since_unix_ms = ? WHERE id = ? AND deleting_since_unix_ms IS NULL AND warned_at_unix_ms < ? AND last_seen_unix_ms < warned_at_unix_ms AND (plan_until_unix_ms IS NULL OR plan_until_unix_ms < warned_at_unix_ms) AND ai_credit_micros <= 0 AND NOT EXISTS (SELECT 1 FROM device WHERE device.account_id = account.id AND device.status = 'resetting') AND NOT EXISTS (SELECT 1 FROM backup_listed l WHERE l.account_id = account.id AND (l.removed_at_unix_ms IS NULL OR l.removed_at_unix_ms > ?)) RETURNING id",
+    [nowUnixMs, accountId, warnedBeforeUnixMs, removedBeforeUnixMs],
   );
   return rows.length === 1;
 }
@@ -869,6 +877,10 @@ export async function deleteAccountRows(db: SqlExecutor, accountId: string): Pro
   // what deletes the account's objects from R2 (queued by deleteAccount before this runs). Its 'retired'
   // rows carry the old recovery blob and verifier for 30 days; those die with the account (the account
   // purge sweeps the whole prefix, retired objects included).
+  // Its own call: a registry without migration 0012 must not skip the deletes below.
+  await tolerateMissingBackupTables("deleteAccountRows listed mark", async () => {
+    await db.execute("DELETE FROM backup_listed WHERE account_id = ?", [accountId]);
+  });
   await tolerateMissingBackupTables("deleteAccountRows", async () => {
     await db.execute("UPDATE backup_purge SET old_recovery_blob = NULL, old_verifier_public_key = NULL, old_recovery_version = NULL WHERE account_id = ?", [accountId]);
     await db.execute("DELETE FROM backup_snapshot WHERE account_id = ?", [accountId]);
@@ -989,6 +1001,13 @@ export async function accountsToDelete(db: SqlExecutor, warnedBeforeUnixMs: numb
     [warnedBeforeUnixMs],
   );
   return rows.map(rowToAccount);
+}
+
+/** The accounts the nightly job has seen on UNLIMITED_EMAILS: null while still marked listed, else when it
+ * found them gone. Throws before migration 0012, so the caller can tell that from "none". */
+export async function listedMarks(db: SqlExecutor): Promise<Map<string, number | null>> {
+  const rows = await db.execute("SELECT account_id, removed_at_unix_ms FROM backup_listed", []);
+  return new Map(rows.map((r) => [r.account_id as string, r.removed_at_unix_ms == null ? null : Number(r.removed_at_unix_ms)]));
 }
 
 /** Every pending or resetting swap device, across all accounts. */

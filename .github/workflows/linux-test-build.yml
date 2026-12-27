@@ -1,0 +1,38 @@
+name: linux-test-build
+
+# Run workflow, on a branch that has the Linux app: its tests, then a .deb with sync, for testers. The .deb is
+# kept as a run artifact; nothing is published. The steps are in that branch's .github/actions/linux-app.
+#
+# It gets the Windows release's sync settings, which can be read out of the package, as out of the Windows app.
+# GitHub offers Run workflow only for a workflow that is on main, which is why this file is there.
+on:
+  workflow_dispatch:
+    inputs:
+      suffix:
+        description: Version suffix, such as ~beta5 (sorts before the release). Empty for none.
+        required: false
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  linux-test-build:
+    if: github.repository == 'mpointer/kestrel'
+    runs-on: [self-hosted, Linux, X64, whimbrel-linux]
+    # 90: a cold build, with nothing kept from an earlier run, beside another job on the same box.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: This branch has the Linux app
+        run: |
+          [ -f .github/actions/linux-app/action.yml ] || { echo "::error::$GITHUB_REF_NAME has no Linux app. Choose another branch under Run workflow."; exit 1; }
+      - uses: ./.github/actions/linux-app
+        with:
+          suffix: ${{ inputs.suffix }}
+          sync: "true"
+          secrets-toml: ${{ secrets.WINDOWS_SECRETS_TOML }}
+          artifact: whimbrel-deb-with-sync

@@ -33,4 +33,6 @@
 - [Littlebird vs Granola](https://whimbrelapp.com/compare/littlebird-vs-granola/)
 - [Granola alternative](https://whimbrelapp.com/compare/granola-alternative/)
 - [Yogurt alternative](https://whimbrelapp.com/compare/yogurt-alternative/): Whimbrel and Yogurt side by side, including where Yogurt is ahead, with sources
+- [ElevenAI alternative](https://whimbrelapp.com/compare/elevenai-alternative/): Whimbrel and ElevenAI side by side, including where ElevenAI is ahead, with sources
+- [Notion Notetaker alternative](https://whimbrelapp.com/compare/notion-notetaker-alternative/): Whimbrel and Notion Notetaker side by side, including where Notion Notetaker is ahead, with sources
 - [Littlebird alternative](https://whimbrelapp.com/compare/littlebird-alternative/)

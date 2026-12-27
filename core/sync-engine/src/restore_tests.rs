@@ -1981,6 +1981,162 @@ mod matrix {
         }
     }
 
+    /// The operations in a library's outbox: `(row_type, aggregate_id, operation_id, state, receipt)`.
+    fn outbox(p: &Path) -> Vec<(String, String, String, String, String)> {
+        let c = raw(p);
+        let mut st = c
+            .prepare("SELECT row_type, aggregate_id, operation_id, state, COALESCE(remote_receipt, '') FROM sync_outbox ORDER BY local_seq")
+            .unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    const SUPERSEDED: &str = "dropped:restore_superseded";
+
+    /// #1444, every row type: changes were waiting when the backup was taken, and the old computer's outbox never got them
+    /// out. It did send something else later, so its numbers on the relay are past the backup's.
+    #[tokio::test]
+    async fn what_waited_at_the_backup_is_sent_though_the_old_computer_carried_on() {
+        for c in CASES {
+            let w = world().await;
+            (c.before)(&w.a);
+            rounds(&w, &[(&w.a, A), (&w.b, B), (&w.a, A)], 1).await;
+            (c.pending)(&w.a);
+            let (n, n_path, _) = restore_into_new_library(&w, "dev-n");
+            capture(&w.a, A, 990);
+            push_content(&w.relay, &w.key, &w.a, A).await.unwrap();
+            rounds(&w, &[(&n, "dev-n"), (&w.b, B)], 3).await;
+            let dropped: Vec<_> = outbox(&n_path).into_iter().filter(|o| o.4 == SUPERSEDED).collect();
+            assert!(dropped.is_empty(), "{}: {dropped:?}", c.name);
+            if !c.peer_truth {
+                assert_eq!((c.fingerprint)(&w.dir.path().join("b.sqlite")), (c.fingerprint)(&w.a_path), "{}", c.name);
+            }
+        }
+    }
+
+    /// The old computer sent some of what waited and not the rest: only what it sent is dropped, and nothing is on the relay
+    /// twice. Each case holds back its first or its last operation.
+    async fn some_were_sent(hold_last: bool) {
+        for c in CASES {
+            let w = world().await;
+            (c.before)(&w.a);
+            rounds(&w, &[(&w.a, A), (&w.b, B), (&w.a, A)], 1).await;
+            (c.pending)(&w.a);
+            let waiting: Vec<_> = outbox(&w.a_path).into_iter().filter(|o| o.3 == "pending").collect();
+            let Some(held) = (if hold_last { waiting.last() } else { waiting.first() }) else { continue };
+            let (n, n_path, _) = restore_into_new_library(&w, "dev-n");
+            raw(&w.a_path)
+                .execute("UPDATE sync_outbox SET next_attempt_at_unix_ms = 9000000000000 WHERE operation_id = ?1", [&held.2])
+                .unwrap();
+            capture(&w.a, A, 990);
+            push(&w, &w.a, A).await;
+            let after = outbox(&w.a_path);
+            let sent: BTreeSet<_> = after
+                .iter()
+                .filter(|o| o.3 == "delivered" && waiting.iter().any(|x| x.2 == o.2))
+                .map(|o| (o.0.clone(), o.1.clone()))
+                .collect();
+            let on_relay = relay_content_rows(&w, A).await;
+            rounds(&w, &[(&n, "dev-n"), (&w.b, B)], 3).await;
+            let mut unsent = 0;
+            for o in outbox(&n_path).iter().filter(|o| waiting.iter().any(|x| x.2 == o.2)) {
+                if !sent.contains(&(o.0.clone(), o.1.clone())) {
+                    unsent += 1;
+                    assert!(o.3 == "delivered" && o.4 != SUPERSEDED, "{}: not sent: {o:?}", c.name);
+                }
+            }
+            assert!(unsent > 0 || waiting.len() > 1, "{}: nothing was held", c.name);
+            let grew = relay_content_rows(&w, A).await - on_relay;
+            assert!(grew <= unsent, "{}: {grew} new rows for {unsent} unsent operations", c.name);
+        }
+    }
+
+    #[tokio::test]
+    async fn only_what_the_old_computer_sent_is_dropped_when_its_first_change_waited() {
+        some_were_sent(false).await;
+    }
+
+    #[tokio::test]
+    async fn only_what_the_old_computer_sent_is_dropped_when_its_last_change_waited() {
+        some_were_sent(true).await;
+    }
+
+    /// Two changes to one item wait. The restore's flush sends the first and is then cut off. Run again, it does not take its
+    /// own row for a newer version from the old computer: the second is sent.
+    #[tokio::test]
+    async fn a_flush_that_was_cut_off_sends_the_rest_when_it_runs_again() {
+        let w = world().await;
+        rounds(&w, &[(&w.a, A), (&w.b, B), (&w.a, A)], 1).await;
+        prep(&w.a, "ev9", 10);
+        prep(&w.a, "ev9", 20);
+        let (n, n_path, _) = restore_into_new_library(&w, "dev-n");
+        // The second is not due yet.
+        let ops: Vec<_> = outbox(&n_path).into_iter().filter(|o| o.3 == "pending").collect();
+        assert_eq!(ops.len(), 2, "{ops:?}");
+        raw(&n_path)
+            .execute("UPDATE sync_outbox SET next_attempt_at_unix_ms = 9000000000000 WHERE operation_id = ?1", [&ops[1].2])
+            .unwrap();
+        // Cut off after the send: the flag is still set.
+        raw(&n_path)
+            .execute_batch("CREATE TRIGGER cut BEFORE DELETE ON kv_meta WHEN OLD.key = 'restore_flush_owed' BEGIN SELECT RAISE(ABORT, 'cut'); END")
+            .unwrap();
+        assert!(flush_former_self(&w.relay, &w.key, &n).await.is_err());
+        assert_eq!(outbox(&n_path).iter().find(|o| o.2 == ops[0].2).unwrap().3, "delivered");
+        raw(&n_path)
+            .execute_batch("DROP TRIGGER cut; UPDATE sync_outbox SET next_attempt_at_unix_ms = 0 WHERE state = 'pending'")
+            .unwrap();
+        rounds(&w, &[(&n, "dev-n"), (&w.b, B)], 2).await;
+        for op in outbox(&n_path) {
+            assert!(op.3 == "delivered" && op.4 != SUPERSEDED, "{op:?}");
+        }
+        assert_eq!(n.restore_flush_top(-1).unwrap(), -1, "the number is cleared with the flag");
+        assert_eq!(q1(&w.dir.path().join("b.sqlite"), "SELECT generated_at_unix_ms FROM meeting_prep WHERE event_id = 'ev9'"), 20);
+    }
+
+    /// The old computer sent a waiting line late, so under a fresh number: the restored library does not send a second copy.
+    #[tokio::test]
+    async fn a_line_the_old_computer_sent_under_a_fresh_number_is_not_sent_again() {
+        let w = world().await;
+        meeting(&w.a, A, "Waited", 61_000);
+        let (n, _, _) = restore_into_new_library(&w, "dev-n");
+        let line = "row_type = 'items' AND payload_json LIKE '%Waited line 1%'";
+        let due = |at: i64| {
+            raw(&w.a_path).execute(&format!("UPDATE sync_outbox SET next_attempt_at_unix_ms = {at} WHERE {line}"), []).unwrap()
+        };
+        assert_eq!(due(9_000_000_000_000), 1);
+        let old = q1(&w.a_path, &format!("SELECT local_seq FROM sync_outbox WHERE {line}"));
+        capture(&w.a, A, 990);
+        push(&w, &w.a, A).await;
+        due(0);
+        push(&w, &w.a, A).await;
+        assert!(q1(&w.a_path, "SELECT local_seq FROM items WHERE body_text = 'Waited line 1'") > old, "a fresh number");
+        let on_relay = relay_content_rows(&w, A).await;
+        rounds(&w, &[(&n, "dev-n"), (&w.b, B)], 3).await;
+        assert_eq!(relay_content_rows(&w, A).await, on_relay);
+        assert_eq!(q1(&w.dir.path().join("b.sqlite"), "SELECT COUNT(*) FROM items WHERE body_text = 'Waited line 1'"), 1);
+    }
+
+    /// A change to a meeting was waiting, and the old computer deleted that meeting later: it does not come back anywhere,
+    /// and nothing of it stays on the relay.
+    #[tokio::test]
+    async fn a_waiting_change_to_a_meeting_deleted_later_does_not_bring_it_back() {
+        let w = world().await;
+        meeting(&w.a, A, "Doomed", 61_000);
+        let (n, n_path, _) = restore_into_new_library(&w, "dev-n");
+        w.a.forget_meeting(title_id(&w.a, "Doomed")).unwrap();
+        capture(&w.a, A, 990);
+        rounds(&w, &[(&w.a, A), (&w.b, B)], 2).await;
+        let on_relay = relay_content_rows(&w, A).await;
+        rounds(&w, &[(&n, "dev-n"), (&w.b, B), (&w.a, A)], 3).await;
+        for p in [&n_path, &w.dir.path().join("b.sqlite"), &w.a_path] {
+            assert_eq!(q1(p, "SELECT COUNT(*) FROM meeting WHERE title = 'Doomed'"), 0, "{p:?}");
+            assert_eq!(q1(p, "SELECT COUNT(*) FROM items WHERE body_text LIKE 'Doomed line%'"), 0, "{p:?}");
+        }
+        assert_eq!(relay_content_rows(&w, A).await, on_relay, "rows of the deleted meeting are on the relay");
+    }
+
     /// Every row type, for the computer that went back: what it sent under its old id stays as it was when it syncs under
     /// the new one, also after a rejoin has set its download positions back to the start.
     #[tokio::test]

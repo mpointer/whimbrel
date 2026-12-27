@@ -118,36 +118,43 @@ impl Store {
     }
 
     /// The transcript to read for a meeting: the real rows when any exist, otherwise the
-    /// provisional live rows with negative ids (`-rowid`), so a citation to a live row can
-    /// never collide with a real segment id.
+    /// provisional live rows. Until a later recording of the meeting has its own transcript,
+    /// while it runs and after it stops, the earlier recordings' real rows are followed by its
+    /// live ones. Live rows carry negative ids (`-rowid`), so a citation to one can never collide
+    /// with a real segment id.
     pub fn transcript_for_meeting(
         &self,
         meeting_id: i64,
     ) -> rusqlite::Result<Vec<MeetingTranscriptSegment>> {
-        let (real, _total) = self.get_transcript_segments_page(meeting_id, 0, usize::MAX >> 1)?;
-        if !real.is_empty() {
-            return Ok(real);
+        let (mut rows, _total) =
+            self.get_transcript_segments_page(meeting_id, 0, usize::MAX >> 1)?;
+        let parts = self.meeting_parts(meeting_id)?;
+        // Live rows count from the start of the recording being heard.
+        let offset_cs = match (parts.first(), parts.last()) {
+            (Some(first), Some(last)) => ((last.start_unix_ms - first.start_unix_ms) / 10).max(0),
+            _ => 0,
+        };
+        let latest_waits = parts.len() > 1
+            && parts.last().is_some_and(|p| !p.transcribed)
+            && rows.last().is_none_or(|r| r.start_cs < offset_cs);
+        if !rows.is_empty() && !latest_waits {
+            return Ok(rows);
         }
-        let title: String = self
-            .conn
-            .query_row(
-                "SELECT title FROM meeting WHERE id = ?1",
-                params![meeting_id],
-                |r| r.get(0),
-            )
+        let title = self
+            .get_meeting(meeting_id)?
+            .map(|m| m.title)
             .unwrap_or_default();
-        Ok(self
-            .list_live_segments(meeting_id)?
-            .into_iter()
-            .map(|s| MeetingTranscriptSegment {
+        rows.extend(self.list_live_segments(meeting_id)?.into_iter().map(|s| {
+            MeetingTranscriptSegment {
                 id: -s.id,
                 meeting_id: s.meeting_id,
                 meeting_title: title.clone(),
-                start_cs: s.start_cs,
+                start_cs: s.start_cs + offset_cs,
                 speaker_label: s.speaker_label,
                 text: s.text,
-            })
-            .collect())
+            }
+        }));
+        Ok(rows)
     }
 }
 
@@ -226,6 +233,52 @@ mod tests {
             count("SELECT COUNT(*) FROM sync_outbox"),
         );
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_later_recording_s_live_rows_follow_the_earlier_transcript() {
+        let store = Store::open_in_memory().unwrap();
+        let id = meeting(&store, MeetingStatus::Recording);
+        store.begin_meeting_part(id, 1_000, None).unwrap();
+        store.end_open_meeting_part(id, 31_000, None).unwrap();
+        let earlier = NewTranscriptSegment {
+            meeting_id: id,
+            start_cs: 100,
+            speaker_label: "Me".into(),
+            text: "before".into(),
+        };
+        store
+            .replace_part_transcript_segments(id, 1, &[earlier])
+            .unwrap();
+        store.begin_meeting_part(id, 61_000, None).unwrap();
+        store
+            .insert_live_segments(&[live(id, 0, 100, "Others", "now")])
+            .unwrap();
+
+        let rows = store.transcript_for_meeting(id).unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.text.as_str(), r.start_cs, r.id > 0))
+                .collect::<Vec<_>>(),
+            [("before", 100, true), ("now", 6_100, false)]
+        );
+
+        // Stopped and still waiting for its transcript: the live lines are still all there is of it.
+        store.end_open_meeting_part(id, 91_000, None).unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE meeting SET status = 'completed' WHERE id = ?1",
+                [id],
+            )
+            .unwrap();
+        assert_eq!(store.transcript_for_meeting(id).unwrap().len(), 2);
+
+        // Once that recording has its own transcript, only real rows are read.
+        store
+            .set_meeting_part_transcript(id, 2, "second.txt")
+            .unwrap();
+        assert_eq!(store.transcript_for_meeting(id).unwrap().len(), 1);
     }
 
     #[test]

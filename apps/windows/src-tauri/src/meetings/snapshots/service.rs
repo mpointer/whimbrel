@@ -245,6 +245,8 @@ pub struct Session<'a> {
     last_kept: Option<Kept>,
     /// Made on the first kept slide, so a meeting that shows none gets no folder.
     folder: Option<PathBuf>,
+    /// This recording made `folder`; an earlier recording's is never removed here.
+    made_folder: bool,
     kept: usize,
 }
 
@@ -270,6 +272,7 @@ impl<'a> Session<'a> {
             last_analysis: None,
             last_kept: None,
             folder: None,
+            made_folder: false,
             kept: 0,
         }
     }
@@ -333,11 +336,15 @@ impl<'a> Session<'a> {
         }
         let folder = match &self.folder {
             Some(folder) => folder.clone(),
-            None => {
+            None => if let Some(earlier) = self.earlier_folder() {
+                self.folder = Some(earlier.clone());
+                earlier
+            } else {
                 let start = Local.timestamp_millis_opt(self.meeting.start_unix_ms).single().unwrap_or(now).naive_local();
                 let made = storage::make_meeting_folder(&self.root, &self.fallback, start, &self.meeting.title)
                     .map_err(|e| format!("snapshot folder: {e}"))?;
                 self.folder = Some(made.clone());
+                self.made_folder = true;
                 made
             }
         };
@@ -415,12 +422,21 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// The folder an earlier recording of this meeting saved its slides in. A meeting has
+    /// one, since Forget removes only the folder its row names.
+    fn earlier_folder(&self) -> Option<PathBuf> {
+        let meeting_id = self.meeting.meeting_id;
+        let named = self.store.call_blocking(move |s| s.meeting_snapshots_info(meeting_id).ok().flatten()).ok()??.0?;
+        let folder = PathBuf::from(named);
+        folder.join(api::retention::SNAPSHOT_MARKER).is_file().then_some(folder)
+    }
+
     /// Removes a file that won't be recorded, and the folder too if nothing was recorded
     /// in it (core removes only a folder that is all Whimbrel's own).
     fn discard(&mut self, path: &Path) {
         let _ = std::fs::remove_file(path);
         if self.last_kept.is_none() {
-            if let Some(folder) = self.folder.take() {
+            if let Some(folder) = self.folder.take().filter(|_| self.made_folder) {
                 api::retention::delete_snapshots_dir(&folder);
             }
         }
@@ -654,6 +670,34 @@ mod tests {
         session.keep(&image, Features { hash: 0, text: "Roadmap".into() }, at(1)).unwrap();
         assert_eq!(rig.rows().len(), 0);
         assert_eq!(rig.folders(), 0, "the folder made for it went too");
+    }
+
+    #[test]
+    fn a_later_recording_adds_to_the_meeting_s_slides_folder() {
+        let rig = rig("later");
+        let mut first = rig.session(Vec::new());
+        for t in 0..2 {
+            first.tick(Some(fx::slide(&ROADMAP)), at(t)).unwrap();
+        }
+        drop(first);
+        let kept = rig.pngs();
+
+        // Stopped while its first slide is written: the earlier slides stay.
+        let mut stopped = rig.session(Vec::new());
+        stopped.tick(Some(fx::slide(&ROADMAP)), at(2)).unwrap();
+        *rig.stop.stopped.lock().unwrap() = true;
+        stopped.keep(&fx::slide(&ROADMAP), Features { hash: 0, text: "Roadmap".into() }, at(3)).unwrap();
+        assert_eq!(rig.pngs(), kept);
+        drop(stopped);
+        *rig.stop.stopped.lock().unwrap() = false;
+
+        let mut later = rig.session(Vec::new());
+        let hiring = ["Hiring plan", "Two engineers in Q1", "One designer in Q2"];
+        for t in 4..6 {
+            later.tick(Some(fx::slide(&hiring)), at(t)).unwrap();
+        }
+        assert_eq!(rig.pngs().len(), 2);
+        assert_eq!(rig.folders(), 1, "one folder per meeting");
     }
 
     #[test]

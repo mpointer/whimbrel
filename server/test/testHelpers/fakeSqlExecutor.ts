@@ -595,7 +595,7 @@ export class FakeSqlExecutor implements SqlExecutor {
     }
     if (
       q ===
-      "UPDATE account SET deleting_since_unix_ms = ? WHERE id = ? AND deleting_since_unix_ms IS NULL AND warned_at_unix_ms < ? AND last_seen_unix_ms < warned_at_unix_ms AND (plan_until_unix_ms IS NULL OR plan_until_unix_ms < warned_at_unix_ms) AND ai_credit_micros <= 0 AND NOT EXISTS (SELECT 1 FROM device WHERE device.account_id = account.id AND device.status = 'resetting') RETURNING id"
+      "UPDATE account SET deleting_since_unix_ms = ? WHERE id = ? AND deleting_since_unix_ms IS NULL AND warned_at_unix_ms < ? AND last_seen_unix_ms < warned_at_unix_ms AND (plan_until_unix_ms IS NULL OR plan_until_unix_ms < warned_at_unix_ms) AND ai_credit_micros <= 0 AND NOT EXISTS (SELECT 1 FROM device WHERE device.account_id = account.id AND device.status = 'resetting') AND NOT EXISTS (SELECT 1 FROM backup_listed l WHERE l.account_id = account.id AND (l.removed_at_unix_ms IS NULL OR l.removed_at_unix_ms > ?)) RETURNING id"
     ) {
       const [at, id, warnedBefore] = params as [number, string, number];
       const a = this.accounts.get(id);
@@ -932,6 +932,8 @@ export class FakeSqlExecutor implements SqlExecutor {
     if (/\bmcp_relay_label\b/.test(q)) return []; // exercised against real SQLite in mcpRelay.realsql.test.ts
     if (/\bstart_fresh_claim\b/.test(q)) return []; // exercised against real SQLite in startFresh.realsql.test.ts
     if (/\bdeleted_device\b/.test(q)) return []; // exercised against real SQLite in deletedDevice.realsql.test.ts
+    // The fake never runs the nightly listing step, so no account is marked. The hold is tested on real SQL.
+    if (q === "SELECT account_id, removed_at_unix_ms FROM backup_listed") return [];
     throw new Error(`FakeSqlExecutor: unrecognized query: ${q}`);
   }
 }

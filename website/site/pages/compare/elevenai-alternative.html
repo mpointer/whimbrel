@@ -1,0 +1,127 @@
+<!--
+{
+  "title": "ElevenAI Alternative: Whimbrel vs ElevenAI",
+  "description": "Whimbrel vs ElevenAI: both take meeting notes without a bot. ElevenAI adds dictation into any app. Whimbrel keeps a page for each client.",
+  "priority": 0.7,
+  "ogType": "article",
+  "crumbs": [
+    {
+      "name": "Compare",
+      "path": "/compare/"
+    },
+    {
+      "name": "Whimbrel vs. ElevenAI",
+      "path": "/compare/elevenai-alternative/"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is Whimbrel a good ElevenAI alternative?",
+      "a": "If your work is organized by client, yes: Whimbrel keeps a page for each client and transcribes meetings on your computer. If you want dictation into any app, ElevenAI is the better fit today."
+    },
+    {
+      "q": "Is ElevenAI free?",
+      "a": "During early access, yes, with fair-use limits. Its fair-use policy mentions a 3-month free period for each workspace. We found no published price for after that."
+    },
+    {
+      "q": "Where does ElevenAI process my audio?",
+      "a": "ElevenLabs says audio is sent to its Scribe v3 model for transcription with server-side logging disabled, and that the copy on your Mac is deleted after seven days."
+    },
+    {
+      "q": "What does Whimbrel cost?",
+      "a": "The app is free and open source, with every feature. Hosted sync is free for one computer and one phone, and sync is unlimited on a relay you run yourself. Optional Plus is $15 a month, or $144 a year, for hosted sync on unlimited devices with AI included."
+    }
+  ]
+}
+-->
+{{{crumbs}}}
+<section class="page-hero">
+  <div class="narrow center">
+    <p class="eyebrow">Comparison</p>
+    <h1>Whimbrel vs. ElevenAI</h1>
+    <p class="lede">Both take meeting notes without a bot in the call. ElevenAI, from ElevenLabs, pairs them with dictation into any app. Whimbrel is built for people whose work is organized by client.</p>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container">
+    <div class="table-wrap">
+      <table class="compare">
+        <caption class="sr-only">Feature comparison between Whimbrel and ElevenAI</caption>
+        <thead><tr><th scope="col">Capability</th><th scope="col">Whimbrel</th><th scope="col">ElevenAI</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Meeting notes without a bot</th><td class="yes">Yes</td><td class="yes">Yes<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Dictation into other apps</th><td class="no">No</td><td class="yes">Yes: hold a shortcut, speak, and the text is pasted at your cursor<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">A page for each client</th><td class="yes">Yes: next meeting, what you owe and are owed, latest email and activity</td><td>Not described</td></tr>
+          <tr><th scope="row">Screen memory and routines</th><td class="yes">Yes</td><td>Not described</td></tr>
+          <tr><th scope="row">Where transcription runs</th><td class="yes">On your computer</td><td>Audio is sent to ElevenLabs (Scribe v3), with server-side logging disabled<sup><a href="#src-2">2</a></sup></td></tr>
+          <tr><th scope="row">Where notes are stored</th><td class="yes">On your computer. Sync between your devices is optional and end-to-end encrypted</td><td>They can be stored on your computer; sharing a note stores it on ElevenLabs' servers<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">AI models</th><td class="yes">Local models with Ollama, or your own key (Anthropic, OpenAI, Google Gemini, OpenRouter). Plus includes hosted AI</td><td>ElevenLabs' service; a local model is not described</td></tr>
+          <tr><th scope="row">Works with other AI apps</th><td>Local MCP server</td><td>Local, read-only MCP server<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Computers</th><td>Mac (Apple silicon, macOS 14 or later) and Windows 11 (early access)</td><td>Mac (Apple silicon, macOS 12 or later). Its FAQ says Windows is coming soon<sup><a href="#src-1">1</a></sup>; its product page lists a beta for Mac and Windows<sup><a href="#src-3">3</a></sup></td></tr>
+          <tr><th scope="row">Phones</th><td>Read and ask only (beta); no phone recording</td><td>Not described</td></tr>
+          <tr><th scope="row">Teams and sharing</th><td class="no">No team workspaces yet</td><td class="yes">Shared notes<sup><a href="#src-1">1</a></sup></td></tr>
+          <tr><th scope="row">Price</th><td class="yes">Free, with every feature. Optional Plus is $15 a month or $144 a year</td><td>Free during early access, with fair-use limits<sup><a href="#src-1">1</a></sup>: up to 60 hours of meetings per seat a month<sup><a href="#src-4">4</a></sup>. We found no published price for afterwards</td></tr>
+          <tr><th scope="row">Open source</th><td class="yes">Yes, Apache 2.0</td><td>Not described</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="fine muted table-note">Last reviewed December 25, 2026. "Not described" means we did not find it stated on the pages listed below; it does not mean ElevenAI lacks it. About Whimbrel: recordings, transcripts and history are stored on your computer and not on Whimbrel's servers. AI runs on your computer or on a model you choose; with a hosted model, the text of each request goes to that model.</p>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2>Where ElevenAI is ahead today</h2>
+    <ul class="checklist">
+      <li><strong>Dictation.</strong> Hold a shortcut, speak, and your words appear in the app you are using. Whimbrel has nothing like it on a computer.</li>
+      <li><strong>Sharing.</strong> You can share a note from ElevenAI. Whimbrel has no team workspaces yet.</li>
+      <li><strong>Older Macs.</strong> ElevenAI lists macOS 12 or later. Whimbrel needs macOS 14.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="container split split-top">
+    <div>
+      <h2>Choose Whimbrel if…</h2>
+      <ul class="checklist">
+        <li>Your work is organized by client, and you want <a href="/features/topics/">a page for each one</a> with what you owe and are owed.</li>
+        <li>You want meeting audio transcribed on your own computer.</li>
+        <li>You want email, calendar and screen memory alongside your meetings.</li>
+        <li>You want to choose the AI model, including one that runs on your computer.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Choose ElevenAI if…</h2>
+      <ul class="checklist">
+        <li>You want to type by voice into any app.</li>
+        <li>You want ElevenLabs' speech model, and sending audio to it for transcription is fine.</li>
+        <li>You need to share notes with other people today.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="narrow">
+    <h2 class="center">Common questions</h2>
+    <div class="faq">
+{{{faq}}}
+    </div>
+  </div>
+</section>
+
+<section class="section-alt">
+  <div class="narrow">
+    <h2 class="center">Sources</h2>
+    <p class="fine muted">All read on December 25, 2026.</p>
+    <ol class="fine muted">
+        <li id="src-1"><a href="https://elevenlabs.io/docs/eleven-ai/faq" rel="noopener">https://elevenlabs.io/docs/eleven-ai/faq</a></li>
+        <li id="src-2"><a href="https://elevenlabs.io/docs/eleven-ai/privacy-and-consent" rel="noopener">https://elevenlabs.io/docs/eleven-ai/privacy-and-consent</a></li>
+        <li id="src-3"><a href="https://elevenlabs.io/elevenai" rel="noopener">https://elevenlabs.io/elevenai</a></li>
+        <li id="src-4"><a href="https://elevenlabs.io/elevenai/fair-use" rel="noopener">https://elevenlabs.io/elevenai/fair-use</a></li>
+    </ol>
+  </div>
+</section>
+{{> cta}}

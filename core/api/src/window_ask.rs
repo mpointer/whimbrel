@@ -166,7 +166,7 @@ pub fn window_prompt(
     background: &[llm::ContextItem],
     instructions: &str,
 ) -> (String, bool) {
-    window_prompt_with_history(input, query, background, instructions, &[])
+    window_prompt_with_history(input, query, background, instructions, &[], &llm::ItemDates::default())
 }
 
 fn window_prompt_with_history(
@@ -175,6 +175,7 @@ fn window_prompt_with_history(
     background: &[llm::ContextItem],
     instructions: &str,
     history: &[llm::ChatTurn],
+    dates: &llm::ItemDates,
 ) -> (String, bool) {
     let (text, truncated) = prepare_window_text(&input.text);
     let text = neutralise(&text);
@@ -186,6 +187,9 @@ fn window_prompt_with_history(
          background item by its number in brackets, like [1], when you rely on it. Do not \
          cite the window text. If neither contains the answer, say so plainly.\n\n",
     );
+    if !background.is_empty() {
+        prompt.push_str(llm::ITEM_DATES_RULE);
+    }
     if !instructions.is_empty() {
         prompt.push_str(&format!("Additional instructions: {instructions}\n\n"));
     }
@@ -196,7 +200,7 @@ fn window_prompt_with_history(
         if truncated { ", cut to fit" } else { "" },
     ));
     for (i, item) in background.iter().enumerate() {
-        prompt.push_str(&format!("[{}] ({}) {}\n", i + 1, item.display_label(), item.prompt_text()));
+        prompt.push_str(&format!("[{}] ({}) {}\n", i + 1, dates.label(item), item.prompt_text()));
     }
     if !history.is_empty() {
         prompt.push_str("\nConversation so far:\n");
@@ -281,7 +285,7 @@ fn prepare_with(
     let (history, history_google) = crate::ask::history_for_link(store, history, may_receive_google);
     let instructions =
         llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
-    let (prompt, truncated) = window_prompt_with_history(input, query, &context, &instructions, &history);
+    let (prompt, truncated) = window_prompt_with_history(input, query, &context, &instructions, &history, &llm::ItemDates::load(store, &context));
     // The shell streams this prompt to `provider`: a hosted one that must not see it is refused here.
     crate::exclusion::check_stream(store, provider, &prompt)?;
     let exclusion = if hosted {
@@ -417,6 +421,33 @@ mod tests {
         assert!(sel.contains("selected text") && !sel.contains("visible text"));
         let (vis, _) = window_prompt(&input("abc", false), "q?", &[], "");
         assert!(vis.contains("visible text") && !vis.contains("selected text"));
+    }
+
+    /// Issue 1479: the background items say when they were saved; without any, the rule is left out.
+    #[test]
+    fn background_items_are_dated() {
+        use chrono::TimeZone;
+        let store = memory::Store::open_in_memory().unwrap();
+        let ts = 1_700_000_000_000;
+        store
+            .insert_capture_item(&memory::NewCaptureItem {
+                device_id: "d".into(),
+                ts_unix_ms: ts,
+                app_bundle_id: "com.a".into(),
+                window_title: "w".into(),
+                url: None,
+                text: "the zebra budget is final".into(),
+                hash: 1,
+                source: "ax".into(),
+            })
+            .unwrap();
+        let r = prepare_with(&store, &input("text", false), "zebra budget", &[], &routing(false, "ollama"), true, None).unwrap();
+        prepared_asks().lock().unwrap().remove(&r.prepare_id);
+        let at = chrono::Local.timestamp_millis_opt(ts).unwrap().format("%Y-%m-%d %H:%M");
+        assert!(r.prompt.contains(&format!("[1] (com.a, {at}) the zebra budget is final")), "{}", r.prompt);
+        assert!(r.prompt.contains(llm::ITEM_DATES_RULE));
+        let (bare, _) = window_prompt(&input("text", false), "q?", &[], "");
+        assert!(!bare.contains(llm::ITEM_DATES_RULE));
     }
 
     #[test]

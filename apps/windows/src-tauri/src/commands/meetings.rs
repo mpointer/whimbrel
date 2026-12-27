@@ -120,12 +120,23 @@ pub async fn meeting_marker_add(state: tauri::State<'_, AppState>, meeting_id: i
     state
         .store()?
         .call(move |s| {
+            let at_cs = marker_at_cs(s, meeting_id, at_cs)?;
             let id = s.add_meeting_marker(meeting_id, at_cs, label.as_deref(), created).map_err(|e| e.to_string())?;
             let marker = s.list_meeting_markers(meeting_id).map_err(|e| e.to_string())?.into_iter().find(|m| m.id == id);
             marker.map(marker_view).ok_or_else(|| "the marker was not saved".to_string())
         })
         .await?
         .map_err(CommandError::store)
+}
+
+/// The page counts a mark from the recording now running; it is stored counting from the
+/// meeting's first, as the transcript is.
+fn marker_at_cs(s: &memory::Store, meeting_id: i64, at_cs: i64) -> Result<i64, String> {
+    let meeting = s.get_meeting(meeting_id).map_err(|e| e.to_string())?;
+    if !meeting.is_some_and(|m| m.status == memory::MeetingStatus::Recording) {
+        return Ok(at_cs);
+    }
+    Ok(at_cs + crate::meetings::live_rows::latest_part_offset_cs(s, meeting_id)?)
 }
 
 /// A meeting's marked moments, earliest first.
@@ -372,5 +383,32 @@ mod settings_tests {
         assert!(!read_settings(&file).has_names);
         assert!(file.stamp_of(crate::settings::keys::PROFILE_OTHER_NAMES) > 0, "other names sync, so an edit stamps them");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod marker_clock_tests {
+    use super::marker_at_cs;
+
+    #[test]
+    fn a_mark_in_a_later_recording_counts_from_the_first() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let id = store
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "dev".into(),
+                start_unix_ms: 1_000,
+                end_unix_ms: None,
+                title: "Acme sync".into(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: None,
+                status: memory::MeetingStatus::Recording,
+            })
+            .unwrap();
+        store.begin_meeting_part(id, 1_000, None).unwrap();
+        assert_eq!(marker_at_cs(&store, id, 500).unwrap(), 500, "one recording");
+        store.end_open_meeting_part(id, 31_000, None).unwrap();
+        store.begin_meeting_part(id, 61_000, None).unwrap();
+        assert_eq!(marker_at_cs(&store, id, 500).unwrap(), 6_500);
     }
 }

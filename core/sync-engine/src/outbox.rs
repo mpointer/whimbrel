@@ -69,6 +69,16 @@ pub async fn dispatch_outbox(
     dispatch_outbox_at(conn, group_key, store, device_id, crate::now_unix_ms()).await
 }
 
+/// [`dispatch_outbox`] for the cloud runner, which never sends its store's own rows by the scan.
+pub(crate) async fn dispatch_outbox_without_scan(
+    conn: &Connection,
+    group_key: &GroupKey,
+    store: &Store,
+    device_id: &str,
+) -> Result<OutboxDispatchSummary, SyncEngineError> {
+    dispatch_pass(conn, group_key, store, device_id, crate::now_unix_ms(), None, false).await
+}
+
 /// Clock-injected body of `dispatch_outbox`, so tests can advance past lease/backoff
 /// windows without sleeping.
 pub(crate) async fn dispatch_outbox_at(
@@ -92,6 +102,19 @@ pub(crate) async fn dispatch_outbox_until(
     device_id: &str,
     now_unix_ms: i64,
     deadline: Option<tokio::time::Instant>,
+) -> Result<OutboxDispatchSummary, SyncEngineError> {
+    dispatch_pass(conn, group_key, store, device_id, now_unix_ms, deadline, true).await
+}
+
+/// `scan`: before each write, the legacy scan sends what was stored since the round's own scan (see [`send_scan_first`]).
+async fn dispatch_pass(
+    conn: &Connection,
+    group_key: &GroupKey,
+    store: &Store,
+    device_id: &str,
+    now_unix_ms: i64,
+    deadline: Option<tokio::time::Instant>,
+    scan: bool,
 ) -> Result<OutboxDispatchSummary, SyncEngineError> {
     let past = || deadline.is_some_and(|d| tokio::time::Instant::now() >= d);
     let worker_id = format!("{device_id}:{}", std::process::id());
@@ -316,6 +339,10 @@ pub(crate) async fn dispatch_outbox_until(
             };
             ready.push(Ready { op, tag, kind, slice });
         }
+        if scan && !ready.is_empty() {
+            let held = send_scan_first(conn, group_key, store, device_id, items_capable, &mut ready, &worker_id, now_unix_ms, deadline).await?;
+            summary.deferred += held;
+        }
         // The batch's rows go to the relay together (perf review item 11), before the next claim.
         let mut pass = Pass {
             worker_id: &worker_id,
@@ -333,6 +360,53 @@ pub(crate) async fn dispatch_outbox_until(
     }
     compaction.compact(conn, device_id, &tags).await;
     Ok(summary)
+}
+
+/// Sends the rows only the legacy scan sends (captures, calendar events, and every line while a peer can't read
+/// `items`) before `ready`, whose numbers are already given. A puller keeps one position per device, so a row stored
+/// since the round's scan (the pull runs in between) would be hidden for good by a higher number going up first (#1455).
+/// Numbers commit in order, so a scan now sees every lower one. What a long backlog leaves unsent holds back the
+/// operations above it until the next round. Returns how many it held.
+#[allow(clippy::too_many_arguments)]
+async fn send_scan_first(
+    conn: &Connection,
+    group_key: &GroupKey,
+    store: &Store,
+    device_id: &str,
+    items_capable: bool,
+    ready: &mut Vec<Ready>,
+    worker_id: &str,
+    now_unix_ms: i64,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<usize, SyncEngineError> {
+    let scanned = crate::content::push_scan(conn, group_key, store, device_id, items_capable, deadline).await;
+    let mut held = 0;
+    let mut send = Vec::with_capacity(ready.len());
+    for r in std::mem::take(ready) {
+        let behind = match &scanned {
+            Ok(left) => left.get(&r.op.device_id).is_some_and(|first| *first < r.op.local_seq),
+            Err(_) => true,
+        };
+        if !behind {
+            send.push(r);
+            continue;
+        }
+        store
+            .release_outbox_after_failure(
+                &r.op.operation_id,
+                worker_id,
+                DeliveryFailureClass::Retryable,
+                "scan_behind",
+                "held until lower-numbered rows are sent",
+                Some(now_unix_ms + 1),
+                now_unix_ms,
+            )
+            .map_err(query_error)?;
+        held += 1;
+    }
+    *ready = send;
+    scanned?;
+    Ok(held)
 }
 
 /// Most rows in one relay INSERT, the same as the legacy push's chunks.
