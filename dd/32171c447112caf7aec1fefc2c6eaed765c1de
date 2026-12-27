@@ -1,0 +1,159 @@
+.github/workflows/linux-test-build.yml
+  s_6d5f75bae01ef0::t_ed5c55b88962bc 1-38
+CHANGELOG.md
+  s_6d5f75bae01ef0::t_c8323d5079286c 7-24
+README.md
+  s_6d5f75bae01ef0::t_a9856de2c9de79 17
+VERSION
+  s_6d5f75bae01ef0::t_cb859824be0447 1
+apps/macos/Whimbrel.xcodeproj/project.pbxproj
+  s_6d5f75bae01ef0::t_e78403515683dc 2769,2969
+apps/macos/project.yml
+  s_6d5f75bae01ef0::t_e318d644633810 222
+apps/mobile/ios/Whimbrel.xcodeproj/project.pbxproj
+  s_6d5f75bae01ef0::t_6221a11df87fa0 609,799
+apps/mobile/ios/project.yml
+  s_6d5f75bae01ef0::t_4242c7f0575e5b 120
+apps/windows/package-lock.json
+  s_6d5f75bae01ef0::t_bb2f15de13b1a7 3,9
+apps/windows/package.json
+  s_6d5f75bae01ef0::t_dcba462627fa1d 3
+apps/windows/src-tauri/Cargo.lock
+  s_6d5f75bae01ef0::t_fba30817ee686d 55,172,421,1470,3038,3498,3578,3612,5165,5435,5798,6031,6045,7038,7550
+apps/windows/src-tauri/Cargo.toml
+  s_6d5f75bae01ef0::t_59da13c7abb58e 3
+apps/windows/src-tauri/src/commands/meetings.rs
+  s_6d5f75bae01ef0::t_b86737ab4c9a74 123,132-141,388-414
+apps/windows/src-tauri/src/commands/workspace.rs
+  s_6d5f75bae01ef0::t_3d8f66444e1f44 16,291-293,304-316,318-326,657-660,675-676,975,979-989,1077-1100,1210-1214,1256,1261-1266,1268-1269
+apps/windows/src-tauri/src/live_question.rs
+  s_6d5f75bae01ef0::t_1dd0cde526dbf5 60-64,190-192,207,424-437,465,487-489,583-594
+apps/windows/src-tauri/src/meetings/controller.rs
+  s_6d5f75bae01ef0::t_117727d4ba9178 291-293,297,417,452-464,495,670-678,985-1005,1013,1100-1119
+apps/windows/src-tauri/src/meetings/live_rows.rs
+  s_6d5f75bae01ef0::t_5bcb488761094d 66-93,95,101,129-135,208-248
+apps/windows/src-tauri/src/meetings/pipeline.rs
+  s_6d5f75bae01ef0::t_731e88ce3ebd5f 129,145-264,415-464,626,629-631,663-679,682-686,690-772,824-826,928,953,955-960,972-973,1007-1008,1060-1061,1074-1075,1095,1104-1134,1136-1138,1147-1148,1150,1152-1172,1179,1205,1266,1562-1563,1569-1810
+apps/windows/src-tauri/src/meetings/snapshots/service.rs
+  s_6d5f75bae01ef0::t_95dd00dcb3b055 248-249,275,339-342,347,425-433,439,675-702
+apps/windows/src-tauri/src/meetings/trim.rs
+  s_6d5f75bae01ef0::t_640c3cbc35d2e8 21-24,160-172
+apps/windows/src-tauri/tauri.conf.json
+  s_6d5f75bae01ef0::t_106256d0d9614d 4
+apps/windows/ui/package-lock.json
+  s_6d5f75bae01ef0::t_bc9eaecbd14016 3,9
+apps/windows/ui/package.json
+  s_6d5f75bae01ef0::t_e2eb7148bdbc18 3
+changelog.d/website-compare-elevenai-notion.md
+  s_6d5f75bae01ef0::t_44f614c3e30665 2
+core/Cargo.lock
+  s_6d5f75bae01ef0::t_d059e07088a221 55,107,328,740,1107,1242,1305,2190,2499,2565,2618,2667,3040,3727,3962,4190,4326,4340,4738
+core/Cargo.toml
+  s_6d5f75bae01ef0::t_cf5e5cd3598a83 32
+core/api/src/ask.rs
+  s_6d5f75bae01ef0::t_9029ae80b555ae 456,463,466,496,558,595,1121,1123-1124,2292-2308
+core/api/src/window_ask.rs
+  s_6d5f75bae01ef0::t_ead89d4618a794 169,178,190-192,203,288,426-452
+core/backup/src/dedup.rs
+  s_6d5f75bae01ef0::t_57a49a4919116e 26-27,171-172
+core/llm/src/item_dates.rs
+  s_6d5f75bae01ef0::t_cf6644e588ed7a 1-80
+core/llm/src/lib.rs
+  s_6d5f75bae01ef0::t_d1418dffc8271e 94-95,180,1853,1861,1883,1921-1923,1925,1930-1937,1942,1970,1972,1989,2011,4309,4336,4412,4446,4485,4505,6045,6597,6630,7033,7066
+core/llm/src/meeting_ask.rs
+  s_6d5f75bae01ef0::t_7e7a0d663066a5 320
+core/llm/tests/added_items.rs
+  s_6d5f75bae01ef0::t_00cc9bec3630e7 194,234
+core/llm/tests/ask_prompt_golden.rs
+  s_6d5f75bae01ef0::t_77cdee21918bed 8,94-98,105,113,119-129,169
+core/llm/tests/fixtures/ask_prompts/added_item.txt
+  s_6d5f75bae01ef0::t_4de4fa6994571c 3-11
+core/llm/tests/fixtures/ask_prompts/all_kinds.txt
+  s_6d5f75bae01ef0::t_5f82a92915c21f 3-10
+core/llm/tests/fixtures/ask_prompts/history_instructions_date.txt
+  s_6d5f75bae01ef0::t_e8c33c6e782132 5-6,9-14
+core/llm/tests/scoped_retrieval.rs
+  s_6d5f75bae01ef0::t_2e37fa10fe6e76 59,71-82
+core/memory/src/backup_io.rs
+  s_6d5f75bae01ef0::t_db48d359af8d07 164,168-178,262-305
+core/memory/src/live.rs
+  s_6d5f75bae01ef0::t_fcf7db8a4163b0 121-124,129-141,143-145,147-148,152,155-157,238-283
+core/memory/src/meeting_parts.rs
+  s_6d5f75bae01ef0::t_ace5ee5f15f608 84-86,92-105,111-112,116-120,125,137-193,259-295,348-350,399-400,405,410-414,1147-1180,1338-1539
+core/sync-engine/src/content.rs
+  s_6d5f75bae01ef0::t_969594c84f1f9a 1224-1230,1233-1237,1239,1338-1357,1403,1427-1433,1541,2460-2535
+core/sync-engine/src/lib.rs
+  s_6d5f75bae01ef0::t_a7a286340f261e 39-40,967
+core/sync-engine/src/outbox.rs
+  s_6d5f75bae01ef0::t_fa9fbaa8873c82 72-81,105-117,342-345,365-411
+core/sync-engine/src/restore_flush.rs
+  s_6d5f75bae01ef0::t_886bfcacc2052a 13-14,16,19,36-47,49-57,60,68-133
+core/sync-engine/src/restore_tests.rs
+  s_6d5f75bae01ef0::t_b3432fb2ffd40a 1984-2139
+core/sync-engine/src/scan_order_tests.rs
+  s_6d5f75bae01ef0::t_d16116c5c2bd87 1-260
+server/README.md
+  s_6d5f75bae01ef0::t_daaafd4c8a0aba 10
+server/migrations/0012_unlimited_notice.sql
+  s_6d5f75bae01ef0::t_5e814c91d6c36a 1-9
+server/src/accounts.ts
+  s_6d5f75bae01ef0::t_dfc73dcf58f951 185-189,774-776,784,787-788,880-883,1006-1012
+server/src/allowlist.ts
+  s_6d5f75bae01ef0::t_e554fea4707c2b 7-12
+server/src/backup.ts
+  s_6d5f75bae01ef0::t_9a7c4b340c6875 13,109-134,137-159,161-163,752,756-761,763,827-830,832-833,837,840-843,1020-1023,1025-1026,1041,1051-1056,1058
+server/src/inactivity.ts
+  s_6d5f75bae01ef0::t_794fcb77bd3814 6,21,169-185,209,236,242
+server/src/index.ts
+  s_6d5f75bae01ef0::t_255f08a29a41f6 1972,1984-1985,2001,2023
+server/test/backup.realsql.test.ts
+  s_6d5f75bae01ef0::t_1cf37de5fea999 27-28,783-1029
+server/test/inactivity.realsql.test.ts
+  s_6d5f75bae01ef0::t_60b8b655c6b815 1-135
+server/test/inactivity.test.ts
+  s_6d5f75bae01ef0::t_9bccd95bb60b7f 133
+server/test/limits.test.ts
+  s_6d5f75bae01ef0::t_b6599bc8d13f07 1,85-91
+server/test/migration0012.realsql.test.ts
+  s_6d5f75bae01ef0::t_78e546426d4365 1-54
+server/test/testHelpers/fakeSqlExecutor.ts
+  s_6d5f75bae01ef0::t_94e5f608f5adaa 598,935-936
+store-notes/0.9.102/play.txt
+  s_6d5f75bae01ef0::t_340788b630a07d 1-15
+store-notes/0.9.102/testflight.txt
+  s_6d5f75bae01ef0::t_3583a11ca77eea 1-21
+website/SEO.md
+  s_6d5f75bae01ef0::t_e0300469951331 27-28
+website/site/pages/compare/elevenai-alternative.html
+  s_6d5f75bae01ef0::t_3c1680ddbc94f1 1-127
+website/site/pages/compare/index.html
+  s_6d5f75bae01ef0::t_4637685f5d4249 84-85
+website/site/pages/compare/notion-notetaker-alternative.html
+  s_6d5f75bae01ef0::t_efc7495696ec4a 1-127
+website/site/pages/de/index.html
+  s_6d5f75bae01ef0::t_a8a1bbe1055492 64,68
+website/site/pages/es/index.html
+  s_6d5f75bae01ef0::t_9f83b91890947b 64,68
+website/site/pages/fr/index.html
+  s_6d5f75bae01ef0::t_2aae0ca57001ae 64,68
+website/site/pages/index.html
+  s_6d5f75bae01ef0::t_2cd93c7131ec5b 30,34
+website/site/static/llms.txt
+  s_6d5f75bae01ef0::t_3079161a7a3e1d 36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd32171c447112caf7aec1fefc2c6eaed765c1de",
+  "prompts": {},
+  "sessions": {
+    "s_6d5f75bae01ef0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0cd687b5-f590-441a-bff0-e1a1dc6593c5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
