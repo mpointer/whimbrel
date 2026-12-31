@@ -232,15 +232,18 @@ pub fn delete_snapshots_dir(dir: &Path) -> bool {
 pub fn sibling_audio_paths(audio_path: &str) -> Option<(PathBuf, PathBuf)> {
     let path = Path::new(audio_path);
     let dir = path.parent().unwrap_or(Path::new(""));
-    let stem = path.file_stem()?.to_str()?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("caf");
-    let stamp = stem
-        .strip_prefix("system-audio-")
-        .or_else(|| stem.strip_prefix("mic-audio-"))?;
+    let stamp = recording_stamp(audio_path)?;
     Some((
         dir.join(format!("system-audio-{stamp}.{ext}")),
         dir.join(format!("mic-audio-{stamp}.{ext}")),
     ))
+}
+
+/// `<stamp>` of a `system-audio-<stamp>` or `mic-audio-<stamp>` file, whatever its folder and extension.
+fn recording_stamp(audio_path: &str) -> Option<&str> {
+    let stem = Path::new(audio_path).file_stem()?.to_str()?;
+    stem.strip_prefix("system-audio-").or_else(|| stem.strip_prefix("mic-audio-"))
 }
 
 /// Pure: which of the bare filenames in `on_disk` are claimed by no path in
@@ -313,6 +316,11 @@ pub fn scan_orphans_with_min_age(
 /// is skipped; the others are still scanned. Names starting with `.` (a compression
 /// pass's hidden temp files) are never listed. Each orphan is joined with the folder it
 /// was found in. Every folder is matched against the same referenced paths, by filename.
+///
+/// Two kinds are kept although no path names them (#1557): in a restored library, any recording from before the
+/// restore (the backup may be older than its meeting, or name it where it no longer is), and the only copy of a
+/// recording whose named file is gone (compressed or moved while another library was live).
+/// ponytail: files kept for a restore stay until the person removes them. Relink or list them if the space matters.
 pub fn scan_orphans_in(
     store: &Store,
     dirs: &[&Path],
@@ -320,6 +328,12 @@ pub fn scan_orphans_in(
     min_age: std::time::Duration,
 ) -> rusqlite::Result<OrphanScan> {
     let referenced = store.all_referenced_meeting_audio_paths()?;
+    let restored_at = store.restored_at()?;
+    let missing_stamps: std::collections::HashSet<&str> = referenced
+        .iter()
+        .filter(|p| sibling_audio_paths(p).is_some_and(|(system, mic)| !system.exists() && !mic.exists()))
+        .filter_map(|p| recording_stamp(p))
+        .collect();
     let excluded: Vec<PathBuf> = excluded.iter().map(PathBuf::from).collect();
     let mut total_bytes = 0i64;
     let mut orphaned = Vec::new();
@@ -343,7 +357,16 @@ pub fn scan_orphans_in(
             if excluded.contains(&path) {
                 continue;
             }
+            if recording_stamp(&name).is_some_and(|s| missing_stamps.contains(s)) {
+                continue;
+            }
             let meta = std::fs::metadata(&path).ok();
+            if let Some(restored_at) = restored_at {
+                let made_since = meta.as_ref().and_then(|m| m.modified().ok()).is_some_and(|m| m > restored_at);
+                if !made_since {
+                    continue;
+                }
+            }
             if !min_age.is_zero() {
                 let old_enough = meta
                     .as_ref()
@@ -782,6 +805,49 @@ mod tests {
             .collect();
         assert_eq!(got, want);
         assert_eq!(scan.total_bytes, 2);
+    }
+
+    /// A restored library may not name every recording that was on the computer before it (#1557): those are
+    /// never cleaned up. One left behind after the restore still is.
+    #[test]
+    fn scan_orphans_keeps_recordings_from_before_a_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite"), Path::new("")).unwrap();
+        let rec = dir.path().join("rec");
+        std::fs::create_dir(&rec).unwrap();
+        let old = rec.join("mic-audio-OLD.wav");
+        std::fs::write(&old, "x").unwrap();
+        backdate(&old);
+        let scan = || scan_orphans_in(&store, &[&rec], &[], ORPHAN_MIN_AGE).unwrap().orphaned;
+        assert_eq!(scan().len(), 1, "an ordinary library cleans it up");
+
+        store.set_meta("restore_former_device_id", "OLD").unwrap();
+        assert!(scan().is_empty(), "restored at an unknown time: everything is kept");
+        let nine_days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(9 * 86_400);
+        let ms = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis().to_string();
+        store.set_meta("restore_outbox_cutoff_ms", &ms(std::time::SystemTime::now())).unwrap();
+        assert!(scan().is_empty(), "made before the restore");
+        store.set_meta("restore_outbox_cutoff_ms", &ms(nine_days_ago)).unwrap();
+        assert_eq!(scan().len(), 1, "made after the restore");
+    }
+
+    /// Undoing a restore brings back a library that names files as they were: one compressed or moved
+    /// meanwhile is still that meeting's only copy (#1557).
+    #[test]
+    fn scan_orphans_keeps_the_only_copy_of_a_named_recording() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite"), Path::new("")).unwrap();
+        let rec = dir.path().join("rec");
+        std::fs::create_dir(&rec).unwrap();
+        let compressed = rec.join("system-audio-A.m4a");
+        std::fs::write(&compressed, "x").unwrap();
+        backdate(&compressed);
+        let named = rec.join("system-audio-A.wav");
+        insert_meeting(&store, 1, Some(named.to_str().unwrap()));
+        let scan = || scan_orphans_in(&store, &[&rec], &[], ORPHAN_MIN_AGE).unwrap().orphaned;
+        assert!(scan().is_empty(), "the named file is gone: this is the only copy");
+        std::fs::write(&named, "x").unwrap();
+        assert_eq!(scan(), vec![compressed.to_string_lossy().into_owned()], "a leftover beside the named file");
     }
 
     #[test]

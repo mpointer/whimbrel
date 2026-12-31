@@ -67,6 +67,11 @@ pub struct WorkspaceView {
     /// Its summary can be written again here, and the new one reaches every device: a meeting this PC may edit, or
     /// one recorded by the computer this library was restored from (core's `meeting_edit`).
     pub can_resummarize: bool,
+    /// "Resume recording" is offered: the meeting's calendar event is still on (#1438).
+    pub can_resume: bool,
+    /// While it records: how far along the meeting clock the running recording begins, in
+    /// centiseconds. 0 unless the meeting was recorded again.
+    pub part_offset_cs: i64,
     /// The language the meeting was transcribed in (`meeting.spoken_language`), once known.
     pub spoken_language: Option<String>,
     /// "Transcript language" is offered: multilingual mode is on, and this PC still has the
@@ -263,6 +268,7 @@ pub async fn meeting_total(state: State<'_, AppState>) -> Result<i64, CommandErr
 pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Option<WorkspaceView>, CommandError> {
     let labeler = state.device_labeler();
     let own_device_id = state.identity.as_ref().map(|i| i.device_id.clone());
+    let own_device_id_for_resume = own_device_id.clone().unwrap_or_default();
     let recording = state.meetings.as_ref().map(|m| m.status());
     let processing = state.pipeline.as_ref().and_then(|p| p.processing());
     let signals = api::meeting_workspace::Signals {
@@ -294,6 +300,9 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
     };
     let mut view = view_of(workspace, &labeler, read_only);
     view.can_resummarize = !read_only || restored_from_backup;
+    if view.phase == WorkspacePhase::During && !read_only {
+        view.part_offset_cs = state.store()?.call(move |s| crate::meetings::live_rows::latest_part_offset_cs(s, id).unwrap_or(0)).await?;
+    }
     // An imported or synced meeting has its transcript as stored segments, with no file here.
     if !view.has_transcript {
         view.has_transcript = state
@@ -313,6 +322,20 @@ pub async fn meeting_workspace(state: State<'_, AppState>, id: i64) -> Result<Op
         }
         None => false,
     };
+    let idle = state.meetings.as_ref().is_some_and(|m| !m.is_starting_or_recording());
+    if idle && view.phase == WorkspacePhase::After && !view.read_only {
+        let service = state.calendar.clone();
+        let own = own_device_id_for_resume;
+        view.can_resume = state
+            .store()?
+            .call(move |s| {
+                let now = now_ms();
+                let calendar = crate::connectors::calendar::shown_meetings(service.as_deref(), s, now);
+                let meetings = s.recent_meetings(crate::meetings::controller::RECONCILE_WINDOW).unwrap_or_default();
+                super::schedule::resume_event(s, &calendar, &meetings, id, &own, now).is_some()
+            })
+            .await?;
+    }
     view.can_choose_language = can_choose_language(multilingual, &view, has_audio);
     view.spoken_language = spoken_language;
     let shows_notice = view.phase == WorkspacePhase::After && !view.read_only && view.processing_stage.is_none();
@@ -411,6 +434,8 @@ fn view_of(
         has_transcript: meeting.transcript_path.is_some(),
         read_only,
         can_resummarize: !read_only,
+        can_resume: false,
+        part_offset_cs: 0,
         spoken_language: None,
         can_choose_language: false,
         transcription: None,

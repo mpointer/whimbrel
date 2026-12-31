@@ -179,6 +179,26 @@ struct MeetingDetailContentView: View {
 
     @State var transcriptText: String?
     @State var transcriptLoadFailed = false
+    /// What the library knows about the computer that recorded this meeting, read only when that is not this Mac.
+    @State var authorStanding: DeviceStanding?
+
+    /// Whether a summary written here reaches the other devices (#1445).
+    var summarySyncs: Bool {
+        MeetingSummaryReach.syncs(author: meeting.deviceId, own: appState.deviceId, standing: authorStanding)
+    }
+
+    /// Regenerate, Re-summarize and the names banner's update are offered only with a transcript, and only where the
+    /// new summary syncs.
+    var canRegenerateSummary: Bool { transcriptText != nil && summarySyncs }
+
+    func loadAuthorStanding() {
+        let author = meeting.deviceId
+        guard author != appState.deviceId, let store = appState.coreStore else { return }
+        CoreMemoryStore.accessQueue.async {
+            let standing = store.deviceStanding(author)
+            DispatchQueue.main.async { authorStanding = standing }
+        }
+    }
 
     @State var regeneratedSummary: CoreMeetingSummary?
     @State var selectedProvider: RoutingSettings.Provider = .ollama
@@ -376,7 +396,7 @@ struct MeetingDetailContentView: View {
     /// The notice's button: "Re-summarize with Whimbrel" through Whimbrel alone (no fallback), with the
     /// user's own Whimbrel model pick. Success replaces the summary like Regenerate does; a failure says why.
     func resummarizeWithWhimbrel() {
-        guard let transcriptText, !isRegenerating else { return }
+        guard summarySyncs, let transcriptText, !isRegenerating else { return }
         isRegenerating = true
         regenerateError = nil
         resummarizeError = nil
@@ -499,6 +519,7 @@ struct MeetingDetailContentView: View {
             snapshotsModel.store = appState.coreStore
             Task { await snapshotsModel.reload() }
             loadParts()
+            loadAuthorStanding()
             loadSegments()
             loadLiveAlerts()
             loadStoredSummaryFallback()
@@ -684,7 +705,7 @@ struct MeetingDetailContentView: View {
         if let fallback = shownSummaryFallback {
             SummaryFallbackNoticeView(
                 fallback: fallback, isWorking: isRegenerating, errorMessage: resummarizeError,
-                canResummarize: transcriptText != nil, onResummarize: resummarizeWithWhimbrel
+                canResummarize: canRegenerateSummary, onResummarize: resummarizeWithWhimbrel
             )
         }
         if isEditing {
@@ -742,7 +763,7 @@ struct MeetingDetailContentView: View {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 Text(summaryPlaceholderText).font(.whimbrelBody(.callout)).foregroundStyle(Color.whimbrelTextSecondary)
                 if MeetingDetailLogic.showsRegenerateWithoutSummary(
-                    isCompleted: true, hasSummaryContent: false, hasTranscript: transcriptText != nil,
+                    isCompleted: true, hasSummaryContent: false, hasTranscript: canRegenerateSummary,
                     isProcessing: appState.processingMeetingId == meeting.id, isRegenerating: isRegenerating, isEditing: isEditing
                 ) {
                     // Same call as the edit-mode Regenerate, so routing and client exclusion apply unchanged.
@@ -1107,7 +1128,7 @@ struct MeetingDetailContentView: View {
 
     @ViewBuilder
     var regenerateSection: some View {
-        if transcriptText != nil {
+        if canRegenerateSummary {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 ProviderModelPicker(
                     selectedProvider: $selectedProvider,
@@ -1269,7 +1290,7 @@ struct MeetingDetailContentView: View {
     }
 
     func regenerate() {
-        guard let transcriptText, !isRegenerating else { return }
+        guard summarySyncs, let transcriptText, !isRegenerating else { return }
         isRegenerating = true
         regenerateError = nil
         let routingConfig = appState.routing.routingConfig(preferredProvider: selectedProvider, preferredModel: currentModelLabel)

@@ -853,6 +853,7 @@ enum ClientCopy {
         case .vaultNote: String(localized: "Vault notes")
         case .exportFolder: String(localized: "Export folders")
         case .mcpItem: String(localized: "Added items")
+        case .note: String(localized: "Notes")
         }
     }
 
@@ -883,6 +884,7 @@ enum ClientCopy {
         case .vaultNote: String(localized: "Vault note")
         case .exportFolder: String(localized: "Export folder")
         case .mcpItem: String(localized: "Added item")
+        case .note: String(localized: "Note")
         }
     }
 

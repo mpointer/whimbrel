@@ -439,8 +439,11 @@ pub fn summarize_meeting_options(
 
 /// The chain for a forced call: the first link, when it is the preferred provider's.
 fn forced_chain(chain: Vec<llm::ChainLink>, routing: &RoutingConfig) -> ApiResult<Vec<llm::ChainLink>> {
-    let wanted = llm::Provider::parse(&routing.preferred_provider).unwrap_or(llm::Provider::Ollama);
-    let reason = if routing.sensitive && wanted != llm::Provider::Ollama && wanted != llm::Provider::Local {
+    let wanted = routing
+        .custom_provider()
+        .or_else(|| llm::Provider::parse(&routing.preferred_provider))
+        .unwrap_or(llm::Provider::Ollama);
+    let reason = if routing.sensitive && !wanted.is_local() {
         fallback_reason::LOCAL_ONLY
     } else if wanted == llm::Provider::Whimbrel {
         missing_link_reason(routing)

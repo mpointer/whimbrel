@@ -22,6 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::envelope::{ApiError, ApiResult};
 
+mod notes;
+
 const NOTES_HEADER: &str = "## My notes";
 const MAX_STEM_CHARS: usize = 80;
 const MAX_SCAN_BYTES: u64 = 4 * 1024 * 1024;
@@ -193,12 +195,14 @@ fn file_stem(name: &str) -> String {
         return "Untitled".into();
     }
     let base = stem.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((base.starts_with("COM") || base.starts_with("LPT"))
-            && base.len() == 4
-            && base.as_bytes()[3].is_ascii_digit());
+    let device = base.trim_end();
+    let reserved = matches!(device, "CON" | "PRN" | "AUX" | "NUL")
+        || ((device.starts_with("COM") || device.starts_with("LPT"))
+            && device.len() == 4
+            && device.as_bytes()[3].is_ascii_digit());
     if reserved {
-        stem.push('_');
+        // After the device name, not at the end: Windows reserves `CON.anything` too.
+        stem.insert(base.len(), '_');
     }
     stem
 }
@@ -761,7 +765,7 @@ fn resolve_whimbrel(root: &Path) -> io::Result<PathBuf> {
     for e in fs::read_dir(&target)? {
         let name = e?.file_name();
         let name = name.to_string_lossy();
-        let ours = ["People", "Organizations", "Topics", "Meetings", "Archive"].contains(&&*name);
+        let ours = ["People", "Organizations", "Topics", "Meetings", "Archive", notes::FOLDER].contains(&&*name);
         if !name.starts_with('.') && !ours {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -1212,7 +1216,8 @@ fn write_owners(
                     .detail
                     .members
                     .iter()
-                    .filter(|m| m.origin != "removed")
+                    // A filed note is also a member: named only while notes are on.
+                    .filter(|m| m.origin != "removed" && (m.kind != "note" || crate::your_data::notes_on()))
                     .map(|m| {
                         let mut line = format!(
                             "- {} · {} · ",
@@ -1407,6 +1412,14 @@ fn write_owners(
         report.archived += 1;
     }
     cache.expected = live.iter().filter_map(|o| paths.get(o).cloned()).collect();
+    // Notes go to the living vault only: "Export everything" has them in `notes.jsonl`.
+    if vault && crate::your_data::notes_on() {
+        let topic_files = stems.iter().filter_map(|(o, stem)| match o {
+            Owner::Topic(id) => Some((*id, stem.clone())),
+            _ => None,
+        });
+        cache.expected.extend(notes::write(store, &wh, &topic_files.collect(), &mut used, &mut report)?);
+    }
     Ok(report)
 }
 

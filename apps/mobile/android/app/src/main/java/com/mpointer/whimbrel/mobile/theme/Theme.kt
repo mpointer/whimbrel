@@ -13,6 +13,10 @@ enum class ThemeToken(val json: String) {
     accentPrimary("accentPrimary"), accentSecondary("accentSecondary"), accentHighlight("accentHighlight"),
     error("error"), warning("warning"), success("success"), link("link"),
     selection("selection"), highlight("highlight"), textOnAccent("textOnAccent"),
+    /** Status colors a theme file may leave out: `danger` is then its own `error`, and `waiting` Default's. */
+    danger("danger"), waiting("waiting");
+
+    val isOptional get() = this == danger || this == waiting
 }
 
 /** Token to 0xRRGGBB. */
@@ -25,7 +29,7 @@ data class Theme(
     val id: String,
     val name: String,
     val author: String,
-    /** Both palettes always hold all 15 tokens (missing ones were filled from Default). */
+    /** Both palettes always hold all 17 tokens (missing ones were filled from Default, `danger` from `error`). */
     val light: ThemePalette,
     val dark: ThemePalette,
     val variants: ThemeVariants = ThemeVariants.Both,
@@ -48,6 +52,18 @@ object ThemeContrast {
     }
 
     const val minimum = 4.5
+    /** What a status shape needs; a status word needs [minimum]. */
+    const val markMinimum = 3.0
+
+    /**
+     * A status color (`danger`, `warning`, `waiting`, `success`) as drawn: the palette's own when it reaches
+     * [atLeast] on the page and the card, else the text color, for that one alone.
+     */
+    fun statusColor(p: ThemePalette, token: ThemeToken, atLeast: Double): Int {
+        val color = p.getValue(token)
+        val reads = listOf(ThemeToken.backgroundPage, ThemeToken.backgroundCard).all { ratio(color, p.getValue(it)) >= atLeast }
+        return if (reads) color else p.getValue(ThemeToken.textPrimary)
+    }
 
     private val requiredPairs = listOf(
         ThemeToken.textPrimary to ThemeToken.backgroundPage, ThemeToken.textPrimary to ThemeToken.backgroundCard,
@@ -79,16 +95,25 @@ object ThemeLoader {
 
     fun isValidId(id: String) = id.isNotEmpty() && id.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
 
-    /** null when any known token's value is not `#rrggbb`; unknown keys are ignored. Not contrast-checked. */
+    /** null when any known token's value is not `#rrggbb`, except that a bad `danger` or `waiting` is only dropped; unknown keys are ignored. Not contrast-checked. */
     private fun variant(raw: JsonObject): ThemePalette? {
         val palette = mutableMapOf<ThemeToken, Int>()
         for (token in ThemeToken.entries) {
             val value = raw[token.json] ?: continue
-            val s = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
-            if (!hexColor.matches(s)) return null
+            val s = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (s == null || !hexColor.matches(s)) {
+                if (token.isOptional) continue
+                return null
+            }
             palette[token] = s.substring(1).toInt(16)
         }
         return palette
+    }
+
+    /** [set] over [base]. A theme that sets no `danger` uses its own `error`, never [base]'s. */
+    private fun filled(base: ThemePalette, set: ThemePalette): ThemePalette {
+        val out = base + set
+        return out + (ThemeToken.danger to (set[ThemeToken.danger] ?: out.getValue(ThemeToken.error)))
     }
 
     /** A theme file to a complete [Theme], or null when unusable. A variant failing the contrast guard becomes [fallback]'s. */
@@ -106,8 +131,8 @@ object ThemeLoader {
             warn("theme $id skipped: no light or dark variant")
             return null
         }
-        val light = lightRaw?.let { variant(it) ?: return null.also { warn("theme $id skipped: a light color is not #rrggbb") } }?.let { fallback.light + it }
-        val dark = darkRaw?.let { variant(it) ?: return null.also { warn("theme $id skipped: a dark color is not #rrggbb") } }?.let { fallback.dark + it }
+        val light = lightRaw?.let { variant(it) ?: return null.also { warn("theme $id skipped: a light color is not #rrggbb") } }?.let { filled(fallback.light, it) }
+        val dark = darkRaw?.let { variant(it) ?: return null.also { warn("theme $id skipped: a dark color is not #rrggbb") } }?.let { filled(fallback.dark, it) }
         // A theme that ships one variant serves both appearances.
         var lightPalette = light ?: dark!!
         var darkPalette = dark ?: light!!

@@ -216,6 +216,17 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
 mod tests {
     use super::*;
 
+    /// The window has no title bar, and dragging is not in Tauri's default permissions (issue 1567).
+    #[test]
+    fn the_window_may_be_dragged_and_no_other_window_may() {
+        let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let own = read(include_str!("../../capabilities/meeting-bar.json"));
+        assert_eq!(own["windows"], serde_json::json!([MEETING_BAR]));
+        assert_eq!(own["permissions"], serde_json::json!(["core:window:allow-start-dragging"]));
+        let all = read(include_str!("../../capabilities/default.json"));
+        assert_eq!(all["permissions"], serde_json::json!(["core:default"]));
+    }
+
     #[test]
     fn a_place_round_trips_and_junk_is_none() {
         assert_eq!(parse_position(&format_position(-1200, 80)), Some((-1200, 80)));

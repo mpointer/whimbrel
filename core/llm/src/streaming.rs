@@ -442,7 +442,8 @@ impl OllamaStreamingClient {
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
         Self {
             base_url: base_url.into(),
-            http: reqwest::Client::new(),
+            // A private Ollama may be sent Gmail and Calendar text, so it can't pass it on.
+            http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap_or_default(),
         }
     }
 }
@@ -986,10 +987,12 @@ pub struct OpenAIStreamingClient {
     base_url: String,
     api_key: String,
     http: reqwest::Client,
-    /// `OpenAI`, or `OpenRouter` for the same wire shape against OpenRouter's host.
+    /// `OpenAI`, or `OpenRouter` or a custom server's for the same wire shape elsewhere.
     provider: Provider,
     extra_headers: Vec<(String, String)>,
     fallback: Option<String>,
+    /// Set by [`OpenAIStreamingClient::custom`]: where every request connects.
+    custom: Option<crate::CustomServer>,
 }
 
 impl OpenAIStreamingClient {
@@ -1001,7 +1004,17 @@ impl OpenAIStreamingClient {
             provider: Provider::OpenAI,
             extra_headers: Vec::new(),
             fallback: None,
+            custom: None,
         }
+    }
+
+    /// The same stream against the user's own server, for `model` (which decides whether it
+    /// counts as on-device). The key is optional.
+    pub fn custom(server: crate::CustomServer, api_key: Option<String>, model: &str) -> Self {
+        let mut client = Self::new(api_key.unwrap_or_default()).with_base_url(server.base_url());
+        client.provider = server.provider_for(model);
+        client.custom = Some(server);
+        client
     }
 
     /// The model to retry with, once, when OpenAI says the model doesn't exist. `None`
@@ -1039,21 +1052,41 @@ impl StreamingLlmClient for OpenAIStreamingClient {
         request: StreamRequest,
         cancel: CancellationToken,
     ) -> Result<ProviderEventStream, LlmError> {
+        // A custom server's name is looked up here, and the connection goes where it was checked.
+        let http = match &self.custom {
+            Some(server) => tokio::select! {
+                _ = cancel.cancelled() => return Err(LlmError::Network("cancelled before connecting".into())),
+                http = server.http() => http?,
+            },
+            None => self.http.clone(),
+        };
         let (response, model) = send_with_model_retry(self.provider, &request.model, self.fallback.as_deref(), &cancel, |model| {
             let body = openai_stream_body(self.provider, &model, &request.prompt);
             let url = format!("{}/v1/chat/completions", self.base_url);
             crate::request_log::record(self.provider.as_str(), &url, &body);
-            let mut call = self
-                .http
-                .post(url)
-                .bearer_auth(&self.api_key);
+            let mut call = http.post(url);
+            if !self.api_key.is_empty() || self.custom.is_none() {
+                call = call.bearer_auth(&self.api_key);
+            }
             for (name, value) in &self.extra_headers {
                 call = call.header(name, value);
             }
             call.json(&body).send()
         })
         .await?;
-        Ok(with_substitution(&request.model, model, sse_to_provider_events(response.bytes_stream(), openai_chunk_to_events)))
+        let custom = self.custom.is_some();
+        let parse = move |data: &str, usage: &mut TokenUsage| {
+            let mut events = openai_chunk_to_events(data, usage);
+            if custom {
+                for event in &mut events {
+                    if let Err(LlmError::Provider(message)) = event {
+                        *message = message.replacen("OpenAI", "custom server", 1);
+                    }
+                }
+            }
+            events
+        };
+        Ok(with_substitution(&request.model, model, sse_to_provider_events(response.bytes_stream(), parse)))
     }
 }
 

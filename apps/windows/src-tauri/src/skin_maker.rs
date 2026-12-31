@@ -83,10 +83,12 @@ impl SkinSources {
             Provider::Openrouter => keys.openrouter.is_some() && !routing.openrouter_model.is_empty(),
             // Signed in to sync (the credentials are cached only then).
             Provider::Whimbrel => keys.whimbrel.is_some(),
+            // An address and a model; in local-only mode, on this PC.
+            Provider::Custom => routing.custom_provider().is_some(),
         };
         SkinSources {
             provider: routing.preferred_provider,
-            chat: routing.preferred_provider == Provider::Ollama || (!routing.local_only && has_key),
+            chat: matches!(routing.preferred_provider, Provider::Ollama | Provider::Custom) && has_key || (!routing.local_only && has_key),
             search: has_search_key && !routing.local_only,
             generate: (keys.openai.is_some() || keys.google.is_some()) && !routing.local_only,
         }
@@ -478,7 +480,11 @@ fn repaired_palette(raw: &Value, id: &str) -> Option<(Palette, Vec<Token>)> {
     let mut variant = |key: &str, base: &Variant| -> Option<Option<Variant>> {
         let Some(tokens) = object.get(key).and_then(Value::as_object) else { return Some(None) };
         let mut filled = base.clone();
-        for token in Token::ALL {
+        // Default's status colours are not this palette's: without its own, `danger` follows its `error`.
+        for token in Token::OPTIONAL {
+            filled.0.remove(&token);
+        }
+        for token in Token::ALL.into_iter().chain(Token::OPTIONAL) {
             if let Some(colour) = tokens.get(token.name()).and_then(Value::as_str).and_then(hex) {
                 filled.set(token, colour);
             }
@@ -1161,6 +1167,19 @@ mod tests {
         let picture = png(20, 10);
         assert_eq!(add_own_image(&user, &id, picture.len() as u64, || Ok(picture.clone())).unwrap().text, "Added the image to the header.");
         assert_eq!(header_asset(&user, &id), "own.png");
+    }
+
+    #[test]
+    fn a_made_palette_takes_only_the_status_colours_the_reply_sets() {
+        let plain = serde_json::json!({ "id": "x", "name": "X", "light": { "error": "#8A0F5C" } });
+        let (palette, _) = repaired_palette(&plain, "user-x-p1").unwrap();
+        for token in Token::OPTIONAL {
+            assert_eq!(palette.light.get(token), None, "{token:?}");
+        }
+        let set = serde_json::json!({ "id": "x", "name": "X", "light": { "danger": "#8C0E08", "waiting": "#123456" } });
+        let (palette, _) = repaired_palette(&set, "user-x-p1").unwrap();
+        assert_eq!(palette.light.get(Token::Danger), Some(0x8C0E08));
+        assert_eq!(palette.light.get(Token::Waiting), Some(0x123456));
     }
 
     #[test]

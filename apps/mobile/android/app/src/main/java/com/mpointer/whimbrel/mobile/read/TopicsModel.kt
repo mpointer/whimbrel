@@ -11,16 +11,36 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** The Topics tab: the topic pages the computer built, the next meeting soonest first, then by name. Ported from `TopicsModel.swift`. */
-class TopicsModel(private val clock: () -> Long = System::currentTimeMillis) {
+class TopicsModel(
+    private val word: () -> WorkWord = { WorkWord("client") },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    /** Core's rows, in its order, shown instead of [topics]; null until a computer sends a summary. */
+    private val _clients = MutableStateFlow<ClientList?>(null)
+    val clients: StateFlow<ClientList?> = _clients.asStateFlow()
+
     private val _topics = MutableStateFlow<List<PhoneTopicSnapshot>>(emptyList())
     val topics: StateFlow<List<PhoneTopicSnapshot>> = _topics.asStateFlow()
+
+    /** Notes filed under no topic, newest edit first. Empty while notes are off. */
+    private val _unfiled = MutableStateFlow<List<PhoneNoteSummary>>(emptyList())
+    val unfiled: StateFlow<List<PhoneNoteSummary>> = _unfiled.asStateFlow()
 
     /** False until the first read finished, so the screen can tell "loading" from "nothing". */
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     suspend fun reload(sync: SyncModel) {
-        _topics.value = sorted(sync.read { it.topicSnapshots() }.orEmpty(), clock())
+        val read = sync.read { store ->
+            Triple(store.topicSnapshots(), store.clientThreads(), store.shownNotes().filter { it.topicKeys.isEmpty() })
+        }
+        _unfiled.value = read?.third.orEmpty()
+        val topics = sorted(read?.first.orEmpty(), clock())
+        _topics.value = topics
+        _clients.value = read?.second?.takeIf { rows -> rows.any { it.status != null } }?.let { rows ->
+            val listed = rows.mapTo(HashSet()) { it.topicKey }
+            ClientList(rows, word(), topics.filterNot { it.topicKey in listed })
+        }
         _loaded.value = true
     }
 
@@ -37,16 +57,23 @@ class TopicPageModel(val key: String) {
     val snapshot: StateFlow<PhoneTopicSnapshot?> = _snapshot.asStateFlow()
     private val _meetingIds = MutableStateFlow<Map<PhoneMeetingRef, Long>>(emptyMap())
     val meetingIds: StateFlow<Map<PhoneMeetingRef, Long>> = _meetingIds.asStateFlow()
+    /** This topic's notes, newest edit first. Empty while notes are off. */
+    private val _notes = MutableStateFlow<List<PhoneNoteSummary>>(emptyList())
+    val notes: StateFlow<List<PhoneNoteSummary>> = _notes.asStateFlow()
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     suspend fun reload(sync: SyncModel) {
         // No store open (not yet synced, or wiped) reads as a missing page, not as loading.
         val result = sync.read { store ->
-            store.topicSnapshots().firstOrNull { it.topicKey == key }?.let { it to resolve(it, store) }
+            store.topicSnapshots().firstOrNull { it.topicKey == key }?.let { snap ->
+                // From the notes themselves: the page as the computer built it does not carry them.
+                Triple(snap, resolve(snap, store), store.shownNotes().filter { key in it.topicKeys })
+            }
         }
         _snapshot.value = result?.first
         _meetingIds.value = result?.second.orEmpty()
+        _notes.value = result?.third.orEmpty()
         _loaded.value = true
     }
 
@@ -55,6 +82,28 @@ class TopicPageModel(val key: String) {
         fun resolve(snap: PhoneTopicSnapshot, store: PhoneReadStore): Map<PhoneMeetingRef, Long> {
             val refs = (snap.youOwe + snap.owedToYou + snap.done).mapNotNull { it.meeting } + snap.recent.mapNotNull { it.meeting }
             return refs.distinct().mapNotNull { ref -> store.meetingId(ref.deviceId, ref.sourceMeetingId)?.let { ref to it } }.toMap()
+        }
+    }
+}
+
+/** One open note, read again after every pull that changed something. */
+class NoteModel(val id: String) {
+    private val _note = MutableStateFlow<PhoneNote?>(null)
+    val note: StateFlow<PhoneNote?> = _note.asStateFlow()
+
+    /** Deleted, or gone with its client, or notes are off: the screen closes. */
+    private val _gone = MutableStateFlow(false)
+    val gone: StateFlow<Boolean> = _gone.asStateFlow()
+
+    suspend fun reload(sync: SyncModel) {
+        // No store (wiped) is a note that is gone too.
+        when (val read = sync.read { if (it.notesEnabled()) it.note(id) else PhoneNoteRead.Missing } ?: PhoneNoteRead.Missing) {
+            is PhoneNoteRead.Found -> _note.value = read.note
+            PhoneNoteRead.Missing -> {
+                _note.value = null
+                _gone.value = true
+            }
+            PhoneNoteRead.Failed -> Unit
         }
     }
 }

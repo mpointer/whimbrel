@@ -1808,6 +1808,8 @@ mod matrix {
         ROW_TYPE_SLICE_BACKFILL_CLAIM,
         ROW_TYPE_ZSTD_CAPABILITY,
         ROW_TYPE_ROUTINES_CAPABILITY,
+        // Note rows themselves are covered in `notes_tests`.
+        ROW_TYPE_NOTES_CAPABILITY,
     ];
 
     /// Legacy row types (pulled on old data in flight): covered by `legacy_rows_restore_without_duplicates`.
@@ -1865,6 +1867,7 @@ mod matrix {
                 "ROUTINE_DEF" => ROW_TYPE_ROUTINE_DEF,
                 "ROUTINES_CAPABILITY" => ROW_TYPE_ROUTINES_CAPABILITY,
                 "MEETING_EDIT" => ROW_TYPE_MEETING_EDIT,
+                "NOTES_CAPABILITY" => ROW_TYPE_NOTES_CAPABILITY,
                 other => panic!("ROW_TYPE_{other} is new: add it to this match and to a case, a marker list or the legacy list"),
             }
         };

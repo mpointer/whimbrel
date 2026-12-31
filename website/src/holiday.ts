@@ -1,9 +1,9 @@
 /**
- * Takes the holiday banner (scripts/holiday-banner.mjs) out of every page once the year is over,
- * so it goes away without a deploy. Midnight Pacific, so it shows through 31 December everywhere
- * in the US mainland. Delete in the new year with the rest of the banner.
+ * Takes the New Year banner (scripts/holiday-banner.mjs) out of every page when 4 January
+ * starts (midnight Eastern; Mike, 2026-12-28), so it goes away without a deploy.
+ * Delete after that with the rest of the banner.
  */
-export const HOLIDAY_BANNER_ENDS = "2027-01-01T08:00:00Z";
+export const HOLIDAY_BANNER_ENDS = "2027-01-04T05:00:00Z";
 
 export function holidayBannerOn(now: number = Date.now()): boolean {
   return now < Date.parse(HOLIDAY_BANNER_ENDS);

@@ -32,7 +32,17 @@ enum RecoveryKeyCopy {
     static let next = String(localized: "I saved it")
     static let saveFileButton = String(localized: "Save file")
     static let notSaved = String(localized: "Your recovery key was not saved. Try again.")
-    static let alreadySaved = String(localized: "This account already has a recovery key. You'll be able to confirm it on this computer in a later update.")
+    static let alreadySaved = String(localized: "This account already has a recovery key.")
+    // Confirm key and Replace key (issue 1383): the English Mike approved for Windows.
+    static let confirmKey = String(localized: "Confirm key")
+    static let replaceKey = String(localized: "Replace key")
+    static let confirmIntro = String(localized: "Type the recovery words you saved, or open your recovery file.")
+    static let replaceIntro = String(localized: "First, enter the recovery key you have now.")
+    static let replaceWarning = String(localized: "Your old words and recovery file stop working once the new key is saved.")
+    static let replaceUnreachable = String(localized: "Could not reach the server. Keep your old words and these new ones until this finishes.")
+    static let notConfirmed = String(localized: "Your recovery key was not confirmed. Try again.")
+    static let fileUnreadable = String(localized: "This file could not be read.")
+    static let currentWords = String(localized: "Recovery words")
     /// Mike, 2026-12-03: the library-key section is one line and a way to the existing screen, no key controls.
     static let openLibraryKey = String(localized: "Open Memory & Privacy")
     static let noSyncKey = String(localized: "Can't encrypt backups on this computer. Sign in to sync again.")
@@ -47,8 +57,16 @@ enum RecoveryKeyCopy {
 /// or writes them to defaults. They reach the pasteboard only when the person presses "Copy words".
 @MainActor
 final class RecoveryKeyModel: ObservableObject {
+    /// What the screen was opened to do: save the first key, or show it holds the one on file and keep or replace it.
+    enum Purpose: Equatable { case save, confirm, replace }
+
+    /// The recovery file chosen for the key the person has now.
+    enum PickedFile: Equatable { case chosen(name: String, text: String), cancelled, unreadable }
+
     enum Step: Equatable {
-        /// The account already has a key: replacing or confirming it is a later task.
+        /// Confirm and Replace: the key the person has now, typed or from its file.
+        case enterKey
+        /// The account already has a key: the card offers to confirm or replace it.
         case alreadySaved
         case words
         case check
@@ -70,6 +88,8 @@ final class RecoveryKeyModel: ObservableObject {
         var minimumPassphrase: Int
         /// The server has the key and it was typed back: let backups start.
         var confirmed: () async -> Void
+        var pickFile: @MainActor () -> PickedFile = { .cancelled }
+        var now: () -> Date = { Date() }
     }
 
     @Published private(set) var step: Step = .words
@@ -84,6 +104,17 @@ final class RecoveryKeyModel: ObservableObject {
     @Published var fileConfirmation = ""
     @Published private(set) var fileSaved = false
     @Published private(set) var fileFailed = false
+    @Published private(set) var purpose: Purpose = .save
+    @Published var currentWordsText = "" { didSet { if currentWordsText != oldValue { failure = nil } } }
+    @Published var currentPassphrase = "" { didSet { if currentPassphrase != oldValue { failure = nil } } }
+    @Published private(set) var currentFileName: String?
+    /// The key on file is being proved to the server.
+    @Published private(set) var proving = false
+    private var currentFileText: String?
+    /// Replacing: the key on file, already proved, that signs for the new one.
+    private var current: RecoveryKeyInput?
+    /// Goes up on every clear, so an answer that arrives after the screen closed is dropped.
+    private var generation = 0
 
     let actions: Actions
     let onClose: () -> Void
@@ -96,6 +127,7 @@ final class RecoveryKeyModel: ObservableObject {
     /// Opens the screen: new words, or the "already saved" line when the account has a key.
     func start() {
         clearSecrets()
+        purpose = .save
         if actions.status()?.recoveryKey.exists == true {
             step = .alreadySaved
             return
@@ -107,6 +139,140 @@ final class RecoveryKeyModel: ObservableObject {
         }
         words = fresh
         step = .words
+    }
+
+    /// Opens "Confirm key" or "Replace key": both start with the key the person has now.
+    func startProving(replace: Bool) {
+        clearSecrets()
+        purpose = replace ? .replace : .confirm
+        step = .enterKey
+    }
+
+    private var currentWords: [String] {
+        currentWordsText.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+    }
+
+    var canSubmitCurrent: Bool {
+        guard step == .enterKey, !proving else { return false }
+        return currentFileName != nil ? !currentPassphrase.isEmpty : currentWords.count == 24
+    }
+
+    func chooseCurrentFile() {
+        switch actions.pickFile() {
+        case let .chosen(name, text):
+            currentWordsText = ""
+            currentPassphrase = ""
+            currentFileName = name
+            currentFileText = text
+            failure = nil
+        case .unreadable:
+            failure = RecoveryKeyCopy.fileUnreadable
+        case .cancelled:
+            break
+        }
+    }
+
+    func typeCurrentWords() {
+        currentPassphrase = ""
+        currentFileName = nil
+        currentFileText = nil
+        failure = nil
+    }
+
+    /// Proves the key given is the one on file by saving it again. That is all "Confirm key" does; "Replace key" goes on
+    /// to new words, so a wrong key is found before anything is written down.
+    func submitCurrent() async {
+        guard canSubmitCurrent else { return }
+        let given: RecoveryKeyInput
+        if let text = currentFileText {
+            given = .file(text: text, passphrase: currentPassphrase)
+        } else {
+            switch actions.engine.diagnose(words: currentWords) {
+            case .ok: given = .words(currentWords)
+            case let .badWord(n): failure = LibraryRestoreCopy.badWord(n); return
+            case .badChecksum: failure = LibraryRestoreCopy.badChecksum; return
+            }
+        }
+        let opened = generation
+        proving = true
+        failure = nil
+        let result = await prove(current: given, newWords: nil)
+        guard opened == generation else { return }
+        if case let .failure(f) = result {
+            proving = false
+            failure = provingProblem(f)
+            return
+        }
+        // Still `proving` until the scheduler has taken it in (`clearSecrets` ends it), so the button stays off.
+        await actions.confirmed()
+        guard opened == generation else { return }
+        let replacing = purpose == .replace
+        clearSecrets()
+        guard replacing else {
+            step = .done
+            onClose()
+            return
+        }
+        guard let fresh = actions.engine.generateWords() else {
+            failure = RecoveryKeyCopy.notSaved
+            return
+        }
+        current = given
+        words = fresh
+        step = .words
+    }
+
+    private func prove(current: RecoveryKeyInput, newWords: [String]?) async -> Result<Void, BackupFailure> {
+        guard let groupKey = actions.groupKey() else { return .failure(BackupFailure(code: "no_group_key", message: "")) }
+        guard let accountId = actions.status()?.accountId, !accountId.isEmpty,
+              let credentials = await actions.credentials() else { return .failure(BackupFailure(code: "offline", message: "")) }
+        let engine = actions.engine
+        return await Task.detached(priority: .userInitiated) {
+            engine.replace(credentials, accountId: accountId, current: current, newWords: newWords, groupKey: groupKey)
+        }.value
+    }
+
+    private func provingProblem(_ f: BackupFailure) -> String {
+        switch f.code {
+        case "wrong_key": return LibraryRestoreCopy.wrongKey
+        case "wrong_passphrase": return LibraryRestoreCopy.wrongFilePassphrase
+        case "recovery_paused":
+            let until = actions.now().addingTimeInterval(TimeInterval(f.retryAfterSeconds ?? 600))
+            return LibraryRestoreCopy.locked(until: until.formatted(date: .omitted, time: .shortened))
+        case "offline": return RecoveryKeyCopy.serverUnreachable
+        case "no_group_key": return RecoveryKeyCopy.noSyncKey
+        default: return RecoveryKeyCopy.notConfirmed
+        }
+    }
+
+    /// The three words matched and a key is being replaced: store the new one, signed by the old.
+    private func storeReplacement(of current: RecoveryKeyInput) async {
+        step = .saving
+        failure = nil
+        let opened = generation
+        let new = words
+        var result = await prove(current: current, newWords: new)
+        if case let .failure(f) = result, f.code == "wrong_key" {
+            // The old key was proved a moment ago. If an earlier "Check" reached the server and its answer was lost, the
+            // new key is already the one on file: ask with that one before saying it was not saved.
+            result = await prove(current: .words(new), newWords: nil)
+        }
+        switch result {
+        case .success:
+            await actions.confirmed()
+            guard opened == generation else { return }
+            clearSecrets()
+            step = .done
+            onClose()
+        case let .failure(f):
+            guard opened == generation else { return }
+            step = .check
+            switch f.code {
+            case "offline": failure = RecoveryKeyCopy.replaceUnreachable
+            case "no_group_key": failure = RecoveryKeyCopy.noSyncKey
+            default: failure = RecoveryKeyCopy.notSaved
+            }
+        }
     }
 
     var qrImage: NSImage? { words.isEmpty ? nil : EncryptionQR.image(for: words.joined(separator: " ")) }
@@ -163,6 +329,10 @@ final class RecoveryKeyModel: ObservableObject {
         guard canCheck else { return }
         guard actions.engine.check(words: words, positions: positions, typed: typed) else {
             wrong = true
+            return
+        }
+        if let current {
+            await storeReplacement(of: current)
             return
         }
         guard let groupKey = actions.groupKey() else {
@@ -222,6 +392,13 @@ final class RecoveryKeyModel: ObservableObject {
         fileConfirmation = ""
         fileSaved = false
         fileFailed = false
+        current = nil
+        currentWordsText = ""
+        currentPassphrase = ""
+        currentFileName = nil
+        currentFileText = nil
+        proving = false
+        generation += 1
     }
 }
 
@@ -238,7 +415,8 @@ extension RecoveryKeyModel.Actions {
             saveFile: { contents in RecoveryKeyFilePanel.save(contents) },
             print: { words in EncryptionPrint.printWords(words, copy: RecoveryKeyCopy.printCopy) },
             minimumPassphrase: CoreEncryptionSetup.minimumPassphraseLength,
-            confirmed: { [weak scheduler] in await scheduler?.recoveryKeySaved() })
+            confirmed: { [weak scheduler] in await scheduler?.recoveryKeySaved() },
+            pickFile: { RecoveryKeyFilePanel.open() })
     }
 }
 
@@ -251,6 +429,17 @@ extension RecoveryKeyCopy {
 
 /// Saves the sealed account key file through an NSSavePanel.
 enum RecoveryKeyFilePanel {
+    @MainActor
+    static func open() -> RecoveryKeyModel.PickedFile {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return .cancelled }
+        guard (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 < 1_000_000,
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return .unreadable }
+        return .chosen(name: url.lastPathComponent, text: text)
+    }
+
     @MainActor
     static func save(_ contents: String) -> EncryptionSetupModel.SaveResult {
         let panel = NSSavePanel()

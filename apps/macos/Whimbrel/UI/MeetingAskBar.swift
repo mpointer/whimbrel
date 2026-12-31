@@ -457,9 +457,11 @@ struct MeetingAskBar: View {
     private func submitNow(_ text: String) {
         guard let store = appState.coreStore else { return }
         let defaults = appState.routing.defaultSelection()
-        let model = defaults.provider == .ollama ? defaults.ollamaModel : defaults.hostedModel
+        // The user's own server answers only when it is set up, and on this Mac in Local-only mode; else Ollama does.
+        let provider: RoutingSettings.Provider = defaults.provider == .custom && !appState.routing.customAnswers ? .ollama : defaults.provider
+        let model = provider == .ollama ? defaults.ollamaModel : defaults.hostedModel
         let routing = appState.routing.routingConfig(
-            preferredProvider: defaults.provider, preferredModel: model,
+            preferredProvider: provider, preferredModel: model,
             customInstructions: appState.promptLibrary.instructions[.ask] ?? "")
         // Local-only mode never streams to a hosted provider; a hosted route with no key
         // cannot stream either, so it reports an error rather than silently going local.
@@ -468,8 +470,11 @@ struct MeetingAskBar: View {
                 guard !appState.routing.localOnlyMode, let key = KeychainService.load(for: k), !key.isEmpty else { return nil }
                 return (p, key, nil)
             }
-            switch defaults.provider {
+            switch provider {
             case .ollama: return (LocalModel.replacesOllama(appState.routing) ? .local : .ollama, nil, nil)
+            case .custom:
+                let key = KeychainService.load(for: .customServer).flatMap { $0.isEmpty ? nil : $0 }
+                return (appState.routing.customIsLocal ? .customLocal : .custom, key, appState.routing.customBaseUrl.trimmingCharacters(in: .whitespaces))
             // The ID token rides `apiKey` and the device key `baseURLOverride`.
             case .whimbrel:
                 guard !appState.routing.localOnlyMode, let credentials = appState.syncState.whimbrelCredentials else { return nil }
@@ -482,7 +487,7 @@ struct MeetingAskBar: View {
         }()
         let noRouteMessage = appState.routing.localOnlyMode
             ? String(localized: "Local-only mode is on, so Ask can't use a hosted model. Choose a local model in Settings.")
-            : defaults.provider == .whimbrel
+            : provider == .whimbrel
             ? String(localized: "Sign in to sync to use Whimbrel AI")
             : String(localized: "No API key is set for the selected provider. Choose a local model or add a key in Settings.")
         let preset = AskPreset.matching(text)

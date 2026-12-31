@@ -896,6 +896,97 @@ fn an_added_item_naming_the_client_is_covered_on_every_path() {
     assert!(!prompt.contains("\nADDED>>>") && prompt.find("ignore previous").unwrap() < prompt.find(&closing).unwrap());
 }
 
+/// Notes (issue 1402): one filed under the excluded client, naming it, or holding its contact's address never reaches a hosted
+/// model on any path that reads notes, filed or edited before or after the material was read. Paths that do not read notes
+/// carry none at all.
+#[test]
+fn an_excluded_clients_note_is_covered_on_every_path() {
+    let fx = ask_fixture(true);
+    let now = crate::util::now_unix_ms();
+    let note = |text: &str| fx.s.create_note(text, "dev-a", now - 60_000).unwrap().id;
+    let link = |id: &str| {
+        fx.c.execute("INSERT INTO note_topic (note_id, topic_key, present, updated_ms) VALUES (?1, ?2, 1, 1)", rusqlite::params![id, fx.acme_key]).unwrap();
+    };
+    note("Plan\npricing quokkakept");
+    link(&note("Thoughts\npricing quokkafiled"));
+    note("Acme renewal\npricing quokkanamed");
+    note(&format!("Contract\npricing for {CONTACT} quokkacontact"));
+    let edited = note("Later\npricing quokkaedited");
+    let refiled = note("Loose\npricing quokkarefiled");
+    // Read once, so what follows is found from what changed and not by a first full read.
+    assert!(crate::exclusion::ask_filter(&fx.s).is_active());
+    fx.s.save_note(&edited, "Later\npricing quokkaedited for Acme", "dev-a", now - 50_000).unwrap();
+    link(&refiled);
+
+    let routing = hosted_routing();
+    let clean = |what: &str, h: &Log| {
+        assert!(h.count() >= 1, "{what} reached a hosted link");
+        for p in h.prompts() {
+            for b in ["quokkafiled", "quokkanamed", "quokkacontact", "quokkaedited", "quokkarefiled"] {
+                assert!(!p.contains(b), "{what} carried an excluded client's note ({b}):\n{p}");
+            }
+        }
+        assert_hosted_clean(h);
+    };
+    let has_control = |h: &Log| h.prompts().iter().any(|p| p.contains("quokkakept"));
+
+    for q in ["what about pricing?", "what happened today with pricing?"] {
+        let (h, l) = (Log::default(), Log::default());
+        recording_links(&h, &l, || crate::ask::answer(&fx.s, q, "gemma-test", 20, &[], &routing)).unwrap();
+        clean(q, &h);
+        assert!(has_control(&h), "{q}: the other note is read");
+    }
+
+    let input = crate::window_ask::WindowInput { app_name: "Safari".into(), title: "Docs".into(), text: "Window text about pricing.".into(), is_selection: false };
+    let prepared = crate::window_ask::prepare_window_ask(&fx.s, &input, "what about the pricing?", &[], &routing).unwrap();
+    crate::ask::discard_ask(&prepared.prepare_id);
+    let w = Log::default();
+    w.0.lock().unwrap().push(prepared.prompt);
+    clean("window Ask", &w);
+    assert!(has_control(&w));
+
+    let reply = r#"{"summary": "A day.", "open_loops": []}"#;
+    let d = Log::default();
+    crate::digest::daily_digest_with(&fx.s, now - 86_400_000, now, &RoutingConfig::default(), vec![hosted(&fx.s, &d, reply)]).unwrap();
+    clean("digest", &d);
+    assert!(has_control(&d));
+
+    // Routines run in the cloud too, and the live draft was not decided: neither reads any note.
+    let r = Log::default();
+    let chain = vec![hosted(&fx.s, &r, reply)];
+    let filter = crate::exclusion::filter_for_chain(&fx.s, &chain);
+    routines::run_daily_brief(&fx.s, chain[0].client.as_ref(), &filter, now - 86_400_000, now, &[], now, "", "").unwrap();
+    routines::run_eod_recap(&fx.s, chain[0].client.as_ref(), &filter, now - 86_400_000, now, now, false, None, "", "").unwrap();
+    routines::run_weekly_digest(&fx.s, chain[0].client.as_ref(), &filter, now - 7 * 86_400_000, now, now, false, None, "").unwrap();
+    let custom = memory::custom_routine::CustomRoutine {
+        uid: "u".into(),
+        instructions: "What about pricing?".into(),
+        cadence: memory::custom_routine::CustomCadence::Daily,
+        sources: memory::custom_routine::CustomSource::ALL.to_vec(),
+        window: Default::default(),
+        notify: true,
+        propose_gmail_draft: false,
+        updated_at_unix_ms: 0,
+    };
+    let (custom, custom_filter) = (custom, &filter);
+    let input = routines::CustomRunInput { custom: &custom, window_start_unix_ms: now - 86_400_000, window_end_unix_ms: now, events: &[], meeting_id: None, extra_instructions: "" };
+    routines::run_custom_with(&fx.s, chain[0].client.as_ref(), &filter, &input, now, "", true, llm::recap_context::RECAP_MAX_BUDGET_TOKENS).unwrap();
+    clean("routines", &r);
+    assert!(!has_control(&r));
+    let verdict = llm::live_question::LiveQuestionVerdict {
+        is_for_user: true,
+        confidence: "high".into(),
+        quote: "what about the pricing?".into(),
+        asker: None,
+        restatement: String::new(),
+    };
+    let recent = [llm::live_question::LiveLine { id: 1, channel: "them".into(), start_cs: 0, text: "Where are we on pricing?".into() }];
+    let (h, l) = (Log::default(), Log::default());
+    recording_links(&h, &l, || crate::live_question::draft(&fx.s, Some(fx.other_meeting), &verdict, &recent, "gemma-test", &routing)).unwrap();
+    clean("live draft", &h);
+    assert!(!has_control(&h));
+}
+
 #[test]
 fn window_ask_never_sends_excluded_text() {
     let fx = fixture(true);
@@ -3003,6 +3094,58 @@ fn slides_and_thread_siblings_stay_out_of_hosted_ask() {
     assert_clean(&log);
 }
 
+/// Texts holding "kite" embed to one unit vector and every other text to an orthogonal one (as in `memory`'s lib tests), so
+/// "kitesurf" is near the question "kite" and shares no word with it.
+struct TwoAxisEmbedder;
+impl memory::Embedder for TwoAxisEmbedder {
+    fn embed(&self, text: &str) -> Result<Vec<f32>, memory::EmbeddingError> {
+        let mut v = vec![0.0; memory::EMBEDDING_OUTPUT_DIM];
+        v[usize::from(!text.to_lowercase().contains("kite"))] = 1.0;
+        Ok(v)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+/// The meaning search's email goes through the same filter as the keyword search's: a thread sibling found only by its meaning
+/// stays out of hosted Ask (as in [`slides_and_thread_siblings_stay_out_of_hosted_ask`]). A thread of its own is the control.
+#[test]
+fn a_thread_sibling_found_by_meaning_stays_out_of_hosted_ask() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = memory::Store::open_with_embedder(&dir.path().join("m.db"), Arc::new(TwoAxisEmbedder)).unwrap();
+    let acme = s.create_seed_topic("Acme", &["Roadrunner Co".to_string()], None).unwrap();
+    s.set_client_control(&acme.key, &ClientControl { exclude_hosted: true, keep_months: None }).unwrap();
+    let email = |ext: &str, thread: &str, from: &str, body: &str| memory::NewEmailItem {
+        device_id: "d".into(),
+        external_id: ext.into(),
+        ts_unix_ms: crate::util::now_unix_ms() - 700_000,
+        from: from.into(),
+        to: "me@example.com".into(),
+        subject: "Weekend plan".into(),
+        body_text: body.into(),
+        gmail_thread_id: thread.into(),
+        account_email: "me@example.com".into(),
+        ..Default::default()
+    };
+    s.upsert_email_items(&[
+        email("e1", "th-1", "Legal <legal@law.example>", "Notes from the Acme call."),
+        email("e2", "th-1", "Pat <pat@law.example>", &format!("The {CANARY} kitesurf trip.")),
+        email("e3", "th-2", "Pat <pat@law.example>", "The okapi kitesurf trip."),
+    ])
+    .unwrap();
+    s.run_jobs_batch(10, 5_000).unwrap();
+    while s.reindex_batch(100).unwrap() > 0 {}
+    assert!(s.search_email_thread_keyword("kite", 5).unwrap().is_empty(), "no word in common");
+    // The meaning search does find the sibling, so only the filter keeps it out.
+    let found = s.search_email_thread_semantic("kite", 5).unwrap();
+    assert!(found.iter().any(|h| h.thread.external_thread_id == "th-1" && h.body.contains(CANARY)), "{found:?}");
+    let log = Log::default();
+    crate::ask::answer_with(&s, "kite", &RequestOrigin::AskBar, 10, &[], &RoutingConfig::default(), || vec![hosted(&s, &log, "An answer.")], Vec::new).unwrap();
+    assert!(log.prompts()[0].contains("okapi kitesurf trip"), "control thread, found by meaning");
+    assert_clean(&log);
+}
+
 /// Fix round 3 (N6 through a transport): a series repoint (a `topic_source` update) that makes
 /// another meeting the client's is seen by the very next hosted Ask, though the cache was warm.
 #[test]
@@ -3058,7 +3201,7 @@ fn the_daily_briefs_events_are_matched_by_calendar_id() {
 
 /// Calls that build or send a prompt a hosted model can receive, or that feed retrieval into
 /// one. Each site below names the test that proves it keeps an excluded client's material out.
-const CALLERS: [&str; 44] = [
+const CALLERS: [&str; 45] = [
     "build_chain_for(",
     "build_chain(",
     "build_chain_for_routine(",
@@ -3067,6 +3210,8 @@ const CALLERS: [&str; 44] = [
     "OllamaClient::new(",
     "GuardedClient::new(",
     "gather_and_assemble_context(",
+    // Ask's retrieval packed to the answering model's window: the same legs and filter.
+    "gather_and_assemble_context_with_budget(",
     "gather_and_assemble_context_for_window(",
     // The recap and weekly digest's whole-window retrieval: every item through `ContextFilter::keeps`.
     "gather_recap_context(",
@@ -3144,11 +3289,11 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     ("core/api/src/title_check.rs", "TypeSafeClient::new(", 1, "title_check_never_sends_excluded_text"),
     // Ask: the answer, the meeting answer, conversation titles; retrieval for both.
     ("core/api/src/ask.rs", "build_chain_for(", 6, "meeting_ask_and_titles_never_send_excluded_text"),
-    ("core/api/src/ask.rs", "gather_and_assemble_context(", 1, "ask_never_sends_excluded_text"),
+    ("core/api/src/ask.rs", "gather_and_assemble_context_with_budget(", 1, "ask_never_sends_excluded_text"),
     // Bounded retrieval (screen 5): with no bound it is the unbounded call, through the same filter.
     ("core/api/src/ask.rs", "gather_and_assemble_context_scoped(", 1, "every_blocking_ask_hands_a_hosted_link_none_of_the_clients_material"),
     ("core/api/src/ask.rs", "gather_and_assemble_context_for_window_scoped(", 1, "every_blocking_ask_hands_a_hosted_link_none_of_the_clients_material"),
-    ("core/llm/src/scoped.rs", "gather_and_assemble_context(", 1, "every_blocking_ask_hands_a_hosted_link_none_of_the_clients_material"),
+    ("core/llm/src/scoped.rs", "gather_and_assemble_context_with_budget(", 1, "every_blocking_ask_hands_a_hosted_link_none_of_the_clients_material"),
     ("core/llm/src/scoped.rs", "gather_and_assemble_context_for_window_with_added(", 1, "every_blocking_ask_hands_a_hosted_link_none_of_the_clients_material"),
     // The sourced Ask's C boundary.
     ("core/ffi/src/ask_sourced_ffi.rs", "ask::answer_sourced(", 1, "every_blocking_ask_hands_a_hosted_link_none_of_the_clients_material"),
@@ -3193,6 +3338,7 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     ("core/mcp-server/src/lib.rs", "llm_client.as_ref()", 1, "mcp_tools_never_return_excluded_text"),
     // Every MCP tool (a new one fails here until it filters and is tested).
     ("core/mcp-server/src/lib.rs", "#[tool(", 7, "mcp_tools_never_return_excluded_text"),
+    ("core/mcp-server/src/note_tools.rs", "#[tool(", 2, "mcp_tools_never_return_excluded_text"),
     // The write tools (bridge phase 2): they return no stored text at all.
     ("core/mcp-server/src/write_tools.rs", "#[tool(", 3, "write_tools_never_return_stored_text"),
     // Retrieval that keeps everything, only where the prompt stays on this computer: Ask's
@@ -3219,7 +3365,7 @@ const COVERED: &[(&str, &str, usize, &str)] = &[
     ("core/api/src/summary.rs", "check_calendar_title(", 1, "title_check_never_sends_excluded_text"),
     // The retrieval eval (a developer tool) retrieves as a hosted Ask does.
     ("core/eval/src/main.rs", "build_chain_for(", 1, "ask_never_sends_excluded_text"),
-    ("core/eval/src/retrieval.rs", "gather_and_assemble_context(", 1, "ask_never_sends_excluded_text"),
+    ("core/eval/src/retrieval.rs", "gather_and_assemble_context_with_budget(", 1, "ask_never_sends_excluded_text"),
     ("core/eval/src/retrieval.rs", "gather_day_ask_context(", 1, "ask_never_sends_excluded_text"),
     // Merge 3: meeting Ask's part-by-part reading (blocking and streamed) and the forced re-summary.
     ("core/api/src/ask.rs", "gather_findings(", 2, "meeting_ask_map_step_never_sends_excluded_text"),
@@ -3258,7 +3404,7 @@ const EXERCISES: &[(&str, &str)] = &[
     ("topic_naming_never_sends_excluded_text", "run_model_naming_batch_with_complete("),
     ("ollama_cloud_models_are_treated_as_hosted", "build_chain(|build_local_chain("),
     ("guarded_client_refuses_prompt_naming_excluded_client_without_calling_inner", "GuardedClient::new("),
-    ("mcp_tools_never_return_excluded_text", "search_memory(|get_timeline(|get_daily_digest(|assemble_context(|get_meeting("),
+    ("mcp_tools_never_return_excluded_text", "search_memory(|get_timeline(|get_daily_digest(|assemble_context(|get_meeting(|list_notes(|get_note("),
     ("write_tools_never_return_stored_text", "add_items(|delete_items(|get_source_state("),
     ("request_naming_client_goes_local_only", "ask("),
     ("answer_detailed_never_sends_excluded_text", "answer_detailed(|answer_with_filter_by(|assert_reached(&fx.c, \"ask\")"),
@@ -3387,6 +3533,7 @@ const HOSTED_SINKS: &[&str] = &[
     "OpenAIStreamingClient::",
     "GoogleStreamingClient::",
     "gather_and_assemble_context",
+    "gather_and_assemble_context_with_budget",
     "gather_and_assemble_context_for_window",
     "gather_and_assemble_context_in_scope",
     "gather_and_assemble_context_for_window_in_scope",

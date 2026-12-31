@@ -143,10 +143,10 @@ describe("Delete everything wording", () => {
     expect(lines[0]).toContain("2.5 GB");
     expect(lines).toContain("A meeting is being recorded.");
     expect(lines).toContain("The slide folder is not Whimbrel's.");
-    expect(lines.at(-1)).toContain("its sync sign-in");
+    expect(lines.at(-1)).toContain("and your sync sign-in");
     const gone = redesignDeleteLines(preview, true);
     expect(gone).toContain("The sync key goes with the account.");
-    expect(gone.at(-1)).not.toContain("its sync sign-in");
+    expect(gone.at(-1)).not.toContain("sync sign-in");
     expect(redesignDeleteLines({ ...preview, syncOn: false }, true)).not.toContain("The sync key goes with the account.");
   });
 });

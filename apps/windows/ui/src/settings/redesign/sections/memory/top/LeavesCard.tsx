@@ -13,11 +13,12 @@ import {
   syncDevices,
   syncStatus,
   topicSortState,
-  topicStepsState,
+  topicStepsState, customServerOnNetwork,
   whimbrelAiStatus,
 } from "../../../../../api";
 import { useL10n } from "../../../../../l10n";
 import { WSettingsCard, WSettingsControlRow, WSettingsLinkRow, WSettingsNote } from "../../../../../system";
+import { customOnThisPc, customSetUp } from "../../../../customServer";
 import { leavesRows, PRIVACY_LEAVES_URL, type LeavesInputs } from "./leavesModel";
 import "./memtop.css";
 
@@ -44,6 +45,7 @@ export async function readLeavesInputs(): Promise<{ inputs: LeavesInputs; partia
     read(topicSortState()),
     read(topicStepsState()),
   ]);
+  const onNetwork = ai?.routing.preferredProvider === "custom" && !!(await read(customServerOnNetwork()));
   // The device list is asked for only while sync is on; signed out, there is none to read.
   const syncOn = sync?.state === "ready";
   const devices = syncOn ? await read(syncDevices()) : [];
@@ -55,6 +57,8 @@ export async function readLeavesInputs(): Promise<{ inputs: LeavesInputs; partia
     partial,
     inputs: {
       hostedProviders: hosted,
+      customServer: !!ai && ai.routing.preferredProvider === "custom" && customSetUp(ai.routing) && !customOnThisPc(ai.routing),
+      customOnNetwork: onNetwork,
       localOnly: !!ai?.routing.localOnly,
       syncOn,
       syncDevices: (devices ?? []).filter((d) => d.status !== "revoked").length,

@@ -31,11 +31,12 @@ struct BackupCardInputs {
 enum BackupCardButton: String, CaseIterable {
     case backUpNow, pause, resume, tryAgain, copyDetails, signIn, freeUpSpace, updateWhimbrel, seePlus
     // Later pull requests: the recovery key flow, restore, test restore and the file backup.
-    case saveRecoveryKey, backUpToFile, confirmKey, restore, testRestore, download
+    case saveRecoveryKey, backUpToFile, confirmKey, replaceKey, restore, testRestore, download
 
     /// What this build can do. A button outside this set is left off the card until the screen behind it exists.
     static let implemented: Set<BackupCardButton> = [
         .backUpNow, .pause, .resume, .tryAgain, .copyDetails, .signIn, .freeUpSpace, .updateWhimbrel, .seePlus, .restore,
+        .saveRecoveryKey, .confirmKey, .replaceKey,
     ]
 }
 
@@ -208,9 +209,15 @@ enum BackupCardModel {
             return card(
                 String(localized: "Needs attention"), .problem, String(localized: "Can't encrypt backups on this computer. Sign in to sync again."), error: true)
         }
-        // The server also says when the computer that saved the key has been signed out (`reconfirmNeeded`). Confirming
-        // or replacing a key is not built (issue 1383), so there is no card for it: the warning had nothing to press.
-        if !s.recoveryKey.exists || !i.keyConfirmed {
+        let keyButtons = [
+            button(.confirmKey, String(localized: "Confirm key"), primary: true), button(.replaceKey, String(localized: "Replace key")),
+        ]
+        // Another computer saved the key: this one shows it holds it too before its backups start.
+        if s.recoveryKey.exists && !i.keyConfirmed {
+            return card(
+                String(localized: "Setup needed"), .neutral, String(localized: "Confirm your recovery key to turn on backups."), keyButtons)
+        }
+        if !s.recoveryKey.exists {
             return card(
                 String(localized: "Setup needed"), .neutral, String(localized: "Save your recovery key to turn on backups."),
                 [button(.saveRecoveryKey, String(localized: "Save recovery key"))])
@@ -270,6 +277,14 @@ enum BackupCardModel {
                 String(localized: "Needs attention"), .problem,
                 String(localized: "Last backup \(ago). This computer was asleep or offline."), error: true, [backUpNow()])
         }
+        // Backups work, but the computer that saved the key was signed out and may have saved one of its own. After every
+        // state where a backup is running or failing: this must not hide those.
+        if s.recoveryKey.reconfirmNeeded {
+            return card(
+                String(localized: "Confirm key"), .warning,
+                String(localized: "The computer that saved your recovery key was signed out. Confirm or replace your key."),
+                keyButtons + [backUpNow()])
+        }
         if i.busyElsewhere {
             return card(
                 String(localized: "Waiting"), .neutral, String(localized: "Another computer is backing up. This one will try again soon."), [backUpNow()])
@@ -292,6 +307,10 @@ enum BackupCardModel {
         }
         return card(
             String(localized: "Up to date"), .good, String(localized: "Last backup \(whenText). \(f.bytes(s.bytesStored)) stored."),
-            [backUpNow(), button(.restore, String(localized: "Restore")), button(.testRestore, String(localized: "Test restore now"))])
+            [
+                backUpNow(), button(.restore, String(localized: "Restore")), button(.testRestore, String(localized: "Test restore now")),
+                // For someone whose words another person has seen.
+                button(.replaceKey, String(localized: "Replace key")),
+            ])
     }
 }

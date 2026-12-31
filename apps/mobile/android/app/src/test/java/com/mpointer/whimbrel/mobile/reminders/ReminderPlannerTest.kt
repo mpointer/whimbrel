@@ -40,6 +40,42 @@ class ReminderPlannerTest {
         now: Long = at(8, 30),
     ) = ReminderPlanner.plan(events, snapshots, settings, now, zone, PlainText)
 
+    private val minute = 60_000L
+
+    /** The title a planned reminder for a 10:00 meeting posts when the alarm arrives at [deliveredAt]. */
+    private fun titleAt(deliveredAt: Long, topic: String? = null): String {
+        val next = topic?.let { PhoneTopicSnapshot.NextMeeting(title = "Design review", startUnixMs = at(10)) }
+        val planned = plan(
+            events = listOf(event("e1", "Design review", at(10))),
+            snapshots = listOfNotNull(topic?.let { snapshot(name = it, next = next) }),
+        ).single()
+        return deliveredTitle(planned.title, planned.meeting, deliveredAt, PlainText)
+    }
+
+    @Test fun onTimeDeliverySaysTheChosenLead() {
+        assertEquals("Design review in 10 minutes", titleAt(at(9, 50)))
+        assertEquals("Design review in 10 minutes", titleAt(at(9, 50) + 2_000))
+    }
+
+    @Test fun earlyDeliverySaysTheRealTime() {
+        assertEquals("Design review in 20 minutes", titleAt(at(9, 40)))
+    }
+
+    @Test fun lateDeliverySaysTheMinutesLeft() {
+        assertEquals("Design review in 4 minutes", titleAt(at(9, 56)))
+        assertEquals("Design review in 2 minutes · Northwind", titleAt(at(9, 58), topic = "Northwind"))
+    }
+
+    @Test fun underTwoMinutesOrAfterTheStartSaysNoTime() {
+        assertEquals("Design review", titleAt(at(10) - minute))
+        assertEquals("Design review", titleAt(at(10)))
+        assertEquals("Design review · Northwind", titleAt(at(10, 25), topic = "Northwind"))
+    }
+
+    @Test fun aReminderWithNoMeetingKeepsItsTitle() {
+        assertEquals("2 steps due today", deliveredTitle("2 steps due today", null, at(10), PlainText))
+    }
+
     @Test fun meetingReminderFiresLeadMinutesBefore() {
         val planned = plan(events = listOf(event("e1", "Northwind weekly", at(10))))
         assertEquals(1, planned.size)

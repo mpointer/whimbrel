@@ -193,6 +193,17 @@ impl Store {
         Ok(self.get_meta("restore_former_device_id")?.filter(|id| !id.is_empty()))
     }
 
+    /// When this library was restored from a backup; `None` for one that never was. A restore without a readable time
+    /// counts as one far in the future, so everything on the computer is from before it.
+    pub fn restored_at(&self) -> rusqlite::Result<Option<std::time::SystemTime>> {
+        if self.restored_from_device_id()?.is_none() {
+            return Ok(None);
+        }
+        let ms = self.get_meta("restore_outbox_cutoff_ms")?.and_then(|v| v.parse::<u64>().ok());
+        // Year 2200: later than any file, and a time every platform can hold.
+        Ok(Some(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms.unwrap_or(7_258_118_400_000))))
+    }
+
     /// The restored library was kept on the computer it was restored over: edits to the meetings it recorded under its old
     /// id go up under that id from now on. Safe only there, because the old secret is dropped at Keep and nothing else
     /// can write under the id again. A new computer must not call this: the old computer can rejoin with the same id, and

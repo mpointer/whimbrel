@@ -26,7 +26,7 @@ extension WSettingsWindowGallery {
             memory: memory, memoryReason: reason, showScreenCaptures: false,
             apps: [
                 WExcludedApp(id: "com.example.notes", name: "Notes", excluded: false),
-                WExcludedApp(id: "com.example.vault", name: "Password Vault", excluded: true),
+                WExcludedApp(id: "com.example.vault", name: "Password Vault", always: true),
                 WExcludedApp(id: "com.example.mail", name: "Mail", excluded: false),
             ],
             sites: ["bank.example", "health.example"],

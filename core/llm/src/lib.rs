@@ -26,6 +26,8 @@ pub enum ContextItem {
     /// An item a local MCP client added (`mcp_item`): untrusted text, fenced in every prompt
     /// ([`ContextItem::prompt_text`]).
     McpItem(memory::AddedItemHit),
+    /// A note the person wrote. Only a reader that asked for notes gets one ([`ContextFilter::with_notes`]).
+    Note(memory::notes::NoteHit),
 }
 
 /// Untrusted text in a prompt must not be able to open or close a data block: no run of three or
@@ -91,7 +93,7 @@ pub fn fence_added(a: &memory::AddedItemHit) -> String {
     )
 }
 
-pub use item_dates::{ItemDates, ITEM_DATES_RULE};
+pub use item_dates::{push_item_dates_rule, ItemDates, ADDED_ITEM_DATES_RULE, ITEM_DATES_RULE};
 
 impl ContextItem {
     pub fn display_label(&self) -> String {
@@ -115,6 +117,7 @@ impl ContextItem {
             ContextItem::Snapshot(h) => format!("slide in meeting \"{}\"", h.meeting_title),
             // Who added it is inside the fence (review M1); the label is `[a-z0-9-]` by validation.
             ContextItem::McpItem(a) => format!("added via MCP from {}", fence_safe_line(&a.source_label)),
+            ContextItem::Note(n) => format!("note \"{}\"", n.title),
         }
     }
 
@@ -127,6 +130,7 @@ impl ContextItem {
             ContextItem::Thread(t) => t.summary.as_deref().unwrap_or("(summary pending)"),
             ContextItem::Snapshot(h) => &h.text,
             ContextItem::McpItem(a) => &a.text,
+            ContextItem::Note(n) => &n.text,
         }
     }
 
@@ -149,6 +153,7 @@ impl ContextItem {
             ContextItem::Thread(t) => ContextItemRef::Thread { id: t.id },
             ContextItem::Snapshot(h) => ContextItemRef::Snapshot { id: h.id },
             ContextItem::McpItem(a) => ContextItemRef::McpItem { id: a.id },
+            ContextItem::Note(n) => ContextItemRef::Note { id: n.id },
         }
     }
 }
@@ -171,9 +176,12 @@ pub enum ContextItemRef {
     Snapshot { id: i64 },
     // An item a local MCP client added (a plain comment: a doc comment would change the schema's shape).
     McpItem { id: i64 },
+    // A note the person wrote, by its search row (a plain comment, as above).
+    Note { id: i64 },
 }
 
 mod backoff;
+pub mod custom_server;
 pub mod limited_use;
 pub mod calendar_ask;
 pub mod day_ask;
@@ -197,6 +205,7 @@ pub mod scoped;
 pub mod recap_context;
 
 pub use backoff::is_retryable;
+pub use custom_server::{set_lan_server_is_local, CustomServer};
 pub use exclusion::{is_hosted, is_ollama_cloud_model, ContextFilter};
 pub use guard::{
     guard_hosted, ExclusionSet, GateRefusal, GuardedClient, GuardedStreamingClient, HostedGate, NoExclusions,
@@ -282,7 +291,8 @@ pub trait LlmClient {
 
     /// The host this client sends prompts to, when that decides what it may receive: an
     /// Ollama client answers its base URL so Limited Use can tell a loopback Ollama from a
-    /// remote one ([`limited_use`]). `None` for every other client.
+    /// remote one ([`limited_use`]), and a custom server's client answers its address for the
+    /// same reason. `None` for every other client.
     fn base_url(&self) -> Option<&str> {
         None
     }
@@ -307,6 +317,8 @@ pub fn is_model_not_found(provider: Provider, err: &LlmError) -> bool {
         Provider::Google => *status == 404,
         Provider::OpenAI => *status == 404 || (*status == 400 && field("/error/code").as_deref() == Some("model_not_found")),
         Provider::Anthropic => *status == 404 || (*status == 400 && field("/error/type").as_deref() == Some("not_found_error")),
+        // The path is fixed here too, so a 404 is the model.
+        Provider::Custom | Provider::CustomLocal => *status == 404,
         _ => false,
     }
 }
@@ -393,7 +405,10 @@ struct OllamaStreamLine {
 }
 
 /// The error for an answer Ollama cut off ([`ProviderFailureKind::OllamaCutOff`] reads it).
-pub(crate) const OLLAMA_CUT_OFF: &str = "Ollama cut the answer off at the model's context limit";
+/// The error for an answer Anthropic cut off, followed by the limit.
+pub const ANTHROPIC_CUT_OFF: &str = "Anthropic response truncated at max_tokens=";
+
+pub const OLLAMA_CUT_OFF: &str = "Ollama cut the answer off at the model's context limit";
 
 const OLLAMA_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Streamed, so the timeouts bound a silence, not a whole generation (which on a slow PC with a
@@ -760,10 +775,7 @@ impl LlmClient for AnthropicClient {
             .map_err(|e| LlmError::Provider(format!("failed to parse Anthropic response: {e}")))?;
         match parsed.stop_reason.as_deref() {
             Some("max_tokens") => {
-                return Err(LlmError::Provider(format!(
-                    "Anthropic response truncated at max_tokens={}",
-                    self.max_tokens
-                )))
+                return Err(LlmError::Provider(format!("{ANTHROPIC_CUT_OFF}{}", self.max_tokens)))
             }
             Some("refusal") => {
                 return Err(LlmError::Provider(
@@ -851,7 +863,14 @@ pub struct OpenAIClient {
     /// Built by [`OpenAIClient::openrouter`]: every request carries
     /// [`openrouter_provider_preferences`].
     openrouter: bool,
+    /// Built by [`OpenAIClient::custom`]: where every request connects.
+    custom: Option<CustomServer>,
 }
+
+/// A custom server's silence limits. Its answer isn't streamed, so the read limit covers the
+/// whole generation on what may be a slow computer.
+const CUSTOM_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const CUSTOM_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20 * 60);
 
 impl OpenAIClient {
     pub fn new(api_key: impl Into<String>, model: impl Into<String>) -> Self {
@@ -862,6 +881,7 @@ impl OpenAIClient {
             extra_headers: Vec::new(),
             fallback: ModelFallback::default(),
             openrouter: false,
+            custom: None,
         }
     }
 
@@ -882,6 +902,14 @@ impl OpenAIClient {
         client
     }
 
+    /// The same request against the user's own server. The key is optional: many such servers
+    /// take none.
+    pub fn custom(server: CustomServer, api_key: Option<String>, model: impl Into<String>) -> Self {
+        let mut client = Self::new(api_key.unwrap_or_default(), model).with_base_url(server.base_url());
+        client.custom = Some(server);
+        client
+    }
+
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
         self
@@ -894,6 +922,10 @@ impl OpenAIClient {
 }
 
 impl LlmClient for OpenAIClient {
+    fn base_url(&self) -> Option<&str> {
+        self.custom.as_ref().map(CustomServer::base_url)
+    }
+
     fn substituted_model(&self) -> Option<String> {
         self.fallback.substituted()
     }
@@ -909,12 +941,28 @@ impl LlmClient for OpenAIClient {
                 provider: self.openrouter.then(openrouter_provider_preferences),
             };
             let url = format!("{}/v1/chat/completions", self.base_url);
-            request_log::record(if self.openrouter { "openrouter" } else { "openai" }, &url, &request);
-            let mut call = ureq::post(&url).set("Authorization", &format!("Bearer {}", self.api_key));
+            let label = match &self.custom {
+                Some(_) => "custom",
+                None if self.openrouter => "openrouter",
+                None => "openai",
+            };
+            request_log::record(label, &url, &request);
+            let mut call = match &self.custom {
+                Some(server) => server.agent(CUSTOM_CONNECT_TIMEOUT, CUSTOM_READ_TIMEOUT)?.post(&url),
+                None => ureq::post(&url),
+            };
+            if !self.api_key.is_empty() || self.custom.is_none() {
+                call = call.set("Authorization", &format!("Bearer {}", self.api_key));
+            }
             for (name, value) in &self.extra_headers {
                 call = call.set(name, value);
             }
-            call.send_json(&request).map_err(ureq_error_to_llm)
+            let response = call.send_json(&request).map_err(ureq_error_to_llm)?;
+            // A custom server's redirect isn't followed: it could lead off the private network.
+            if self.custom.is_some() && response.status() >= 300 {
+                return Err(LlmError::Http { status: response.status(), body: String::new() });
+            }
+            Ok(response)
         })?;
         let mut parsed: OpenAIResponse = response
             .into_json()
@@ -1118,6 +1166,8 @@ fn tau_ms_for(item: &ContextItem) -> i64 {
         ContextItem::Episode(_) => RECENCY_TAU_EPISODE_MS,
         // Mail and documents from another account: decays like a thread.
         ContextItem::McpItem(_) => RECENCY_TAU_THREAD_MS,
+        // Written to be kept: like a meeting's summary, it stays an answer for weeks.
+        ContextItem::Note(_) => RECENCY_TAU_MEETING_SUMMARY_MS,
     }
 }
 
@@ -1157,16 +1207,25 @@ fn rrf_fuse(lists: &[&[(ContextItem, i64)]]) -> Vec<(ContextItem, i64, f64)> {
 const EMAIL_EXCERPT_CHARS: usize = 1_500;
 
 /// The thread as Ask sees it: its summary (if any) followed by the matching message.
-/// Only the in-context copy changes; nothing is written back. The Mac's citation list
-/// shows the same text (`whimbrel_memory_search_email_threads`).
+/// Only the in-context copy changes; nothing is written back.
 pub fn thread_with_matching_email(hit: memory::EmailThreadHit) -> memory::Thread {
+    let message = email_message(&hit);
+    thread_with_messages(hit.thread, &[message])
+}
+
+/// One matching message as Ask sees it.
+fn email_message(hit: &memory::EmailThreadHit) -> String {
     // Email bodies are stored as received; credentials in them are replaced here, before
     // the text reaches a model or a citation, as the thread summarizer does.
     let body = memory::redact::redact_secrets(&hit.body);
     let body: String = body.chars().take(EMAIL_EXCERPT_CHARS).collect();
     let from = memory::redact::redact_secrets(&hit.from);
-    let message = format!("Email from {}: {}", from, body.trim());
-    let mut thread = hit.thread;
+    format!("Email from {}: {}", from, body.trim())
+}
+
+/// `thread` with its summary (if any) followed by `messages`.
+fn thread_with_messages(mut thread: memory::Thread, messages: &[String]) -> memory::Thread {
+    let message = messages.join("\n\n");
     thread.summary = Some(match thread.summary.take() {
         Some(summary) if !summary.trim().is_empty() => format!("{summary}\n\n{message}"),
         _ => message,
@@ -1174,17 +1233,97 @@ pub fn thread_with_matching_email(hit: memory::EmailThreadHit) -> memory::Thread
     thread
 }
 
+/// One message of a thread that carries two, after the time it was sent, so the model can tell which is current.
+fn dated_email_message(hit: &memory::EmailThreadHit) -> String {
+    match chrono::Local.timestamp_millis_opt(hit.ts_unix_ms).single().filter(|_| hit.ts_unix_ms > 0) {
+        Some(when) => format!("({}) {}", when.format("%Y-%m-%d %H:%M"), email_message(hit)),
+        None => email_message(hit),
+    }
+}
+
+/// The email legs, by words and by meaning, as Ask's context items. A thread the two searches found through different messages
+/// carries both, oldest first and each with its date, in both legs' copies: fusion keeps one copy, and the message found by
+/// meaning is often the answer, a paraphrase of the question that a weaker message holding one of its words would otherwise displace.
+pub(crate) fn email_legs(words: Vec<memory::EmailThreadHit>, meaning: Vec<memory::EmailThreadHit>) -> (Vec<(ContextItem, i64)>, Vec<(ContextItem, i64)>) {
+    let same_message = |a: &memory::EmailThreadHit, b: &memory::EmailThreadHit| a.ts_unix_ms == b.ts_unix_ms && a.from == b.from && a.body == b.body;
+    let combined: std::collections::HashMap<i64, memory::Thread> = words
+        .iter()
+        .filter_map(|w| {
+            let m = meaning.iter().find(|m| m.thread.id == w.thread.id)?;
+            let (first, second) = if m.ts_unix_ms < w.ts_unix_ms { (m, w) } else { (w, m) };
+            (!same_message(w, m)).then(|| (w.thread.id, thread_with_messages(w.thread.clone(), &[dated_email_message(first), dated_email_message(second)])))
+        })
+        .collect();
+    let items = |hits: Vec<memory::EmailThreadHit>| -> Vec<(ContextItem, i64)> {
+        hits.into_iter()
+            .map(|hit| {
+                let ts = hit.ts_unix_ms;
+                let thread = match combined.get(&hit.thread.id) {
+                    Some(both) => both.clone(),
+                    None => thread_with_matching_email(hit),
+                };
+                (ContextItem::Thread(thread), ts)
+            })
+            .collect()
+    };
+    (items(words), items(meaning))
+}
+
 /// How far a question's words lift an item that holds them ([`match_shares`]), against one that holds none.
 const MATCH_WEIGHT: f64 = 4.0;
 /// How much of a full match's score age cannot take away. Without it a two-month-old exact answer scored e^-8 and sank under
 /// anything from this morning; with it the newer of two equal matches still leads.
 const MATCH_AGE_FLOOR: f64 = 0.6;
+/// How much of its score age cannot take away from an item a meaning search found. Such a row is near the question even when
+/// it shares none of its words, so a three-week-old paraphrase is not decayed to nothing. A full word match still keeps more.
+const MEANING_AGE_FLOOR: f64 = 0.3;
+/// The share of its score an item keeps at freshness `fresh` (1 now, towards 0 with age): the larger of the word floor for how
+/// much of the question it holds (`matched`) and the meaning floor when a meaning search found it. The larger, not the sum, so
+/// an item found both ways is not lifted over a full word match.
+fn age_kept(fresh: f64, matched: f64, by_meaning: bool) -> f64 {
+    let meaning_floor = if by_meaning { MEANING_AGE_FLOOR } else { 0.0 };
+    fresh + (1.0 - fresh) * f64::max(MATCH_AGE_FLOOR * matched, meaning_floor)
+}
 /// The most of the budget one long capture may take, as a divisor: it is cut to the part that matches the question.
 const LONG_CAPTURE_SHARE: usize = 3;
+/// The most one long capture may take, in characters, however large the budget: a bigger budget packs more items, not
+/// longer ones.
+const LONG_CAPTURE_MAX_CHARS: usize = 2_000;
+/// The most of the budget the unmatched background (recent episodes, waiting threads) may take for a question, as a
+/// divisor, and never more than [`CONTEXT_BUDGET_CHARS`]: a large budget is spent on matches, not on what was merely
+/// recent. A window read with no question is not capped.
+const BACKGROUND_SHARE: usize = 4;
 
 /// The lower-case words of `text`.
 fn words_of(text: &str) -> HashSet<&str> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect()
+}
+
+/// How alike two captures' words must be (Jaccard, 0 to 1) for the same screen captured twice to count as one.
+const NEAR_DUPLICATE_JACCARD: f64 = 0.8;
+
+/// The lower-case words of `text`, owned, for comparing captures ([`near_duplicate`]).
+fn word_set(text: &str) -> HashSet<String> {
+    words_of(&text.to_lowercase()).into_iter().map(str::to_string).collect()
+}
+
+/// Whether two captures' words (from [`word_set`]) are nearly the same. Two that differ in a word holding a digit are not: the
+/// prompt tells the model the later of two values is current ([`ITEM_DATES_RULE`]), which needs both in it.
+fn near_duplicate(a: &HashSet<String>, b: &HashSet<String>) -> bool {
+    let union = a.union(b).count();
+    union > 0
+        && a.intersection(b).count() as f64 / union as f64 >= NEAR_DUPLICATE_JACCARD
+        && !a.symmetric_difference(b).any(|w| w.chars().any(|c| c.is_ascii_digit()))
+}
+
+/// What a packed item adds to the prompt beyond its label and text: `[n] (`, `, ` and the date, `) ` and the line end, with room
+/// for a four-digit number ([`push_items_and_question`], [`ItemDates::label`]).
+const ITEM_PREFIX_CHARS: usize = "[9999] (".len() + ", 2026-12-27 20:00".len() + ") \n".len();
+
+/// The characters `item` takes in an Ask prompt: its label and prefix as well as its text, so a question's budget is the prompt's
+/// real size.
+fn packed_chars(item: &ContextItem) -> usize {
+    item.display_label().len() + ITEM_PREFIX_CHARS + item.prompt_text().len()
 }
 
 /// For each of `items`, the share (0 to 1) of the question's `terms` it holds, a term few of the items hold counting for more.
@@ -1248,6 +1387,26 @@ fn excerpt_around(text: &str, terms: &[String], max: usize) -> String {
     format!("{}{}{}", if start > 0 { "… " } else { "" }, text[start..end].trim(), if end < text.len() { " …" } else { "" })
 }
 
+/// One search's results, best first: a ranked list of its own in [`assemble_context`]'s fusion.
+#[derive(Debug, Clone)]
+pub struct Leg {
+    pub hits: Vec<(ContextItem, i64)>,
+    /// Found by meaning (a vector search), not by the question's words.
+    pub by_meaning: bool,
+}
+
+impl Leg {
+    /// A full-text, BM25 or substring search's results.
+    pub fn words(hits: Vec<(ContextItem, i64)>) -> Self {
+        Leg { hits, by_meaning: false }
+    }
+
+    /// A vector search's results.
+    pub fn meaning(hits: Vec<(ContextItem, i64)>) -> Self {
+        Leg { hits, by_meaning: true }
+    }
+}
+
 /// Ranks what the searches found and packs it, then recent episodes and waiting threads, into the context budget.
 ///
 /// With a `query`, an item is lifted by how much of the question it holds ([`match_shares`]) and a strong match keeps most of its
@@ -1256,14 +1415,44 @@ fn excerpt_around(text: &str, terms: &[String], max: usize) -> String {
 pub fn assemble_context(
     query: &str,
     now_unix_ms: i64,
-    keyword_hits: &[(ContextItem, i64)],
-    semantic_hits: &[(ContextItem, i64)],
+    legs: &[Leg],
     routine_runs: &[(ContextItem, i64)],
     episodes: &[memory::Episode],
     threads: &[memory::Thread],
+    budget_tokens: usize,
+) -> Vec<ContextItem> {
+    assemble_context_without(query, now_unix_ms, legs, routine_runs, episodes, threads, budget_tokens, &memory::topics::ScreenChrome::default())
+}
+
+/// [`assemble_context`] for a library that has learned its screen chrome (menus, toolbars, tab and bookmark bars that
+/// repeat across its screens, `memory::Store::screen_chrome`). A question's captures are packed without it, so the room goes
+/// to what was on the screen. Ranking has already read the whole text. A capture with nothing else in it is left out, and so
+/// is one whose only match for the question's words was in its chrome, unless a meaning search found it. A window read keeps
+/// every capture whole.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_context_without(
+    query: &str,
+    now_unix_ms: i64,
+    legs: &[Leg],
+    routine_runs: &[(ContextItem, i64)],
+    episodes: &[memory::Episode],
+    threads: &[memory::Thread],
+    budget_tokens: usize,
+    chrome: &memory::topics::ScreenChrome,
 ) -> Vec<ContextItem> {
     let terms = memory::find::keyword_words(query);
-    let fused = rrf_fuse(&[keyword_hits, semantic_hits, routine_runs]);
+    // A recent routine run is not a match: for a question it is fused only when it holds one of the question's words.
+    let routine_runs: Vec<(ContextItem, i64)> = if terms.is_empty() {
+        routine_runs.to_vec()
+    } else {
+        routine_runs.iter().filter(|(item, ts)| match_shares(&[(item.clone(), *ts, 0.0)], &terms)[0] > 0.0).cloned().collect()
+    };
+    // Each leg is its own ranked list, so one search's best hit ranks with another's best.
+    let mut lists: Vec<&[(ContextItem, i64)]> = legs.iter().map(|l| l.hits.as_slice()).collect();
+    lists.push(&routine_runs);
+    let fused = rrf_fuse(&lists);
+    let by_meaning: HashSet<ContextItemRef> =
+        legs.iter().filter(|l| l.by_meaning).flat_map(|l| l.hits.iter().map(|(item, _)| item.citation_ref())).collect();
     let shares = match_shares(&fused, &terms);
     let mut l1: Vec<(ContextItem, f64)> = fused
         .into_iter()
@@ -1272,7 +1461,7 @@ pub fn assemble_context(
             // Squared, so holding one common word of four says little.
             let matched = share * share;
             let fresh = decayed_score(1.0, ts, now_unix_ms, tau_ms_for(&item));
-            let kept = fresh + (1.0 - fresh) * MATCH_AGE_FLOOR * matched;
+            let kept = age_kept(fresh, matched, by_meaning.contains(&item.citation_ref()));
             (item, rrf_score * (1.0 + MATCH_WEIGHT * matched) * kept)
         })
         .collect();
@@ -1313,24 +1502,106 @@ pub fn assemble_context(
     // The question's own matches go first: recent episodes and threads are background,
     // and packing them first filled the budget and dropped answers that were found.
     // An item that doesn't fit is skipped, not the end of packing.
-    let budget_chars = CONTEXT_BUDGET_TOKENS * CHARS_PER_TOKEN_ESTIMATE;
+    let budget_chars = budget_tokens * CHARS_PER_TOKEN_ESTIMATE;
     let mut remaining_chars = budget_chars;
-    let mut out = Vec::new();
+    // Only an empty query is a window read; a question made only of common words is still a question.
+    let window_read = query.trim().is_empty();
+    // A window read packs its background into whatever is left, as it always has.
+    let mut background_chars = if window_read { budget_chars } else { (budget_chars / BACKGROUND_SHARE).min(CONTEXT_BUDGET_CHARS) };
+    let long_capture_chars = (budget_chars / LONG_CAPTURE_SHARE).min(LONG_CAPTURE_MAX_CHARS);
+    let mut out: Vec<ContextItem> = Vec::new();
     // A thread found through its email is in l1 and may also be a waiting thread in l2;
     // the first (l1) copy carries the matching message, so later copies are skipped.
     let mut packed = std::collections::HashSet::new();
-    for (mut item, _score) in l1.into_iter().chain(l2.into_iter()) {
+    // Each capture packed for a question: its app, time, words, place in `out` and size, so the same screen captured again is
+    // packed once, as its newer capture.
+    let mut packed_captures: Vec<(String, i64, HashSet<String>, usize, usize)> = Vec::new();
+    let candidates: Vec<(ContextItem, bool)> =
+        l1.into_iter().map(|(item, _)| (item, false)).chain(l2.into_iter().map(|(item, _)| (item, true))).collect();
+    // What each of a question's captures is packed as once its chrome is cut: `Some` is the text left, `None` a capture
+    // left out. A capture with no chrome in it has no entry.
+    let mut cleaned: std::collections::HashMap<i64, Option<String>> = Default::default();
+    if !window_read && !chrome.is_empty() {
+        // Looser than the search itself, which also matches word stems: a capture is left out for matching in its chrome
+        // alone only when what is left holds nothing like any of the question's words.
+        let alike = |word: &str, term: &str| word.starts_with(term) || (word.chars().count() >= 4 && term.starts_with(word));
+        let holds_a_term = |text: &str| {
+            let lower = text.to_lowercase();
+            words_of(&lower).iter().any(|w| terms.iter().any(|t| alike(w, t)))
+        };
+        // A page that stays open is learned as chrome too, and a question about it then matches in "chrome" alone. So
+        // when cutting would leave no capture that holds one of the question's words, the best ranked of the ones left
+        // out for it is packed as it was captured. One is enough to answer from; the rest stay out.
+        let mut a_capture_holds_a_term = false;
+        let mut best_left_out = None;
+        for (item, _) in &candidates {
+            let ContextItem::Capture(c) = item else { continue };
+            if cleaned.contains_key(&c.id) {
+                continue;
+            }
+            let held = holds_a_term(&c.text);
+            let cut = chrome.strip(&c.app_bundle_id, &c.text);
+            if cut == c.text {
+                a_capture_holds_a_term |= held;
+                continue;
+            }
+            let still_holds = holds_a_term(&cut);
+            let only_chrome_matched = held && !still_holds && !by_meaning.contains(&ContextItemRef::Capture { id: c.id });
+            if cut.trim().is_empty() || only_chrome_matched {
+                if held && best_left_out.is_none() {
+                    best_left_out = Some(c.id);
+                }
+                cleaned.insert(c.id, None);
+            } else {
+                a_capture_holds_a_term |= still_holds;
+                cleaned.insert(c.id, Some(cut));
+            }
+        }
+        if let (false, Some(id)) = (a_capture_holds_a_term, best_left_out) {
+            cleaned.remove(&id);
+        }
+    }
+    for (mut item, background) in candidates {
         if !packed.insert(item.citation_ref()) {
             continue;
         }
-        if let (ContextItem::Capture(c), false) = (&mut item, terms.is_empty()) {
-            c.text = excerpt_around(&c.text, &terms, budget_chars / LONG_CAPTURE_SHARE);
+        if let (ContextItem::Capture(c), false) = (&mut item, window_read) {
+            match cleaned.remove(&c.id) {
+                Some(None) => continue,
+                Some(Some(text)) => c.text = text,
+                None => {}
+            }
+            c.text = excerpt_around(&c.text, &terms, long_capture_chars);
         }
-        let len = item.prompt_text().len();
-        if len > remaining_chars {
+        // A note can be longer than the whole budget, and an item that does not fit is left out.
+        if let ContextItem::Note(n) = &mut item {
+            n.text = excerpt_around(&n.text, &terms, long_capture_chars);
+        }
+        // A question's prompt carries each item's label and date, so they are counted; a window read (a routine's digest)
+        // counts the text alone, as it always has.
+        let len = if window_read { item.prompt_text().len() } else { packed_chars(&item) };
+        if len > remaining_chars || (background && len > background_chars) {
             continue;
         }
+        // With no search words there is nothing to say two captures answer alike, so a question made only of common words keeps
+        // both, as before.
+        if let (ContextItem::Capture(c), false) = (&item, terms.is_empty()) {
+            let words = word_set(&c.text);
+            if let Some(dup) = packed_captures.iter_mut().find(|(app, _, packed_words, ..)| *app == c.app_bundle_id && near_duplicate(packed_words, &words)) {
+                // The older of the two is dropped, so a changed screen is read as it is now.
+                if c.ts_unix_ms > dup.1 {
+                    remaining_chars = remaining_chars + dup.4 - len;
+                    (dup.1, dup.2, dup.4) = (c.ts_unix_ms, words, len);
+                    out[dup.3] = item;
+                }
+                continue;
+            }
+            packed_captures.push((c.app_bundle_id.clone(), c.ts_unix_ms, words, out.len(), len));
+        }
         remaining_chars -= len;
+        if background {
+            background_chars -= len;
+        }
         out.push(item);
     }
     out
@@ -1364,6 +1635,16 @@ fn added_hits(short: &mut bool, limit: usize, hits: Result<Vec<memory::AddedItem
         .collect()
 }
 
+/// Notes as context items, dated by their last edit.
+pub(crate) fn note_items(hits: Vec<memory::notes::NoteHit>) -> Vec<(ContextItem, i64)> {
+    hits.into_iter()
+        .map(|n| {
+            let ts = n.ts_unix_ms;
+            (ContextItem::Note(n), ts)
+        })
+        .collect()
+}
+
 /// `episodes` without the ones the person hid: a question is not answered from them. None when which are hidden cannot be read.
 pub(crate) fn without_hidden(store: &memory::Store, episodes: Vec<memory::Episode>) -> Vec<memory::Episode> {
     let Ok(hidden) = store.list_hidden_episodes("") else { return Vec::new() };
@@ -1383,21 +1664,23 @@ fn leg<T>(short: &mut bool, limit: usize, hits: Vec<T>) -> Vec<T> {
 fn assemble_filtered(
     query: &str,
     now_unix_ms: i64,
-    keyword_hits: Vec<(ContextItem, i64)>,
-    semantic_hits: Vec<(ContextItem, i64)>,
+    legs: Vec<Leg>,
     routine_runs: Vec<(ContextItem, i64)>,
     episodes: Vec<memory::Episode>,
     threads: Vec<memory::Thread>,
     filter: &ContextFilter,
     scope: Scope<'_>,
+    budget_tokens: usize,
+    chrome: &memory::topics::ScreenChrome,
 ) -> Vec<ContextItem> {
     // The scope is checked first, so `filter` only counts (`left_out`) items in scope.
     let ok = |i: &ContextItem| scope(i) && filter.keeps(i);
     let keep = |v: Vec<(ContextItem, i64)>| -> Vec<(ContextItem, i64)> { v.into_iter().filter(|(i, _)| ok(i)).collect() };
-    let (keyword_hits, semantic_hits, routine_runs) = (keep(keyword_hits), keep(semantic_hits), keep(routine_runs));
+    let legs: Vec<Leg> = legs.into_iter().map(|l| Leg { hits: keep(l.hits), by_meaning: l.by_meaning }).collect();
+    let routine_runs = keep(routine_runs);
     let episodes: Vec<memory::Episode> = episodes.into_iter().filter(|e| ok(&ContextItem::Episode(e.clone()))).collect();
     let threads: Vec<memory::Thread> = threads.into_iter().filter(|t| ok(&ContextItem::Thread(t.clone()))).collect();
-    assemble_context(query, now_unix_ms, &keyword_hits, &semantic_hits, &routine_runs, &episodes, &threads)
+    assemble_context_without(query, now_unix_ms, &legs, &routine_runs, &episodes, &threads, budget_tokens, chrome)
 }
 
 /// Fetches every input `assemble_context` needs directly from `store`, then calls it.
@@ -1417,12 +1700,29 @@ pub fn gather_and_assemble_context(
     include_email: bool,
     filter: &ContextFilter,
 ) -> Vec<ContextItem> {
-    gather_scoped(store, query, now_unix_ms, context_limit, include_transcripts, include_email, filter, &unscoped).items
+    // The same retrieval as the budgeted entry point below, at the smallest Ask budget.
+    gather_scoped(store, query, now_unix_ms, context_limit, include_transcripts, include_email, filter, &unscoped, ASK_BUDGET_MIN_TOKENS).items
 }
 
-/// [`gather_and_assemble_context`] keeping only the candidates `scope` keeps, before packing, so
-/// items outside it take no budget. `exhausted` says whether every search leg came back short of
-/// `context_limit`: a caller widening the limit to find more in scope stops there.
+/// [`gather_and_assemble_context`] packed into `budget_tokens` ([`ask_budget_tokens`] of the
+/// links that may answer), so a model with a larger window is given more of what was found.
+#[allow(clippy::too_many_arguments)]
+pub fn gather_and_assemble_context_with_budget(
+    store: &memory::Store,
+    query: &str,
+    now_unix_ms: i64,
+    context_limit: usize,
+    include_transcripts: bool,
+    include_email: bool,
+    filter: &ContextFilter,
+    budget_tokens: usize,
+) -> Vec<ContextItem> {
+    gather_scoped(store, query, now_unix_ms, context_limit, include_transcripts, include_email, filter, &unscoped, budget_tokens).items
+}
+
+/// [`gather_and_assemble_context_with_budget`] keeping only the candidates `scope` keeps, before
+/// packing, so items outside it take no budget. `exhausted` says whether every search leg came
+/// back short of what it was asked for: a caller widening the limit to find more in scope stops there.
 #[allow(clippy::too_many_arguments)]
 pub fn gather_and_assemble_context_in_scope(
     store: &memory::Store,
@@ -1433,8 +1733,9 @@ pub fn gather_and_assemble_context_in_scope(
     include_email: bool,
     filter: &ContextFilter,
     scope: Scope<'_>,
+    budget_tokens: usize,
 ) -> ScopedContext {
-    gather_scoped(store, query, now_unix_ms, context_limit, include_transcripts, include_email, filter, scope)
+    gather_scoped(store, query, now_unix_ms, context_limit, include_transcripts, include_email, filter, scope, budget_tokens)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1447,87 +1748,102 @@ fn gather_scoped(
     include_email: bool,
     filter: &ContextFilter,
     scope: Scope<'_>,
+    budget_tokens: usize,
 ) -> ScopedContext {
+    // Each search is asked for a pool sized to the budget, so ranking chooses among more than each
+    // search's first few when there is room for them; `short` is measured against the same number.
+    let pool = context_limit.saturating_mul(leg_pool_factor(budget_tokens));
     // Short until a query search leg fills its limit (routine runs, episodes and threads are
     // recent rows, not matches, so they say nothing about whether more matches exist).
     let mut short = true;
-    let mut keyword_hits: Vec<(ContextItem, i64)> = Vec::new();
-    keyword_hits.extend(
-        leg(&mut short, context_limit, store.search_keyword(query, context_limit).unwrap_or_default())
+    let mut legs: Vec<Leg> = Vec::new();
+    legs.push(Leg::words(
+        leg(&mut short, pool, store.search_keyword(query, pool).unwrap_or_default())
             .into_iter()
             .map(|c| {
                 let ts = c.ts_unix_ms;
                 (ContextItem::Capture(c), ts)
-            }),
-    );
+            })
+            .collect(),
+    ));
     if include_transcripts {
-        keyword_hits.extend(
-            leg(&mut short, context_limit, store.search_transcript_keyword_with_meeting_ts(query, context_limit).unwrap_or_default())
+        legs.push(Leg::words(
+            leg(&mut short, pool, store.search_transcript_keyword_with_meeting_ts(query, pool).unwrap_or_default())
                 .into_iter()
-                .map(|(t, ts)| (ContextItem::Transcript(t), ts)),
-        );
+                .map(|(t, ts)| (ContextItem::Transcript(t), ts))
+                .collect(),
+        ));
         // Slides are meeting content, so they ride the same gate as transcripts.
-        keyword_hits.extend(
-            leg(&mut short, context_limit, store.search_snapshot_keyword_with_meeting_ts(query, context_limit).unwrap_or_default())
+        legs.push(Leg::words(
+            leg(&mut short, pool, store.search_snapshot_keyword_with_meeting_ts(query, pool).unwrap_or_default())
                 .into_iter()
-                .map(|(h, ts)| (ContextItem::Snapshot(h), ts)),
-        );
+                .map(|(h, ts)| (ContextItem::Snapshot(h), ts))
+                .collect(),
+        ));
         // What a meeting's summary says: a fact it covered across many lines is in no one line.
         // A leg over every summary, not a recent window, so it says nothing about `short`.
         let summaries = store.search_meeting_summaries(query, context_limit.min(MEETING_SUMMARY_HITS_MAX)).unwrap_or_default();
         // The search hands back the start of a long summary.
         summaries.iter().for_each(|(t, _)| filter.note_meeting(store, t.meeting_id));
-        keyword_hits.extend(summaries.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)));
+        legs.push(Leg::words(summaries.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)).collect()));
     }
     // Every episode, not only the recent ones added below as background.
-    keyword_hits.extend(
-        leg(&mut short, context_limit, store.search_episodes(query, i64::MIN, i64::MAX, context_limit).unwrap_or_default())
+    legs.push(Leg::words(
+        leg(&mut short, pool, store.search_episodes(query, i64::MIN, i64::MAX, pool).unwrap_or_default())
             .into_iter()
             .map(|e| {
                 let ts = e.end_ts_unix_ms;
                 (ContextItem::Episode(e), ts)
-            }),
-    );
+            })
+            .collect(),
+    ));
 
     // Email reaches Ask as its thread, carrying the message that matched. Message text is
     // its own gate: a caller without email access still gets waiting threads' summaries.
     if include_email {
-        keyword_hits.extend(
-            leg(&mut short, context_limit, store.search_email_thread_keyword(query, context_limit).unwrap_or_default())
-                .into_iter()
-                .map(|hit| {
-                    let ts = hit.ts_unix_ms;
-                    (ContextItem::Thread(thread_with_matching_email(hit)), ts)
-                }),
-        );
+        let words = leg(&mut short, pool, store.search_email_thread_keyword(query, pool).unwrap_or_default());
+        // Threads found by meaning: a fact said in other words than the question's.
+        let meaning = leg(&mut short, pool, store.search_email_thread_semantic(query, pool).unwrap_or_default());
+        let (words, meaning) = email_legs(words, meaning);
+        legs.push(Leg::words(words));
+        legs.push(Leg::meaning(meaning));
     }
 
     // Items a local MCP client added: Ask (and the live question draft) read them, fenced; the
     // routines' window retrieval does not (bridge spec 6 and its exception for live drafts).
-    keyword_hits.extend(added_hits(&mut short, context_limit, store.search_mcp_items(query, false, context_limit)));
+    legs.push(Leg::words(added_hits(&mut short, pool, store.search_mcp_items(query, false, pool))));
+    // Notes, only for a reader that asked for them.
+    if filter.reads_notes() {
+        legs.push(Leg::words(note_items(leg(&mut short, pool, store.search_notes(query, false, pool).unwrap_or_default()))));
+    }
 
-    let mut semantic_hits: Vec<(ContextItem, i64)> = Vec::new();
-    semantic_hits.extend(
-        leg(&mut short, context_limit, store.search_semantic(query, context_limit).unwrap_or_default())
+    legs.push(Leg::meaning(
+        leg(&mut short, pool, store.search_semantic(query, pool).unwrap_or_default())
             .into_iter()
             .map(|c| {
                 let ts = c.ts_unix_ms;
                 (ContextItem::Capture(c), ts)
-            }),
-    );
+            })
+            .collect(),
+    ));
     if include_transcripts {
-        semantic_hits.extend(
-            leg(&mut short, context_limit, store.search_transcript_semantic_with_meeting_ts(query, context_limit).unwrap_or_default())
+        legs.push(Leg::meaning(
+            leg(&mut short, pool, store.search_transcript_semantic_with_meeting_ts(query, pool).unwrap_or_default())
                 .into_iter()
-                .map(|(t, ts)| (ContextItem::Transcript(t), ts)),
-        );
-        semantic_hits.extend(
-            leg(&mut short, context_limit, store.search_snapshot_semantic_with_meeting_ts(query, context_limit).unwrap_or_default())
+                .map(|(t, ts)| (ContextItem::Transcript(t), ts))
+                .collect(),
+        ));
+        legs.push(Leg::meaning(
+            leg(&mut short, pool, store.search_snapshot_semantic_with_meeting_ts(query, pool).unwrap_or_default())
                 .into_iter()
-                .map(|(h, ts)| (ContextItem::Snapshot(h), ts)),
-        );
+                .map(|(h, ts)| (ContextItem::Snapshot(h), ts))
+                .collect(),
+        ));
     }
-    semantic_hits.extend(added_hits(&mut short, context_limit, store.search_mcp_items(query, true, context_limit)));
+    legs.push(Leg::meaning(added_hits(&mut short, pool, store.search_mcp_items(query, true, pool))));
+    if filter.reads_notes() {
+        legs.push(Leg::meaning(note_items(leg(&mut short, pool, store.search_notes(query, true, pool).unwrap_or_default()))));
+    }
 
     let routine_runs: Vec<(ContextItem, i64)> = store
         .recent_routine_runs_across_all(context_limit)
@@ -1542,7 +1858,7 @@ fn gather_scoped(
     let episodes = without_hidden(store, store.recent_episodes(10).unwrap_or_default());
     let threads = store.threads_needing_attention(10).unwrap_or_default();
 
-    let items = assemble_filtered(query, now_unix_ms, keyword_hits, semantic_hits, routine_runs, episodes, threads, filter, scope);
+    let items = assemble_filtered(query, now_unix_ms, legs, routine_runs, episodes, threads, filter, scope, budget_tokens, &store.screen_chrome());
     ScopedContext { items, exhausted: short }
 }
 
@@ -1698,11 +2014,11 @@ fn gather_window_scoped(
         }
     }
 
-    if added {
-        // Its own list, newest first, so the window's added items rank among the captures.
-        let in_window = store.mcp_items_in_window(start_unix_ms, end_unix_ms, context_limit).unwrap_or_default();
+    if added || filter.reads_notes() {
+        // Its own list, newest first, so the window's added items and notes rank among the captures.
+        let in_window = if added { store.mcp_items_in_window(start_unix_ms, end_unix_ms, context_limit).unwrap_or_default() } else { Vec::new() };
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let list: Vec<(ContextItem, i64)> = in_window
+        let mut list: Vec<(ContextItem, i64)> = in_window
             .into_iter()
             .filter(|a| {
                 let text = format!("{} {}", a.title.as_deref().unwrap_or(""), a.text).to_lowercase();
@@ -1713,6 +2029,13 @@ fn gather_window_scoped(
                 (ContextItem::McpItem(a), ts)
             })
             .collect();
+        if filter.reads_notes() {
+            list.extend(note_items(store.notes_in_window(start_unix_ms, end_unix_ms, context_limit).unwrap_or_default()).into_iter().filter(|(n, _)| {
+                let text = n.text().to_lowercase();
+                words.is_empty() || words.iter().any(|w| text.contains(w.as_str()))
+            }));
+            list.sort_by_key(|(_, ts)| std::cmp::Reverse(*ts));
+        }
         // Interleaved with the second list (transcripts, or the meaning matches), so neither starves
         // the other of rank: list position is rank in the fusion.
         let other = std::mem::take(&mut semantic_hits);
@@ -1742,7 +2065,10 @@ fn gather_window_scoped(
         .threads_needing_attention_in_window(start_unix_ms, end_unix_ms, 10)
         .unwrap_or_default();
 
-    let items = assemble_filtered(query, now_unix_ms, keyword_hits, semantic_hits, routine_runs, episodes, threads, filter, scope);
+    let legs = vec![Leg::words(keyword_hits), Leg::words(semantic_hits)];
+    // A window read (no question) packs captures as they are, so it has no use for the chrome table.
+    let chrome = if query.trim().is_empty() { memory::topics::ScreenChrome::default() } else { store.screen_chrome() };
+    let items = assemble_filtered(query, now_unix_ms, legs, routine_runs, episodes, threads, filter, scope, CONTEXT_BUDGET_TOKENS, &chrome);
     ScopedContext { items, exhausted: short }
 }
 
@@ -1919,7 +2245,7 @@ pub fn build_ask_prompt(
         ));
     }
     if !context.is_empty() {
-        prompt.push_str(ITEM_DATES_RULE);
+        push_item_dates_rule(&mut prompt, context);
     }
     prompt.push_str(&instructions_block);
     push_items_and_question(&mut prompt, history, query, context, Some(dates));
@@ -2364,6 +2690,107 @@ const CONTEXT_BUDGET_TOKENS: usize = 1500;
 /// (the hotkey panel's window text) so it costs no more than assembled context does.
 pub const CONTEXT_BUDGET_CHARS: usize = CONTEXT_BUDGET_TOKENS * CHARS_PER_TOKEN_ESTIMATE;
 
+/// The most chat history, in characters, a prompt to `provider` carries: a quarter of its window, as the items get, counted
+/// at fewer characters a token than they are (a prompt measured 2.75 on a local model). `None` for a hosted model, whose window is far larger than any chat. A custom server's window is the one an
+/// Ask learned (`custom_window`), else the small one its Ask budget assumes.
+pub fn history_budget_chars(provider: Provider, custom_window: Option<usize>) -> Option<usize> {
+    let window = match provider {
+        Provider::Local | Provider::Ollama => context_window_tokens(provider),
+        Provider::Custom | Provider::CustomLocal => custom_window.unwrap_or(ASK_BUDGET_MIN_TOKENS * 4),
+        Provider::Anthropic | Provider::Whimbrel | Provider::Google | Provider::OpenAI | Provider::OpenRouter => return None,
+    };
+    Some(window / 4 * CONTEXT_CHARS_PER_TOKEN_ESTIMATE)
+}
+
+/// The most characters of calendar events a schedule question's prompt to `provider` lists: an eighth of its window, half
+/// of [`history_budget_chars`], and the history of such a question gets the same, so the events, the history and the
+/// items together still fit. A prompt with no items (`with_items` false: most schedule questions search no memory) gives
+/// the events the items' share as well. `None` for a hosted model.
+pub fn calendar_budget_chars(provider: Provider, custom_window: Option<usize>, with_items: bool) -> Option<usize> {
+    let eighth = history_budget_chars(provider, custom_window)? / 2;
+    let items = if with_items { 0 } else { ask_budget_tokens_with([provider], custom_window) * CHARS_PER_TOKEN_ESTIMATE };
+    Some(eighth + items)
+}
+
+/// What one turn costs a prompt: its text and its "Assistant: " line.
+const HISTORY_TURN_OVERHEAD_CHARS: usize = 12;
+
+/// The newest turns of `history` that fit `budget_chars`, oldest first. Older turns go first, and an answer is not kept
+/// without the question before it unless it is all that fits. A newest turn too long on its own is kept cut short, so a
+/// follow-up still has something to follow.
+pub fn bound_history(history: Vec<ChatTurn>, budget_chars: usize) -> Vec<ChatTurn> {
+    let cost = |t: &ChatTurn| t.text.len() + HISTORY_TURN_OVERHEAD_CHARS;
+    if history.iter().map(cost).sum::<usize>() <= budget_chars {
+        return history;
+    }
+    let mut remaining = budget_chars;
+    let mut kept: Vec<ChatTurn> = Vec::new();
+    for mut turn in history.into_iter().rev() {
+        if cost(&turn) <= remaining {
+            remaining -= cost(&turn);
+            kept.push(turn);
+            continue;
+        }
+        if kept.is_empty() && remaining > HISTORY_TURN_OVERHEAD_CHARS {
+            let mut end = remaining - HISTORY_TURN_OVERHEAD_CHARS;
+            while !turn.text.is_char_boundary(end) {
+                end -= 1;
+            }
+            turn.text.truncate(end);
+            kept.push(turn);
+        }
+        break;
+    }
+    kept.reverse();
+    if kept.len() > 1 && kept[0].role == ChatRole::Assistant {
+        kept.remove(0);
+    }
+    kept
+}
+
+/// The smallest context an Ask packs, in tokens: today's fixed budget, which the bundled model's window was sized around.
+pub const ASK_BUDGET_MIN_TOKENS: usize = CONTEXT_BUDGET_TOKENS;
+/// The largest: a hosted model's window holds far more, but more context is slower and costs more on every question.
+pub const ASK_BUDGET_MAX_TOKENS: usize = 8000;
+
+/// The most times its context limit each of Ask's searches is asked for ([`leg_pool_factor`]), so ranking has candidates to
+/// choose from rather than taking each search's first few as they come. The citation lists ask for this many.
+pub const LEG_POOL_FACTOR: usize = 4;
+
+/// How many times its context limit each of Ask's searches is asked for at `budget_tokens`. At the small budgets a wider pool
+/// filled the context with near misses and pushed out answers the narrow one held (eval, December 2026): the smallest budget
+/// (custom servers of unknown window, MCP, window and day callers) keeps the old pool, the bundled model's 2,048 doubles it, and larger budgets
+/// take [`LEG_POOL_FACTOR`].
+pub fn leg_pool_factor(budget_tokens: usize) -> usize {
+    match budget_tokens {
+        b if b <= ASK_BUDGET_MIN_TOKENS => 1,
+        b if b <= MAX_CONTEXT_TOKENS_ESTIMATE / 4 => 2,
+        _ => LEG_POOL_FACTOR,
+    }
+}
+
+/// How much context an Ask packs when any of `providers` may answer it: a quarter of the smallest window among them,
+/// within [`ASK_BUDGET_MIN_TOKENS`] and [`ASK_BUDGET_MAX_TOKENS`]. An empty chain gets the most, as a day question does.
+/// A custom server counts as the smallest; [`ask_budget_tokens_with`] takes its window when that is known.
+pub fn ask_budget_tokens(providers: impl IntoIterator<Item = Provider>) -> usize {
+    ask_budget_tokens_with(providers, None)
+}
+
+/// [`ask_budget_tokens`] with the custom server's window in tokens, when the server reported one or the user set
+/// it. This sizes the Ask only: [`context_window_tokens`] and summary chunking keep today's figures for a custom server.
+pub fn ask_budget_tokens_with(providers: impl IntoIterator<Item = Provider>, custom_window: Option<usize>) -> usize {
+    providers
+        .into_iter()
+        .map(|p| match p {
+            // A custom server is sent no num_ctx, so without a known window it may be the server's small default.
+            Provider::Custom | Provider::CustomLocal => custom_window.map_or(ASK_BUDGET_MIN_TOKENS, |w| w / 4),
+            p => context_window_tokens(p) / 4,
+        })
+        .min()
+        .unwrap_or(ASK_BUDGET_MAX_TOKENS)
+        .clamp(ASK_BUDGET_MIN_TOKENS, ASK_BUDGET_MAX_TOKENS)
+}
+
 pub fn max_transcript_chars_per_chunk() -> usize {
     MAX_CONTEXT_TOKENS_ESTIMATE
         .saturating_sub(RESPONSE_AND_OVERHEAD_TOKENS_ESTIMATE)
@@ -2377,7 +2804,9 @@ pub fn max_transcript_chars_per_chunk() -> usize {
 /// the user's own pick and unknown here, so it gets a middling figure.
 pub fn context_window_tokens(provider: Provider) -> usize {
     match provider {
-        Provider::Ollama => OLLAMA_NUM_CTX as usize,
+        // A custom server's window is unknown here (an Ask may learn it, see `ask_budget_tokens_with`); Ollama's is
+        // what a home server is likely to have.
+        Provider::Ollama | Provider::Custom | Provider::CustomLocal => OLLAMA_NUM_CTX as usize,
         Provider::Local => MAX_CONTEXT_TOKENS_ESTIMATE,
         Provider::Anthropic | Provider::Whimbrel | Provider::Google => 200_000,
         Provider::OpenAI => 128_000,
@@ -2402,7 +2831,7 @@ pub fn summary_chunk_chars(provider: Provider) -> usize {
     match provider {
         Provider::Local => max_transcript_chars_per_chunk(),
         p => context_window_tokens(p)
-            .saturating_sub(if p == Provider::Ollama { OLLAMA_SUMMARY_RESERVE_TOKENS } else { SUMMARY_RESERVE_TOKENS })
+            .saturating_sub(if matches!(p, Provider::Ollama | Provider::Custom | Provider::CustomLocal) { OLLAMA_SUMMARY_RESERVE_TOKENS } else { SUMMARY_RESERVE_TOKENS })
             .saturating_mul(CONTEXT_CHARS_PER_TOKEN_ESTIMATE),
     }
 }
@@ -3703,6 +4132,10 @@ pub fn set_price_overrides(prices: std::collections::HashMap<String, (f64, f64)>
 }
 
 fn pricing_for_provider(provider: Provider, model: &str) -> ModelPricing {
+    // The user's own server: no price is known, and none is guessed.
+    if provider == Provider::Custom {
+        return ModelPricing { in_cents_per_1k: 0.0, out_cents_per_1k: 0.0 };
+    }
     if provider == Provider::OpenRouter {
         if model.ends_with(":free") {
             return ModelPricing { in_cents_per_1k: 0.0, out_cents_per_1k: 0.0 };
@@ -3791,6 +4224,27 @@ mod tests {
         let text = thread_with_matching_email(hit).summary.unwrap();
         assert!(!text.contains("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"), "{text}");
         assert!(text.starts_with("Email from ops@x.com: Use api_key="));
+    }
+
+    #[test]
+    fn a_thread_found_through_two_messages_carries_them_oldest_first_each_with_its_date() {
+        let thread = memory::Thread {
+            id: 1, source: "gmail".into(), external_thread_id: "t".into(), account_email: "me@x.com".into(),
+            subject: Some("kite budget".into()), message_count: 2, last_activity_ts_unix_ms: 0,
+            last_message_from: "ana@x.com".into(), summary: None, status: "fyi".into(), summarize_status: "done".into(),
+        };
+        let (older_ts, newer_ts) = (1_798_300_000_000, 1_798_400_000_000);
+        let hit = |ts: i64, body: &str| memory::EmailThreadHit { thread: thread.clone(), from: "ana@x.com".into(), ts_unix_ms: ts, body: body.into() };
+        // The words leg found the newer message, the meaning leg the older one.
+        let (words, meaning) = email_legs(vec![hit(newer_ts, "kite budget is now 13k")], vec![hit(older_ts, "the spend so far is 12k")]);
+        let ContextItem::Thread(t) = &words[0].0 else { panic!() };
+        let text = t.summary.clone().unwrap();
+        let date = |ts: i64| chrono::Local.timestamp_millis_opt(ts).single().unwrap().format("%Y-%m-%d %H:%M").to_string();
+        let older = format!("({}) Email from ana@x.com: the spend so far is 12k", date(older_ts));
+        let newer = format!("({}) Email from ana@x.com: kite budget is now 13k", date(newer_ts));
+        assert_eq!(text, format!("{older}\n\n{newer}"));
+        let ContextItem::Thread(m) = &meaning[0].0 else { panic!() };
+        assert_eq!(m.summary.as_deref(), Some(text.as_str()));
     }
 
     #[test]
@@ -6158,7 +6612,7 @@ mod tests {
         let keyword = vec![shared.clone()];
         let semantic = vec![shared.clone()];
         let solo_only = vec![solo.clone()];
-        let out = assemble_context("q", 1_000, &keyword, &semantic, &solo_only, &[], &[]);
+        let out = assemble_context("q", 1_000, &[Leg::words(keyword), Leg::meaning(semantic)], &solo_only, &[], &[], CONTEXT_BUDGET_TOKENS);
         let ids: Vec<i64> = out
             .iter()
             .map(|i| match i.citation_ref() {
@@ -6178,11 +6632,11 @@ mod tests {
         let out = assemble_context(
             "q",
             1_000,
-            &[cap(1, 1_000)],
-            &[cap(2, 1_000)],
+            &[Leg::words(vec![cap(1, 1_000)]), Leg::meaning(vec![cap(2, 1_000)])],
             &[cap(3, 1_000)],
             &[],
             &[],
+            CONTEXT_BUDGET_TOKENS,
         );
         assert_eq!(out.len(), 3);
     }
@@ -6192,11 +6646,11 @@ mod tests {
         let out = assemble_context(
             "q",
             1_000,
-            &[cap(1, 1_000), cap(2, 900)],
+            &[Leg::words(vec![cap(1, 1_000), cap(2, 900)])],
             &[],
             &[],
             &[],
-            &[],
+            CONTEXT_BUDGET_TOKENS,
         );
         let ids: Vec<i64> = out
             .iter()
@@ -6220,11 +6674,11 @@ mod tests {
         let out = assemble_context(
             "q",
             now,
-            &[higher_id_first],
-            &[lower_id_second],
+            &[Leg::words(vec![higher_id_first]), Leg::meaning(vec![lower_id_second])],
             &[],
             &[],
             &[],
+            CONTEXT_BUDGET_TOKENS,
         );
         let ids: Vec<i64> = out
             .iter()
@@ -6245,7 +6699,7 @@ mod tests {
         let now = 10_000_000;
         let recent = cap(1, now - 1_000); // 1 second old
         let old = cap(2, now - RECENCY_TAU_CAPTURE_MS); // exactly one tau old
-        let out = assemble_context("q", now, &[recent], &[old], &[], &[], &[]);
+        let out = assemble_context("q", now, &[Leg::words(vec![recent]), Leg::meaning(vec![old])], &[], &[], &[], CONTEXT_BUDGET_TOKENS);
         let ids: Vec<i64> = out
             .iter()
             .map(|i| match i.citation_ref() {
@@ -6272,9 +6726,9 @@ mod tests {
             now,
             &[],
             &[],
-            &[],
             std::slice::from_ref(&episode),
             std::slice::from_ref(&thread),
+            CONTEXT_BUDGET_TOKENS,
         );
         // Both included (no L1 competing for budget here); thread must sort before episode.
         assert!(
@@ -6287,7 +6741,7 @@ mod tests {
     #[test]
     fn budget_excludes_an_item_entirely_rather_than_partially() {
         let now = 1_000;
-        // Each capture's text is exactly half the budget in chars, so a 3rd copy can't fit.
+        // Each capture's text is exactly half the budget in chars, so a 3rd copy can't fit. A window read counts text alone, as before.
         let half_budget_text = "x".repeat((CONTEXT_BUDGET_TOKENS * CHARS_PER_TOKEN_ESTIMATE) / 2);
         let make = |id: i64| {
             (
@@ -6307,7 +6761,8 @@ mod tests {
             )
         };
         let hits = vec![make(1), make(2), make(3)];
-        let out = assemble_context("q", now, &hits, &[], &[], &[], &[]);
+        // A window read: a question would cut each long capture and pack the identical copies once.
+        let out = assemble_context("", now, &[Leg::words(hits)], &[], &[], &[], CONTEXT_BUDGET_TOKENS);
         assert_eq!(out.len(), 2, "only the first two half-budget items fit; the third must be excluded entirely, not truncated");
     }
 
@@ -6321,11 +6776,11 @@ mod tests {
         let out = assemble_context(
             "q",
             now,
-            &[old_cap],
-            &[],
+            &[Leg::words(vec![old_cap])],
             &[],
             std::slice::from_ref(&fresh_episode),
             &[],
+            CONTEXT_BUDGET_TOKENS,
         );
         assert!(
             matches!(out[0], ContextItem::Capture(_)),
@@ -6340,15 +6795,526 @@ mod tests {
         let budget = CONTEXT_BUDGET_TOKENS * CHARS_PER_TOKEN_ESTIMATE;
         let big = fixture_episode(1, now, Some(&"x".repeat(budget)));
         let small = fixture_episode(2, now - 1, Some("small"));
-        let out = assemble_context("q", now, &[cap(1, now)], &[], &[], &[big, small], &[]);
+        let out = assemble_context("q", now, &[Leg::words(vec![cap(1, now)])], &[], &[big, small], &[], CONTEXT_BUDGET_TOKENS);
         assert_eq!(out.len(), 2, "the oversized episode is skipped; the capture and the small episode both fit");
     }
 
     #[test]
     fn empty_inputs_return_empty_and_single_item_returns_that_item() {
-        assert!(assemble_context("q", 0, &[], &[], &[], &[], &[]).is_empty());
-        let out = assemble_context("q", 1_000, &[cap(1, 1_000)], &[], &[], &[], &[]);
+        assert!(assemble_context("q", 0, &[], &[], &[], &[], CONTEXT_BUDGET_TOKENS).is_empty());
+        let out = assemble_context("q", 1_000, &[Leg::words(vec![cap(1, 1_000)])], &[], &[], &[], CONTEXT_BUDGET_TOKENS);
         assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn the_ask_budget_follows_the_smallest_window_in_the_chain() {
+        assert_eq!(ask_budget_tokens([Provider::Local]), 2_048);
+        assert_eq!(ask_budget_tokens([Provider::Ollama]), 4_096);
+        assert_eq!(ask_budget_tokens([Provider::Anthropic]), 8_000);
+        assert_eq!(ask_budget_tokens([Provider::Anthropic, Provider::Local]), 2_048);
+        assert_eq!(ask_budget_tokens([]), 8_000);
+        // A custom server's window is unknown (no num_ctx is sent), so it gets the smallest budget.
+        assert_eq!(ask_budget_tokens([Provider::Custom]), ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(ask_budget_tokens([Provider::CustomLocal]), ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(ask_budget_tokens([Provider::Anthropic, Provider::Custom]), ASK_BUDGET_MIN_TOKENS);
+    }
+
+    #[test]
+    fn a_custom_server_with_a_known_window_gets_a_quarter_of_it() {
+        assert_eq!(ask_budget_tokens_with([Provider::Custom], Some(131_072)), 8_000);
+        assert_eq!(ask_budget_tokens_with([Provider::CustomLocal], Some(131_072)), 8_000);
+        assert_eq!(ask_budget_tokens_with([Provider::Custom], Some(4_096)), ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(ask_budget_tokens_with([Provider::Custom], Some(20_000)), 5_000);
+        assert_eq!(ask_budget_tokens_with([Provider::Custom], None), ASK_BUDGET_MIN_TOKENS);
+        // The smallest link still wins.
+        assert_eq!(ask_budget_tokens_with([Provider::Custom, Provider::Ollama], Some(131_072)), 4_096);
+        // The window is the custom server's alone.
+        assert_eq!(ask_budget_tokens_with([Provider::Local], Some(131_072)), 2_048);
+        assert_eq!(leg_pool_factor(ask_budget_tokens_with([Provider::Custom], Some(131_072))), LEG_POOL_FACTOR);
+    }
+
+    #[test]
+    fn the_search_pool_narrows_with_the_budget() {
+        // Measured on the eval: a wider pool at the small budgets packed near misses ahead of answers it used to hold.
+        assert_eq!(leg_pool_factor(ASK_BUDGET_MIN_TOKENS), 1);
+        assert_eq!(leg_pool_factor(ask_budget_tokens([Provider::Custom])), 1);
+        assert_eq!(leg_pool_factor(ask_budget_tokens([Provider::Local])), 2);
+        assert_eq!(leg_pool_factor(ask_budget_tokens([Provider::Ollama])), LEG_POOL_FACTOR);
+        assert_eq!(leg_pool_factor(ask_budget_tokens([Provider::Anthropic])), LEG_POOL_FACTOR);
+        // The citation lists ask for the widest pool, so they hold every item any budget could cite.
+        assert!((0..=ASK_BUDGET_MAX_TOKENS).all(|b| leg_pool_factor(b) <= LEG_POOL_FACTOR));
+    }
+
+    #[test]
+    fn a_larger_budget_packs_more_items_not_longer_ones() {
+        // Twelve matching 3,000-char captures in one leg, each its own text so none is a near-duplicate of another.
+        let now = 10_000_000;
+        let text = |id: i64| format!("kite {}", format!("x{id} ").repeat(1_000));
+        let legs = [Leg::words((1..=12).map(|id| (ContextItem::Capture(capture_with(id, &text(id), now)), now)).collect())];
+        let small = assemble_context("kite", now, &legs, &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        let large = assemble_context("kite", now, &legs, &[], &[], &[], ASK_BUDGET_MAX_TOKENS);
+        assert!(large.len() > small.len());
+        assert!(large.iter().all(|i| i.prompt_text().len() <= LONG_CAPTURE_MAX_CHARS + 200));
+    }
+
+    #[test]
+    fn the_background_is_capped_however_large_the_budget() {
+        // No matches; ten recent episodes with 2,000-char summaries and ten waiting threads.
+        let now = 10_000_000;
+        let summary = "y".repeat(2_000);
+        let episodes: Vec<memory::Episode> = (1..=10).map(|id| fixture_episode(id, now - id, Some(&summary))).collect();
+        let threads: Vec<memory::Thread> = (1..=10).map(|id| fixture_thread(id, now - id, Some("waiting on a reply"))).collect();
+        let out = assemble_context("kite", now, &[], &[], &episodes, &threads, ASK_BUDGET_MAX_TOKENS);
+        let chars: usize = out.iter().map(|i| i.prompt_text().len()).sum();
+        assert!(chars <= CONTEXT_BUDGET_CHARS);
+    }
+
+    #[test]
+    fn a_window_read_packs_the_background_into_the_whole_budget_as_before() {
+        // No question (a routine's window read) and no matches: ten 400-char episodes and ten 100-char threads, 5,000
+        // chars, all fit the 6,000-char budget, as they did before the background cap, which would have kept 1,500.
+        let now = 10_000_000;
+        let episodes: Vec<memory::Episode> = (1..=10).map(|id| fixture_episode(id, now - id, Some(&"e".repeat(400)))).collect();
+        let threads: Vec<memory::Thread> = (1..=10).map(|id| fixture_thread(id, now - id, Some(&"t".repeat(100)))).collect();
+        let out = assemble_context("", now, &[], &[], &episodes, &threads, CONTEXT_BUDGET_TOKENS);
+        assert_eq!(out.len(), 20);
+        assert_eq!(out.iter().map(|i| i.prompt_text().len()).sum::<usize>(), 5_000);
+    }
+
+    #[test]
+    fn the_local_model_s_prompt_still_fits_its_window() {
+        // The worst case for the labels: many short matches with long labels, each dated, numbered into three digits.
+        let budget = ask_budget_tokens([Provider::Local]);
+        let now = 1_798_401_600_000;
+        let legs = [Leg::words(
+            (1..=600)
+                .map(|id| capture_in_app(id, &format!("com.example.a-long-bundle-identifier-for-an-app-{id:04}"), &format!("kite {id}"), now - id))
+                .collect(),
+        )];
+        let out = assemble_context("kite", now, &legs, &[], &[], &[], budget);
+        let dates = ItemDates::fixed(std::collections::HashMap::new(), chrono::FixedOffset::east_opt(0).unwrap());
+        let mut prompt = String::new();
+        push_items_and_question(&mut prompt, &[], "", &out, Some(&dates));
+        let items_chars = prompt.len() - "\nQuestion: \nAnswer:".len();
+        assert!(out.len() > 50, "{}", out.len());
+        assert!(items_chars <= budget * CHARS_PER_TOKEN_ESTIMATE, "{items_chars} chars of items for a {budget}-token budget");
+        // The bundled model's window is 8,192 tokens (core/api/src/local_model.rs). The items take at most 2,048 of them; with the
+        // 900-token response reserve and a 2,000-token allowance for the instructions, history and question, 4,948 <= 8,192.
+        assert_eq!(MAX_CONTEXT_TOKENS_ESTIMATE, 8_192);
+        assert!(budget + RESPONSE_AND_OVERHEAD_TOKENS_ESTIMATE + 2_000 <= MAX_CONTEXT_TOKENS_ESTIMATE);
+    }
+
+    fn turn(role: ChatRole, text: &str) -> ChatTurn {
+        ChatTurn { role, text: text.to_string() }
+    }
+
+    #[test]
+    fn a_hosted_model_keeps_all_its_history_and_a_local_one_a_quarter_of_its_window() {
+        for p in [Provider::Anthropic, Provider::Whimbrel, Provider::Google, Provider::OpenAI, Provider::OpenRouter] {
+            assert_eq!(history_budget_chars(p, None), None, "{p:?}");
+        }
+        assert_eq!(history_budget_chars(Provider::Local, None), Some(2_048 * 3));
+        assert_eq!(history_budget_chars(Provider::Ollama, None), Some(4_096 * 3));
+        assert_eq!(history_budget_chars(Provider::CustomLocal, Some(131_072)), Some(32_768 * 3));
+        assert_eq!(history_budget_chars(Provider::Custom, Some(4_096)), Some(1_024 * 3));
+        // A custom server of unknown window: the small one its Ask budget assumes.
+        assert_eq!(history_budget_chars(Provider::CustomLocal, None), Some(1_500 * 3));
+    }
+
+    #[test]
+    fn history_that_fits_is_kept_whole() {
+        let h = vec![turn(ChatRole::User, "q1"), turn(ChatRole::Assistant, "a1")];
+        let kept = bound_history(h, 2 * 12 + 4);
+        assert_eq!(kept.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["q1", "a1"]);
+    }
+
+    #[test]
+    fn the_oldest_turns_go_first_and_no_answer_is_left_without_its_question() {
+        let long = "x".repeat(100);
+        let h = vec![
+            turn(ChatRole::User, &format!("q1 {long}")),
+            turn(ChatRole::Assistant, &format!("a1 {long}")),
+            turn(ChatRole::User, &format!("q2 {long}")),
+            turn(ChatRole::Assistant, &format!("a2 {long}")),
+        ];
+        // Room for three turns: the oldest question goes, and its answer with it.
+        let kept = bound_history(h.clone(), 3 * (104 + 12));
+        assert_eq!(kept.iter().map(|t| &t.text[..2]).collect::<Vec<_>>(), ["q2", "a2"]);
+        // Room for two.
+        let kept = bound_history(h, 2 * (104 + 12));
+        assert_eq!(kept.iter().map(|t| &t.text[..2]).collect::<Vec<_>>(), ["q2", "a2"]);
+    }
+
+    #[test]
+    fn a_newest_turn_too_long_on_its_own_is_cut_short_on_a_character_boundary() {
+        let h = vec![turn(ChatRole::User, "q1"), turn(ChatRole::Assistant, &"é".repeat(500))];
+        let kept = bound_history(h, 12 + 101);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].role, ChatRole::Assistant);
+        assert_eq!(kept[0].text, "é".repeat(50));
+        assert!(bound_history(vec![turn(ChatRole::User, "question")], 5).is_empty());
+    }
+
+    fn capture_with(id: i64, text: &str, ts: i64) -> CaptureItem {
+        let ContextItem::Capture(mut c) = cap(id, ts).0 else { unreachable!() };
+        c.text = text.to_string();
+        c
+    }
+
+    fn capture_in_app(id: i64, app: &str, text: &str, ts: i64) -> (ContextItem, i64) {
+        let mut c = capture_with(id, text, ts);
+        c.app_bundle_id = app.to_string();
+        (ContextItem::Capture(c), ts)
+    }
+
+    const BAR: &str = "Back Forward Reload View site information";
+
+    fn browser_chrome() -> memory::topics::ScreenChrome {
+        memory::topics::ScreenChrome::of([("com.browser", BAR), ("com.browser", "kite bookmarks bar folder")])
+    }
+
+    fn packed(query: &str, legs: &[Leg], chrome: &memory::topics::ScreenChrome) -> Vec<ContextItem> {
+        assemble_context_without(query, 10_000_000, legs, &[], &[], &[], ASK_BUDGET_MIN_TOKENS, chrome)
+    }
+
+    fn text_of(item: &ContextItem) -> &str {
+        let ContextItem::Capture(c) = item else { panic!("not a capture") };
+        &c.text
+    }
+
+    #[test]
+    fn a_question_s_capture_is_packed_without_its_app_s_chrome() {
+        let body = format!("{BAR} harbour notes kite budget is forty thousand");
+        let hit = capture_in_app(1, "com.browser", &body, 10_000_000);
+        let out = packed("kite budget", &[Leg::words(vec![hit.clone()])], &browser_chrome());
+        assert_eq!(text_of(&out[0]), "harbour notes kite budget is forty thousand");
+        // The same words in another app are not that app's chrome.
+        let other = capture_in_app(1, "com.editor", &body, 10_000_000);
+        let out = packed("kite budget", &[Leg::words(vec![other])], &browser_chrome());
+        assert_eq!(text_of(&out[0]), body);
+        // A library that has learned no chrome packs what it packed before.
+        let plain = packed("kite budget", &[Leg::words(vec![hit.clone()])], &memory::topics::ScreenChrome::default());
+        assert_eq!(text_of(&plain[0]), body);
+        let before = assemble_context("kite budget", 10_000_000, &[Leg::words(vec![hit])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(text_of(&before[0]), body);
+    }
+
+    #[test]
+    fn a_capture_that_is_all_chrome_is_not_packed() {
+        let hit = capture_in_app(1, "com.browser", "kite bookmarks bar folder", 10_000_000);
+        let kept = capture_in_app(2, "com.browser", "kite budget is forty thousand", 10_000_000);
+        let out = packed("kite", &[Leg::words(vec![hit, kept])], &browser_chrome());
+        assert_eq!(refs(&out), vec![ContextItemRef::Capture { id: 2 }]);
+    }
+
+    #[test]
+    fn a_capture_whose_only_match_was_in_its_chrome_is_not_packed_unless_found_by_meaning() {
+        // "kite" is in the bookmarks bar alone; the page is about something else.
+        let body = "kite bookmarks bar folder quarterly rota for the harbour office";
+        let hit = capture_in_app(1, "com.browser", body, 10_000_000);
+        let answer = capture_in_app(2, "com.browser", "the kite is in the harbour shed", 10_000_000 - 60_000);
+        let out = packed("kite", &[Leg::words(vec![hit.clone(), answer.clone()])], &browser_chrome());
+        assert_eq!(refs(&out), vec![ContextItemRef::Capture { id: 2 }]);
+        // Found by meaning, the page itself may be the answer: it stays, without the bar.
+        let out = packed("kite", &[Leg::words(vec![hit.clone(), answer]), Leg::meaning(vec![hit])], &browser_chrome());
+        let rota = out.iter().find(|i| i.citation_ref() == ContextItemRef::Capture { id: 1 }).expect("packed");
+        assert_eq!(text_of(rota), "quarterly rota for the harbour office");
+    }
+
+    #[test]
+    fn a_capture_that_matches_under_its_chrome_by_another_form_of_the_word_is_kept() {
+        // The bar says "kites", the page "kite": the search matched both, and the page is what the question is about.
+        let chrome = memory::topics::ScreenChrome::of([("com.browser", "all kites bookmarks folder")]);
+        let hit = capture_in_app(1, "com.browser", "all kites bookmarks folder the kite is in the harbour shed", 10_000_000);
+        let out = packed("kites", &[Leg::words(vec![hit])], &chrome);
+        assert_eq!(text_of(&out[0]), "the kite is in the harbour shed");
+    }
+
+    #[test]
+    fn what_may_be_packed_is_decided_on_a_capture_as_it_was_captured() {
+        // The check that keeps an excluded client's material out reads the text before the chrome is cut from it.
+        let body = format!("{BAR} harbour notes kite budget is forty thousand");
+        let hit = capture_in_app(1, "com.browser", &body, 10_000_000);
+        let seen = std::cell::RefCell::new(Vec::new());
+        let scope = |i: &ContextItem| {
+            if let ContextItem::Capture(c) = i {
+                seen.borrow_mut().push(c.text.clone());
+            }
+            true
+        };
+        let out = assemble_filtered(
+            "kite budget",
+            10_000_000,
+            vec![Leg::words(vec![hit])],
+            vec![],
+            vec![],
+            vec![],
+            &ContextFilter::none(),
+            &scope,
+            ASK_BUDGET_MIN_TOKENS,
+            &browser_chrome(),
+        );
+        assert_eq!(seen.borrow().as_slice(), [body]);
+        assert_eq!(text_of(&out[0]), "harbour notes kite budget is forty thousand");
+    }
+
+    #[test]
+    fn a_page_learned_as_chrome_is_still_packed_once_when_nothing_else_holds_the_question_s_word() {
+        // A tracker that stays open: all of its text is on enough screens to be learned as chrome.
+        let page = "falcon tracker owner ada status open";
+        let chrome = memory::topics::ScreenChrome::of([("com.browser", page)]);
+        let newer = capture_in_app(1, "com.browser", page, 10_000_000);
+        let older = capture_in_app(2, "com.browser", &format!("{page} filter by team"), 10_000_000 - 60_000);
+        let out = packed("falcon", &[Leg::words(vec![newer.clone(), older.clone()])], &chrome);
+        assert_eq!(refs(&out), vec![ContextItemRef::Capture { id: 1 }]);
+        assert_eq!(text_of(&out[0]), page);
+        // Another capture holds the word outside its chrome: that one answers, and the page is left out as before.
+        let other = capture_in_app(3, "com.browser", "notes on the falcon launch", 10_000_000 - 120_000);
+        let out = packed("falcon", &[Leg::words(vec![newer, older, other])], &chrome);
+        assert_eq!(refs(&out), vec![ContextItemRef::Capture { id: 3 }]);
+    }
+
+    #[test]
+    fn a_window_read_keeps_chrome() {
+        let body = format!("{BAR} harbour notes kite budget is forty thousand");
+        let hit = capture_in_app(1, "com.browser", &body, 10_000_000);
+        let out = packed("", &[Leg::words(vec![hit])], &browser_chrome());
+        assert_eq!(text_of(&out[0]), body);
+    }
+
+    #[test]
+    fn two_screens_alike_only_in_their_chrome_both_pack_and_two_alike_under_it_pack_once() {
+        let long_bar = format!("{BAR} kite bookmarks bar folder");
+        let chrome = memory::topics::ScreenChrome::of([("com.browser", long_bar.as_str())]);
+        let a = capture_in_app(1, "com.browser", &format!("{long_bar} kite budget"), 10_000_000);
+        let b = capture_in_app(2, "com.browser", &format!("{long_bar} kite rota"), 10_000_000 - 60_000);
+        // Ten shared words of chrome and one different word each: over the threshold as captured, different once cleaned.
+        assert_eq!(packed("kite", &[Leg::words(vec![a.clone(), b.clone()])], &memory::topics::ScreenChrome::default()).len(), 1);
+        assert_eq!(packed("kite", &[Leg::words(vec![a, b])], &chrome).len(), 2);
+        // The same page under two different bars is one page.
+        let page = "kite budget review moved to harbour office friday afternoon";
+        let c = capture_in_app(3, "com.browser", &format!("{BAR} {page}"), 10_000_000);
+        let d = capture_in_app(4, "com.browser", &format!("kite bookmarks bar folder {page}"), 10_000_000 - 60_000);
+        let out = packed("kite budget", &[Leg::words(vec![c, d])], &browser_chrome());
+        assert_eq!(refs(&out), vec![ContextItemRef::Capture { id: 3 }]);
+    }
+
+    #[test]
+    fn two_captures_of_the_same_screen_pack_once() {
+        // Eight shared words and one different word each: Jaccard 8/10, exactly the threshold.
+        let now = 10_000_000;
+        let a = capture_in_app(1, "com.app", "kite budget review moved to harbour office friday afternoon", now);
+        let b = capture_in_app(2, "com.app", "kite budget review moved to harbour office friday morning", now - 60_000);
+        let out = assemble_context("kite budget", now, &[Leg::words(vec![a, b])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(refs(&out), vec![ContextItemRef::Capture { id: 1 }]);
+    }
+
+    #[test]
+    fn captures_just_under_the_near_duplicate_threshold_pack_twice() {
+        // Seven shared words and one different word each: Jaccard 7/9, under 0.8.
+        let now = 10_000_000;
+        let a = capture_in_app(1, "com.app", "kite budget review moved harbour office friday afternoon", now);
+        let b = capture_in_app(2, "com.app", "kite budget review moved harbour office friday morning", now - 60_000);
+        let out = assemble_context("kite budget", now, &[Leg::words(vec![a, b])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn captures_that_differ_in_a_number_both_pack() {
+        // Jaccard 8/10, but the model is told the later of two values is current, so it needs both.
+        let now = 10_000_000;
+        let a = capture_in_app(1, "com.app", "Q3 kite budget: 40k approved, 13k spent, review Friday", now);
+        let b = capture_in_app(2, "com.app", "Q3 kite budget: 40k approved, 12k spent, review Friday", now - 60_000);
+        let out = assemble_context("kite budget", now, &[Leg::words(vec![a, b])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn of_two_near_duplicates_the_newer_capture_is_kept_in_the_older_s_place() {
+        let now = 10_000_000;
+        // The older capture is in two legs, so it ranks first; the newer one replaces it where it was.
+        let older = capture_in_app(1, "com.app", "kite budget review moved to harbour office friday afternoon", now - 60_000);
+        let newer = capture_in_app(2, "com.app", "kite budget review moved to harbour office friday morning", now);
+        let other = (ContextItem::Transcript(segment_with(9, "kite budget")), now - 120_000);
+        let legs = [Leg::words(vec![older.clone(), other, newer]), Leg::meaning(vec![older])];
+        let out = assemble_context("kite budget", now, &legs, &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(refs(&out), vec![ContextItemRef::Capture { id: 2 }, ContextItemRef::Transcript { id: 9 }]);
+    }
+
+    #[test]
+    fn a_question_of_only_common_words_is_still_a_question_not_a_window_read() {
+        // "what is this" has no search words, but it is not empty: a long capture is still cut, and the background still capped.
+        assert!(memory::find::keyword_words("what is this").is_empty());
+        let now = 10_000_000;
+        let long = (ContextItem::Capture(capture_with(1, &"word ".repeat(4_000), now)), now);
+        let out = assemble_context("what is this", now, &[Leg::words(vec![long])], &[], &[], &[], ASK_BUDGET_MAX_TOKENS);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].prompt_text().len() <= LONG_CAPTURE_MAX_CHARS + 10, "{}", out[0].prompt_text().len());
+        let summary = "y".repeat(2_000);
+        let episodes: Vec<memory::Episode> = (1..=10).map(|id| fixture_episode(id, now - id, Some(&summary))).collect();
+        let out = assemble_context("what is this", now, &[], &[], &episodes, &[], ASK_BUDGET_MAX_TOKENS);
+        assert!(out.iter().map(|i| i.prompt_text().len()).sum::<usize>() <= CONTEXT_BUDGET_CHARS);
+        // Near-identical captures are not collapsed: with no search words that falls back to before (plan Review Focus 1).
+        let a = capture_in_app(1, "com.app", "kite budget review moved to harbour office friday afternoon", now);
+        let b = capture_in_app(2, "com.app", "kite budget review moved to harbour office friday morning", now - 60_000);
+        assert_eq!(assemble_context("what is this", now, &[Leg::words(vec![a, b])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS).len(), 2);
+    }
+
+    #[test]
+    fn similar_text_in_two_apps_packs_twice() {
+        let now = 10_000_000;
+        let a = capture_in_app(1, "com.app.one", "kite budget review moved to harbour office friday afternoon", now);
+        let b = capture_in_app(2, "com.app.two", "kite budget review moved to harbour office friday morning", now - 60_000);
+        let out = assemble_context("kite budget", now, &[Leg::words(vec![a, b])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn different_captures_in_one_app_pack_twice() {
+        let now = 10_000_000;
+        let a = capture_in_app(1, "com.app", "Q3 kite budget: 40k approved, 12k spent, review Friday", now);
+        let b = capture_in_app(2, "com.app", "kite budget meeting moved to the harbour office, bring the sail quotes", now - 60_000);
+        let out = assemble_context("kite budget", now, &[Leg::words(vec![a, b])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn a_window_read_keeps_near_identical_captures() {
+        let now = 10_000_000;
+        let a = capture_in_app(1, "com.app", "kite budget review moved to harbour office friday afternoon", now);
+        let b = capture_in_app(2, "com.app", "kite budget review moved to harbour office friday morning", now - 60_000);
+        let out = assemble_context("", now, &[Leg::words(vec![a, b])], &[], &[], &[], ASK_BUDGET_MIN_TOKENS);
+        assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn a_duplicate_of_something_that_did_not_fit_is_judged_on_its_own() {
+        let now = 10_000_000;
+        let base = (0..100).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+        let (first, later) = (format!("kite budget {base} extra1 extra2 extra3 extra4 extra5"), format!("kite budget {base}"));
+        let a = capture_in_app(1, "com.app", &first, now - 1_000);
+        let b = capture_in_app(2, "com.app", &later, now - 2_000);
+        let (len_a, len_b) = (packed_chars(&a.0), packed_chars(&b.0));
+        assert!(len_a > len_b);
+        // A filler that ranks first and leaves room for the later capture only.
+        let budget_tokens = 700;
+        let room = budget_tokens * CHARS_PER_TOKEN_ESTIMATE - len_b;
+        let overhead = packed_chars(&ContextItem::Transcript(segment_with(9, "")));
+        let filler = (ContextItem::Transcript(segment_with(9, &format!("kite budget {}", "x".repeat(room - overhead - 12)))), now);
+        assert_eq!(packed_chars(&filler.0), room);
+        let out = assemble_context("kite budget", now, &[Leg::words(vec![filler, a, b])], &[], &[], &[], budget_tokens);
+        assert_eq!(refs(&out), vec![ContextItemRef::Transcript { id: 9 }, ContextItemRef::Capture { id: 2 }]);
+    }
+
+    fn segment_with(id: i64, text: &str) -> MeetingTranscriptSegment {
+        MeetingTranscriptSegment {
+            id,
+            meeting_id: 42,
+            meeting_title: "Standup".to_string(),
+            start_cs: 0,
+            speaker_label: "Me".to_string(),
+            text: text.to_string(),
+        }
+    }
+
+    fn thread_with(id: i64, summary: &str, ts: i64) -> memory::Thread {
+        fixture_thread(id, ts, Some(summary))
+    }
+
+    fn routine_run_with(id: i64, summary: &str, ts: i64) -> memory::RoutineRunWithName {
+        memory::RoutineRunWithName {
+            id,
+            routine_id: 1,
+            routine_name: "Daily Brief".to_string(),
+            ran_at_unix_ms: ts,
+            status: memory::RunStatus::Success,
+            output_summary: summary.to_string(),
+            output_json: "{}".to_string(),
+            origin_device_id: None,
+        }
+    }
+
+    fn refs(items: &[ContextItem]) -> Vec<ContextItemRef> {
+        items.iter().map(ContextItem::citation_ref).collect()
+    }
+
+    #[test]
+    fn a_later_leg_s_best_hit_ranks_with_an_earlier_leg_s_best() {
+        // Two legs, one item each, same age, same words: equal scores, so both are packed
+        // and the tie is broken by citation_ref, not by which leg came first.
+        let now = 10_000;
+        let cap = (ContextItem::Capture(capture_with(1, "kite budget", now)), now);
+        let thr = (ContextItem::Thread(thread_with(7, "kite budget", now)), now);
+        let a = assemble_context("kite budget", now, &[Leg::words(vec![cap.clone()]), Leg::words(vec![thr.clone()])], &[], &[], &[], CONTEXT_BUDGET_TOKENS);
+        let b = assemble_context("kite budget", now, &[Leg::words(vec![thr]), Leg::words(vec![cap])], &[], &[], &[], CONTEXT_BUDGET_TOKENS);
+        assert_eq!(refs(&a), refs(&b));
+    }
+
+    #[test]
+    fn an_item_in_two_legs_sums_both() {
+        // `both` is second in one leg and first in another; `one` first in one leg. Kept apart only by the sum: a tie would go to
+        // the lower id, `one`.
+        let now = 10_000;
+        let both = (ContextItem::Capture(capture_with(2, "kite", now)), now);
+        let one = (ContextItem::Capture(capture_with(1, "kite", now)), now);
+        let out = assemble_context("kite", now, &[Leg::words(vec![one.clone(), both.clone()]), Leg::meaning(vec![both])], &[], &[], &[], CONTEXT_BUDGET_TOKENS);
+        assert_eq!(out[0].citation_ref(), ContextItemRef::Capture { id: 2 });
+    }
+
+    #[test]
+    fn an_item_found_both_ways_keeps_the_larger_age_floor_not_their_sum() {
+        // Fully aged out: a full word match keeps MATCH_AGE_FLOOR whether or not meaning found it too.
+        assert_eq!(age_kept(0.0, 1.0, true), MATCH_AGE_FLOOR);
+        assert_eq!(age_kept(0.0, 1.0, false), MATCH_AGE_FLOOR);
+        // Holding none of the question's words, a meaning match keeps the meaning floor.
+        assert_eq!(age_kept(0.0, 0.0, true), MEANING_AGE_FLOOR);
+        assert_eq!(age_kept(0.0, 0.0, false), 0.0);
+        // A weak word match found by meaning keeps the meaning floor, the larger of the two.
+        assert_eq!(age_kept(0.0, 0.25, true), MEANING_AGE_FLOOR);
+        // Fresh, nothing is taken.
+        assert_eq!(age_kept(1.0, 0.0, false), 1.0);
+    }
+
+    #[test]
+    fn an_old_full_word_match_outranks_an_equally_old_row_found_by_meaning_alone() {
+        let day = 24 * 60 * 60 * 1000_i64;
+        let (now, then) = (100 * day, 40 * day);
+        // The meaning row leads its leg and the word match is second in its own, but the word match keeps more of its score.
+        let lead = (ContextItem::Transcript(segment_with(3, "lunch order for friday")), then);
+        let word = (ContextItem::Transcript(segment_with(1, "the kite budget is 13k")), then);
+        let near = (ContextItem::Transcript(segment_with(2, "what we may spend on the new sails")), then);
+        let out = assemble_context("kite budget", now, &[Leg::words(vec![lead, word]), Leg::meaning(vec![near])], &[], &[], &[], CONTEXT_BUDGET_TOKENS);
+        let at = |id| out.iter().position(|i| i.citation_ref() == ContextItemRef::Transcript { id }).unwrap();
+        assert!(at(1) < at(2));
+    }
+
+    #[test]
+    fn an_old_meaning_match_outranks_an_equally_old_row_that_matched_nothing() {
+        let day = 24 * 60 * 60 * 1000_i64;
+        let (now, then) = (100 * day, 40 * day);
+        // Neither holds a word of the question. `filler` is first in a words leg, `near` second in a
+        // meaning leg behind a fresh row: without the floor filler's 1/61 beats near's 1/62.
+        let filler = (ContextItem::Transcript(segment_with(1, "see you at the offsite")), then);
+        let lead = (ContextItem::Transcript(segment_with(3, "launch planning notes")), now);
+        let near = (ContextItem::Transcript(segment_with(2, "we agreed the launch slips a fortnight")), then);
+        let out = assemble_context(
+            "when does the release move", now,
+            &[Leg::words(vec![filler]), Leg::meaning(vec![lead, near])],
+            &[], &[], &[], CONTEXT_BUDGET_TOKENS,
+        );
+        let at = |id| out.iter().position(|i| i.citation_ref() == ContextItemRef::Transcript { id }).unwrap();
+        assert!(at(2) < at(1));
+        assert!(MEANING_AGE_FLOOR < MATCH_AGE_FLOOR);
+    }
+
+    #[test]
+    fn a_routine_run_that_holds_none_of_the_question_is_left_out() {
+        let now = 10_000;
+        let run = (ContextItem::RoutineRun(routine_run_with(9, "Morning brief: standup at ten", now)), now);
+        let out = assemble_context("kite budget", now, &[], &[run.clone()], &[], &[], CONTEXT_BUDGET_TOKENS);
+        assert!(out.is_empty());
+        // No terms (a window read): kept, as before.
+        assert_eq!(assemble_context("", now, &[], &[run], &[], &[], CONTEXT_BUDGET_TOKENS).len(), 1);
     }
 
     #[test]

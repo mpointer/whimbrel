@@ -1,5 +1,6 @@
 package com.mpointer.whimbrel.mobile.ui
 
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,15 +10,19 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,13 +40,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +69,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mpointer.whimbrel.mobile.R
 import com.mpointer.whimbrel.mobile.design.WCard
 import com.mpointer.whimbrel.mobile.design.WStateKind
@@ -67,8 +79,11 @@ import com.mpointer.whimbrel.mobile.design.WStateView
 import com.mpointer.whimbrel.mobile.design.WTokens
 import com.mpointer.whimbrel.mobile.design.reading
 import com.mpointer.whimbrel.mobile.design.style
+import com.mpointer.whimbrel.mobile.read.NoteModel
 import com.mpointer.whimbrel.mobile.read.PhoneMeetingRef
+import com.mpointer.whimbrel.mobile.read.PhoneNoteSummary
 import com.mpointer.whimbrel.mobile.read.PhoneTopicSnapshot
+import com.mpointer.whimbrel.mobile.read.ResourceClientStrings
 import com.mpointer.whimbrel.mobile.read.ResourceTopicStrings
 import com.mpointer.whimbrel.mobile.read.TopicPageModel
 import com.mpointer.whimbrel.mobile.read.TopicStrings
@@ -89,18 +104,42 @@ private val cardShape = RoundedCornerShape(WTokens.Radius.card)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopicsScreen(sync: SyncModel, model: TopicsModel, openKey: String?, onOpenTopic: (String?) -> Unit, onOpenMeeting: (Long) -> Unit) {
-    if (openKey != null) {
+    // Kept here, so the list and the page are where they were after a note closes. Another topic closes the note.
+    var openNote by rememberSaveable(openKey) { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val pageState = key(openKey) { rememberLazyListState() }
+    val pageModel = remember(openKey) { openKey?.let(::TopicPageModel) }
+    openNote?.let { id ->
+        BackHandler { openNote = null }
+        NoteScreen(id, sync, onBack = { openNote = null })
+        return
+    }
+    if (openKey != null && pageModel != null) {
         BackHandler { onOpenTopic(null) }
-        TopicPageScreen(openKey, sync, onBack = { onOpenTopic(null) }, onOpenMeeting = onOpenMeeting)
+        TopicPageScreen(
+            pageModel, pageState, sync, onBack = { onOpenTopic(null) }, onOpenMeeting = onOpenMeeting,
+            onOpenNote = { openNote = it },
+        )
         return
     }
     val scope = rememberCoroutineScope() // Main
     val revision by sync.readRevision.collectAsState()
-    LaunchedEffect(revision) { model.reload(sync) }
+    // Status and order are worked out as they are read, so coming back to the app reads them again.
+    var resumes by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumes++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(revision, resumes) { model.reload(sync) }
+    val clients by model.clients.collectAsState()
     val topics by model.topics.collectAsState()
     val loaded by model.loaded.collectAsState()
+    val unfiled by model.unfiled.collectAsState()
     val context = LocalContext.current
     val strings = remember(context) { ResourceTopicStrings(context) }
+    val clientStrings = remember(context) { ResourceClientStrings(context) }
     var refreshing by remember { mutableStateOf(false) }
 
     PullToRefreshBox(
@@ -111,15 +150,34 @@ fun TopicsScreen(sync: SyncModel, model: TopicsModel, openKey: String?, onOpenTo
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 Modifier.widthIn(max = WTokens.Size.contentMax).fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(horizontal = WTokens.Space.lg, vertical = WTokens.Space.md),
                 verticalArrangement = Arrangement.spacedBy(WTokens.Space.md),
             ) {
                 item(key = "title") {
                     Text(stringResource(R.string.tab_topics), Modifier.padding(top = WTokens.Space.xl).semantics { heading() }, style = WTokens.TypeScale.pageTitle.style())
                 }
-                items(topics, key = { it.topicKey }) { topic -> TopicRow(topic, strings) { onOpenTopic(topic.topicKey) } }
-                if (topics.isEmpty()) item {
-                    WStateView(if (loaded) WStateKind.Empty else WStateKind.Loading, stringResource(if (loaded) R.string.topics_empty else R.string.today_loading))
+                val list = clients
+                if (list != null) {
+                    item(key = "heading") { Text(clientsHeading(list.word), Modifier.semantics { heading() }, style = WTokens.TypeScale.subtitle.style()) }
+                    items(list.rows, key = { it.topicKey }) { row -> ClientRow(row, clientStrings) { onOpenTopic(row.topicKey) } }
+                    if (list.older.isNotEmpty()) item(key = "older") {
+                        Text(stringResource(R.string.clients_older), Modifier.semantics { heading() }, style = WTokens.TypeScale.subtitle.style())
+                    }
+                    items(list.older, key = { it.topicKey }) { topic -> TopicRow(topic, strings) { onOpenTopic(topic.topicKey) } }
+                } else {
+                    items(topics, key = { it.topicKey }) { topic -> TopicRow(topic, strings) { onOpenTopic(topic.topicKey) } }
+                    if (topics.isEmpty()) item {
+                        WStateView(if (loaded) WStateKind.Empty else WStateKind.Loading, stringResource(if (loaded) R.string.topics_empty else R.string.today_loading))
+                    }
+                }
+                if (unfiled.isNotEmpty()) {
+                    item(key = "unfiled") {
+                        Text(stringResource(R.string.notes_unfiled), Modifier.semantics { heading() }, style = WTokens.TypeScale.subtitle.style())
+                    }
+                    items(unfiled, key = { "note-" + it.id }) { note ->
+                        WCard(Modifier.clip(cardShape).clickable(role = Role.Button) { openNote = note.id }, raised = true) { NoteRow(note) }
+                    }
                 }
             }
         }
@@ -157,14 +215,17 @@ private fun TopicRow(topic: PhoneTopicSnapshot, strings: TopicStrings, onClick: 
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopicPageScreen(key: String, sync: SyncModel, onBack: () -> Unit, onOpenMeeting: (Long) -> Unit) {
+private fun TopicPageScreen(
+    model: TopicPageModel, listState: LazyListState, sync: SyncModel,
+    onBack: () -> Unit, onOpenMeeting: (Long) -> Unit, onOpenNote: (String) -> Unit,
+) {
     val scope = rememberCoroutineScope() // Main
-    val model = remember(key) { TopicPageModel(key) }
     val revision by sync.readRevision.collectAsState()
     LaunchedEffect(model, revision) { model.reload(sync) }
     val snapshot by model.snapshot.collectAsState()
     val meetingIds by model.meetingIds.collectAsState()
     val loaded by model.loaded.collectAsState()
+    val notes by model.notes.collectAsState()
     val context = LocalContext.current
     val strings = remember(context) { ResourceTopicStrings(context) }
     var refreshing by remember { mutableStateOf(false) }
@@ -186,6 +247,7 @@ fun TopicPageScreen(key: String, sync: SyncModel, onBack: () -> Unit, onOpenMeet
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     Modifier.widthIn(max = WTokens.Size.contentMax).fillMaxSize(),
+                    state = listState,
                     contentPadding = PaddingValues(horizontal = WTokens.Space.lg, vertical = WTokens.Space.md),
                     verticalArrangement = Arrangement.spacedBy(WTokens.Space.lg),
                 ) {
@@ -218,6 +280,19 @@ fun TopicPageScreen(key: String, sync: SyncModel, onBack: () -> Unit, onOpenMeet
                     if (snap.done.isNotEmpty()) {
                         item(key = "done") { Section(R.string.topic_done_recently) { Steps(snap.done, null, true, today, strings, open) } }
                     }
+                    if (notes.isNotEmpty()) {
+                        item(key = "notes") {
+                            Section(R.string.notes) {
+                                Column(verticalArrangement = Arrangement.spacedBy(WTokens.Space.md)) {
+                                    notes.forEach { note ->
+                                        Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpenNote(note.id) }.heightIn(min = WTokens.Size.target)) {
+                                            NoteRow(note)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item(key = "recent") { Section(R.string.topic_recent) { Recent(snap, strings, open) } }
                     if (snap.truncated) item(key = "truncated") {
                         Text(stringResource(R.string.topic_truncated), style = WTokens.TypeScale.secondary.style(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -225,6 +300,82 @@ fun TopicPageScreen(key: String, sync: SyncModel, onBack: () -> Unit, onOpenMeet
                     item(key = "footer") {
                         Text(
                             TopicText.footer(snap, now, strings), Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                            style = WTokens.TypeScale.secondary.style(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A note in a list: its first line, what follows it and when it was last edited. TalkBack reads it as one. */
+@Composable
+private fun NoteRow(note: PhoneNoteSummary) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(WTokens.Space.sm),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(WTokens.Space.xxs)) {
+            Text(note.title.ifEmpty { stringResource(R.string.note) }, style = WTokens.TypeScale.body.style(), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (note.preview.isNotEmpty()) {
+                Text(note.preview, style = WTokens.TypeScale.secondary.style(), color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            NoteDetails(note.editedMs, note.conflictOf != null)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant)
+    }
+}
+
+/** When the note was last edited, with the year (a note can be old), and whether it is a conflict copy. */
+@Composable
+private fun NoteDetails(editedMs: Long, conflictCopy: Boolean) {
+    val flags = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_ALL
+    Text(
+        DateUtils.formatDateTime(LocalContext.current, editedMs, flags),
+        style = WTokens.TypeScale.caption.style(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (conflictCopy) Text(stringResource(R.string.note_conflict_copy), style = WTokens.TypeScale.caption.style().copy(fontWeight = FontWeight.SemiBold))
+}
+
+/** One note as plain text, read-only. It closes when the note is deleted or goes with its client. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoteScreen(id: String, sync: SyncModel, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope() // Main
+    val model = remember(id) { NoteModel(id) }
+    val revision by sync.readRevision.collectAsState()
+    LaunchedEffect(model, revision) { model.reload(sync) }
+    val note by model.note.collectAsState()
+    val gone by model.gone.collectAsState()
+    LaunchedEffect(gone) { if (gone) onBack() }
+    // A line each, lazily: one Text for a very long note can be too tall to lay out.
+    val lines = remember(note?.body) { note?.body?.split('\n').orEmpty() }
+    var refreshing by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(stringResource(R.string.note), Modifier.semantics { heading() }) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+        )
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { scope.launch { refreshing = true; sync.syncNow(manual = true); refreshing = false } },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    Modifier.widthIn(max = WTokens.Size.contentMax).fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = WTokens.Space.lg, vertical = WTokens.Space.md),
+                ) {
+                    val read = note ?: return@LazyColumn
+                    item { NoteDetails(read.editedMs, read.conflictOf != null) }
+                    item { Spacer(Modifier.height(WTokens.Space.sm)) }
+                    items(lines) { line -> Text(line, Modifier.fillMaxWidth(), style = WTokens.TypeScale.body.style()) }
+                    item {
+                        Text(
+                            stringResource(R.string.note_write_on_computer), Modifier.padding(top = WTokens.Space.lg),
                             style = WTokens.TypeScale.secondary.style(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

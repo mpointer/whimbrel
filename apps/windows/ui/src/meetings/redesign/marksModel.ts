@@ -23,7 +23,11 @@ export function sortedMarks(marks: readonly MeetingMarkerView[]): MeetingMarkerV
   return [...marks].sort((a, b) => a.atCs - b.atCs || a.id - b.id);
 }
 
-/** The wall-clock moment a mark points at: the recording's start plus its offset. */
-export function markClockMs(startedUnixMs: number, atCs: number): number {
+/**
+ * The wall-clock moment a point on the meeting clock happened: the meeting's start plus its offset.
+ * A recording made later (`offsetCs` along that clock) began when it did, not where the earlier audio ended.
+ */
+export function markClockMs(startedUnixMs: number, atCs: number, later?: { startedUnixMs: number | null; offsetCs: number }): number {
+  if (later?.startedUnixMs != null && later.offsetCs > 0 && atCs >= later.offsetCs) return later.startedUnixMs + (atCs - later.offsetCs) * 10;
   return startedUnixMs + atCs * 10;
 }

@@ -1,10 +1,10 @@
 //! #1420: edits to a meeting another computer recorded, made on a computer that holds it (a library restored
 //! onto a new computer), reach every device, and the newest edit of each field wins.
 
-use crate::content::{ROW_TYPE_MEETING_EDIT, OLD_BUILD_PULLER};
+use crate::content::{ensure_content_schema, ROW_TYPE_MEETING_EDIT, OLD_BUILD_PULLER};
 use crate::restore_flush::flush_former_self;
 use crate::restore_tests::{open, pull, push, restore_into_new_library, world, World, A, B};
-use memory::Store;
+use memory::{MeetingStatus, MeetingTrigger, NewMeeting, NewTranscriptSegment, Store};
 use rusqlite::{params, OptionalExtension};
 use std::path::Path;
 
@@ -240,4 +240,146 @@ async fn a_computer_not_restored_from_the_recorder_sends_no_edit() {
     pull(&w, &w.a, A).await;
     assert_eq!(relay_rows(&w, B, ROW_TYPE_MEETING_EDIT).await, 0);
     assert_eq!(title(&w.a_path), "A standup");
+}
+
+/// A finished meeting with a transcript and a summary, recorded on `dev`.
+fn record(s: &Store, dev: &str, title: &str, start: i64) -> i64 {
+    let id = s
+        .insert_meeting(&NewMeeting {
+            device_id: dev.to_string(),
+            start_unix_ms: start,
+            end_unix_ms: None,
+            title: title.to_string(),
+            attendees: vec![],
+            trigger: MeetingTrigger::Calendar,
+            audio_path: None,
+            status: MeetingStatus::Recording,
+        })
+        .unwrap();
+    s.insert_transcript_segments(&[NewTranscriptSegment {
+        meeting_id: id,
+        start_cs: 0,
+        speaker_label: "S1".into(),
+        text: format!("{title} line"),
+    }])
+    .unwrap();
+    s.complete_meeting(id, start + 1000, None).unwrap();
+    s.update_meeting_summary(id, &format!("{title} summary"), &[], &[], &[], "p", "m").unwrap();
+    id
+}
+
+/// How many meetings with this title the library holds.
+fn titled(path: &Path, title: &str) -> i64 {
+    raw(path).query_row("SELECT COUNT(*) FROM meeting WHERE title = ?1", params![title], |r| r.get(0)).unwrap()
+}
+
+/// Meetings the library shows twice: the same start and title.
+fn doubled(path: &Path) -> i64 {
+    raw(path)
+        .query_row(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM meeting GROUP BY start_unix_ms, title HAVING COUNT(*) > 1)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// The old computer signs in again under its old id (Ask to Join Again) after the new computer has edited one of its
+/// meetings, and goes on recording. The edit stays, on every computer; what the old computer records next arrives
+/// everywhere once; and the new computer can edit those later meetings too. Nothing ever goes up under the old id
+/// from the new computer, so none of the old computer's rows is lost.
+#[tokio::test]
+async fn the_old_computer_rejoining_and_recording_keeps_the_edits_and_loses_nothing() {
+    let w = world().await;
+    let (n, n_path) = restored_on_a_new_computer(&w).await;
+    tick();
+    assert!(n.set_meeting_title(standup(&n_path), "Renamed on the new computer").unwrap());
+    n.update_meeting_summary(standup(&n_path), "Rewritten on the new computer", &[], &[], &[], "p", "m").unwrap();
+    record(&n, N, "N records its own", 80_000);
+    push(&w, &n, N).await;
+    // The old computer is back. It has not read the edits yet, and it records two more meetings.
+    record(&w.a, A, "A after rejoining", 90_000);
+    record(&w.a, A, "A once more", 95_000);
+    round(&w, &n).await;
+    round(&w, &n).await;
+    let everyone = [("A", w.a_path.clone()), ("B", b_path(&w)), ("N", n_path.clone())];
+    for (who, path) in &everyone {
+        assert_eq!(title(path), "Renamed on the new computer", "{who}");
+        assert_eq!(summary(path).as_deref(), Some("Rewritten on the new computer"), "{who}");
+        assert_eq!(standups(path), 1, "{who}: the edited meeting, once");
+        for recorded in ["N records its own", "A after rejoining", "A once more"] {
+            assert_eq!(titled(path, recorded), 1, "{who}: {recorded}");
+        }
+        assert_eq!(doubled(path), 0, "{who}: no meeting twice");
+    }
+    // A meeting the old computer recorded after the backup can be renamed on the new computer as well.
+    let later: i64 = raw(&n_path)
+        .query_row("SELECT id FROM meeting WHERE title = 'A after rejoining'", [], |r| r.get(0))
+        .unwrap();
+    tick();
+    assert!(n.set_meeting_title(later, "A after rejoining, renamed").unwrap());
+    // The old computer records again before it reads that rename.
+    record(&w.a, A, "A a third time", 99_000);
+    round(&w, &n).await;
+    round(&w, &n).await;
+    for (who, path) in &everyone {
+        assert_eq!(titled(path, "A after rejoining, renamed"), 1, "{who}");
+        assert_eq!(titled(path, "A after rejoining"), 0, "{who}: not a second copy under the old title");
+        assert_eq!(titled(path, "A a third time"), 1, "{who}");
+        assert_eq!(title(path), "Renamed on the new computer", "{who}: the first edit is still there");
+        assert_eq!(doubled(path), 0, "{who}: no meeting twice");
+    }
+    assert_eq!(relay_rows(&w, A, ROW_TYPE_MEETING_EDIT).await, 0, "the new computer sent nothing under the old id");
+}
+
+/// Start fresh with a restored library, once its re-send has ended: the old id is not on the list (nobody knows how
+/// far its numbers went), so a rename or a rewritten summary of a meeting from the backup goes up as an edit under
+/// this computer's id, and the computer that signed back in shows it.
+#[tokio::test]
+async fn an_edit_made_after_start_fresh_has_sent_everything_reaches_the_other_computer() {
+    let mut w = world().await;
+    let (n, n_path, _) = restore_into_new_library(&w, N);
+    // A new, empty sync copy: what the server makes for Start fresh.
+    let db = libsql::Builder::new_local(w.dir.path().join("relay-fresh.db")).build().await.unwrap();
+    w.relay = db.connect().unwrap();
+    ensure_content_schema(&w.relay).await.unwrap();
+    n.begin_start_fresh_repush().unwrap();
+    n.republish_own_rows().unwrap();
+    // B signs back in, keeps its library and sends what is missing.
+    w.b.begin_start_fresh_repush().unwrap();
+    w.b.republish_own_rows().unwrap();
+    w.b.reset_sync_pull_cursors().unwrap();
+    for _ in 0..4 {
+        for (s, id) in [(&n, N), (&w.b, B)] {
+            push(&w, s, id).await;
+            pull(&w, s, id).await;
+            s.end_start_fresh_repush_if_pushed().unwrap();
+        }
+    }
+    assert!(!n.start_fresh_repush_running().unwrap(), "the re-send has ended");
+    assert!(!n.is_former_device(A).unwrap(), "the old id is not on the list");
+    assert_eq!(title(&b_path(&w)), "A standup", "the case is not empty");
+
+    tick();
+    assert!(n.set_meeting_title(standup(&n_path), "Renamed after Start fresh").unwrap());
+    n.update_meeting_summary(standup(&n_path), "Rewritten after Start fresh", &[], &[], &[], "p", "m").unwrap();
+    for _ in 0..2 {
+        for (s, id) in [(&n, N), (&w.b, B)] {
+            push(&w, s, id).await;
+            pull(&w, s, id).await;
+        }
+    }
+    for (who, path) in [("B", b_path(&w)), ("N", n_path.clone())] {
+        assert_eq!(title(&path), "Renamed after Start fresh", "{who}");
+        assert_eq!(summary(&path).as_deref(), Some("Rewritten after Start fresh"), "{who}");
+        assert_eq!(standups(&path), 1, "{who}: no second copy");
+        assert_eq!(doubled(&path), 0, "{who}: no meeting twice");
+    }
+    assert!(relay_rows(&w, N, ROW_TYPE_MEETING_EDIT).await > 0, "sent as edits under this computer's id");
+    // A computer that signs in later, and reads everything from nothing, has the edits too.
+    let (c, c_path) = open(w.dir.path(), "c.sqlite", "dev-c");
+    push(&w, &c, "dev-c").await;
+    pull(&w, &c, "dev-c").await;
+    assert_eq!(title(&c_path), "Renamed after Start fresh", "a computer that signs in later");
+    assert_eq!(summary(&c_path).as_deref(), Some("Rewritten after Start fresh"), "a computer that signs in later");
 }

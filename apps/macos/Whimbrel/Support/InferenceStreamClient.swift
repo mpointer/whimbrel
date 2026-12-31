@@ -126,6 +126,11 @@ enum InferenceStreamClient {
     /// `baseURLOverride` (core/ffi `whimbrel_inference_start`).
     enum Provider: String {
         case ollama, google, anthropic, openai, openrouter, local, whimbrel
+        /// The user's own OpenAI-compatible server (issue 1480): `baseURLOverride` is its address, `apiKey` its key
+        /// when it has one. Core decides where the server is from the address, whichever of the two names is passed;
+        /// `customLocal` is the name for one on this Mac, so the app can tell the two apart.
+        case custom
+        case customLocal = "custom_local"
     }
 
     /// Starts a streaming run. Returns the new run's id, or nil on invalid input — which

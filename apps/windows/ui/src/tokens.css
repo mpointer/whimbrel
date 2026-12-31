@@ -18,6 +18,16 @@
   --color-warning: #9a5b00;
   --color-success: #3b7a3b;
   --color-link: #2e5a87;
+  /* Status words and marks (skin.ts `statusColors` sets these for a skin: a color that would not read on the page
+     and the card is the text color instead). */
+  --status-danger: var(--color-error);
+  --status-danger-mark: var(--color-error);
+  --status-warning: var(--color-warning);
+  --status-warning-mark: var(--color-warning);
+  --status-waiting: #2b59b0;
+  --status-waiting-mark: #2b59b0;
+  --status-success: var(--color-success);
+  --status-success-mark: var(--color-success);
   /* Added with the themes work (themes/default.json): a selected row, a cited or active
      line, and the text that sits on --color-accent-primary. */
   --color-selection: #eae1cd;
@@ -102,6 +112,8 @@
     --color-warning: #e0a04a;
     --color-success: #7cc47c;
     --color-link: #8fb4dc;
+    --status-waiting: #8db4f7;
+    --status-waiting-mark: #8db4f7;
     --color-selection: #312a24;
     --color-highlight: #57462d;
     /* Near-black, not white: white on #c97b54 is 3.26:1, below the 4.5:1 the themes guard requires. */
@@ -123,4 +135,32 @@
   :root[data-skin] {
     --sx-texture: none;
   }
+}
+
+/* Windows contrast themes: status takes the system's text color, so the word and the shape carry the meaning.
+   !important, because a skin's colors are inline variables on the root. */
+@media (forced-colors: active) {
+  :root,
+  :root[data-skin] {
+    --status-danger: CanvasText !important;
+    --status-danger-mark: CanvasText !important;
+    --status-warning: CanvasText !important;
+    --status-warning-mark: CanvasText !important;
+    --status-waiting: CanvasText !important;
+    --status-waiting-mark: CanvasText !important;
+    --status-success: CanvasText !important;
+    --status-success-mark: CanvasText !important;
+  }
+}
+
+/* The High Contrast palette (picked, or drawn because the system asks for more contrast): the same. */
+:root[data-palette="high-contrast"] {
+  --status-danger: CanvasText !important;
+  --status-danger-mark: CanvasText !important;
+  --status-warning: CanvasText !important;
+  --status-warning-mark: CanvasText !important;
+  --status-waiting: CanvasText !important;
+  --status-waiting-mark: CanvasText !important;
+  --status-success: CanvasText !important;
+  --status-success-mark: CanvasText !important;
 }

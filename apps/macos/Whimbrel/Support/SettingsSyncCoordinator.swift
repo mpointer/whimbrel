@@ -223,7 +223,7 @@ final class SettingsSyncCoordinator: ObservableObject {
     func gatherLocalSettings() -> CoreMemoryStore.SyncLocalSettings {
         var fields: [String: CoreMemoryStore.SyncLocalField] = [:]
 
-        add(&fields, "routing.preferredProvider", routing.preferredProvider.rawValue)
+        add(&fields, "routing.preferredProvider", routing.sharedProvider.rawValue)  // never "custom": that choice stays on this Mac
         add(&fields, "routing.ollamaDefaultModel", routing.storedOllamaModel)  // never the in-memory stand-in
         add(&fields, "routing.anthropicDefaultModel", routing.anthropicDefaultModel)
         add(&fields, "routing.openaiDefaultModel", routing.openaiDefaultModel)
@@ -402,8 +402,8 @@ final class SettingsSyncCoordinator: ObservableObject {
         }
         switch fieldKey {
         case "routing.preferredProvider":
-            guard let provider = RoutingSettings.Provider(rawValue: field.value) else { return false }
-            routing.preferredProvider = provider
+            // Another device's own server means nothing here, and this Mac's choice of its own server stays.
+            guard let provider = RoutingSettings.Provider(rawValue: field.value), routing.applyShared(provider: provider) else { return false }
         case "routing.ollamaDefaultModel":
             routing.storedOllamaModel = field.value
         case "routing.anthropicDefaultModel":
@@ -524,7 +524,7 @@ final class SettingsSyncCoordinator: ObservableObject {
             case .openai: routing.clearOpenAIKey()
             case .google: routing.clearGoogleKey()
             case .openrouter: routing.clearOpenRouterKey()
-            case .typesafe, .imageSearch: break // local to this Mac, never synced
+            case .typesafe, .imageSearch, .customServer: break // local to this Mac, never synced
             }
             return true
         }
@@ -534,7 +534,7 @@ final class SettingsSyncCoordinator: ObservableObject {
         case .openai: return routing.saveOpenAIKey(field.value)
         case .google: return routing.saveGoogleKey(field.value)
         case .openrouter: return routing.saveOpenRouterKey(field.value)
-        case .typesafe, .imageSearch: return false // local to this Mac, never synced
+        case .typesafe, .imageSearch, .customServer: return false // local to this Mac, never synced
         }
     }
 }

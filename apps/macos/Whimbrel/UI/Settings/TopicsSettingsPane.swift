@@ -319,7 +319,7 @@ struct TopicsSettingsPane: View {
 
     static func kindLabel(_ kind: String) -> String {
         switch kind {
-        case "customer": String(localized: "Customer")
+        case "customer": WorkWord.current.customerKindLabel
         case "product": String(localized: "Product")
         case "project": String(localized: "Project")
         case "subject": String(localized: "Subject")
@@ -368,7 +368,7 @@ private struct TopicEditorSheet: View {
             TextField("Aliases, separated by commas", text: $aliases).textFieldStyle(.roundedBorder)
             Picker("Kind", selection: $kind) {
                 Text("None").tag(String?.none)
-                Text("Customer").tag(String?.some("customer"))
+                Text(verbatim: WorkWord.current.customerKindLabel).tag(String?.some("customer"))
                 Text("Product").tag(String?.some("product"))
                 Text("Project").tag(String?.some("project"))
                 Text("Subject").tag(String?.some("subject"))

@@ -30,7 +30,8 @@ export type ActionView =
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "Provider".
  */
-export type Provider = ("ollama" | "anthropic" | "openai" | "google") | "openrouter" | "whimbrel";
+export type Provider =
+  ("ollama" | "anthropic" | "openai" | "google") | "openrouter" | "whimbrel" | "custom";
 /**
  * The LLM call sites that carry their own free-text instructions — the Mac's
  * `PromptSurface` (`PromptLibrarySettings.swift`). Stored under `prompts.<raw value>`,
@@ -301,6 +302,10 @@ export type ContextItemRef =
   | {
       id: number;
       kind: "mcp_item";
+    }
+  | {
+      id: number;
+      kind: "note";
     };
 /**
  * A Library detail view a citation can open (the UI's `Selection`).
@@ -446,6 +451,21 @@ export type ChosenFile =
   | {
       kind: "refused";
     };
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "DueStateView".
+ */
+export type DueStateView = ("overdue" | "due_soon" | "later" | "none") | "check";
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "MarkKindView".
+ */
+export type MarkKindView = "meeting" | "screen_work" | "email" | "note" | "next_meeting" | "due";
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ThreadStatusView".
+ */
+export type ThreadStatusView = "overdue" | "due_soon" | "waiting" | "on_track" | "quiet";
 /**
  * What a conversation asks about: everything, one topic, or one meeting.
  *
@@ -897,6 +917,60 @@ export type RecordingState = "idle" | "starting" | "recording";
 export type NoteActionResult = ("done" | "failed") | "partlyDone" | "refused";
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "NoteResult".
+ */
+export type NoteResult =
+  | {
+      note: NoteTextView;
+      status: "ok";
+    }
+  | {
+      note: NoteTextView;
+      status: "unchanged";
+    }
+  | {
+      note: NoteTextView;
+      status: "newer";
+    }
+  | {
+      copy: NoteTextView;
+      note: NoteTextView;
+      status: "conflict";
+    }
+  | {
+      status: "deleted";
+    }
+  | {
+      note: NoteTextView;
+      status: "changed";
+    }
+  | {
+      status: "empty";
+    }
+  | {
+      limit: number;
+      status: "full";
+    }
+  | {
+      status: "missing";
+    }
+  | {
+      status: "purged";
+    }
+  | {
+      status: "unknownTopic";
+    }
+  | {
+      status: "emptyName";
+    }
+  | {
+      existed: boolean;
+      note: NoteTextView;
+      status: "filed";
+      topic: TopicRefView;
+    };
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "PickerNotice".
  */
 export type PickerNotice = "newer" | "cannotOpen";
@@ -1322,6 +1396,27 @@ export type SaveFileResult =
       kind: "refused";
     };
 /**
+ * Where the user's own server is.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ServerPlace".
+ */
+export type ServerPlace = ("thisComputer" | "public") | "privateNetwork";
+/**
+ * Why the user's own server can't be used, or its models can't be listed.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ServerProblem".
+ */
+export type ServerProblem =
+  | ("becamePublic" | "unreachable")
+  | "invalid"
+  | "hasCredentials"
+  | "needsHttps"
+  | "notFound"
+  | "refused"
+  | "noModelList";
+/**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "SetupBegun".
  */
@@ -1578,6 +1673,10 @@ export interface AiSettings {
    */
   budgets: ProviderBudgetView[];
   /**
+   * The key of the user's own server, masked; `None` when unset.
+   */
+  customServerKey?: string | null;
+  /**
    * The Brave Search key the skin maker finds images with, masked; `None` when unset.
    */
   imageSearchKey?: string | null;
@@ -1699,6 +1798,16 @@ export interface RoutingSettings {
    * user has. On by default, matching core.
    */
   cheapFirst: boolean;
+  /**
+   * The user's own server: its address, and the model it runs. Device-local.
+   */
+  customBaseUrl: string;
+  /**
+   * The server's context window in tokens, as the user set it; `None` leaves it to what the server reports (core
+   * `RoutingConfig::custom_context_tokens`). Device-local.
+   */
+  customContextTokens?: number | null;
+  customModel: string;
   globalDailyCapCents?: number | null;
   /**
    * The user says their Google AI Studio key's project has billing on, so Gemini may get
@@ -1706,6 +1815,11 @@ export interface RoutingSettings {
    */
   googleAiBillingConfirmed: boolean;
   googleModel: string;
+  /**
+   * A model server on the user's private network or Tailscale counts as local, so local-only mode and excluded
+   * clients allow it (`llm::set_lan_server_is_local`). On until turned off.
+   */
+  lanServerIsLocal: boolean;
   /**
    * FR-CHAT-5 local-only mode: Ollama only, whatever else is configured.
    */
@@ -1720,8 +1834,9 @@ export interface RoutingSettings {
   openrouterModel: string;
   preferredProvider: Provider;
   /**
-   * Gmail and Calendar text may go to a cloud or remote Ollama model. Off by default. Windows
-   * only talks to Ollama on 127.0.0.1, so this matters for Ollama's `-cloud` models.
+   * Gmail and Calendar text may go to the user's own server at a public address, or to an Ollama
+   * cloud model. Off by default. A server on this PC, a private network or Tailscale doesn't need
+   * it (`llm::limited_use`). Windows only talks to Ollama on 127.0.0.1.
    */
   remoteOllamaGoogleData: boolean;
   /**
@@ -2271,7 +2386,7 @@ export interface FoundCard {
   found: boolean;
   id: number;
   /**
-   * `capture`, `transcript`, `snapshot` (a slide), `thread`, `episode`, `routine_run` or `meeting`.
+   * `capture`, `transcript`, `snapshot` (a slide), `thread`, `episode`, `routine_run`, `meeting` or `note`.
    */
   kind: string;
   /**
@@ -2280,6 +2395,10 @@ export interface FoundCard {
   meetingId?: number | null;
   meetingStartUnixMs?: number | null;
   meetingTitle?: string | null;
+  /**
+   * A note: its own id, to open it by.
+   */
+  noteId?: string | null;
   /**
    * An email thread's last sender.
    */
@@ -2345,6 +2464,117 @@ export interface CitedPointerInput {
   n: number;
 }
 /**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ClientThreadDetailView".
+ */
+export interface ClientThreadDetailView {
+  owedToYou: ThreadItemView[];
+  row: ThreadRowView;
+  youOwe: ThreadItemView[];
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ThreadItemView".
+ */
+export interface ThreadItemView {
+  askedAtUnixMs: number;
+  /**
+   * `mine` or `owed`.
+   */
+  direction: string;
+  dueDate?: string | null;
+  dueState: DueStateView;
+  /**
+   * Pass to `topic_step_action`.
+   */
+  key: string;
+  open?: LibraryTarget | null;
+  sourceKind: string;
+  sourceTitle: string;
+  text: string;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ThreadRowView".
+ */
+export interface ThreadRowView {
+  dueDate?: string | null;
+  excluded: boolean;
+  /**
+   * customer, product, project or subject.
+   */
+  kind?: string | null;
+  lastActivityUnixMs?: number | null;
+  lastContactUnixMs?: number | null;
+  /**
+   * Oldest first.
+   */
+  marks: ThreadMarkView[];
+  nextMeeting?: ThreadMeetingView | null;
+  overdue: number;
+  owedToYou: number;
+  quietDays?: number | null;
+  quietHereOnly: boolean;
+  status: ThreadStatusView;
+  toReview: number;
+  topic: TopicRefView;
+  youOwe: number;
+}
+/**
+ * Everything of one kind on one local day.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ThreadMarkView".
+ */
+export interface ThreadMarkView {
+  atUnixMs: number;
+  count: number;
+  /**
+   * `YYYY-MM-DD`, local.
+   */
+  day: string;
+  kind: MarkKindView;
+  noteId?: string | null;
+  open?: LibraryTarget | null;
+  title: string;
+  /**
+   * Due marks only.
+   */
+  tone?: DueStateView | null;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ThreadMeetingView".
+ */
+export interface ThreadMeetingView {
+  eventId?: string | null;
+  startUnixMs: number;
+  title: string;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "TopicRefView".
+ */
+export interface TopicRefView {
+  key: string;
+  name: string;
+  topicId: number;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ClientThreadsView".
+ */
+export interface ClientThreadsView {
+  /**
+   * 0 is the first-use state.
+   */
+  namedTopics: number;
+  /**
+   * Already in order.
+   */
+  rows: ThreadRowView[];
+}
+/**
  * What a compaction did, for Settings.
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -2396,15 +2626,6 @@ export interface ConversationListRow {
   title: string;
   topic?: TopicRefView | null;
   updatedAtUnixMs: number;
-}
-/**
- * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
- * via the `definition` "TopicRefView".
- */
-export interface TopicRefView {
-  key: string;
-  name: string;
-  topicId: number;
 }
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -3669,6 +3890,18 @@ export interface PrepSourceView {
   title: string;
 }
 /**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "NoteTextView".
+ */
+export interface NoteTextView {
+  authorDeviceId: string;
+  body: string;
+  conflictOf?: string | null;
+  createdMs: number;
+  editedMs: number;
+  id: string;
+}
+/**
  * The transcript line a note line came from, as the meeting holds it now.
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -3728,6 +3961,24 @@ export interface SourcedActionItemView {
 export interface SourcedLineView {
   source?: NoteSourceView | null;
   text: string;
+}
+/**
+ * A note as a list shows it.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "NoteSummaryView".
+ */
+export interface NoteSummaryView {
+  conflictOf?: string | null;
+  createdMs: number;
+  editedMs: number;
+  id: string;
+  preview: string;
+  title: string;
+  /**
+   * None: the note is unfiled.
+   */
+  topicKeys: string[];
 }
 /**
  * A meeting the main window should open: `meeting_id` null opens Meetings with nothing
@@ -4259,6 +4510,10 @@ export interface ScheduleEvent {
    * The local meeting recorded for this event, when there is one (recording now or done).
    */
   recordedMeetingId?: number | null;
+  /**
+   * The recorded meeting can be recorded again while this event is on (#1438).
+   */
+  resumable: boolean;
   startUnixMs: number;
   title: string;
 }
@@ -4294,6 +4549,17 @@ export interface SeedInput {
    */
   kind?: string | null;
   name: string;
+}
+/**
+ * What the user's own server said (core/api::hosted_models::check_custom_server).
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "ServerCheckView".
+ */
+export interface ServerCheckView {
+  models: string[];
+  place?: ServerPlace | null;
+  problem?: ServerProblem | null;
 }
 /**
  * A chat line from an image action, and whether it was stored in the skin's chat.
@@ -4738,6 +5004,14 @@ export interface TopicNextMeetingView {
 }
 /**
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "TopicNotesView".
+ */
+export interface TopicNotesView {
+  notes: NoteSummaryView[];
+  total: number;
+}
+/**
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
  * via the `definition` "TopicPageView".
  */
 export interface TopicPageView {
@@ -4778,6 +5052,10 @@ export interface TopicStepView {
   closedBy?: string | null;
   confirmed: boolean;
   /**
+   * Counts on Home. An open step of an active topic that does not is "To review".
+   */
+  counted: boolean;
+  /**
    * `mine` (You owe) or `owed` (Owed to you).
    */
   direction: string;
@@ -4785,6 +5063,11 @@ export interface TopicStepView {
    * `YYYY-MM-DD` when one was stated.
    */
   dueDate?: string | null;
+  /**
+   * overdue, due_soon, later, check (a date read from the screen that nobody confirmed) or
+   * none.
+   */
+  dueState: string;
   /**
    * Found on a screen (a Teams episode): captures are partial, so the page says so.
    */
@@ -5147,6 +5430,19 @@ export interface VoicePersonView {
   personKey: string;
 }
 /**
+ * A device that holds notes sync back until it is updated or removed.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "WaitingDevice".
+ */
+export interface WaitingDevice {
+  /**
+   * Pass to `client_retire_device`.
+   */
+  id: string;
+  name: string;
+}
+/**
  * Settings → AI's Whimbrel AI card (the Mac's `whimbrelAICard`).
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -5184,6 +5480,17 @@ export interface WhimbrelAiView {
   signedIn: boolean;
 }
 /**
+ * The word for the work the person tracks: a listed word or `custom`, and their own words for one and for many.
+ *
+ * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
+ * via the `definition` "WorkWord".
+ */
+export interface WorkWord {
+  many: string;
+  one: string;
+  word: string;
+}
+/**
  * One meeting's workspace: what to show, and which parts the user has edited.
  *
  * This interface was referenced by `WhimbrelDtos`'s JSON-Schema
@@ -5197,6 +5504,10 @@ export interface WorkspaceView {
    * meeting's audio to transcribe again (the Mac's `MeetingOptionsMenu`).
    */
   canChooseLanguage: boolean;
+  /**
+   * "Resume recording" is offered: the meeting's calendar event is still on (#1438).
+   */
+  canResume: boolean;
   /**
    * Its summary can be written again here, and the new one reaches every device: a meeting this PC may edit, or
    * one recorded by the computer this library was restored from (core's `meeting_edit`).
@@ -5215,6 +5526,11 @@ export interface WorkspaceView {
   hasTranscript: boolean;
   openQuestions: string[];
   openQuestionsAreEdited: boolean;
+  /**
+   * While it records: how far along the meeting clock the running recording begins, in
+   * centiseconds. 0 unless the meeting was recorded again.
+   */
+  partOffsetCs: number;
   personalNotes: string;
   phase: WorkspacePhase;
   /**

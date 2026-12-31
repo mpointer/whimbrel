@@ -156,6 +156,9 @@ async fn dispatch_pass(
     // count and never stops the pass.
     // Devices the user removed ("Remove this device") are left out of it; they release nothing.
     crate::content::record_pending_devices_and_resend_controls(conn, store, device_id).await;
+    // Notes go only when released and every other device can join them.
+    let own = store.own_device_id().as_deref() == Some(device_id);
+    held.extend(crate::content::set_notes_gate(conn, store, device_id, own).await);
     let mut summary = OutboxDispatchSummary::default();
     let mut parent_terminal: HashMap<i64, Option<bool>> = HashMap::new();
     let mut processed = 0;
@@ -274,6 +277,19 @@ async fn dispatch_pass(
                     .map_err(query_error)?;
                 summary.dropped += 1;
                 continue;
+            }
+            // A note row holds ids only: its text is read now, so what goes is never older than the library.
+            if matches!(op.row_type.as_str(), memory::notes::OUTBOX_ROW_TYPE_NOTE | memory::notes::OUTBOX_ROW_TYPE_NOTE_TOPIC) {
+                match store.note_outbox_payload(&op.row_type, &op.aggregate_id).map_err(query_error)? {
+                    Some(payload) => op.payload_json = payload,
+                    None => {
+                        store
+                            .acknowledge_outbox_operation(&op.operation_id, &worker_id, "dropped:note_gone", now_unix_ms)
+                            .map_err(query_error)?;
+                        summary.dropped += 1;
+                        continue;
+                    }
+                }
             }
             if let Some(code) = deferral_reason(&op, store, &mut parent_terminal) {
                 if code == PARENT_MEETING_GONE {
@@ -573,6 +589,10 @@ async fn delivered(
     // still keeps later versions off the relay.
     if let Err(e) = store.take_delivery_if_forgotten(&op, pass.now_unix_ms) {
         eprintln!("[sync] a row delivered after a client delete is not yet recorded for cleanup: {e}");
+    }
+    // A note's row holds everything its older ones did: they go from the relay.
+    if let Err(e) = store.drop_superseded_note_rows(&op) {
+        eprintln!("[sync] an older note row is not yet recorded for cleanup: {e}");
     }
     // So forgetting the meeting deletes this row, even when the forget came while it was
     // in flight (the recorder's cleanup finds it next round).
@@ -2418,6 +2438,100 @@ mod tests {
             relay_rows(&conn, "device-a", "topic_page_snapshot").await,
             1
         );
+    }
+
+    /// Home's client threads: which kinds of a client's activity another computer has after a
+    /// full sync. One client for each kind, so nothing else can stand in for it. A kind that
+    /// starts or stops arriving changes this list, and with it what "Quiet on this computer"
+    /// (`quiet_here_only`) has to cover.
+    #[tokio::test]
+    async fn which_client_activity_reaches_another_computer() {
+        let (_dir, conn, group_key) = relay_and_store().await;
+        let (a, b) = (topic_store("device-a"), topic_store("device-b"));
+        let now = crate::now_unix_ms();
+        let at = now - DAY;
+        for client in ["Emailco", "Meetco", "Slideco", "Eventco", "Screenco"] {
+            a.create_seed_topic(client, &[], None).unwrap();
+        }
+        recent_email(&a, "e1", "Emailco SOW");
+        let meeting = |title: &str| {
+            let id = a
+                .insert_meeting(&NewMeeting {
+                    device_id: "device-a".into(),
+                    start_unix_ms: at,
+                    end_unix_ms: None,
+                    title: title.into(),
+                    attendees: vec![],
+                    trigger: MeetingTrigger::Calendar,
+                    audio_path: None,
+                    status: memory::MeetingStatus::Recording,
+                })
+                .unwrap();
+            a.complete_meeting(id, at + 60_000, None).unwrap();
+            id
+        };
+        meeting("Meetco weekly");
+        a.insert_meeting_snapshot(&memory::NewMeetingSnapshot {
+            meeting_id: meeting("Untitled"),
+            captured_unix_ms: at,
+            file_path: "slide.png".into(),
+            width: 1,
+            height: 1,
+            ocr_text: "Slideco roadmap and pricing".into(),
+        })
+        .unwrap();
+        a.upsert_calendar_event_items(&[memory::NewCalendarEventItem {
+            device_id: "device-a".into(),
+            source: "apple_calendar".into(),
+            external_id: format!("ev1#{}", at / 1000),
+            ts_unix_ms: at,
+            title: "Eventco review".into(),
+            actors: vec![],
+        }])
+        .unwrap();
+        // An episode ends when the person moves to another app.
+        for (n, app) in ["editor", "editor", "editor", "other"].into_iter().enumerate() {
+            let n = n as i64;
+            a.insert_capture_item(&memory::NewCaptureItem {
+                device_id: "device-a".into(),
+                ts_unix_ms: at + n * 60_000,
+                app_bundle_id: app.into(),
+                window_title: if app == "editor" { "Screenco proposal" } else { "Untitled" }.into(),
+                url: None,
+                text: format!("Draft, part {n}, with the pricing table"),
+                hash: n + 1,
+                source: "ax".into(),
+            })
+            .unwrap();
+        }
+        // What each computer does with what it has: screen work into episodes, then topics.
+        let index = |s: &Store| {
+            s.run_episode_segment_batch(10, now).unwrap();
+            for job in s.claim_episode_summarize_jobs(10, now).unwrap() {
+                s.complete_episode_summarize_job(job.job_id, job.episode_id, "Wrote it.", "{}", now)
+                    .unwrap();
+            }
+            topic_index(s);
+        };
+        index(&a);
+        topic_rounds(&conn, &group_key, &a, &b).await;
+        index(&b);
+
+        let active = |s: &Store| -> Vec<String> {
+            let mut names: Vec<String> = s
+                .client_threads(now - 7 * DAY, now + 7 * DAY, now)
+                .unwrap()
+                .rows
+                .into_iter()
+                .filter(|r| r.last_activity_unix_ms.is_some())
+                .map(|r| r.topic.name)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(b.list_seed_topics().unwrap().len(), 5);
+        assert_eq!(active(&a), ["Emailco", "Eventco", "Meetco", "Screenco", "Slideco"]);
+        assert_eq!(active(&b), ["Eventco", "Meetco", "Screenco"]);
     }
 
     fn custom_input(name: &str) -> memory::custom_routine::CustomRoutineInput {
@@ -5209,6 +5323,7 @@ mod tests {
             ROW_TYPE_TOPIC_SNAPSHOT_CAPABILITY,
             crate::content::ROW_TYPE_ZSTD_CAPABILITY,
             ROW_TYPE_ROUTINES_CAPABILITY,
+            crate::content::ROW_TYPE_NOTES_CAPABILITY,
         ];
         want.sort();
         assert_eq!(
@@ -5470,7 +5585,7 @@ mod tests {
                 .get_meta("sync_tombstone_types_caught_up")
                 .unwrap()
                 .as_deref(),
-            Some("2")
+            Some("3")
         );
     }
 
@@ -5514,7 +5629,7 @@ mod tests {
         crate::content::CATCH_UP_TEST_SPAN.with(|c| c.set(Some(3)));
         let progress = || {
             phone
-                .get_meta("sync_tombstone_catch_up:2:device-a")
+                .get_meta("sync_tombstone_catch_up:3:device-a")
                 .unwrap()
         };
         let mut seen: Vec<Option<String>> = Vec::new();

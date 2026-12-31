@@ -94,6 +94,15 @@ private let enUS = Locale(identifier: "en_US")
     @MainActor @Test func everyAIAnchorLandsOnOnePageAndLocalOnlyStaysFirst() {
         let m = WSettingsWindowGallery.ai()
         checkPages(WAISettingsView.pages(labels: m.labels, anchors: m.anchors), all: m.anchors.all, top: [m.anchors.localOnly])
+        // The custom server (issue 1480) is a card on Providers, after Ollama, and search can jump to it.
+        #expect(m.anchors.customServer == "ai.customServer")
+        #expect(m.anchors.all.contains(m.anchors.customServer))
+        #expect(WSettingsSubpage.page(for: m.anchors.customServer, in: WAISettingsView.pages(labels: m.labels, anchors: m.anchors)) == WAISettingsView.providersPage)
+        // Nothing of the card says "PC", and an empty card is not in use and not set up.
+        #expect(!m.labels.customServerNote.contains("PC") && m.labels.customServerNote.contains("stay on this Mac"))
+        #expect(!m.labels.customServerSends.contains("PC") && !m.labels.removeServerKeyTitle.contains("PC"))
+        #expect(WCustomServerModel() == WCustomServerModel(address: "", isSetUp: false, inUse: false))
+        #expect(m.customServer.key.isSaved == false)
         #expect(WSettingsSubpage.page(for: m.anchors.dailyCap, in: WAISettingsView.pages(labels: m.labels, anchors: m.anchors)) == "ai.page.tasks")
         // A button that sets up AI opens Providers, unless the first page shows "Pick where AI runs".
         #expect(WAISettingsView.page(for: WAISettingsView.providersPage, model: m) == WAISettingsView.providersPage)
@@ -301,10 +310,10 @@ private let enUS = Locale(identifier: "en_US")
     @Test func theSectionsDeclareEveryAnchorOnce() async {
         await MainActor.run {
             #expect(WSettingsWindowGallery.anchorsMeetings.all.count == 8)
-            #expect(WSettingsWindowGallery.anchorsAI.all.count == 15)
+            #expect(WSettingsWindowGallery.anchorsAI.all.count == 16)  // 15, and the custom server card (issue 1480)
             #expect(WSettingsWindowGallery.anchorsTopics.all.count == 3)
             let all = WSettingsWindowGallery.anchorsMeetings.all + WSettingsWindowGallery.anchorsAI.all + WSettingsWindowGallery.anchorsTopics.all
-            #expect(Set(all).count == 26)
+            #expect(Set(all).count == 27)
             #expect(WSettingsWindowGallery.meetingsAITopicsCases().count > 40)
         }
     }

@@ -121,6 +121,71 @@ pub extern "C" fn whimbrel_key_format_hint(provider: *const c_char, key: *const 
     }
 }
 
+/// Asks the user's own OpenAI-compatible server for its models (`api::hosted_models::check_custom_server`), for its
+/// settings card. `api_key` may be null. Returns `{"scope":"this_computer"|"private_network"|"public"|null,
+/// "models":[…],"problem":null|"invalid"|"has_credentials"|"needs_https"|"not_found"|"became_public"|"refused"|
+/// "unreachable"|"no_model_list"}`. The key is never in the answer. Null only on a null address. **Blocking** (up to
+/// 30 s): call off the main thread and never from the store queue.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_custom_server_check(address: *const c_char, api_key: *const c_char) -> *mut c_char {
+    let Some(address) = cstr_to_string(address) else {
+        return ptr::null_mut();
+    };
+    let api_key = cstr_to_string(api_key).filter(|k| !k.trim().is_empty());
+    match serde_json::to_string(&api::hosted_models::check_custom_server(&address, api_key.as_deref())) {
+        Ok(json) => json_to_c_string(json),
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// The user's switch (`llm::set_lan_server_is_local`), on until this says otherwise: whether a model server on their
+/// private network or Tailscale counts as local. Call at launch and whenever it changes.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_set_lan_server_is_local(on: bool) {
+    llm::set_lan_server_is_local(on);
+}
+
+/// What the address of the user's own server says (`llm::CustomServer`), with no request to it:
+/// `{"usable":bool,"this_computer":bool,"local":bool,"https":bool,"pending":bool,"problem":null|"invalid"|
+/// "has_credentials"|"needs_https"}`. `usable`: it parsed, so with a model the server is set up. `this_computer`:
+/// localhost or a loopback address. `local`: on this computer, or (unless [`whimbrel_set_lan_server_is_local`]
+/// turned it off) on a private network or Tailscale, and `model` is not one Ollama runs in its cloud; this is what
+/// Local-only mode and excluded clients allow. Never blocks: for a name that has to be looked up, `local` is false
+/// and `pending` true; [`whimbrel_custom_server_place_looked_up`] answers it. Null `model` is "". Null only on a
+/// null address.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_custom_server_place(address: *const c_char, model: *const c_char) -> *mut c_char {
+    custom_server_place(address, model, false)
+}
+
+/// [`whimbrel_custom_server_place`] with a name looked up (blocking): never on the main thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_custom_server_place_looked_up(address: *const c_char, model: *const c_char) -> *mut c_char {
+    custom_server_place(address, model, true)
+}
+
+fn custom_server_place(address: *const c_char, model: *const c_char, look_up: bool) -> *mut c_char {
+    let Some(address) = cstr_to_string(address) else {
+        return ptr::null_mut();
+    };
+    let model = cstr_to_string(model).unwrap_or_default();
+    let place = match llm::CustomServer::parse(&address) {
+        Ok(server) => {
+            let pending = !look_up && server.needs_lookup(model.trim());
+            serde_json::json!({
+                "usable": true,
+                "this_computer": server.is_this_computer(),
+                "local": !pending && server.provider_for(model.trim()) == llm::Provider::CustomLocal,
+                "https": server.base_url().starts_with("https://"),
+                "pending": pending,
+                "problem": null,
+            })
+        }
+        Err(problem) => serde_json::json!({ "usable": false, "this_computer": false, "local": false, "https": false, "pending": false, "problem": problem.code() }),
+    };
+    json_to_c_string(place.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +222,54 @@ mod tests {
         // Whimbrel AI has no key, so there is never a hint to give.
         let whimbrel = CString::new("whimbrel").unwrap();
         assert!(whimbrel_key_format_hint(whimbrel.as_ptr(), wrong.as_ptr()).is_null());
+    }
+
+    #[test]
+    fn custom_server_place_and_check_over_ffi() {
+        let place = |address: &str, model: &str| -> serde_json::Value {
+            let (a, m) = (CString::new(address).unwrap(), CString::new(model).unwrap());
+            serde_json::from_str(&take(whimbrel_custom_server_place(a.as_ptr(), m.as_ptr()))).unwrap()
+        };
+        for here in ["http://localhost:8080", "127.0.0.1:8000/v1", "http://[::1]:1234"] {
+            let v = place(here, "my-model");
+            assert_eq!((&v["usable"], &v["this_computer"], &v["local"], &v["https"]), (&true.into(), &true.into(), &true.into(), &false.into()), "{here}");
+            assert!(v["problem"].is_null());
+        }
+        // On this computer, but one of Ollama's cloud models: not local.
+        let cloud = place("http://localhost:11434", "gpt-oss:120b-cloud");
+        assert_eq!((&cloud["this_computer"], &cloud["local"]), (&true.into(), &false.into()));
+        // A private network or Tailscale address is usable and counts as local, but isn't this computer.
+        for network in ["http://192.168.1.5:8000", "http://100.64.0.7:8080"] {
+            let v = place(network, "my-model");
+            assert_eq!((&v["usable"], &v["this_computer"], &v["local"]), (&true.into(), &false.into(), &true.into()), "{network}");
+        }
+        let v = place("https://8.8.8.8", "my-model");
+        assert_eq!((&v["usable"], &v["local"]), (&true.into(), &false.into()), "a public server");
+        assert_eq!(place("https://models.example.com", "m")["https"], true);
+        // A name is never looked up here: it says so, and counts as not local until it is.
+        let name = place("https://box.lan.invalid", "m");
+        assert_eq!((&name["usable"], &name["local"], &name["pending"]), (&true.into(), &false.into(), &true.into()));
+        for (bad, problem) in [("", "invalid"), ("nonsense://", "invalid"), ("http://me:pw@10.0.0.5", "has_credentials"), ("http://8.8.8.8", "needs_https")] {
+            let v = place(bad, "m");
+            assert_eq!((&v["usable"], &v["local"], v["problem"].as_str()), (&false.into(), &false.into(), Some(problem)), "{bad}");
+        }
+        let model = CString::new("m").unwrap();
+        assert!(whimbrel_custom_server_place(ptr::null(), model.as_ptr()).is_null());
+        let here = CString::new("http://localhost:1").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&take(whimbrel_custom_server_place(here.as_ptr(), ptr::null()))).unwrap();
+        assert_eq!(v["local"], true, "no model named yet");
+
+        // The check: nothing listens on port 1, and a public http address is refused before any request.
+        let secret = CString::new("secret-server-key").unwrap();
+        let text = take(whimbrel_custom_server_check(here.as_ptr(), secret.as_ptr()));
+        assert!(!text.contains("secret-server-key"), "the key is never in the answer");
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((v["scope"].as_str(), v["problem"].as_str()), (Some("this_computer"), Some("unreachable")));
+        assert_eq!(v["models"], serde_json::json!([]));
+        let public = CString::new("http://8.8.8.8").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&take(whimbrel_custom_server_check(public.as_ptr(), ptr::null()))).unwrap();
+        assert_eq!(v["problem"], "needs_https");
+        assert!(whimbrel_custom_server_check(ptr::null(), ptr::null()).is_null());
     }
 
     fn take(ptr: *mut c_char) -> String {

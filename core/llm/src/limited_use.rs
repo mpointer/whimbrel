@@ -1,6 +1,7 @@
 //! Google API Services "Limited Use": which provider links may receive Gmail and Google
-//! Calendar text. Whimbrel sends it only to a model on the user's own device, or to
-//! services whose terms say they do not train on API data by default. Which rows count as
+//! Calendar text. Whimbrel sends it only to a model on the user's own computer or private
+//! network, to services whose terms say they do not train on API data by default, or to a
+//! server the user has allowed. Which rows count as
 //! Google user data is `memory::limited_use`; this module is the per-link rule, applied
 //! wherever a prompt is built for one link of a chain (the chain can fall back between
 //! providers, so the rule is per link, never once per request).
@@ -9,8 +10,8 @@
 //! |---|---|
 //! | Anthropic (user key), Whimbrel AI, OpenAI | yes |
 //! | Bundled local model | yes |
-//! | Ollama on loopback, not a cloud model | yes |
-//! | Ollama elsewhere, or a `:cloud` / `-cloud` model | only with `remote_ollama_google_data` |
+//! | Ollama or a custom server on this computer, a private LAN address or Tailscale | yes |
+//! | Ollama or a custom server at a public address, or an Ollama cloud model on either | only with `remote_ollama_google_data` |
 //! | Google (Gemini through an AI Studio key) | only with `google_ai_billing_confirmed` |
 //! | OpenRouter | never (every request also carries `data_collection: "deny"`) |
 //!
@@ -25,29 +26,9 @@ pub struct GoogleDataPolicy {
     /// The user's Google AI Studio key is on a paid (billing-enabled) project, where
     /// Google's terms say prompts are not used to improve its products.
     pub google_ai_billing_confirmed: bool,
-    /// The user accepts sending Gmail and Calendar text to a non-loopback Ollama or an
-    /// Ollama cloud model.
+    /// The user accepts sending Gmail and Calendar text to an Ollama or a custom server at a
+    /// public address, or to an Ollama cloud model.
     pub remote_ollama_google_data: bool,
-}
-
-/// Ollama's default host, what [`ChainLink`]s built in core use.
-const DEFAULT_OLLAMA_BASE_URL: &str = "http://localhost:11434";
-
-/// Whether `url`'s host is loopback: `localhost`, `127.0.0.0/8` or `::1`.
-pub fn is_loopback_url(url: &str) -> bool {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = if let Some(v6) = host_port.strip_prefix('[') {
-        v6.split(']').next().unwrap_or("")
-    } else {
-        host_port.split(':').next().unwrap_or("")
-    };
-    let host = host.to_ascii_lowercase();
-    if host == "localhost" || host.ends_with(".localhost") {
-        return true;
-    }
-    host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Ollama's cloud models run on Ollama's servers even through a local Ollama; their names
@@ -58,11 +39,13 @@ pub fn is_ollama_cloud_model(model: &str) -> bool {
 }
 
 /// Whether a link to `provider` at `model` may receive Gmail and Google Calendar text.
-/// `ollama_base_url` is the Ollama host (`None` means Ollama's default, localhost).
+/// `base_url` is an Ollama or custom server's address: `None` is Ollama's default, localhost,
+/// and for a custom server means unknown, which counts as public. A custom server's name is
+/// looked up (blocking); see `crate::custom_server`.
 pub fn provider_may_receive_google_data(
     provider: Provider,
     model: &str,
-    ollama_base_url: Option<&str>,
+    base_url: Option<&str>,
     policy: GoogleDataPolicy,
 ) -> bool {
     match provider {
@@ -70,14 +53,19 @@ pub fn provider_may_receive_google_data(
         Provider::Google => policy.google_ai_billing_confirmed,
         Provider::OpenRouter => false,
         Provider::Ollama => {
-            let on_device = is_loopback_url(ollama_base_url.unwrap_or(DEFAULT_OLLAMA_BASE_URL)) && !is_ollama_cloud_model(model);
-            on_device || policy.remote_ollama_google_data
+            let private = !is_ollama_cloud_model(model) && base_url.is_none_or(crate::custom_server::ollama_host_is_private);
+            private || policy.remote_ollama_google_data
+        }
+        Provider::Custom | Provider::CustomLocal => {
+            policy.remote_ollama_google_data
+                || (!crate::is_ollama_cloud_model(model)
+                    && base_url.and_then(|u| crate::CustomServer::parse(u).ok()).is_some_and(|s| s.is_private()))
         }
     }
 }
 
-/// [`provider_may_receive_google_data`] for one chain link, reading an Ollama link's host
-/// from its client.
+/// [`provider_may_receive_google_data`] for one chain link, reading an Ollama or custom
+/// server link's address from its client.
 pub fn link_may_receive_google_data(link: &ChainLink, policy: GoogleDataPolicy) -> bool {
     provider_may_receive_google_data(link.provider, &link.model, link.client.base_url(), policy)
 }
@@ -103,6 +91,8 @@ impl ContextItem {
             | ContextItem::Snapshot(_) => false,
             // Added through MCP by a local client, not read through Google (bridge spec 5.1).
             ContextItem::McpItem(_) => false,
+            // Typed by the person, including when it mentions an email.
+            ContextItem::Note(_) => false,
         }
     }
 }
@@ -198,12 +188,12 @@ mod tests {
     const OFF: GoogleDataPolicy = GoogleDataPolicy { google_ai_billing_confirmed: false, remote_ollama_google_data: false };
 
     #[test]
-    fn loopback_hosts() {
-        for url in ["http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434", "http://127.0.0.2", "localhost:11434", "http://LOCALHOST"] {
-            assert!(is_loopback_url(url), "{url}");
+    fn private_ollama_hosts() {
+        for url in ["http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434", "http://127.0.0.2", "localhost:11434", "http://LOCALHOST", "http://192.168.1.10:11434", "http://10.0.0.1", "http://100.100.1.2:11434"] {
+            assert!(link_may_receive_google_data(&ollama(url, "gemma4:12b"), OFF), "{url}");
         }
-        for url in ["http://192.168.1.10:11434", "https://ollama.example.com", "http://localhost.evil.com:11434", "http://[2001:db8::1]:11434", "http://10.0.0.1"] {
-            assert!(!is_loopback_url(url), "{url}");
+        for url in ["https://ollama.example.com", "http://localhost.evil.com:11434", "http://[2001:db8::1]:11434", "http://8.8.8.8:11434", "http://nas.local:11434"] {
+            assert!(!link_may_receive_google_data(&ollama(url, "gemma4:12b"), OFF), "{url}");
         }
     }
 
@@ -230,11 +220,34 @@ mod tests {
     }
 
     #[test]
-    fn remote_or_cloud_ollama_receives_it_only_with_the_flag() {
+    fn public_or_cloud_ollama_receives_it_only_with_the_flag() {
         let on = GoogleDataPolicy { remote_ollama_google_data: true, ..OFF };
-        for l in [ollama("http://192.168.1.10:11434", "gemma4:12b"), ollama("http://localhost:11434", "gpt-oss:120b-cloud"), ollama("http://localhost:11434", "qwen3:cloud")] {
+        for l in [ollama("https://ollama.example.com", "gemma4:12b"), ollama("http://localhost:11434", "gpt-oss:120b-cloud"), ollama("http://localhost:11434", "qwen3:cloud")] {
             assert!(!link_may_receive_google_data(&l, OFF), "{}", l.model);
             assert!(link_may_receive_google_data(&l, on), "{}", l.model);
+        }
+    }
+
+    /// The same rule as Ollama's, on this computer, the LAN and Tailscale.
+    #[test]
+    fn a_custom_server_receives_it_by_where_it_is() {
+        let on = GoogleDataPolicy { remote_ollama_google_data: true, ..OFF };
+        let custom = |base: &str, model: &str| {
+            let server = crate::CustomServer::parse(base).unwrap();
+            let provider = server.provider_for(model);
+            ChainLink { provider, model: model.into(), client: Box::new(crate::OpenAIClient::custom(server, None, model)) }
+        };
+        for base in ["http://localhost:8080", "http://192.168.1.10:8080", "http://100.100.1.2:8080", "http://[fd7a:115c:a1e0::1]:8080"] {
+            assert!(link_may_receive_google_data(&custom(base, "m"), OFF), "{base}");
+            assert!(!link_may_receive_google_data(&custom(base, "gpt-oss:120b-cloud"), OFF), "{base}, cloud model");
+            assert!(link_may_receive_google_data(&custom(base, "gpt-oss:120b-cloud"), on), "{base}, cloud model");
+        }
+        for base in ["https://8.8.8.8", "https://no-such-name.invalid"] {
+            assert!(!link_may_receive_google_data(&custom(base, "m"), OFF), "{base}");
+            assert!(link_may_receive_google_data(&custom(base, "m"), on), "{base}");
+        }
+        for p in [Provider::Custom, Provider::CustomLocal] {
+            assert!(!provider_may_receive_google_data(p, "m", None, OFF), "{p:?}: an unknown address counts as public");
         }
     }
 

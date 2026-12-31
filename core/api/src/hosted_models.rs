@@ -192,6 +192,173 @@ pub fn validate_key(provider: HostedProvider, api_key: &str, base_url: Option<&s
     }
 }
 
+/// What the user's own server said, for its settings card.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CustomServerCheck {
+    /// Where the address is, once that is known.
+    pub scope: Option<llm::custom_server::HostScope>,
+    /// The models the server lists, sorted.
+    pub models: Vec<String>,
+    /// A stable code for a shell to word: one of `llm::custom_server::AddressProblem::code`'s,
+    /// or `refused` (401 or 403), `unreachable`, `no_model_list` (it answered, but not with an
+    /// OpenAI-style list, which not every server has). `None` when the list was read.
+    pub problem: Option<&'static str>,
+}
+
+/// Asks the server at `address` for its models. BLOCKING, like [`fetch_models`]. The connection
+/// follows the same rules as a real request (`llm::custom_server`).
+pub fn check_custom_server(address: &str, api_key: Option<&str>) -> CustomServerCheck {
+    let mut check = CustomServerCheck { scope: None, models: Vec::new(), problem: None };
+    let located = llm::CustomServer::parse(address).and_then(|s| s.locate().map(|l| (s, l.scope)));
+    let (server, scope) = match located {
+        Ok(found) => found,
+        Err(problem) => return CustomServerCheck { problem: Some(problem.code()), ..check },
+    };
+    check.scope = Some(scope);
+    match custom_models_body(&server, api_key, Duration::from_secs(10), REQUEST_TIMEOUT, None) {
+        // Every id the server lists: it runs what the user put there, so none is filtered out.
+        Ok(body) => match body["data"].as_array() {
+            Some(data) => {
+                check.models = data.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
+                check.models.sort();
+            }
+            None => check.problem = Some("no_model_list"),
+        },
+        Err(problem) => check.problem = Some(problem),
+    }
+    check
+}
+
+/// `GET {base}/v1/models` on the user's own server, through its checked agent, with its key if it has one. Sends
+/// nothing else. The body is `Null` when it is not JSON; the error is a [`CustomServerCheck::problem`] code. `limit`, a
+/// total deadline for the whole request and a cap on the body's bytes, makes a slow or huge answer an `unreachable`.
+fn custom_models_body(
+    server: &llm::CustomServer,
+    api_key: Option<&str>,
+    connect: Duration,
+    read: Duration,
+    limit: Option<(Duration, u64)>,
+) -> Result<serde_json::Value, &'static str> {
+    let agent = server.agent(connect, read).map_err(|_| "unreachable")?;
+    let mut request = agent.get(&format!("{}/v1/models", server.base_url()));
+    if let Some((deadline, _)) = limit {
+        request = request.timeout(deadline);
+    }
+    if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
+        request = request.set("Authorization", &format!("Bearer {key}"));
+    }
+    match request.call() {
+        Ok(response) => match limit {
+            None => Ok(response.into_json::<serde_json::Value>().unwrap_or_default()),
+            Some((_, cap)) => {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                response.into_reader().take(cap + 1).read_to_end(&mut bytes).map_err(|_| "unreachable")?;
+                if bytes.len() as u64 > cap {
+                    return Err("unreachable");
+                }
+                Ok(serde_json::from_slice(&bytes).unwrap_or_default())
+            }
+        },
+        Err(ureq::Error::Status(401 | 403, _)) => Err("refused"),
+        Err(ureq::Error::Status(..)) => Err("no_model_list"),
+        Err(ureq::Error::Transport(_)) => Err("unreachable"),
+    }
+}
+
+/// The fields a server may give a model's context window in: none is in OpenAI's list, so each is some server's own.
+const CONTEXT_WINDOW_FIELDS: [&str; 5] = ["context_window", "context_length", "max_model_len", "max_context_length", "n_ctx"];
+
+/// The context window in tokens a `/v1/models` body reports for `model`: on the entry whose id is exactly `model`, any of
+/// [`CONTEXT_WINDOW_FIELDS`] at its top level or under `meta`, a positive integer. Several disagreeing give the smallest.
+pub fn parse_context_window(body: &serde_json::Value, model: &str) -> Option<usize> {
+    let entry = body["data"].as_array()?.iter().find(|m| m["id"].as_str() == Some(model))?;
+    [entry, &entry["meta"]]
+        .into_iter()
+        .flat_map(|e| CONTEXT_WINDOW_FIELDS.iter().map(move |f| &e[*f]))
+        .filter_map(|v| v.as_u64().filter(|&n| n > 0))
+        .min()
+        .and_then(|n| usize::try_from(n).ok())
+}
+
+/// The longest an Ask waits for the window, name lookup and the whole answer included.
+const WINDOW_LOOKUP_DEADLINE: Duration = Duration::from_secs(3);
+/// The most of a model list the lookup reads: a longer one gives no window.
+const WINDOW_BODY_CAP: u64 = 1 << 20;
+
+/// How long a window the server reported stands in for the next lookup: the server may restart with another size.
+const WINDOW_FOUND_FRESH: Duration = Duration::from_secs(10 * 60);
+/// How long a lookup that found none (an error, a timeout, no field) does, so a down server costs an Ask little.
+const WINDOW_MISSING_FRESH: Duration = Duration::from_secs(60);
+
+fn window_still_fresh(found: bool, age: Duration) -> bool {
+    age < if found { WINDOW_FOUND_FRESH } else { WINDOW_MISSING_FRESH }
+}
+
+/// Per (address, model): when the lookup that wrote the entry started, and what it found.
+type WindowCache = std::sync::Mutex<std::collections::HashMap<(String, String), (std::time::Instant, Option<usize>)>>;
+
+/// Test seam: lookups to these addresses wait 10 s before the request starts, as a hung name lookup would.
+#[cfg(test)]
+fn slow_hosts() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static HOSTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    HOSTS.get_or_init(Default::default)
+}
+
+fn window_cache() -> &'static WindowCache {
+    static CACHE: std::sync::OnceLock<WindowCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// The cache, also after a thread panicked holding it: it holds only plain values, so an Ask never panics on it.
+fn window_cache_guard() -> std::sync::MutexGuard<'static, std::collections::HashMap<(String, String), (std::time::Instant, Option<usize>)>> {
+    window_cache().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Stores what the lookup started at `started` found, unless a later lookup already wrote the entry. `over_own`
+/// lets a lookup's own answer replace the miss written when the Ask stopped waiting for it.
+fn record_window(key: (String, String), started: std::time::Instant, window: Option<usize>, over_own: bool) {
+    let mut cache = window_cache_guard();
+    let keep = cache.get(&key).is_some_and(|&(at, _)| at > started || (at == started && !over_own));
+    if !keep {
+        cache.insert(key, (started, window));
+    }
+}
+
+/// The context window the user's own server reports for `model` ([`parse_context_window`]), `None` when it reports none
+/// or does not answer. BLOCKING for at most [`WINDOW_LOOKUP_DEADLINE`], and the answer is kept in memory per address and
+/// model ([`WINDOW_FOUND_FRESH`], [`WINDOW_MISSING_FRESH`]). Only the key goes with the request.
+pub fn custom_context_window(server: &llm::CustomServer, model: &str, api_key: Option<&str>) -> Option<usize> {
+    let key = (server.base_url().to_string(), model.to_string());
+    if let Some(&(at, window)) = window_cache_guard().get(&key) {
+        if window_still_fresh(window.is_some(), at.elapsed()) {
+            return window;
+        }
+    }
+    // The request runs on its own thread so the name lookup, which ureq's deadline does not cover, cannot hold the Ask:
+    // the Ask stops waiting at the deadline, and a lookup that finishes later still fills the cache.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (server, model_owned, api_key) = (server.clone(), model.to_string(), api_key.map(String::from));
+    let thread_key = key.clone();
+    let started = std::time::Instant::now();
+    std::thread::spawn(move || {
+        #[cfg(test)]
+        if slow_hosts().lock().unwrap_or_else(|e| e.into_inner()).contains(server.base_url()) {
+            std::thread::sleep(Duration::from_secs(10));
+        }
+        let window = custom_models_body(&server, api_key.as_deref(), Duration::from_secs(1), WINDOW_LOOKUP_DEADLINE, Some((WINDOW_LOOKUP_DEADLINE, WINDOW_BODY_CAP)))
+            .ok()
+            .and_then(|body| parse_context_window(&body, &model_owned));
+        record_window(thread_key, started, window, true);
+        let _ = tx.send(window);
+    });
+    rx.recv_timeout(WINDOW_LOOKUP_DEADLINE).unwrap_or_else(|_| {
+        // Kept as a miss, over any older entry, so the next Ask does not wait again; the late answer, if any, replaces it.
+        record_window(key, started, None, false);
+        None
+    })
+}
+
 /// A failed model-list fetch: `status` is the HTTP status when the provider answered,
 /// `None` when nothing did; `message` is display-ready either way.
 struct FetchError {
@@ -363,6 +530,195 @@ mod tests {
         let head = rx.recv().unwrap();
         assert!(head.starts_with("GET /api/tags "), "{head}");
         assert!(!head.to_lowercase().contains("authorization"));
+    }
+
+    #[test]
+    fn a_custom_server_check_lists_models_and_names_each_problem() {
+        use llm::custom_server::HostScope;
+        let (url, rx) = serve(200, r#"{"object":"list","data":[{"id":"b-embedding"},{"id":"a"}]}"#);
+        let check = check_custom_server(&format!("{url}/v1/"), None);
+        assert_eq!(check, CustomServerCheck { scope: Some(HostScope::ThisComputer), models: vec!["a".into(), "b-embedding".into()], problem: None });
+        let head = rx.recv().unwrap();
+        assert!(head.starts_with("GET /v1/models "), "{head}");
+        assert!(!head.to_lowercase().contains("authorization"), "no key, no header: {head}");
+
+        let (url, rx) = serve(200, r#"{"data":[]}"#);
+        assert_eq!(check_custom_server(&url, Some(" k ")).problem, None);
+        assert!(rx.recv().unwrap().contains("Authorization: Bearer k\r\n"));
+
+        for (status, body, problem) in [(401, "{}", "refused"), (404, "{}", "no_model_list"), (200, "hello", "no_model_list"), (307, "{}", "no_model_list")] {
+            let (url, _rx) = serve(status, body);
+            assert_eq!(check_custom_server(&url, None).problem, Some(problem), "{status} {body}");
+        }
+        assert_eq!(check_custom_server("http://127.0.0.1:1", None).problem, Some("unreachable"));
+        let public = check_custom_server("http://8.8.8.8", None);
+        assert_eq!((public.scope, public.problem), (None, Some("needs_https")));
+        assert_eq!(check_custom_server("nonsense://", None).problem, Some("invalid"));
+    }
+
+    #[test]
+    fn a_models_list_gives_the_configured_models_context_window() {
+        let window = |body: serde_json::Value| parse_context_window(&body, "qwen");
+        let one = |entry: serde_json::Value| window(serde_json::json!({"object": "list", "data": [entry]}));
+        assert_eq!(one(serde_json::json!({"id": "qwen", "context_window": 131072})), Some(131_072));
+        assert_eq!(one(serde_json::json!({"id": "qwen", "max_model_len": 32768})), Some(32_768));
+        assert_eq!(one(serde_json::json!({"id": "qwen", "context_length": 8192})), Some(8_192));
+        assert_eq!(one(serde_json::json!({"id": "qwen", "max_context_length": 4096})), Some(4_096));
+        assert_eq!(one(serde_json::json!({"id": "qwen", "n_ctx": 2048})), Some(2_048));
+        assert_eq!(one(serde_json::json!({"id": "qwen", "meta": {"n_ctx": 65536}})), Some(65_536));
+        // The user's own server reports all three; several disagreeing take the smallest.
+        assert_eq!(one(serde_json::json!({"id": "qwen", "context_window": 131072, "context_length": 131072, "max_model_len": 131072})), Some(131_072));
+        assert_eq!(one(serde_json::json!({"id": "qwen", "context_window": 131072, "max_model_len": 16384, "meta": {"n_ctx": 32768}})), Some(16_384));
+        // Another model's window is not this one's, and no near match is guessed.
+        assert_eq!(window(serde_json::json!({"data": [{"id": "other", "context_window": 131072}, {"id": "qwen"}]})), None);
+        assert_eq!(window(serde_json::json!({"data": [{"id": "qwen:latest", "context_window": 131072}]})), None);
+        assert_eq!(window(serde_json::json!({"data": [{"id": "other", "context_window": 4096}, {"id": "qwen", "context_window": 131072}]})), Some(131_072));
+        for bad in [serde_json::json!(0), serde_json::json!(-4096), serde_json::json!("131072"), serde_json::json!(1.5), serde_json::Value::Null] {
+            assert_eq!(one(serde_json::json!({"id": "qwen", "context_window": bad})), None, "{bad}");
+        }
+        assert_eq!(one(serde_json::json!({"id": "qwen", "context_window": 0, "n_ctx": 8192})), Some(8_192), "a bad field is skipped, not fatal");
+        assert_eq!(one(serde_json::json!({"id": "qwen"})), None);
+        assert_eq!(window(serde_json::json!({"models": []})), None);
+    }
+
+    #[test]
+    fn a_found_window_is_kept_ten_minutes_and_a_miss_one() {
+        let min = Duration::from_secs(60);
+        assert!(window_still_fresh(true, 9 * min));
+        assert!(!window_still_fresh(true, 10 * min));
+        assert!(window_still_fresh(false, Duration::from_secs(59)));
+        assert!(!window_still_fresh(false, min));
+    }
+
+    fn custom(url: &str) -> llm::CustomServer {
+        llm::CustomServer::parse(url).unwrap()
+    }
+
+    #[test]
+    fn the_window_lookup_asks_the_users_server_once_and_keeps_the_answer() {
+        // Each server has its own model id: the cache is per address and model, and a freed port can be handed out again.
+        let body = r#"{"object":"list","data":[{"id":"lookup-a","context_window":131072,"context_length":131072,"max_model_len":131072}]}"#;
+        let (url, rx) = serve(200, body);
+        assert_eq!(custom_context_window(&custom(&url), "lookup-a", Some(" k ")), Some(131_072));
+        let head = rx.recv().unwrap();
+        assert!(head.starts_with("GET /v1/models "), "{head}");
+        assert!(head.contains("Authorization: Bearer k\r\n"), "the same key the model list sends: {head}");
+        // The one-shot server is gone, so only the cache can answer.
+        assert_eq!(custom_context_window(&custom(&format!("{url}/v1")), "lookup-a", Some("k")), Some(131_072));
+        assert!(rx.try_recv().is_err(), "no second request");
+
+        let (url, _rx) = serve(404, "{}");
+        assert_eq!(custom_context_window(&custom(&url), "lookup-404", None), None);
+        let (url, _rx) = serve(200, r#"{"data":[{"id":"lookup-bare"}]}"#);
+        assert_eq!(custom_context_window(&custom(&url), "lookup-bare", None), None);
+        assert_eq!(custom_context_window(&custom("http://127.0.0.1:1"), "lookup-closed", None), None);
+    }
+
+    #[test]
+    fn a_server_that_never_answers_costs_the_ask_at_most_a_few_seconds() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let Ok((_stream, _)) = listener.accept() else { return };
+            std::thread::sleep(Duration::from_secs(8));
+        });
+        let started = std::time::Instant::now();
+        assert_eq!(custom_context_window(&custom(&url), "lookup-hang", None), None);
+        assert!(started.elapsed() < Duration::from_millis(3_500), "{:?}", started.elapsed());
+        // The miss is kept too, so the next Ask does not wait again.
+        let started = std::time::Instant::now();
+        assert_eq!(custom_context_window(&custom(&url), "lookup-hang", None), None);
+        assert!(started.elapsed() < Duration::from_millis(100), "{:?}", started.elapsed());
+    }
+
+    /// A server that sends its headers and then one byte of body every 200 ms, for up to 10 s.
+    fn drip() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n");
+            for _ in 0..50 {
+                if stream.write_all(b" ").and_then(|_| stream.flush()).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_server_that_drips_its_answer_is_given_up_on_within_the_deadline() {
+        let url = drip();
+        let started = std::time::Instant::now();
+        assert_eq!(custom_context_window(&custom(&url), "lookup-drip", None), None);
+        assert!(started.elapsed() < Duration::from_millis(3_500), "{:?}", started.elapsed());
+        let started = std::time::Instant::now();
+        assert_eq!(custom_context_window(&custom(&url), "lookup-drip", None), None, "kept as a miss");
+        assert!(started.elapsed() < Duration::from_millis(100), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_models_list_larger_than_the_cap_gives_no_window() {
+        let padding = " ".repeat(WINDOW_BODY_CAP as usize);
+        let body = format!(r#"{{"data":[{{"id":"lookup-big","context_window":131072}}]}}{padding}"#);
+        let (url, _rx) = serve(200, &body);
+        assert_eq!(custom_context_window(&custom(&url), "lookup-big", None), None);
+        // A body within the cap is read.
+        let fits = format!(r#"{{"data":[{{"id":"lookup-fits","context_window":131072}}]}}{}"#, " ".repeat(1000));
+        let (url, _rx) = serve(200, &fits);
+        assert_eq!(custom_context_window(&custom(&url), "lookup-fits", None), Some(131_072));
+    }
+
+    /// A bound port that never accepts, and its address made slow before any request starts, as a hung name lookup is.
+    fn slow_to_resolve() -> (std::net::TcpListener, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        slow_hosts().lock().unwrap_or_else(|e| e.into_inner()).insert(custom(&url).base_url().to_string());
+        (listener, url)
+    }
+
+    #[test]
+    fn the_ask_stops_waiting_at_the_deadline_even_before_the_request_starts() {
+        let (_listener, url) = slow_to_resolve();
+        let started = std::time::Instant::now();
+        assert_eq!(custom_context_window(&custom(&url), "lookup-slow-name", None), None);
+        assert!(started.elapsed() < Duration::from_millis(3_500), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_timed_out_lookup_replaces_a_stale_entry_with_a_miss() {
+        let (listener, url) = slow_to_resolve();
+        for (model, stale) in [("lookup-stale-found", (Duration::from_secs(11 * 60), Some(131_072))), ("lookup-stale-miss", (Duration::from_secs(61), None))] {
+            let key = (custom(&url).base_url().to_string(), model.to_string());
+            let at = std::time::Instant::now().checked_sub(stale.0).expect("the clock has run long enough");
+            window_cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, (at, stale.1));
+            assert_eq!(custom_context_window(&custom(&url), model, None), None, "{model}: the stale entry is not used");
+            let started = std::time::Instant::now();
+            assert_eq!(custom_context_window(&custom(&url), model, None), None, "{model}");
+            assert!(started.elapsed() < Duration::from_millis(100), "{model}: {:?}", started.elapsed());
+        }
+        assert!(listener.accept().is_err(), "no connection was made");
+    }
+
+    #[test]
+    fn a_late_answer_never_replaces_a_newer_one() {
+        let key = || ("http://order.test".to_string(), "lookup-order".to_string());
+        let read = || window_cache_guard().get(&key()).map(|&(_, w)| w);
+        let t0 = std::time::Instant::now();
+        let (t1, t2) = (t0 + Duration::from_millis(1), t0 + Duration::from_millis(2));
+        record_window(key(), t1, Some(8_192), true);
+        record_window(key(), t0, Some(131_072), true);
+        assert_eq!(read(), Some(Some(8_192)), "an older lookup finishing late");
+        record_window(key(), t1, None, false);
+        assert_eq!(read(), Some(Some(8_192)), "the timeout miss does not replace the answer that already came");
+        record_window(key(), t2, None, false);
+        record_window(key(), t2, Some(4_096), true);
+        assert_eq!(read(), Some(Some(4_096)), "a lookup's own answer replaces its timeout miss");
     }
 
     #[test]

@@ -4,27 +4,29 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Local, TimeZone};
+use chrono::{Local, NaiveDate, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
 use super::aliases::{alias_hits, live_seeds};
 use super::entities::parse_addresses;
 use super::index::calendar_series_key;
+use super::owed::{assess, DueState, OwedItem};
 use super::read::{
     members, next_event_in, open_target, series_topic, upcoming_events, OpenTarget, TopicMember,
     UpcomingEvent, UpcomingEvents,
 };
-use super::steps::{hash_completed, primary_topic_for_source};
+use super::steps::{bulk_email_items, completed_items, primary_topic_for_source};
 use crate::Store;
 
 const DAY_MS: i64 = 86_400_000;
-const OLDER_DAYS: i64 = 60;
+/// A topic with nothing newer than this is stale.
+pub(super) const OLDER_DAYS: i64 = 60;
 const RECENT: usize = 20;
 /// An edited topic within this distance (in signal space) lends its wording.
 const NEAREST: f64 = 0.25;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TopicRef {
     pub topic_id: i64,
     pub key: String,
@@ -56,6 +58,10 @@ pub struct StepView {
     pub closed_by: Option<String>,
     /// When the step row last changed (for a done step, about when it was done).
     pub updated_at_unix_ms: i64,
+    /// Counts on Home (see `owed`). An open step of an active topic that does not is
+    /// "To review".
+    pub counted: bool,
+    pub due_state: DueState,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,6 +108,9 @@ pub struct TopicPage {
     /// The first 20 members, newest first.
     pub recent: Vec<TopicMember>,
     pub recent_total: i64,
+    /// The first 20 notes filed here, newest edit first. Phone snapshots leave them out.
+    pub notes: Vec<crate::notes::NoteSummary>,
+    pub notes_total: i64,
 }
 
 /// A role edit as it travels between devices (`topic_role` sync rows).
@@ -149,11 +158,11 @@ pub(crate) fn enqueue_role_row(
     }
 }
 
-fn local_date(ms: i64) -> String {
+fn local_day(ms: i64) -> NaiveDate {
     Local
         .timestamp_millis_opt(ms)
         .single()
-        .map(|d| d.date_naive().to_string())
+        .map(|d| d.date_naive())
         .unwrap_or_default()
 }
 
@@ -214,67 +223,156 @@ fn keys_json(keys: &[String]) -> String {
     serde_json::to_string(keys).unwrap_or_default()
 }
 
-/// The topic's visible steps (no `none` direction, nothing dismissed), newest first. An open
-/// meeting step whose action item is checked off here reads as done.
-fn steps(conn: &Connection, keys: &[String]) -> rusqlite::Result<Vec<StepView>> {
-    let mut stmt = conn.prepare(
+/// A step row with what listing, counting and linking it need.
+pub(super) struct LoadedStep {
+    /// `open`, `counted` and `due_state` are not filled in yet.
+    pub view: StepView,
+    pub topic_key: String,
+    /// The person edited it.
+    edited: bool,
+    /// For a closed step, about when it closed. Not always `updated_at`: a meeting step can
+    /// read as done because its action item was checked off later.
+    closed_at_unix_ms: i64,
+    /// The source's kind and row, when it is on this device and not a stub.
+    source: Option<(String, Option<i64>)>,
+}
+
+impl LoadedStep {
+    /// A link to the source; none when it is not on this device (or is a stub).
+    pub(super) fn open_target(&self, conn: &Connection) -> rusqlite::Result<Option<OpenTarget>> {
+        match &self.source {
+            Some((kind, ref_id)) => open_target(conn, kind, *ref_id),
+            None => Ok(None),
+        }
+    }
+}
+
+/// Steps of the topics `keys` (all topics when `None`), newest first, dismissed ones
+/// included. Left out: the `none` direction, and open steps from bulk mail nobody confirmed.
+/// An open meeting step whose action item is checked off here reads as done.
+pub(super) fn load_steps(
+    conn: &Connection,
+    keys: Option<&[String]>,
+) -> rusqlite::Result<Vec<LoadedStep>> {
+    let of = match keys {
+        Some(_) => "st.topic_key IN (SELECT value FROM json_each(?1))",
+        None => "?1 IS NULL",
+    };
+    let mut stmt = conn.prepare(&format!(
         "SELECT st.key, st.text, st.direction, st.source_kind, st.source_title, st.asked_at_unix_ms, \
-           st.due_date, st.status, st.confirmed, st.note, st.closed_by, st.source_id, s.kind, s.ref_id, s.stub, \
-           st.updated_at_unix_ms \
+           st.due_date, st.status, st.confirmed, st.note, st.closed_by, st.updated_at_unix_ms, \
+           st.origin = 'user', st.topic_key, s.kind, s.ref_id, s.stub \
          FROM topic_step st LEFT JOIN topic_source s ON s.id = st.source_id \
-         WHERE st.topic_key IN (SELECT value FROM json_each(?1)) \
-           AND st.direction != 'none' AND st.status != 'dismissed' \
-         ORDER BY st.asked_at_unix_ms DESC, st.key",
-    )?;
-    type Src = (Option<i64>, Option<String>, Option<i64>, Option<bool>);
-    let rows: Vec<(StepView, Src)> = stmt
-        .query_map([keys_json(keys)], |r| {
+         WHERE {of} AND st.direction != 'none' \
+         ORDER BY st.asked_at_unix_ms DESC, st.key"
+    ))?;
+    type Src = (Option<String>, Option<i64>, Option<bool>);
+    let rows: Vec<(LoadedStep, Src)> = stmt
+        .query_map([keys.map(keys_json)], |r| {
             let kind: String = r.get(3)?;
-            Ok((
-                StepView {
-                    key: r.get(0)?,
-                    text: r.get(1)?,
-                    direction: r.get(2)?,
-                    from_screen: kind == "episode",
-                    source_kind: kind,
-                    source_title: r.get(4)?,
-                    open: None,
-                    asked_at_unix_ms: r.get(5)?,
-                    due_date: r.get(6)?,
-                    status: r.get(7)?,
-                    confirmed: r.get(8)?,
-                    note: r.get(9)?,
-                    closed_by: r.get(10)?,
-                    updated_at_unix_ms: r.get(15)?,
-                },
-                (r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?),
-            ))
+            let updated: i64 = r.get(11)?;
+            let view = StepView {
+                key: r.get(0)?,
+                text: r.get(1)?,
+                direction: r.get(2)?,
+                from_screen: kind == "episode",
+                source_kind: kind,
+                source_title: r.get(4)?,
+                open: None,
+                asked_at_unix_ms: r.get(5)?,
+                due_date: r.get(6)?,
+                status: r.get(7)?,
+                confirmed: r.get(8)?,
+                note: r.get(9)?,
+                closed_by: r.get(10)?,
+                updated_at_unix_ms: updated,
+                counted: false,
+                due_state: DueState::None,
+            };
+            let step = LoadedStep {
+                view,
+                topic_key: r.get(13)?,
+                edited: r.get(12)?,
+                closed_at_unix_ms: updated,
+                source: None,
+            };
+            Ok((step, (r.get(14)?, r.get(15)?, r.get(16)?)))
         })?
         .collect::<rusqlite::Result<_>>()?;
+    // What the open steps' emails and meetings say, read once for all of them.
+    let refs = |kind: &str, unconfirmed: bool| -> Vec<i64> {
+        rows.iter()
+            .filter(|(s, _)| s.view.status == "open" && !(unconfirmed && s.view.confirmed))
+            .filter(|(_, src)| src.0.as_deref() == Some(kind))
+            .filter_map(|(_, src)| src.1)
+            .collect()
+    };
+    let bulk = bulk_email_items(conn, &refs("email", true))?;
+    let checked_off = completed_items(conn, &refs("meeting", false))?;
     let mut out = Vec::with_capacity(rows.len());
-    for (mut v, (sid, kind, ref_id, stub)) in rows {
-        // Steps read from bulk mail before it was skipped: hidden unless confirmed. Nothing is deleted.
-        if v.status == "open" && !v.confirmed && kind.as_deref() == Some("email") {
-            if let Some(id) = ref_id {
-                if super::steps::email_item_is_bulk(conn, id)? {
-                    continue;
+    for (mut s, (kind, ref_id, stub)) in rows {
+        if s.view.status == "open" {
+            match (kind.as_deref(), ref_id) {
+                // Read from bulk mail before it was skipped. Nothing is deleted.
+                (Some("email"), Some(id)) if !s.view.confirmed && bulk.contains(&id) => continue,
+                (Some("meeting"), Some(id)) if s.view.source_kind == "meeting" => {
+                    let hash = s.view.key.rsplit_once("#h").map(|(_, h)| h.to_string());
+                    if let Some(at) = hash.and_then(|h| checked_off.get(&(id, h))) {
+                        s.view.status = "done".into();
+                        s.closed_at_unix_ms = s.closed_at_unix_ms.max(*at);
+                    }
                 }
+                _ => {}
             }
         }
-        // A step whose source is not on this device (or is a stub) has no link.
         if let (Some(kind), Some(false)) = (kind, stub) {
-            v.open = open_target(conn, &kind, ref_id)?;
+            s.source = Some((kind, ref_id));
         }
-        if v.status == "open" && v.source_kind == "meeting" {
-            if let (Some(sid), Some((_, hash))) = (sid, v.key.rsplit_once("#h")) {
-                if hash_completed(conn, sid, hash)? {
-                    v.status = "done".into();
-                }
-            }
-        }
-        out.push(v);
+        out.push(s);
     }
     Ok(out)
+}
+
+/// Fills in `counted` and `due_state` over all of one topic's steps, merged keys included.
+/// `active`: the topic is not [`stale`]; `today` is the local date.
+pub(super) fn count_steps(steps: &mut [LoadedStep], active: bool, today: NaiveDate) {
+    let items: Vec<OwedItem> = steps
+        .iter()
+        .map(|s| OwedItem {
+            text: &s.view.text,
+            direction: &s.view.direction,
+            status: &s.view.status,
+            source_kind: &s.view.source_kind,
+            due_date: s.view.due_date.as_deref(),
+            confirmed: s.view.confirmed,
+            edited: s.edited,
+            asked_at_unix_ms: s.view.asked_at_unix_ms,
+            updated_at_unix_ms: s.closed_at_unix_ms,
+        })
+        .collect();
+    let assessed = assess(&items, active, today);
+    for (s, a) in steps.iter_mut().zip(assessed) {
+        s.view.counted = a.counted;
+        s.view.due_state = a.due_state;
+    }
+}
+
+/// The topic's visible steps (nothing dismissed), newest first, counted and linked.
+pub(super) fn steps(
+    conn: &Connection,
+    keys: &[String],
+    active: bool,
+    today: NaiveDate,
+) -> rusqlite::Result<Vec<StepView>> {
+    let mut rows = load_steps(conn, Some(keys))?;
+    count_steps(&mut rows, active, today);
+    rows.retain(|s| s.view.status != "dismissed");
+    rows.into_iter()
+        .map(|mut s| {
+            s.view.open = s.open_target(conn)?;
+            Ok(s.view)
+        })
+        .collect()
 }
 
 /// The topic's newest member is over 60 days old: its open steps are "Older". A topic with
@@ -282,7 +380,7 @@ fn steps(conn: &Connection, keys: &[String]) -> rusqlite::Result<Vec<StepView>> 
 fn stale(conn: &Connection, topic_id: i64, now_ms: i64) -> rusqlite::Result<bool> {
     let last: Option<i64> = conn.query_row(
         "SELECT MAX(s.ts_unix_ms) FROM topic_member m JOIN topic_source s ON s.id = m.source_id \
-         WHERE m.topic_id = ?1 AND m.origin != 'removed'",
+         WHERE m.topic_id = ?1 AND m.origin != 'removed' AND s.kind != 'note'",
         [topic_id],
         |r| r.get(0),
     )?;
@@ -329,13 +427,15 @@ pub struct KeyDate {
 
 /// The earliest of the topic's key dates (from today on) and its open mine steps' due dates;
 /// else the newest open mine step. The next meeting is shown beside it, not as a candidate.
+/// `client_threads`: only steps that count on Home, and a date still to check is left out.
 fn lead(
     conn: &Connection,
     keys: &[String],
     you_owe: &[StepView],
     now_ms: i64,
+    client_threads: bool,
 ) -> rusqlite::Result<Option<SummaryLead>> {
-    let today = local_date(now_ms);
+    let today = local_day(now_ms).to_string();
     let mut stmt = conn.prepare(
         "SELECT dates FROM topic_extraction WHERE topic_key IN (SELECT value FROM json_each(?1))",
     )?;
@@ -345,20 +445,23 @@ fn lead(
         dates.extend(found.into_iter().map(|d| (d.date, d.label)));
     }
     let date = dates.into_iter().filter(|(d, _)| *d >= today).min();
-    let due = you_owe
-        .iter()
-        .filter_map(|s| s.due_date.as_ref().map(|d| (d, s)))
-        .min_by(|a, b| a.0.cmp(b.0));
+    let due_date =
+        |s: &StepView| s.due_date.clone().filter(|_| !client_threads || s.due_state != DueState::Check);
+    // `you_owe` is newest first.
+    let mut steps = you_owe.iter().filter(|s| !client_threads || s.counted).peekable();
+    let newest = steps.peek().copied();
+    let due = steps
+        .filter_map(|s| due_date(s).map(|d| (d, s)))
+        .min_by(|a, b| a.0.cmp(&b.0));
     let step = |s: &StepView| SummaryLead::Step {
         text: s.text.clone(),
-        due_date: s.due_date.clone(),
+        due_date: due_date(s),
     };
     Ok(match (date, due) {
-        (Some((d, _)), Some((due, s))) if *due < d => Some(step(s)),
+        (Some((d, _)), Some((due, s))) if due < d => Some(step(s)),
         (Some((date, label)), _) => Some(SummaryLead::Date { label, date }),
         (None, Some((_, s))) => Some(step(s)),
-        // `you_owe` is newest first.
-        (None, None) => you_owe.first().map(step),
+        (None, None) => newest.map(step),
     })
 }
 
@@ -659,6 +762,15 @@ impl Store {
 
     /// Live seed topics by name, with what the list's hint needs.
     pub fn topic_page_list(&self, now_ms: i64) -> rusqlite::Result<Vec<TopicListEntry>> {
+        self.topic_page_list_in(now_ms, super::threads::enabled())
+    }
+
+    /// `only_counted`: `open_mine` is the number that counts on Home, not every open step.
+    fn topic_page_list_in(
+        &self,
+        now_ms: i64,
+        only_counted: bool,
+    ) -> rusqlite::Result<Vec<TopicListEntry>> {
         let conn = &self.conn;
         let rows = self.live_topic_refs()?;
         let mut out = Vec::with_capacity(rows.len());
@@ -669,9 +781,13 @@ impl Store {
             let open_mine = if stale(conn, topic.topic_id, now_ms)? {
                 0
             } else {
-                steps(conn, &merged_keys(conn, &topic.key)?)?
+                // Without the links the page needs: the list only counts.
+                let mut steps = load_steps(conn, Some(&merged_keys(conn, &topic.key)?))?;
+                count_steps(&mut steps, true, local_day(now_ms));
+                steps
                     .iter()
-                    .filter(|s| s.status == "open" && s.direction == "mine")
+                    .filter(|s| s.view.status == "open" && s.view.direction == "mine")
+                    .filter(|s| s.view.counted || !only_counted)
                     .count() as i64
             };
             out.push(TopicListEntry {
@@ -717,7 +833,7 @@ impl Store {
         let keys = merged_keys(conn, &topic.key)?;
         let older_only = stale(conn, topic.topic_id, now_ms)?;
         let (mut you_owe, mut owed_to_you, mut done, mut older) = (vec![], vec![], vec![], vec![]);
-        for s in steps(conn, &keys)? {
+        for s in steps(conn, &keys, !older_only, local_day(now_ms))? {
             match (s.status.as_str(), s.direction.as_str()) {
                 ("done", _) => done.push(s),
                 _ if older_only => older.push(s),
@@ -738,11 +854,14 @@ impl Store {
             }
             None => None,
         };
-        let lead = lead(conn, &keys, &you_owe, now_ms)?;
+        let lead = lead(conn, &keys, &you_owe, now_ms, super::threads::enabled())?;
         let signals = role_signals(conn, topic.topic_id, &keys, &mine)?;
         let role = infer_role(conn, &topic.key, signals)?;
         let members = members(conn, topic.topic_id)?;
+        let (notes, notes_total) = self.notes_of_topic(&topic.key, RECENT)?;
         Ok(Some(TopicPage {
+            notes,
+            notes_total,
             recent_total: members.len() as i64,
             recent: members.into_iter().take(RECENT).collect(),
             role,
@@ -947,6 +1066,88 @@ mod tests {
     }
 
     #[test]
+    fn counted_steps_and_the_list_number() {
+        let s = Store::open_in_memory().unwrap();
+        let t = seed(&s, "Maximus");
+        filed(&s, t.topic_id, "email", None, NOW - DAY_MS, "seed");
+        let set = |key: &str, what: &str| {
+            sql(&s, &format!("UPDATE topic_step SET {what} WHERE key = ?1"), [key]);
+        };
+        step(&s, "send plan", &t.key, "mine", "open", None);
+        step(&s, "call dana", &t.key, "mine", "open", None);
+        set("call dana", "due_date = '2026-11-01'");
+        step(&s, "book room", &t.key, "mine", "open", None);
+        set("book room", "source_kind = 'episode', due_date = '2026-11-01'");
+        step(&s, "review draft", &t.key, "owed", "open", None);
+        s.apply_step_action("review draft", &super::super::steps::StepAction::Edit {
+            text: "review draft".into(),
+            due_date: Some("2026-11-10".into()),
+        })
+        .unwrap();
+        // Dismissed: not listed, and its older twin does not count.
+        step(&s, "sign form", &t.key, "mine", "dismissed", None);
+        set("sign form", "updated_at_unix_ms = 9000000000000");
+        step(&s, "sign form.", &t.key, "mine", "open", None);
+        set("sign form.", "source_kind = 'meeting'");
+
+        let p = s.topic_page(t.topic_id, NOW).unwrap().unwrap();
+        let states = |v: &[StepView]| -> Vec<(String, bool, DueState)> {
+            v.iter().map(|s| (s.key.clone(), s.counted, s.due_state)).collect()
+        };
+        assert_eq!(states(&p.you_owe), vec![
+            ("book room".into(), true, DueState::Check),
+            ("call dana".into(), true, DueState::Overdue),
+            ("send plan".into(), false, DueState::None),
+            ("sign form.".into(), false, DueState::None),
+        ]);
+        assert_eq!(states(&p.owed_to_you), vec![("review draft".into(), true, DueState::DueSoon)]);
+        // Before client threads: every open step. With them: the counted ones.
+        assert!(super::super::threads::RELEASED);
+        assert_eq!(s.topic_page_list_in(NOW, false).unwrap()[0].open_mine, 4);
+        assert_eq!(s.topic_page_list_in(NOW, true).unwrap()[0].open_mine, 2);
+
+        // The Summary line. Off: the earliest date of any open step. On: never a date still to check,
+        // nor a step that is under To review.
+        let lead_of = |on: bool, owe: &[StepView]| {
+            match lead(&s.conn, std::slice::from_ref(&t.key), owe, NOW, on).unwrap() {
+                Some(SummaryLead::Step { text, due_date }) => Some((text, due_date)),
+                None => None,
+                other => panic!("{other:?}"),
+            }
+        };
+        let date = || Some("2026-11-01".to_string());
+        assert_eq!(lead_of(false, &p.you_owe[..1]), Some(("book room".into(), date())));
+        assert_eq!(lead_of(true, &p.you_owe[..1]), Some(("book room".into(), None)));
+        assert_eq!(lead_of(true, &p.you_owe), Some(("call dana".into(), date())));
+        assert_eq!(lead_of(false, &p.you_owe[2..]), Some(("send plan".into(), None)));
+        assert_eq!(lead_of(true, &p.you_owe[2..]), None);
+
+        // The topic goes stale: everything is Older and nothing counts.
+        let later = NOW + 61 * DAY_MS;
+        let p = s.topic_page(t.topic_id, later).unwrap().unwrap();
+        assert_eq!(p.older.len(), 5);
+        assert!(p.older.iter().all(|s| !s.counted));
+        assert_eq!(s.topic_page_list_in(later, true).unwrap()[0].open_mine, 0);
+    }
+
+    #[test]
+    fn copies_on_merged_topics_count_once() {
+        let s = Store::open_in_memory().unwrap();
+        let (keep, gone) = (seed(&s, "Maximus"), seed(&s, "Max"));
+        for t in [&keep, &gone] {
+            filed(&s, t.topic_id, "email", None, NOW - DAY_MS, "jev");
+        }
+        step(&s, "send the plan", &keep.key, "mine", "open", None);
+        step(&s, "Send the plan.", &gone.key, "mine", "open", None);
+        sql(&s, "UPDATE topic_step SET confirmed = 1", []);
+        assert_eq!(s.topic_page_list_in(NOW, true).unwrap().len(), 2);
+        s.merge_topics(keep.topic_id, gone.topic_id).unwrap();
+        let list = s.topic_page_list_in(NOW, true).unwrap();
+        assert_eq!((list.len(), list[0].open_mine), (1, 1));
+        assert_eq!(s.topic_page_list_in(NOW, false).unwrap()[0].open_mine, 2);
+    }
+
+    #[test]
     fn merged_seed_steps_show_on_the_survivor() {
         let s = Store::open_in_memory().unwrap();
         let keep = seed(&s, "Maximus");
@@ -968,8 +1169,10 @@ mod tests {
         let p = s.topic_page(gone.topic_id, NOW).unwrap().unwrap();
         assert_eq!(p.topic.key, keep.key);
         let list = s.topic_page_list(NOW).unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].open_mine, 1);
+        // Not confirmed, so it is under To review and does not count.
+        assert_eq!((list.len(), list[0].open_mine), (1, 0));
+        sql(&s, "UPDATE topic_step SET confirmed = 1", []);
+        assert_eq!(s.topic_page_list(NOW).unwrap()[0].open_mine, 1);
     }
 
     #[test]
@@ -1082,10 +1285,12 @@ mod tests {
                 due_date: Some("2026-11-10".into())
             })
         );
-        // No dates at all: the newest open mine step.
+        // No dates at all: the newest open mine step that counts.
         let u = seed(&s, "Beta");
         filed(&s, u.topic_id, "email", None, NOW - DAY_MS, "seed");
         step(&s, "u1", &u.key, "mine", "open", None);
+        assert_eq!(s.topic_page(u.topic_id, NOW).unwrap().unwrap().lead, None, "still to review");
+        sql(&s, "UPDATE topic_step SET confirmed = 1 WHERE key = 'u1'", []);
         let p = s.topic_page(u.topic_id, NOW).unwrap().unwrap();
         assert_eq!(
             p.lead,

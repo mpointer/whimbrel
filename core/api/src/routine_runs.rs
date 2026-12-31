@@ -64,6 +64,57 @@ fn model_chain(
         .map_err(|spent| SkipReason::BudgetSpent { provider: spent.provider.as_str().to_string() })
 }
 
+/// The `kv_meta` record of the links that answered one routine unreadably over one window, each
+/// with the error it is counted as while it is not asked again.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Unread {
+    window_start_unix_ms: i64,
+    links: Vec<(String, String)>,
+}
+
+/// [`llm::try_chain_with_failures`] for a digest, whose answer has to be read. A link that answered
+/// this routine unreadably, or was cut off, over the window starting at `window_start_unix_ms` is not
+/// asked again for it: the answer was paid for, and the routine stays due every minute. It is counted
+/// among the failures as before, so the skip is still reported. A link that never answered (offline,
+/// a server down) is retried as ever. `by_person` (Run now) asks every link and records nothing.
+fn try_digest_chain<'a, T>(
+    store: &memory::Store,
+    routine_id: i64,
+    window_start_unix_ms: i64,
+    by_person: bool,
+    chain: &'a [llm::ChainLink],
+    mut attempt: impl FnMut(&llm::ChainLink, &dyn llm::LlmClient) -> Result<T, llm::LlmError>,
+) -> Result<(T, &'a llm::ChainLink), Vec<llm::ProviderFailureKind>> {
+    let key = format!("routine_unread_answer:{routine_id}");
+    let mut unread = store
+        .get_meta(&key)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<Unread>(&raw).ok())
+        .filter(|u| u.window_start_unix_ms == window_start_unix_ms)
+        .unwrap_or(Unread { window_start_unix_ms, links: Vec::new() });
+    llm::try_chain_with_failures(chain, |link| {
+        let name = format!("{}/{}", link.provider.as_str(), link.model);
+        if let Some((_, reason)) = unread.links.iter().find(|(asked, _)| !by_person && *asked == name) {
+            return Err(llm::LlmError::Provider(reason.clone()));
+        }
+        let (result, answered) = crate::util::logging_unread(store, link, "routine", |client| attempt(link, client));
+        // A cut-off answer is rejected inside the client, so it never reads as answered.
+        let cut_off = match &result {
+            Err(llm::LlmError::Provider(m)) if m == llm::OLLAMA_CUT_OFF || m.starts_with(llm::ANTHROPIC_CUT_OFF) => Some(m.clone()),
+            _ => None,
+        };
+        let reason = cut_off.or_else(|| answered.then(|| "its answer could not be read".to_string()));
+        if let Some(reason) = reason.filter(|_| !by_person) {
+            unread.links.push((name, reason));
+            if let Ok(raw) = serde_json::to_string(&unread) {
+                let _ = store.set_meta(&key, &raw);
+            }
+        }
+        result
+    })
+}
+
 /// Longest `detail` a skip carries, in characters.
 const MAX_DETAIL_CHARS: usize = 300;
 
@@ -760,10 +811,10 @@ fn run_due(
                 let filter = crate::exclusion::filter_for_chain(store, &chain);
                 // Today's events are stored in the run: an excluded client's are left out.
                 let events = crate::exclusion::events_without_excluded(store, today_events, &filter);
-                let tried = llm::try_chain_with_failures(&chain, |entry| {
+                let tried = try_digest_chain(store, routine.id, yesterday_start, only.is_some(), &chain, |entry, client| {
                     routines::run_daily_brief_with(
                         store,
-                        entry.client.as_ref(),
+                        client,
                         &filter,
                         yesterday_start,
                         yesterday_end,
@@ -864,10 +915,10 @@ fn run_due(
                 };
                 // A chain that can reach a hosted model gets no excluded client's material.
                 let filter = crate::exclusion::filter_for_chain(store, &chain);
-                let tried = llm::try_chain_with_failures(&chain, |entry| {
+                let tried = try_digest_chain(store, routine.id, today_start, only.is_some(), &chain, |entry, client| {
                     routines::run_eod_recap_with(
                         store,
-                        entry.client.as_ref(),
+                        client,
                         &filter,
                         today_start,
                         today_end,
@@ -947,10 +998,10 @@ fn run_due(
                 };
                 // A chain that can reach a hosted model gets no excluded client's material.
                 let filter = crate::exclusion::filter_for_chain(store, &chain);
-                let tried = llm::try_chain_with_failures(&chain, |entry| {
+                let tried = try_digest_chain(store, routine.id, week_start, only.is_some(), &chain, |entry, client| {
                     routines::run_weekly_digest_with(
                         store,
-                        entry.client.as_ref(),
+                        client,
                         &filter,
                         week_start,
                         week_end,
@@ -2269,5 +2320,172 @@ mod tests {
         let prep = store.list_routines().unwrap().into_iter().find(|r| r.template == memory::RoutineTemplate::MeetingPrep).unwrap();
         assert_eq!(run_now(&store, prep.id, at, "gemma4:12b", &routing, &[], false, None).unwrap(), RunNowOutcome::NotRunnable);
         assert_eq!(run_now(&store, 9_999, at, "gemma4:12b", &routing, &[], false, None).unwrap(), RunNowOutcome::NotFound);
+    }
+
+    // ---- An answer that cannot be read (#1570) ----
+
+    type Calls = std::sync::Arc<std::sync::Mutex<Vec<llm::Provider>>>;
+
+    /// What a [`Scripted`] link does with every call.
+    #[derive(Clone, Copy)]
+    enum Says {
+        Prose,
+        Json,
+        Offline,
+        /// The client itself rejects the answer as cut off, as Ollama's and Anthropic's do.
+        OllamaCutOff,
+        AnthropicCutOff,
+    }
+
+    /// A link that records each call; an answer costs 1000 input and 100 output tokens.
+    struct Scripted(llm::Provider, Says, Calls);
+
+    impl llm::LlmClient for Scripted {
+        fn complete(&self, _prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+            self.2.lock().unwrap().push(self.0);
+            let text = match self.1 {
+                Says::Offline => return Err(llm::LlmError::Network("connection refused".into())),
+                Says::OllamaCutOff => return Err(llm::LlmError::Provider(llm::OLLAMA_CUT_OFF.into())),
+                Says::AnthropicCutOff => return Err(llm::LlmError::Provider(format!("{}8192", llm::ANTHROPIC_CUT_OFF))),
+                Says::Prose => "You had a busy day.",
+                Says::Json => r#"{"summary": "A day.", "open_loops": []}"#,
+            };
+            Ok(llm::Completion { text: text.into(), token_usage: llm::TokenUsage { input_tokens: Some(1000), output_tokens: Some(100) } })
+        }
+    }
+
+    /// Runs `f` with every routine of this thread walking `links`.
+    fn on_links<R>(links: &[(llm::Provider, Says)], calls: &Calls, f: impl FnOnce() -> R) -> R {
+        let (links, calls) = (links.to_vec(), calls.clone());
+        TEST_CHAIN.with(|c| {
+            *c.borrow_mut() = Some(Box::new(move |_: &memory::Store| {
+                links
+                    .iter()
+                    .map(|&(p, says)| llm::ChainLink { provider: p, model: "m".into(), client: Box::new(Scripted(p, says, calls.clone())) })
+                    .collect()
+            }))
+        });
+        let out = f();
+        TEST_CHAIN.with(|c| *c.borrow_mut() = None);
+        out
+    }
+
+    /// Sunday 2026-08-02 late evening, with Daily Brief, End of day and the weekly digest all due and
+    /// something captured for each to read.
+    fn three_digests_due() -> (memory::Store, i64) {
+        let store = memory::Store::open_in_memory().unwrap();
+        store.seed_builtin_routines().unwrap();
+        for r in store.list_routines().unwrap() {
+            let digest = matches!(
+                r.template,
+                memory::RoutineTemplate::DailyBrief | memory::RoutineTemplate::EodRecap | memory::RoutineTemplate::WeeklyDigest
+            );
+            store.set_routine_enabled(r.id, digest).unwrap();
+        }
+        for (hash, day) in [(1, 1), (2, 2)] {
+            store
+                .insert_capture_item(&memory::NewCaptureItem {
+                    device_id: "d".into(),
+                    ts_unix_ms: local_millis_at(2026, 8, day, 11, 0),
+                    app_bundle_id: "com.apple.Xcode".into(),
+                    window_title: "Router.swift".into(),
+                    url: None,
+                    text: "Work on the router".into(),
+                    hash,
+                    source: "ax".into(),
+                })
+                .unwrap();
+        }
+        (store, local_millis_at(2026, 8, 2, 23, 0))
+    }
+
+    fn check(store: &memory::Store, at: i64) -> TickReport {
+        tick_report(store, at, "gemma4:12b", &RoutingConfig::default(), &[], false, None, RunGate::Full).unwrap()
+    }
+
+    fn count(calls: &Calls, provider: llm::Provider) -> usize {
+        calls.lock().unwrap().iter().filter(|p| **p == provider).count()
+    }
+
+    fn usage_rows(store: &memory::Store, provider: llm::Provider) -> usize {
+        store.list_usage(0, i64::MAX, 100).unwrap().iter().filter(|u| u.provider == provider.as_str()).count()
+    }
+
+    use llm::Provider::{Anthropic, Ollama};
+
+    #[test]
+    fn an_unreadable_digest_is_paid_for_once_logged_and_still_reported() {
+        let (store, at) = three_digests_due();
+        let calls = Calls::default();
+        let links = [(Ollama, Says::Prose), (Anthropic, Says::Prose)];
+        let (first, second) = on_links(&links, &calls, || (check(&store, at), check(&store, at + 60_000)));
+
+        // One call per link for each of the three routines, over both checks.
+        assert_eq!((count(&calls, Ollama), count(&calls, Anthropic)), (3, 3));
+        assert_eq!((usage_rows(&store, Ollama), usage_rows(&store, Anthropic)), (3, 3));
+        assert!(store.list_usage(0, i64::MAX, 100).unwrap().iter().all(|u| u.input_tokens == Some(1000)));
+        assert_eq!(first.skipped.len(), 3);
+        assert_eq!(second.skipped, first.skipped, "the notice does not vanish while nothing is retried");
+        assert!(store.recent_routine_runs_across_all(10).unwrap().is_empty(), "no run row is added");
+    }
+
+    #[test]
+    fn a_link_that_is_down_is_retried_while_one_that_answered_unreadably_is_not() {
+        let (store, at) = three_digests_due();
+        let calls = Calls::default();
+        on_links(&[(Ollama, Says::Prose), (Anthropic, Says::Offline)], &calls, || {
+            check(&store, at);
+            check(&store, at + 60_000);
+        });
+        assert_eq!((count(&calls, Ollama), count(&calls, Anthropic)), (3, 6));
+        assert_eq!((usage_rows(&store, Ollama), usage_rows(&store, Anthropic)), (3, 0));
+
+        // The server comes back: the digests are written, without asking the unreadable link again.
+        let ran = on_links(&[(Ollama, Says::Prose), (Anthropic, Says::Json)], &calls, || check(&store, at + 120_000));
+        assert_eq!(ran.runs.len(), 3);
+        assert_eq!(count(&calls, Ollama), 3);
+    }
+
+    #[test]
+    fn a_cut_off_answer_is_not_bought_again_and_keeps_its_reason() {
+        let (store, at) = three_digests_due();
+        let calls = Calls::default();
+        let links = [(Ollama, Says::OllamaCutOff), (Anthropic, Says::AnthropicCutOff)];
+        let (first, second) = on_links(&links, &calls, || (check(&store, at), check(&store, at + 60_000)));
+        assert_eq!((count(&calls, Ollama), count(&calls, Anthropic)), (3, 3));
+        assert_eq!(second.skipped, first.skipped);
+        assert!(
+            matches!(&second.skipped[0].reason, SkipReason::NoModelAnswered { failures }
+                if matches!(failures[0], llm::ProviderFailureKind::OllamaCutOff { .. })),
+            "{:?}",
+            second.skipped[0]
+        );
+    }
+
+    #[test]
+    fn an_unreadable_answer_before_a_good_one_is_logged_too() {
+        let (store, at) = three_digests_due();
+        let calls = Calls::default();
+        let ran = on_links(&[(Ollama, Says::Prose), (Anthropic, Says::Json)], &calls, || check(&store, at));
+        assert_eq!(ran.runs.len(), 3);
+        assert_eq!((usage_rows(&store, Ollama), usage_rows(&store, Anthropic)), (3, 3));
+    }
+
+    #[test]
+    fn run_now_and_the_next_window_ask_an_unreadable_link_again() {
+        let (store, at) = three_digests_due();
+        let brief = store.list_routines().unwrap().into_iter().find(|r| r.template == memory::RoutineTemplate::DailyBrief).unwrap().id;
+        let calls = Calls::default();
+        on_links(&[(Anthropic, Says::Prose)], &calls, || {
+            check(&store, at);
+            run_now(&store, brief, at + 60_000, "gemma4:12b", &RoutingConfig::default(), &[], false, None).unwrap();
+        });
+        assert_eq!(count(&calls, Anthropic), 4);
+        // Monday: the brief now reads Sunday, so it is asked once more.
+        on_links(&[(Anthropic, Says::Prose)], &calls, || {
+            check(&store, local_millis_at(2026, 8, 3, 9, 0));
+            check(&store, local_millis_at(2026, 8, 3, 9, 1));
+        });
+        assert_eq!(count(&calls, Anthropic), 5);
     }
 }

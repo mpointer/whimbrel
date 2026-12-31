@@ -260,6 +260,32 @@
         <item quantity="many">%d elementos más antiguos sin mostrar</item>
         <item quantity="other">%d elementos más antiguos sin mostrar</item>
     </plurals>
+    <!-- The clients list on the Topics tab. -->
+    <string name="clients_overdue">Con retraso: %1$d</string>
+    <string name="clients_due">Vence el %1$s</string>
+    <string name="clients_waiting">Esperando su respuesta</string>
+    <string name="clients_on_track">Al día</string>
+    <string name="clients_quiet_here">Sin actividad en tu computadora</string>
+    <string name="clients_older">Anteriores</string>
+    <string name="clients_you_owe">Debes %1$d</string>
+    <string name="clients_owed_to_you">Te deben %1$d</string>
+    <string name="clients_next">Siguiente: %1$s</string>
+    <string name="clients_row_spoken">%1$s. %2$s. Debes %3$d, te deben %4$d.</string>
+    <string name="clients_next_spoken">Próxima reunión: %1$s.</string>
+    <string name="clients_heading_client">Clientes y temas</string>
+    <string name="clients_heading_customer">Compradores y temas</string>
+    <string name="clients_heading_project">Proyectos y temas</string>
+    <string name="clients_heading_engagement">Encargos y temas</string>
+    <string name="clients_heading_product">Productos y temas</string>
+    <string name="clients_heading_matter">Asuntos y temas</string>
+    <string name="clients_heading_case">Casos y temas</string>
+    <string name="clients_heading_account">Cuentas y temas</string>
+    <string name="clients_heading_custom">%1$s y temas</string>
+    <plurals name="clients_quiet_days">
+        <item quantity="one">%d día sin actividad</item>
+        <item quantity="many">%d días sin actividad</item>
+        <item quantity="other">%d días sin actividad</item>
+    </plurals>
     <string name="delete_account">Eliminar cuenta de sincronización…</string>
     <string name="delete_account_title">¿Eliminar tu cuenta de sincronización?</string>
     <string name="delete_account_message">Esto elimina tu cuenta de sincronización y la copia cifrada del servidor de sincronización, y quita tus datos sincronizados de este teléfono. No se elimina nada de tus computadoras. Una computadora que siga conectada a la sincronización puede crear una cuenta de sincronización nueva. Se cancela cualquier plan de pago y se pierde el crédito de IA no usado.</string>
@@ -282,4 +308,9 @@
     <string name="w_offline">Sin conexión. Se muestra lo que ya está en este teléfono.</string>
     <string name="w_whimbrel_wrote">Whimbrel escribió: %1$s</string>
     <string name="w_source_number">Fuente %1$d</string>
+    <string name="notes">Notas</string>
+    <string name="notes_unfiled">Sin archivar</string>
+    <string name="note">Nota</string>
+    <string name="note_conflict_copy">Copia en conflicto</string>
+    <string name="note_write_on_computer">Escribe y edita notas en tu computadora.</string>
 </resources>

@@ -47,7 +47,7 @@ pub fn answer_from(
     history: &[llm::ChatTurn],
     routing: &RoutingConfig,
 ) -> ApiResult<(llm::ChatAnswer, ExclusionOutcome)> {
-    answer_from_filter(store, crate::exclusion::context_filter(store), query, origin, ollama_model, context_limit, history, routing)
+    answer_from_filter(store, crate::exclusion::ask_filter(store), query, origin, ollama_model, context_limit, history, routing)
 }
 
 /// The link that produced an answer: its provider id and the model that answered (the one
@@ -90,7 +90,7 @@ pub fn answer_detailed(
     history: &[llm::ChatTurn],
     routing: &RoutingConfig,
 ) -> ApiResult<DetailedAnswer> {
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     let (answer, exclusion, answered_by) =
         answer_from_filter_by(store, filter, query, RequestOrigin::AskBar, ollama_model, context_limit, history, routing)?;
     Ok(DetailedAnswer { answer, exclusion, answered_by })
@@ -100,14 +100,14 @@ pub fn answer_detailed(
 /// client, so core answers it on this computer or refuses it. A cheap check on names the
 /// store already holds; true when the setting cannot be read. Never returns the name.
 pub fn question_names_excluded_client(store: &memory::Store, query: &str, history: &[llm::ChatTurn]) -> bool {
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     request_carries(store, &filter, query, history, &RequestOrigin::AskBar)
 }
 
 /// [`question_names_excluded_client`] for a question asked with `scope`: the filter's person is part of what the
 /// question names (asking about a person is asking about them), as the Ask's own routing counts it.
 pub fn question_names_excluded_client_scoped(store: &memory::Store, query: &str, history: &[llm::ChatTurn], scope: &AskScope) -> bool {
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     request_carries(store, &filter, &scope.carry_text(query), history, &RequestOrigin::AskBar)
 }
 
@@ -310,7 +310,7 @@ pub(crate) fn answer_with(
     chain: impl FnOnce() -> Vec<llm::ChainLink>,
     local_chain: impl FnOnce() -> Vec<llm::ChainLink>,
 ) -> ApiResult<(llm::ChatAnswer, ExclusionOutcome)> {
-    answer_with_filter(store, crate::exclusion::context_filter(store), query, origin, context_limit, history, routing, chain, local_chain)
+    answer_with_filter(store, crate::exclusion::ask_filter(store), query, origin, context_limit, history, routing, chain, local_chain)
 }
 
 /// [`answer_with`] through `filter`, read once by the caller for the origin, the decision, the
@@ -430,11 +430,25 @@ pub(crate) fn calendar_part_for_link(
     may_receive_google: bool,
     hosted: bool,
     filter: &llm::ContextFilter,
+    max_chars: Option<usize>,
 ) -> Result<llm::calendar_ask::CalendarPart, llm::LlmError> {
     if q.has_google() && !may_receive_google {
         return Err(llm::limited_use::withheld_from_link());
     }
-    Ok(q.part(|e| !hosted || event_may_go_hosted(filter, e)))
+    Ok(q.part_within(|e| !hosted || event_may_go_hosted(filter, e), max_chars))
+}
+
+/// The most characters of events a schedule question's prompt to `provider` lists, none for a hosted model: an eighth of
+/// the window beside memory items (`with_items`), and the items' share too when the prompt has none.
+pub(crate) fn calendar_bound(routing: &RoutingConfig, provider: llm::Provider, with_items: bool) -> Option<usize> {
+    let custom = matches!(provider, llm::Provider::Custom | llm::Provider::CustomLocal);
+    llm::calendar_budget_chars(provider, if custom { routing.custom_context_window() } else { None }, with_items)
+}
+
+/// [`history_bound`] for a question that may be a schedule question (`cal`): beside a calendar section the history gets
+/// half, an eighth of the window.
+fn ask_history_bound(routing: &RoutingConfig, provider: llm::Provider, cal: bool) -> Option<usize> {
+    history_bound(routing, provider).map(|chars| if cal { chars / 2 } else { chars })
 }
 
 /// Whether a prompt built for an on-device link names an event of an excluded client, so the answer is
@@ -458,11 +472,12 @@ fn link_answer(
     may_receive_google: bool,
     hosted: bool,
     filter: &llm::ContextFilter,
+    calendar_max_chars: Option<usize>,
 ) -> Result<(llm::ChatAnswer, bool), llm::LlmError> {
     match cal {
         None => Ok((llm::answer_with_citations(entry.client.as_ref(), history, query, context, instructions, label, dates)?, false)),
         Some(q) => {
-            let part = calendar_part_for_link(q, may_receive_google, hosted, filter)?;
+            let part = calendar_part_for_link(q, may_receive_google, hosted, filter, calendar_max_chars)?;
             let answer = llm::answer_with_calendar(entry.client.as_ref(), history, query, context, instructions, label, &part, dates)?;
             Ok((answer, part.google))
         }
@@ -489,10 +504,11 @@ fn calendar_withheld_answer<'a>(
     history: &[llm::ChatTurn],
     query: &str,
     instructions: &str,
+    routing: &RoutingConfig,
 ) -> ApiResult<(llm::ChatAnswer, &'a llm::ChainLink)> {
     let part = q.withheld_part();
     let (answer, entry) = llm::try_chain_with_failures(chain, |entry| {
-        let (history, _) = history_for_link(store, history, false);
+        let (history, _) = history_for_link(store, history, false, history_bound(routing, entry.provider));
         let answer = llm::answer_with_calendar(entry.client.as_ref(), &history, query, &[], instructions, None, &part, &llm::ItemDates::default())?;
         record_answer_provenance(store, &answer.text, false);
         Ok(answer)
@@ -532,19 +548,20 @@ pub(crate) fn answer_scoped_by(
     let skip_memory = cal.as_ref().is_some_and(|q| !q.wants_memory());
     let retrieval_query = retrieval_query_for(query, cal.as_ref());
     let day_budget = llm::day_ask::day_ask_budget_tokens(plan.chain.iter().map(|l| l.provider));
+    let ask_budget = ask_budget_for(routing, &plan.chain.iter().map(|l| l.provider).collect::<Vec<_>>());
     let assemble = |f: &llm::ContextFilter| -> ApiResult<(Vec<llm::ContextItem>, Option<String>, Option<UsedRange>)> {
         if skip_memory {
             Ok((Vec::new(), None, None))
         } else {
-            assemble_ask_context_scoped(store, &retrieval_query, context_limit, day_budget, f, &bound)
+            assemble_ask_context_scoped(store, &retrieval_query, context_limit, day_budget, ask_budget, f, &bound)
         }
     };
     if plan.rerouted {
         let chain = plan.chain;
-        let open = llm::ContextFilter::none();
+        let open = llm::ContextFilter::none().with_notes();
         if let Some(q) = cal.as_ref().filter(|q| q.has_google()) {
             if !chain.iter().any(|l| llm::limited_use::link_may_receive_google_data(l, policy)) {
-                let (answer, entry) = calendar_withheld_answer(store, &chain, q, history, query, &instructions)?;
+                let (answer, entry) = calendar_withheld_answer(store, &chain, q, history, query, &instructions, routing)?;
                 mark_local_only(store, &answer.text);
                 return Ok((answer, ExclusionOutcome::LocalOnly, AnsweredBy::of(entry), Vec::new(), None));
             }
@@ -554,8 +571,8 @@ pub(crate) fn answer_scoped_by(
             // Limited Use applies on this computer too (an Ollama host off loopback).
             let may_receive = llm::limited_use::link_may_receive_google_data(entry, policy);
             let context = llm::limited_use::filter_context_in(store, &context, may_receive);
-            let (history, history_google) = history_for_link(store, history, may_receive);
-            let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), &llm::ItemDates::load(store, &context), cal.as_ref(), may_receive, false, &open)?;
+            let (history, history_google) = history_for_link(store, history, may_receive, ask_history_bound(routing, entry.provider, cal.is_some()));
+            let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), &llm::ItemDates::load(store, &context), cal.as_ref(), may_receive, false, &open, calendar_bound(routing, entry.provider, !context.is_empty()))?;
             record_answer_provenance(store, &answer.text, history_google || cal_google || context.iter().any(|c| c.is_google_user_data()));
             Ok((answer, context.iter().map(llm::ContextItem::citation_ref).collect::<Vec<_>>()))
         })
@@ -568,13 +585,13 @@ pub(crate) fn answer_scoped_by(
     let chain = plan.chain;
     if let Some(q) = cal.as_ref().filter(|q| q.has_google()) {
         if !chain.iter().any(|l| llm::limited_use::link_may_receive_google_data(l, policy)) {
-            let (answer, entry) = calendar_withheld_answer(store, &chain, q, history, query, &instructions)?;
+            let (answer, entry) = calendar_withheld_answer(store, &chain, q, history, query, &instructions, routing)?;
             return Ok((answer, ExclusionOutcome::Allowed, AnsweredBy::of(entry), Vec::new(), None));
         }
     }
     let hosted = crate::exclusion::chain_is_hosted(&chain);
     // Hosted links answer from memory without excluded material; on-device links from all of it.
-    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store));
+    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store)).with_notes();
     let (hosted_context, label, range) = assemble(if hosted { &filter } else { &open })?;
     let local_context = if hosted && filter.is_active() && !skip_memory && chain.iter().any(|l| !llm::is_hosted(l.provider, &l.model)) {
         Some(assemble(&open)?.0)
@@ -591,8 +608,8 @@ pub(crate) fn answer_scoped_by(
         // citations point into that same context.
         let may_receive = llm::limited_use::link_may_receive_google_data(entry, policy);
         let context = llm::limited_use::filter_context_in(store, context, may_receive);
-        let (history, history_google) = history_for_link(store, history, may_receive);
-        let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), &llm::ItemDates::load(store, &context), cal.as_ref(), may_receive, link_hosted, &filter)?;
+        let (history, history_google) = history_for_link(store, history, may_receive, ask_history_bound(routing, entry.provider, cal.is_some()));
+        let (answer, cal_google) = link_answer(entry, &history, query, &context, &instructions, label.as_deref(), &llm::ItemDates::load(store, &context), cal.as_ref(), may_receive, link_hosted, &filter, calendar_bound(routing, entry.provider, !context.is_empty()))?;
         // The answer inherits the taint of the context and the turns this link received.
         record_answer_provenance(store, &answer.text, history_google || cal_google || context.iter().any(|c| c.is_google_user_data()));
         Ok((answer, context.iter().map(llm::ContextItem::citation_ref).collect::<Vec<_>>()))
@@ -619,10 +636,14 @@ pub(crate) fn answer_scoped_by(
 /// recorded) is dropped with the question that prompted it for a link that may not
 /// receive Google data; the turn stays for one that may. See
 /// `memory::Store::answer_may_hold_google_data`.
+///
+/// `bound` is the most history this link's prompt carries, in characters ([`history_bound`]); the oldest turns go first.
+/// The Google flag is taken before that, from every turn the link may receive.
 pub(crate) fn history_for_link(
     store: &memory::Store,
     history: &[llm::ChatTurn],
     may_receive_google: bool,
+    bound: Option<usize>,
 ) -> (Vec<llm::ChatTurn>, bool) {
     let mut kept: Vec<llm::ChatTurn> = Vec::with_capacity(history.len());
     let mut holds_google = false;
@@ -638,7 +659,20 @@ pub(crate) fn history_for_link(
         }
         kept.push(turn.clone());
     }
-    (kept, holds_google)
+    (bound.map_or(kept.clone(), |b| llm::bound_history(kept, b)), holds_google)
+}
+
+/// [`history_bound`] for a question about one meeting, whose transcript already takes the window less a fixed reserve: the
+/// history gets no more of that reserve than [`llm::meeting_ask::HISTORY_MAX_CHARS`].
+fn meeting_history_bound(routing: &RoutingConfig, provider: llm::Provider) -> Option<usize> {
+    history_bound(routing, provider).map(|b| b.min(llm::meeting_ask::HISTORY_MAX_CHARS))
+}
+
+/// The most chat history a prompt to `provider` carries, in characters: none for a hosted model. The custom server's
+/// window is asked for only when it is the provider (a wait of a few seconds at most, then kept).
+pub(crate) fn history_bound(routing: &RoutingConfig, provider: llm::Provider) -> Option<usize> {
+    let custom = matches!(provider, llm::Provider::Custom | llm::Provider::CustomLocal);
+    llm::history_budget_chars(provider, if custom { routing.custom_context_window() } else { None })
 }
 
 /// Records what an answer was built from, so it is found again as a turn of the history or
@@ -657,7 +691,7 @@ fn assemble_ask_context(
     filter: &llm::ContextFilter,
 ) -> (Vec<llm::ContextItem>, Option<String>) {
     let bound = store.scope_ctx(&FindFilter::default()).unwrap();
-    let (items, label, _) = assemble_ask_context_scoped(store, query, context_limit, llm::day_ask::day_ask_budget_tokens([]), filter, &bound).unwrap();
+    let (items, label, _) = assemble_ask_context_scoped(store, query, context_limit, llm::day_ask::day_ask_budget_tokens([]), llm::ask_budget_tokens([]), filter, &bound).unwrap();
     (items, label)
 }
 
@@ -684,6 +718,7 @@ fn assemble_ask_context_scoped(
     query: &str,
     context_limit: usize,
     day_budget_tokens: usize,
+    ask_budget_tokens: usize,
     filter: &llm::ContextFilter,
     scope: &memory::find::ScopeCtx<'_>,
 ) -> ApiResult<(Vec<llm::ContextItem>, Option<String>, Option<UsedRange>)> {
@@ -699,7 +734,8 @@ fn assemble_ask_context_scoped(
             return Ok((items, Some(llm::format_date_scope_label(date_scope, start)), Some(UsedRange { start_unix_ms: Some(start), end_unix_ms: Some(end) })));
         }
         // The normal query path: over the filter's range when it has dates (which win over the question's day).
-        let items = llm::scoped::gather_and_assemble_context_scoped(store, query, now, context_limit, true, true, filter, scope).map_err(read_failed)?;
+        let items =
+            llm::scoped::gather_and_assemble_context_scoped(store, query, now, context_limit, true, true, filter, scope, ask_budget_tokens).map_err(read_failed)?;
         let label = day.filter(|_| dated).map(|_| llm::format_date_range_label(bound.start_unix_ms, bound.end_unix_ms));
         let range = dated.then_some(UsedRange { start_unix_ms: bound.start_unix_ms, end_unix_ms: bound.end_unix_ms });
         return Ok((items, label, range));
@@ -712,7 +748,7 @@ fn assemble_ask_context_scoped(
             Ok((items, Some(llm::format_date_scope_label(scope, start)), Some(UsedRange { start_unix_ms: Some(start), end_unix_ms: Some(end) })))
         }
         None => Ok((
-            llm::gather_and_assemble_context(store, query, now, context_limit, true, true, filter),
+            llm::gather_and_assemble_context_with_budget(store, query, now, context_limit, true, true, filter, ask_budget_tokens),
             None,
             None,
         )),
@@ -744,6 +780,7 @@ fn assemble_ask_context_in_scope(
     store: &memory::Store,
     query: &str,
     context_limit: usize,
+    ask_budget_tokens: usize,
     filter: &llm::ContextFilter,
     scope: llm::Scope<'_>,
 ) -> (Vec<llm::ContextItem>, Option<String>) {
@@ -763,7 +800,7 @@ fn assemble_ask_context_in_scope(
                 filter,
                 scope,
             ),
-            None => llm::gather_and_assemble_context_in_scope(store, query, now_unix_ms(), limit, true, true, filter, scope),
+            None => llm::gather_and_assemble_context_in_scope(store, query, now_unix_ms(), limit, true, true, filter, scope, ask_budget_tokens),
         };
         if found.items.len() >= context_limit || found.exhausted || factor >= SCOPE_POOL_MAX {
             let mut items = found.items;
@@ -834,7 +871,18 @@ pub(crate) fn stash_prepared(prepare_id: String, prepared: PreparedAsk) {
     prepared_asks().lock().unwrap().insert(prepare_id, prepared);
 }
 
+/// The Ask budget when any of `providers` may answer. The custom server's window is asked for only when it is one of them,
+/// so no other Ask waits on that lookup.
+fn ask_budget_for(routing: &RoutingConfig, providers: &[llm::Provider]) -> usize {
+    let custom = providers.iter().any(|p| matches!(p, llm::Provider::Custom | llm::Provider::CustomLocal));
+    llm::ask_budget_tokens_with(providers.iter().copied(), if custom { routing.custom_context_window() } else { None })
+}
+
 pub(crate) fn provider_for_streamed_answer(routing: &RoutingConfig) -> llm::Provider {
+    // The user's own server; in local-only mode, only when it is this computer.
+    if let Some(custom) = routing.custom_provider().filter(|p| !routing.sensitive || p.is_local()) {
+        return custom;
+    }
     if routing.sensitive {
         return llm::Provider::Ollama;
     }
@@ -1057,7 +1105,7 @@ fn prepare_ask_scoped_in(
     keep: Option<&dyn Fn(&llm::ContextItem) -> bool>,
 ) -> ApiResult<PreparedScoped> {
     crate::exclusion::refresh_published_gate(store);
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     let forced;
     let routing = if scope.require_local {
         forced = RoutingConfig { sensitive: true, ..routing.clone() };
@@ -1070,21 +1118,22 @@ fn prepare_ask_scoped_in(
         StreamDecision::Refuse { .. } => return Err(crate::exclusion::refused()),
         StreamDecision::Stream { hosted, .. } => hosted,
     };
-    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store));
+    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store)).with_notes();
     let retrieval_filter = if hosted { &filter } else { &open };
     // A schedule question (the shell sent a calendar and the question is about the schedule) reads the
     // calendar, not memory, unless it also asks for what memory holds. Not for a topic Ask or one bounded
     // by a person, app or date filter: those are the user's own narrowing.
     let cal = schedule_question(routing, query).filter(|_| keep.is_none() && scope.filter == FindFilter::default());
+    let ask_budget = ask_budget_for(routing, &[provider_for_streamed_answer(routing)]);
     let (context, date_scope_label, range) = match keep {
         None if cal.as_ref().is_some_and(|q| !q.wants_memory()) => (Vec::new(), None, None),
         None => {
             let bound = store.scope_ctx(&scope.filter).map_err(read_failed)?;
             let day_budget = llm::day_ask::day_ask_budget_tokens([provider_for_streamed_answer(routing)]);
-            assemble_ask_context_scoped(store, &retrieval_query_for(query, cal.as_ref()), context_limit, day_budget, retrieval_filter, &bound)?
+            assemble_ask_context_scoped(store, &retrieval_query_for(query, cal.as_ref()), context_limit, day_budget, ask_budget, retrieval_filter, &bound)?
         }
         Some(keep) => {
-            let (items, label) = assemble_ask_context_in_scope(store, query, context_limit, retrieval_filter, keep);
+            let (items, label) = assemble_ask_context_in_scope(store, query, context_limit, ask_budget, retrieval_filter, keep);
             (items, label, None)
         }
     };
@@ -1092,7 +1141,7 @@ fn prepare_ask_scoped_in(
     let provider = provider_for_streamed_answer(routing);
     // Limited Use: the prompt (and the citable context) holds Gmail threads only when the
     // provider streamed against may receive Google user data.
-    let may_receive_google = crate::routing::streamed_may_receive_google_data(provider, call);
+    let may_receive_google = routing.streamed_may_receive_google_data(provider, call);
     let context = llm::limited_use::filter_context_in(store, &context, may_receive_google);
     if keep.is_some() && context.is_empty() {
         // Nothing in scope to send (none matched, or Limited Use left none): no prompt is
@@ -1106,7 +1155,7 @@ fn prepare_ask_scoped_in(
     llm::check_spend_cap(store, &cap_config, None, Some("ask"), now_unix_ms())?;
     check_provider(store, provider, now_unix_ms())?;
     // Earlier answers built from Google data follow the same rule.
-    let (history, history_google) = history_for_link(store, history, may_receive_google);
+    let (history, history_google) = history_for_link(store, history, may_receive_google, ask_history_bound(routing, provider, cal.is_some()));
 
     let instructions = llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
     // The calendar section for this one provider: the events it may receive, or (Google events it may
@@ -1115,7 +1164,7 @@ fn prepare_ask_scoped_in(
         if q.has_google() && !may_receive_google {
             q.withheld_part()
         } else {
-            q.part(|e| !hosted || event_may_go_hosted(&filter, e))
+            q.part_within(|e| !hosted || event_may_go_hosted(&filter, e), calendar_bound(routing, provider, !context.is_empty()))
         }
     });
     let dates = llm::ItemDates::load(store, &context);
@@ -1216,7 +1265,7 @@ pub(crate) fn prepare_meeting_ask_with(
 ) -> Result<PreparedMeetingAskData, MeetingAskError> {
     crate::exclusion::refresh_published_gate(store);
     // A meeting of an excluded client, or a question naming one, stays on this computer.
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     if crate::exclusion::local_only_mode_refuses(routing) {
         return Err(crate::exclusion::refused().into());
     }
@@ -1226,7 +1275,7 @@ pub(crate) fn prepare_meeting_ask_with(
         return Err(crate::exclusion::refused().into());
     }
     let provider = provider_for_streamed_answer(routing);
-    let may_receive_google = crate::routing::streamed_may_receive_google_data(provider, None);
+    let may_receive_google = routing.streamed_may_receive_google_data(provider, None);
     let mut built = meeting_ask_prompt(store, meeting_id, query, history, routing, may_receive_google, provider, None)?;
     let cap_config = routing.spend_cap_config();
     llm::check_spend_cap(store, &cap_config, None, Some("ask"), now_unix_ms()).map_err(ApiError::from)?;
@@ -1373,7 +1422,7 @@ pub(crate) fn answer_meeting_with(
 ) -> Result<MeetingAnswer, MeetingAskError> {
     // One read of the filter for the decision and the stamp (fix round 3, T1): a client excluded
     // during the call makes the answer not clean, never clean for it.
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     let carries = request_carries(store, &filter, query, history, &RequestOrigin::Meeting { meeting_id });
     // Fails early (no transcript) before anything is spent.
     meeting_ask_prompt(store, meeting_id, query, history, routing, true, llm::Provider::Ollama, None)?;
@@ -1465,7 +1514,7 @@ fn meeting_ask_prompt(
         .map_err(|_| MeetingAskError::NoTranscript)?;
     if segments.is_empty() {
         // No transcript (not kept, or not made): ask against what the meeting has written down, if anything.
-        return meeting_notes_ask_prompt(store, &meeting, query, history, routing, may_receive_google);
+        return meeting_notes_ask_prompt(store, &meeting, query, history, routing, may_receive_google, target);
     }
     // "Speaker N" becomes its name, a guess marked, as in the summary's transcript.
     let calendar_text = store.meeting_may_hold_google_calendar_data(meeting_id);
@@ -1519,7 +1568,7 @@ fn meeting_ask_prompt(
         .and_then(|d| d.personal_notes.clone())
         .or_else(|| meeting.notes.clone())
         .unwrap_or_default();
-    let (history, history_google) = history_for_link(store, history, may_receive_google);
+    let (history, history_google) = history_for_link(store, history, may_receive_google, meeting_history_bound(routing, target));
     let title = if withhold_calendar_text { llm::limited_use::WITHHELD_TITLE } else { meeting.title.as_str() };
     let instructions = llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
     let map_parts = parts.map(|mut parts| {
@@ -1558,6 +1607,7 @@ fn meeting_notes_ask_prompt(
     history: &[llm::ChatTurn],
     routing: &RoutingConfig,
     may_receive_google: bool,
+    target: llm::Provider,
 ) -> Result<MeetingAskPrompt, MeetingAskError> {
     let calendar_text = store.meeting_may_hold_google_calendar_data(meeting.id);
     let withhold_calendar_text = calendar_text && !may_receive_google;
@@ -1579,7 +1629,7 @@ fn meeting_notes_ask_prompt(
     if summary.is_none() && notes.is_none() && decisions.is_empty() && open_questions.is_empty() && action_items.is_empty() {
         return Err(MeetingAskError::NoTranscript);
     }
-    let (history, history_google) = history_for_link(store, history, may_receive_google);
+    let (history, history_google) = history_for_link(store, history, may_receive_google, meeting_history_bound(routing, target));
     let title = if withhold_calendar_text { llm::limited_use::WITHHELD_TITLE } else { meeting.title.as_str() };
     let instructions = llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
     let prompt = llm::meeting_ask::build_meeting_notes_ask_prompt(
@@ -1692,6 +1742,7 @@ fn ref_key(r: &llm::ContextItemRef) -> (String, i64) {
         llm::ContextItemRef::Thread { id } => ("thread".into(), id),
         llm::ContextItemRef::Snapshot { id } => ("snapshot".into(), id),
         llm::ContextItemRef::McpItem { id } => ("mcp_item".into(), id),
+        llm::ContextItemRef::Note { id } => ("note".into(), id),
     }
 }
 
@@ -1748,7 +1799,7 @@ pub fn answer_sourced(
     scope: &AskScope,
 ) -> ApiResult<SourcedAnswer> {
     let scope = &checked_scope(scope)?;
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     let (answer, exclusion, answered_by, refs, date_range) = answer_scoped_by(
         store,
         filter,
@@ -1938,7 +1989,7 @@ pub fn ask_route_preview(
     // The Ask itself refuses a filter that does not validate: say so rather than name a destination.
     let Ok(scope) = checked_scope(scope) else { return RoutePreview::new("refused", "invalid_filter") };
     let scope = &scope;
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     let carries = request_carries(store, &filter, &scope.carry_text(query), history, &RequestOrigin::AskBar);
     let preview = match mode {
         RouteMode::Blocking => preview_blocking(store, ollama_model, routing, scope, carries),
@@ -2068,6 +2119,7 @@ fn streamed_model(routing: &RoutingConfig, ollama_model: &str, provider: llm::Pr
         llm::Provider::Whimbrel => preferred.unwrap_or("").to_string(),
         llm::Provider::OpenRouter => preferred.unwrap_or(&routing.openrouter_model).to_string(),
         llm::Provider::Local => crate::local_model::MODEL_ID.to_string(),
+        llm::Provider::Custom | llm::Provider::CustomLocal => routing.custom_server_model().to_string(),
         p => crate::model_defaults::resolve(p, Some(&routing.preferred_model), &crate::model_defaults::cached()),
     }
 }
@@ -2118,7 +2170,7 @@ pub(crate) fn generate_conversation_title_with(
 ) -> ApiResult<ConversationTitle> {
     // Also when the answer was made on this computer from an excluded client's material, whatever
     // its words; with no local model the placeholder stays (an error here keeps it).
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     // An answer not clean for every client excluded now (made before one was excluded, or on
     // this computer from one's material) is titled locally too (fix round 2, N7).
     let marked = filter.is_active()
@@ -2158,9 +2210,9 @@ mod tests {
         let hit = store.search_mcp_items("roadmap", false, 5).unwrap().into_iter().find(|h| h.id == id).unwrap();
         assert!(!item_in_topic(&store, topic.topic_id, &llm::ContextItem::McpItem(hit)));
         let keep = |i: &llm::ContextItem| item_in_topic(&store, topic.topic_id, i);
-        let (items, _) = assemble_ask_context_in_scope(&store, "roadmap", 10, &llm::ContextFilter::none(), &keep);
+        let (items, _) = assemble_ask_context_in_scope(&store, "roadmap", 10, llm::ask_budget_tokens([]), &llm::ContextFilter::none(), &keep);
         assert!(items.iter().all(|i| !matches!(i, llm::ContextItem::McpItem(_))));
-        let (open, _, _) = assemble_ask_context_scoped(&store, "roadmap", 10, llm::day_ask::day_ask_budget_tokens([]), &llm::ContextFilter::none(), &store.scope_ctx(&Default::default()).unwrap()).unwrap();
+        let (open, _, _) = assemble_ask_context_scoped(&store, "roadmap", 10, llm::day_ask::day_ask_budget_tokens([]), llm::ask_budget_tokens([]), &llm::ContextFilter::none(), &store.scope_ctx(&Default::default()).unwrap()).unwrap();
         assert!(open.iter().any(|i| matches!(i, llm::ContextItem::McpItem(_))), "unscoped, the item is found");
     }
 
@@ -2176,7 +2228,7 @@ mod tests {
         history: &[llm::ChatTurn],
         routing: &RoutingConfig,
     ) -> ApiResult<llm::ChatAnswer> {
-        answer_with_filter(store, crate::exclusion::context_filter(store), query, &RequestOrigin::AskBar, 10, history, routing, || chain, Vec::new)
+        answer_with_filter(store, crate::exclusion::ask_filter(store), query, &RequestOrigin::AskBar, 10, history, routing, || chain, Vec::new)
             .map(|(a, _)| a)
     }
 
@@ -2689,6 +2741,33 @@ mod tests {
 
     fn link(provider: llm::Provider, model: &str) -> llm::ChainLink {
         llm::ChainLink { provider, model: model.into(), client: Box::new(Fake) }
+    }
+
+    /// A chain falls back from a hosted model to the bundled one, and each has its own window: the hosted link is sent the
+    /// whole chat, the bundled one only its newest turns.
+    #[test]
+    fn each_link_gets_the_history_its_own_window_holds() {
+        let store = store_with_capture_text("Falcon budget spreadsheet on screen");
+        let turn = |role, text: String| llm::ChatTurn { role, text };
+        let mut history = vec![turn(llm::ChatRole::User, "OLDESTQUESTION".into()), turn(llm::ChatRole::Assistant, "OLDESTANSWER".into())];
+        for i in 0..8 {
+            history.push(turn(llm::ChatRole::User, format!("question {i} {}", "q".repeat(1_000))));
+            history.push(turn(llm::ChatRole::Assistant, format!("answer {i} {}", "a".repeat(1_000))));
+        }
+        history.push(turn(llm::ChatRole::User, "NEWESTQUESTION".into()));
+        history.push(turn(llm::ChatRole::Assistant, "NEWESTANSWER".into()));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let chain: Vec<llm::ChainLink> = [llm::Provider::Anthropic, llm::Provider::Local]
+            .into_iter()
+            .map(|provider| llm::ChainLink { provider, model: "m".into(), client: Box::new(Recorder(seen.clone())) })
+            .collect();
+        let _ = answer_over_chain(&store, chain, "Falcon budget", &[], None, &history, &RoutingConfig::default());
+        let prompts = seen.lock().unwrap().clone();
+        assert_eq!(prompts.len(), 2);
+        assert!(prompts[0].contains("OLDESTQUESTION") && prompts[0].contains("NEWESTANSWER"), "the hosted link gets all of it");
+        assert!(!prompts[1].contains("OLDESTQUESTION") && !prompts[1].contains("OLDESTANSWER"), "the bundled link loses the oldest turns");
+        assert!(prompts[1].contains("NEWESTQUESTION") && prompts[1].contains("NEWESTANSWER"));
+        assert!(prompts[1].contains("question 7") && !prompts[1].contains("question 0"));
     }
 
     /// Limited Use, per link: the chain falls back between providers, so each link's prompt
@@ -4441,6 +4520,36 @@ mod calendar_tests {
         assert!(!format!("{routing:?}").contains(TOMORROW_TITLE), "the calendar is never logged");
     }
 
+    /// A busy day on a small window: the bundled model is listed the soonest events that fit and told there are more; a
+    /// hosted model gets them all.
+    #[test]
+    fn a_model_on_this_computer_is_listed_only_the_events_its_window_holds() {
+        let events: Vec<serde_json::Value> = (0..40)
+            .map(|i| serde_json::json!({"title": format!("BUSYEVENT{i:02} {}", "t".repeat(110)), "start_unix_ms": local_ms(1, 9) + i * 60_000,
+                "end_unix_ms": local_ms(1, 9) + (i + 1) * 60_000, "attendees": (0..6).map(|a| format!("attendee-{a}-{}@example.test", "n".repeat(60))).collect::<Vec<_>>(), "source": "eventkit"}))
+            .collect();
+        let json = serde_json::json!({
+            "preferred_provider": "anthropic", "anthropic_key": "k",
+            "calendar": {"connected": true, "from_unix_ms": local_ms(0, 0), "until_unix_ms": local_ms(7, 0), "events": events}
+        });
+        let routing = RoutingConfig::from_json(Some(&json.to_string()));
+        let store = with_capture();
+        let prompt_for = |provider| {
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            blocking(&store, vec![link(provider, &seen)], "what meetings do I have tomorrow?", &routing);
+            let prompts = seen.lock().unwrap().clone();
+            prompts[0].clone()
+        };
+        let hosted = prompt_for(llm::Provider::Anthropic);
+        assert!(hosted.contains("BUSYEVENT00") && hosted.contains("BUSYEVENT39") && !hosted.contains("more not listed"));
+        let local = prompt_for(llm::Provider::Local);
+        assert!(local.contains("BUSYEVENT00") && !local.contains("BUSYEVENT39"), "{local}");
+        assert!(local.contains("more not listed") && local.contains("The list is not the whole calendar"));
+        // No memory is searched for this question, so the events have the items' share as well as their own.
+        let lines: usize = local.lines().filter(|l| l.starts_with("- ")).map(|l| l.len() + 1).sum();
+        assert!(lines <= 1_024 * 3 + 2_048 * 4 && lines > 2_048 * 4, "{lines}");
+    }
+
     #[test]
     fn a_schedule_question_is_answered_from_the_calendar_alone() {
         let store = with_capture();
@@ -4590,5 +4699,214 @@ mod calendar_tests {
         let today = Local::now().date_naive();
         assert!(q.window.label.contains(&today.year().to_string()));
         assert_eq!(q.window.start_unix_ms, local_ms(0, 0));
+    }
+}
+
+#[cfg(test)]
+mod custom_window_tests {
+    use super::*;
+
+    #[test]
+    fn a_links_history_is_cut_to_its_bound_and_still_says_what_the_whole_of_it_held() {
+        let store = memory::Store::open_in_memory().unwrap();
+        record_answer_provenance(&store, "OLDGMAIL answer", true);
+        let turn = |role, text: &str| llm::ChatTurn { role, text: text.to_string() };
+        let history = vec![
+            turn(llm::ChatRole::User, "first question"),
+            turn(llm::ChatRole::Assistant, "OLDGMAIL answer"),
+            turn(llm::ChatRole::User, &"second question ".repeat(20)),
+            turn(llm::ChatRole::Assistant, &"second answer ".repeat(20)),
+        ];
+        let (all, google) = history_for_link(&store, &history, true, None);
+        assert_eq!(all.len(), 4);
+        assert!(google);
+        // Room for the last exchange only: the Gmail-built answer is cut, and the link is still one that was offered it.
+        let (kept, google) = history_for_link(&store, &history, true, Some(650));
+        assert_eq!(kept.len(), 2);
+        assert!(kept[0].text.starts_with("second question"));
+        assert!(google);
+    }
+
+    #[test]
+    fn only_a_model_on_this_computer_or_the_users_server_has_its_history_bounded() {
+        let routing = RoutingConfig::default();
+        assert_eq!(history_bound(&routing, llm::Provider::Anthropic), None);
+        assert_eq!(history_bound(&routing, llm::Provider::Local), Some(2_048 * 3));
+        assert_eq!(history_bound(&routing, llm::Provider::Ollama), Some(4_096 * 3));
+        // No custom server is set up, so nothing is asked and the small window is assumed.
+        assert_eq!(history_bound(&routing, llm::Provider::CustomLocal), Some(1_500 * 3));
+        // One meeting's Ask: its transcript takes the window less a 5,000-token reserve, and history gets 2,000 of that.
+        assert_eq!(meeting_history_bound(&routing, llm::Provider::Ollama), Some(2_000 * 3));
+        assert_eq!(meeting_history_bound(&routing, llm::Provider::CustomLocal), Some(1_500 * 3));
+        assert_eq!(meeting_history_bound(&routing, llm::Provider::OpenAI), None);
+        // A schedule question: the events and the history each get an eighth of the window.
+        assert_eq!(calendar_bound(&routing, llm::Provider::Local, true), Some(1_024 * 3));
+        // With no memory items in the prompt the events take the items' share too.
+        assert_eq!(calendar_bound(&routing, llm::Provider::Local, false), Some(1_024 * 3 + 2_048 * 4));
+        assert_eq!(calendar_bound(&routing, llm::Provider::CustomLocal, false), Some(750 * 3 + 1_500 * 4));
+        assert_eq!(ask_history_bound(&routing, llm::Provider::Local, true), Some(1_024 * 3));
+        assert_eq!(ask_history_bound(&routing, llm::Provider::Local, false), Some(2_048 * 3));
+        assert_eq!(calendar_bound(&routing, llm::Provider::Whimbrel, false), None);
+        assert_eq!(llm::calendar_budget_chars(llm::Provider::Ollama, None, true), Some(2_048 * 3));
+    }
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// A store of `n` notes that each match "roadmap" and share no other word, so none is packed as a duplicate.
+    fn store_of_notes(n: usize) -> memory::Store {
+        let store = memory::Store::open_in_memory().unwrap();
+        for i in 0..n {
+            let words: Vec<String> = (0..50).map(|j| format!("w{i}x{j}")).collect();
+            store
+                .insert_capture_item(&memory::NewCaptureItem {
+                    device_id: "test-device".to_string(),
+                    ts_unix_ms: now_unix_ms() - i as i64 * 60_000,
+                    app_bundle_id: "com.apple.Notes".to_string(),
+                    window_title: format!("Note {i}"),
+                    url: None,
+                    text: format!("NOTEITEM{i:03} roadmap {}", words.join(" ")),
+                    hash: i as i64 + 1,
+                    source: "ax".to_string(),
+                })
+                .unwrap();
+        }
+        store
+    }
+
+    /// A model id no other test uses: the window cache is per address and model, and a freed port can be handed out again.
+    fn model_id() -> String {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        format!("ask-window-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// A server that answers every `/v1/models` request with `body`, for as long as the test runs.
+    fn models_server(body: String) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut buf = [0u8; 8192];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes(),
+                );
+            }
+        });
+        url
+    }
+
+    /// The user's own server at `url` running `model`, with the user's window setting.
+    fn custom(url: String, model: String, setting: Option<usize>) -> RoutingConfig {
+        RoutingConfig {
+            preferred_provider: "custom".into(),
+            custom_base_url: url,
+            custom_model: model,
+            custom_context_tokens: setting,
+            ..RoutingConfig::default()
+        }
+    }
+
+    /// A custom server of its own that reports `window` for its model (the user's server sends three fields), or nothing.
+    fn reporting(window: Option<u64>, setting: Option<usize>) -> RoutingConfig {
+        let model = model_id();
+        let entry = match window {
+            Some(w) => serde_json::json!({"id": model, "context_window": w, "context_length": w, "max_model_len": w}),
+            None => serde_json::json!({"id": model}),
+        };
+        custom(models_server(serde_json::json!({"object": "list", "data": [entry]}).to_string()), model, setting)
+    }
+
+    fn notes_in(prompt: &str) -> usize {
+        prompt.matches("NOTEITEM").count()
+    }
+
+    fn streamed_notes(store: &memory::Store, routing: &RoutingConfig) -> usize {
+        let data = prepare_ask(store, "roadmap", 10, &[], routing).unwrap();
+        discard_ask(&data.prepare_id);
+        notes_in(&data.prompt)
+    }
+
+    struct Recording(Arc<Mutex<Vec<String>>>);
+    impl llm::LlmClient for Recording {
+        fn complete(&self, prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+            self.0.lock().unwrap().push(prompt.to_string());
+            Ok(llm::Completion { text: "ok".into(), token_usage: llm::TokenUsage::default() })
+        }
+    }
+
+    fn blocking_notes(store: &memory::Store, routing: &RoutingConfig) -> usize {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let link = llm::ChainLink { provider: llm::Provider::CustomLocal, model: "qwen".into(), client: Box::new(Recording(seen.clone())) };
+        answer_scoped_by(store, crate::exclusion::context_filter(store), "roadmap", &RequestOrigin::AskBar, 10, &[], routing, || vec![link], Vec::new, &AskScope::default())
+            .unwrap();
+        let prompts = seen.lock().unwrap().clone();
+        assert_eq!(prompts.len(), 1);
+        notes_in(&prompts[0])
+    }
+
+    /// What the smallest budget packs from `store`, as every custom server got before its window could be learned.
+    fn notes_at_the_smallest_budget(store: &memory::Store) -> usize {
+        let bound = store.scope_ctx(&Default::default()).unwrap();
+        let day = llm::day_ask::day_ask_budget_tokens([llm::Provider::CustomLocal]);
+        let (items, _, _) = assemble_ask_context_scoped(store, "roadmap", 10, day, llm::ASK_BUDGET_MIN_TOKENS, &llm::ContextFilter::none(), &bound).unwrap();
+        items.iter().filter(|i| i.text().contains("NOTEITEM")).count()
+    }
+
+    #[test]
+    fn a_custom_server_that_reports_a_large_window_packs_the_larger_context() {
+        let store = store_of_notes(60);
+        let smallest = notes_at_the_smallest_budget(&store);
+        assert!(smallest > 0);
+
+        for notes in [streamed_notes, blocking_notes] {
+            let large = notes(&store, &reporting(Some(131_072), None));
+            let nothing = notes(&store, &reporting(None, None));
+            assert!(large > nothing, "{large} notes at 131,072 against {nothing} with no window");
+            assert_eq!(nothing, smallest, "no window and no setting: as before");
+            // The setting stands in only when the server reports nothing, and the server's own figure wins.
+            assert_eq!(notes(&store, &reporting(None, Some(131_072))), large);
+            assert_eq!(notes(&store, &reporting(Some(4_096), Some(131_072))), smallest);
+            assert_eq!(notes(&store, &custom("http://127.0.0.1:1".into(), model_id(), None)), smallest, "a server that does not answer: as before");
+        }
+    }
+
+    /// A server that sends its headers, then one byte of body every 200 ms for up to 10 s.
+    fn dripping_server() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n");
+            for _ in 0..50 {
+                if stream.write_all(b" ").and_then(|_| stream.flush()).is_err() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_server_that_drips_its_model_list_holds_the_ask_at_most_the_deadline() {
+        let store = store_of_notes(60);
+        let started = std::time::Instant::now();
+        assert_eq!(streamed_notes(&store, &custom(dripping_server(), model_id(), None)), notes_at_the_smallest_budget(&store), "the smallest budget, as before");
+        assert!(started.elapsed() < std::time::Duration::from_millis(3_500), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn the_window_is_looked_up_only_when_a_custom_server_may_answer() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let routing = custom(format!("http://{}", listener.local_addr().unwrap()), model_id(), Some(131_072));
+        assert_eq!(ask_budget_for(&routing, &[llm::Provider::Anthropic, llm::Provider::Ollama]), 4_096);
+        assert!(listener.accept().is_err(), "no request without a custom link");
+        // The setting still sizes a custom link whose server does not answer.
+        drop(listener);
+        assert_eq!(ask_budget_for(&routing, &[llm::Provider::CustomLocal]), 8_000);
     }
 }

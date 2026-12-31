@@ -46,6 +46,7 @@ public struct WMemoryPrivacyLabels {
     public var appsHelp = "Turn on an app to leave it out."
     public var appsSearchPlaceholder = "Search running apps…"
     public var noRunningApps = "No running apps found."
+    public var alwaysExcluded = "Always excluded"
     public var noMatches = "No matches."
     public var sitesLabel = "Sites never captured"
     public var sitesHelp = "Pages on these sites, and their subdomains, are dropped before anything is saved. Works in browsers that expose the page address."

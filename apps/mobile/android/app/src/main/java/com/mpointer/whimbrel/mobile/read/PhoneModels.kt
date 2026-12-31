@@ -1,5 +1,6 @@
 package com.mpointer.whimbrel.mobile.read
 
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -281,3 +282,79 @@ data class PhoneCaptureItem(
 }
 
 internal val readJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * One row of the phones' list from core (`whimbrel_client_threads_phone_json`), which works out [status] and the
+ * order. A null [status] means the computer that sent the page has no summaries: only the name means anything.
+ */
+@Serializable
+data class PhoneClientRow(
+    @SerialName("topic_key") val topicKey: String,
+    val name: String,
+    val status: String? = null,
+    val overdue: Long = 0,
+    @SerialName("due_date") val dueDate: String? = null,
+    @SerialName("quiet_days") val quietDays: Long? = null,
+    @SerialName("quiet_here_only") val quietHereOnly: Boolean = false,
+    @SerialName("you_owe") val youOwe: Long = 0,
+    @SerialName("owed_to_you") val owedToYou: Long = 0,
+    @SerialName("next_meeting") val nextMeeting: Meeting? = null,
+) {
+    @Serializable data class Meeting(val title: String, @SerialName("start_unix_ms") val startUnixMs: Long)
+
+    @Serializable private data class Reply(val rows: List<PhoneClientRow>)
+
+    companion object {
+        /** In core's order; null when the reply is missing or does not parse. */
+        fun decodeList(json: String?): List<PhoneClientRow>? =
+            json?.let { runCatching { readJson.decodeFromString<Reply>(it).rows }.getOrNull() }
+    }
+}
+
+// Notes (issue 1402). Phones only read them. `toString` leaves the text out, so it cannot reach a log.
+
+/** A note as a list shows it (core's `NoteSummary`). */
+@Serializable
+data class PhoneNoteSummary(
+    val id: String,
+    val title: String,
+    /** The text after the title, on one line, cut. */
+    val preview: String = "",
+    @SerialName("edited_ms") val editedMs: Long,
+    /** Set on the other copy of a note that two computers edited at once. */
+    @SerialName("conflict_of") val conflictOf: String? = null,
+    /** The keys of its topics. None: the note is unfiled. */
+    @SerialName("topic_keys") val topicKeys: List<String> = emptyList(),
+) {
+    override fun toString() = "PhoneNoteSummary($id)"
+}
+
+/** One note with its whole text. */
+@Serializable
+data class PhoneNote(
+    val id: String,
+    val body: String,
+    @SerialName("edited_ms") val editedMs: Long,
+    @SerialName("conflict_of") val conflictOf: String? = null,
+) {
+    override fun toString() = "PhoneNote($id)"
+}
+
+/** What reading one note answered. [Failed] is a read that did not work, not a note that is gone. */
+sealed interface PhoneNoteRead {
+    data class Found(val note: PhoneNote) : PhoneNoteRead
+    data object Missing : PhoneNoteRead
+    data object Failed : PhoneNoteRead
+
+    companion object {
+        @Serializable
+        private data class Reply(val status: String, val note: PhoneNote? = null)
+
+        private val json = Json { ignoreUnknownKeys = true }
+
+        fun decode(reply: String?): PhoneNoteRead {
+            val read = reply?.let { runCatching { json.decodeFromString<Reply>(it) }.getOrNull() } ?: return Failed
+            return read.note?.let(::Found) ?: if (read.status == "missing") Missing else Failed
+        }
+    }
+}

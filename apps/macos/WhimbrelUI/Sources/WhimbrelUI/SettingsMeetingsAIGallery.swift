@@ -13,7 +13,8 @@ extension WSettingsWindowGallery {
     static let anchorsAI = WAIAnchors(
         localOnly: "ai.localOnly", whimbrelAI: "ai.whimbrelAI", anthropicKey: "ai.anthropicKey", openaiKey: "ai.openaiKey", googleKey: "ai.googleKey",
         openrouterKey: "ai.openrouterKey", ollama: "ai.ollama", provider: "ai.provider", model: "ai.model", dailyCap: "ai.dailyCap", spend: "ai.spend",
-        usage: "ai.usage", typesafe: "ai.typesafe", prompts: "ai.prompts", imageSearch: "ai.imageSearch")
+        usage: "ai.usage", typesafe: "ai.typesafe", prompts: "ai.prompts", imageSearch: "ai.imageSearch",
+        customServer: "ai.customServer")
     static let anchorsTopics = WTopicsAnchors(list: "topics.list", add: "topics.add", names: "topics.names")
 
     // MARK: Meetings

@@ -83,6 +83,7 @@ enum SettingsSearch {
         e("ai.googleKey", "Google API Key", .ai, "api key, gemini, key, monthly budget, sync to devices"),
         e("ai.openrouterKey", "OpenRouter API Key", .ai, "api key, key, monthly budget, sync to devices, openrouter model"),
         e("ai.ollama", "Ollama", .ai, "local model, offline, llm, gemma"),
+        e("ai.customServer", "Custom server", .ai, "openai compatible, own server, lm studio, llama.cpp, vllm, server address, tailscale, lan", inClassicPane: false),
         e("ai.provider", "Default provider", .ai, "preferred provider, routing, which ai"),
         e("ai.model", "Default model", .ai, "preferred model, choose model, llm"),
         e("ai.dailyCap", "Daily cap per identity", .ai, "cents, limit, spend, budget, cost"),
@@ -136,7 +137,7 @@ enum SettingsSearch {
     /// Entries matching `query` in the title, a keyword (English or translated) or the section's title: case- and
     /// diacritic-insensitive, never a regular expression. Title matches come first; within each, matches at the start of
     /// a word come before matches inside one. A query shorter than `shortQuery` matches only at the start of a word.
-    static func results(for query: String) -> [SettingsSearchEntry] {
+    static func results(for query: String, word: WorkWord = .current) -> [SettingsSearchEntry] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         let least = q.count < shortQuery ? 2 : 1
@@ -148,7 +149,9 @@ enum SettingsSearch {
                 tiers[title == 2 ? 0 : 1].append(entry)
                 continue
             }
-            let other = best(entry.keywords + entry.localizedKeywords + [entry.section.title])
+            // The Topics page is also found by the word the person chose for the work they track.
+            let chosen = entry.id == "topics.list" ? word.searchWords : []
+            let other = best(entry.keywords + entry.localizedKeywords + [entry.section.title] + chosen)
             if other >= least { tiers[other == 2 ? 2 : 3].append(entry) }
         }
         return tiers.flatMap { $0 }

@@ -3,7 +3,7 @@
 
 import { t } from "./l10n";
 
-export type TabId = "today" | "meetings" | "library" | "topics" | "conversations" | "automations" | "integrations" | "settings";
+export type TabId = "today" | "meetings" | "notes" | "library" | "topics" | "conversations" | "automations" | "integrations" | "settings";
 
 export interface Tab {
   id: TabId;
@@ -13,11 +13,12 @@ export interface Tab {
 }
 
 /** The tabs with their labels in the current language; called at render, so a language change shows. Their Ctrl+1 to Ctrl+8 follow
- *  this order (shell/redesign/shortcuts.ts). */
-export function tabs(): readonly Tab[] {
+ *  this order (shell/redesign/shortcuts.ts). `notes`: whether notes are on (notes/notes.ts); they sit after Meetings and take Ctrl+9. */
+export function tabs(notes = false): readonly Tab[] {
   return [
     { id: "today", label: t("Today") },
     { id: "meetings", label: t("Meetings") },
+    ...(notes ? [{ id: "notes" as const, label: t("Notes") }] : []),
     { id: "library", label: t("Library") },
     { id: "topics", label: t("Topics") },
     { id: "conversations", label: t("Conversations") },

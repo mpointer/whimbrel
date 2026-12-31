@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import { chatStop, meetingAsk, openAiSettings } from "../api";
 import { markdownComponents } from "../chat/markdown";
 import { isBusy, statusLine } from "../chat/chatModel";
+import { useOnNetwork } from "../onNetwork";
 import { describeError, isCommandError } from "../errors";
 import { useL10n } from "../l10n";
 import { conversationSaveExchange } from "../api";
@@ -197,7 +198,8 @@ function ExchangeView({
 }) {
   const { t } = useL10n();
   const { turn } = exchange;
-  const status = statusLine(turn);
+  const onNetwork = useOnNetwork();
+  const status = statusLine(turn, onNetwork);
   const cited = transcriptCitationIds(turn.citations);
   return (
     <li className="turn">

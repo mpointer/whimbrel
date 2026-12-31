@@ -71,7 +71,10 @@ enum CustomRoutineAdapter {
         }
         l.list = { ListFormatter.localizedString(byJoining: $0) }
         l.hostedNote = { provider in
-            String(localized: "This routine sends what it reads to \(provider) each time it runs.", comment: "Custom routine sheet: when its model is hosted. The placeholder is the provider, for example Anthropic.")
+            if provider == CustomRoutineAdapter.customServerMark {
+                return String(localized: "This routine sends what it reads to your custom server each time it runs.")
+            }
+            return String(localized: "This routine sends what it reads to \(provider) each time it runs.", comment: "Custom routine sheet: when its model is hosted. The placeholder is the provider, for example Anthropic.")
         }
         let symbols = calendar.weekdaySymbols
         let short = calendar.shortWeekdaySymbols
@@ -145,10 +148,15 @@ enum CustomRoutineAdapter {
     }
 
     /// Which hosted provider a routine's model sends to, or nil when it runs on this Mac. Local-only keeps everything here.
+    /// Stands for the custom server in `hostedProvider`'s answer: it has its own sentence, not a name.
+    static let customServerMark = "custom"
+
     @MainActor
     static func hostedProvider(modelPref: String, routing: RoutingSettings) -> String? {
         if routing.localOnlyMode { return nil }
         if modelPref == "default" {
+            // The user's own server: nothing to say when it is not set up (Ollama runs the routine) or is on this Mac.
+            if routing.preferredProvider == .custom { return routing.customServerElsewhereInUse ? customServerMark : nil }
             return routing.preferredProvider == .ollama ? nil : routing.preferredProvider.displayName
         }
         if modelPref == "cheapest" {

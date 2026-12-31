@@ -140,7 +140,7 @@ final class RoutineScheduler: ObservableObject {
         // The local model serves one request at a time, so routines and profile suggestions that would use it
         // wait (the timer repeats) while the user has a request queued. Hosted routes, Meeting Prep (the user
         // is about to need it), the approvals refresh and every non-model step run as before.
-        let localModelMayRun = defaults.provider == .ollama || routing.localOnlyMode
+        let localModelMayRun = routing.routinesMayUseLocalModel
         let profileFacts = profile.factTexts
         let suggestEnabled = profile.suggestionsActive
         let gmailConnected = gmailConnectorState?.defaultEmail != nil

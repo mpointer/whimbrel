@@ -31,7 +31,7 @@ pub(crate) fn daily_digest_with(
     routing: &RoutingConfig,
     chain: Vec<llm::ChainLink>,
 ) -> ApiResult<llm::DailyDigest> {
-    let filter = crate::exclusion::filter_for_chain(store, &chain);
+    let filter = crate::exclusion::filter_for_chain(store, &chain).with_notes();
     // The whole window, not its newest items: every meeting, then the screen spread over its hours,
     // sized to the smallest window of any link the chain may fall back to.
     let budget = chain.iter().map(|e| llm::recap_context::recap_budget_tokens(e.provider)).min().unwrap_or(llm::recap_context::RECAP_MAX_BUDGET_TOKENS);
@@ -53,14 +53,17 @@ pub(crate) fn daily_digest_with(
     let policy = routing.google_data_policy();
     let (digest, entry) = llm::try_chain_with_failures(&chain, |entry| {
         // Limited Use: Gmail threads only for a link that may receive them.
-        llm::generate_day_digest_from_context(
-            entry.client.as_ref(),
-            &llm::limited_use::context_for_link_in(store, &items, entry, policy),
-            &llm::profile::compose_instructions(&routing.daily_digest_instructions, &routing.profile, &routing.output_language),
-            start_unix_ms,
-            &routing.output_language,
-            llm::DayLog::Today,
-        )
+        crate::util::logging_unread(store, entry, "digest", |client| {
+            llm::generate_day_digest_from_context(
+                client,
+                &llm::limited_use::context_for_link_in(store, &items, entry, policy),
+                &llm::profile::compose_instructions(&routing.daily_digest_instructions, &routing.profile, &routing.output_language),
+                start_unix_ms,
+                &routing.output_language,
+                llm::DayLog::Today,
+            )
+        })
+        .0
     })
     .map_err(crate::chain_failed)?;
     crate::util::log_link_usage(store, entry, "digest", digest.token_usage);
@@ -100,6 +103,26 @@ mod tests {
         let digest = daily_digest(&store, "gemma4:12b", 0, 1, &routing).unwrap();
         assert_eq!(digest.summary, "No activity captured today.");
         assert!(digest.open_loops.is_empty());
+    }
+
+    /// The model was paid for its answer whether or not it can be read (#1570).
+    #[test]
+    fn an_unreadable_today_digest_is_logged() {
+        struct Prose;
+        impl llm::LlmClient for Prose {
+            fn complete(&self, _prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+                Ok(llm::Completion { text: "You had a busy day.".into(), token_usage: llm::TokenUsage { input_tokens: Some(1000), output_tokens: Some(100) } })
+            }
+        }
+        let store = memory::Store::open_in_memory().unwrap();
+        store
+            .insert_capture_item(&memory::NewCaptureItem { device_id: "d".into(), ts_unix_ms: 1_000, app_bundle_id: "com.editor".into(), window_title: "Doc".into(), url: None, text: "Work on the router".into(), hash: 1, source: "ax".into() })
+            .unwrap();
+        let chain = vec![llm::ChainLink { provider: llm::Provider::Ollama, model: "m".into(), client: Box::new(Prose) }];
+        assert!(daily_digest_with(&store, 0, 2_000, &RoutingConfig::default(), chain).is_err());
+        let rows = store.list_usage(0, i64::MAX, 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].route.as_deref(), rows[0].input_tokens), (Some("digest"), Some(1000)));
     }
 
     /// The Today digest read the newest 20 items of its window; it reads the whole window now.

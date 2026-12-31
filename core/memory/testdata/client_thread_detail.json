@@ -1,0 +1,150 @@
+{
+  "row": {
+    "topic": {
+      "topic_id": 1,
+      "key": "acme",
+      "name": "Acme Co"
+    },
+    "kind": "customer",
+    "status": "overdue",
+    "overdue": 1,
+    "due_date": "2027-01-15",
+    "quiet_days": null,
+    "quiet_here_only": false,
+    "you_owe": 2,
+    "owed_to_you": 1,
+    "to_review": 4,
+    "excluded": false,
+    "next_meeting": {
+      "title": "Weekly call",
+      "start_unix_ms": 1799866800000,
+      "event_id": "made-up-event-1"
+    },
+    "last_contact_unix_ms": 1799769600000,
+    "last_activity_unix_ms": 1799787600000,
+    "marks": [
+      {
+        "day": "2027-01-06",
+        "kind": "meeting",
+        "count": 1,
+        "at_unix_ms": 1799262000000,
+        "title": "Weekly call",
+        "open": {
+          "window": "meeting-detail",
+          "id": 12
+        },
+        "note_id": null,
+        "tone": null
+      },
+      {
+        "day": "2027-01-08",
+        "kind": "screen_work",
+        "count": 1,
+        "at_unix_ms": 1799420400000,
+        "title": "Pricing sheet",
+        "open": {
+          "window": "episode-detail",
+          "id": 31
+        },
+        "note_id": null,
+        "tone": null
+      },
+      {
+        "day": "2027-01-11",
+        "kind": "due",
+        "count": 1,
+        "at_unix_ms": 1799643600000,
+        "title": "Send the revised scope",
+        "open": null,
+        "note_id": null,
+        "tone": "overdue"
+      },
+      {
+        "day": "2027-01-12",
+        "kind": "email",
+        "count": 1,
+        "at_unix_ms": 1799769600000,
+        "title": "Security questions",
+        "open": null,
+        "note_id": null,
+        "tone": null
+      },
+      {
+        "day": "2027-01-12",
+        "kind": "screen_work",
+        "count": 1,
+        "at_unix_ms": 1799787600000,
+        "title": "Scope document",
+        "open": {
+          "window": "episode-detail",
+          "id": 32
+        },
+        "note_id": null,
+        "tone": null
+      },
+      {
+        "day": "2027-01-13",
+        "kind": "next_meeting",
+        "count": 1,
+        "at_unix_ms": 1799866800000,
+        "title": "Weekly call",
+        "open": null,
+        "note_id": null,
+        "tone": null
+      },
+      {
+        "day": "2027-01-15",
+        "kind": "due",
+        "count": 1,
+        "at_unix_ms": 1799989200000,
+        "title": "Answer the security questions",
+        "open": null,
+        "note_id": null,
+        "tone": "due_soon"
+      }
+    ]
+  },
+  "you_owe": [
+    {
+      "key": "made-up-step-1",
+      "text": "Send the revised scope",
+      "direction": "mine",
+      "due_date": "2027-01-11",
+      "due_state": "overdue",
+      "source_kind": "meeting",
+      "source_title": "Weekly call",
+      "open": {
+        "window": "meeting-detail",
+        "id": 12
+      },
+      "asked_at_unix_ms": 1799262000000
+    },
+    {
+      "key": "made-up-step-2",
+      "text": "Answer the security questions",
+      "direction": "mine",
+      "due_date": "2027-01-15",
+      "due_state": "due_soon",
+      "source_kind": "email",
+      "source_title": "Security questions",
+      "open": null,
+      "asked_at_unix_ms": 1799769600000
+    }
+  ],
+  "owed_to_you": [
+    {
+      "key": "made-up-step-3",
+      "text": "Dana sends the signed order",
+      "direction": "owed",
+      "due_date": null,
+      "due_state": "none",
+      "source_kind": "meeting",
+      "source_title": "Weekly call",
+      "open": {
+        "window": "meeting-detail",
+        "id": 12
+      },
+      "asked_at_unix_ms": 1799262000000
+    }
+  ]
+}

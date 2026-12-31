@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tabs, type TabId } from "../../tabs";
-import { liveShortcutOf, shortcutHint, shortcutOf } from "./shortcuts";
+import { isNewNoteKey, liveShortcutOf, shortcutHint, shortcutOf } from "./shortcuts";
 
 const order: TabId[] = ["today", "meetings", "library", "topics", "conversations", "automations", "integrations", "settings"];
 const key = (k: string, extra: Record<string, boolean> = {}) => ({ key: k, ctrlKey: true, ...extra });
@@ -29,6 +29,19 @@ describe("shortcutOf", () => {
     expect(shortcutOf(key("a"), order)).toBeNull();
   });
   it("writes the hint the sidebar shows", () => expect(shortcutHint("today")).toBe("Ctrl+1"));
+});
+
+describe("notes", () => {
+  it("takes Ctrl+9 only while Notes is in the sidebar, and leaves the other eight as they are", () => {
+    const withNotes = tabs(true).map((each) => each.id);
+    expect(shortcutOf(key("9"), withNotes)).toEqual({ kind: "section", id: "notes" });
+    expect(order.map((_, i) => shortcutOf(key(String(i + 1)), withNotes))).toEqual(order.map((id) => ({ kind: "section", id })));
+  });
+  it("makes a new note on Ctrl+Shift+N and nothing else", () => {
+    expect(isNewNoteKey(key("N", { shiftKey: true }))).toBe(true);
+    expect(isNewNoteKey(key("n"))).toBe(false);
+    expect(isNewNoteKey(key("N", { shiftKey: true, altKey: true }))).toBe(false);
+  });
 });
 
 describe("liveShortcutOf", () => {

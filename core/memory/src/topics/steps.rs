@@ -1,6 +1,8 @@
 //! Topic steps: the extraction queue (which topic items still need reading), recording a
 //! model's line labels as steps and key dates, failure handling, and Mike's identity.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::{Local, NaiveDate, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
@@ -345,7 +347,7 @@ fn item_completed(conn: &Connection, source_id: i64, line: &str) -> rusqlite::Re
 }
 
 /// Is an action item of the meeting source whose text hashes to `hash` checked off?
-pub(crate) fn hash_completed(
+fn hash_completed(
     conn: &Connection,
     source_id: i64,
     hash: &str,
@@ -657,7 +659,7 @@ impl Store {
                 );
                 let text = redact_secrets(&text);
                 // A newsletter's or alert's question asks nothing of me: no lines to label.
-                let candidates = if email_item_is_bulk(conn, ref_id)? { Vec::new() } else { step_candidates(&text, me) };
+                let candidates = if bulk_email_items(conn, &[ref_id])?.contains(&ref_id) { Vec::new() } else { step_candidates(&text, me) };
                 (
                     text.chars().take(CONTEXT_CHARS).collect(),
                     candidates,
@@ -1252,18 +1254,50 @@ impl Store {
     }
 }
 
-/// Whether email item `id` is bulk or automated mail (`crate::email_is_bulk`).
-pub(super) fn email_item_is_bulk(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
-    let row: Option<(Option<String>, Option<String>)> = conn
-        .query_row("SELECT json_extract(actors, '$[0]'), refs FROM items WHERE id = ?1 AND kind = 'email'", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .optional()?;
-    let Some((from, refs)) = row else { return Ok(false) };
-    let refs: serde_json::Value = refs.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default();
-    let labels: Vec<String> = serde_json::from_value(refs["gmail_labels"].clone()).unwrap_or_default();
-    let unsubscribe = refs["list_unsubscribe"].as_bool().unwrap_or(false);
-    Ok(crate::email_is_bulk(&from.unwrap_or_default(), &labels, unsubscribe))
+/// Which of the email items `ids` are bulk or automated mail (`crate::email_is_bulk`).
+pub(super) fn bulk_email_items(conn: &Connection, ids: &[i64]) -> rusqlite::Result<HashSet<i64>> {
+    let mut out = HashSet::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id, json_extract(actors, '$[0]'), refs FROM items \
+         WHERE id IN (SELECT value FROM json_each(?1)) AND kind = 'email'",
+    )?;
+    let mut rows = stmt.query([serde_json::to_string(ids).unwrap_or_default()])?;
+    while let Some(r) = rows.next()? {
+        let (from, refs): (Option<String>, Option<String>) = (r.get(1)?, r.get(2)?);
+        let refs: serde_json::Value = refs.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default();
+        let labels: Vec<String> = serde_json::from_value(refs["gmail_labels"].clone()).unwrap_or_default();
+        let unsubscribe = refs["list_unsubscribe"].as_bool().unwrap_or(false);
+        if crate::email_is_bulk(&from.unwrap_or_default(), &labels, unsubscribe) {
+            out.insert(r.get(0)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The checked-off action items of these meetings: (meeting id, step hash) to when the item
+/// last changed.
+pub(super) fn completed_items(
+    conn: &Connection,
+    meetings: &[i64],
+) -> rusqlite::Result<HashMap<(i64, String), i64>> {
+    let mut out = HashMap::new();
+    if meetings.is_empty() {
+        return Ok(out);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT meeting_id, text, updated_unix_ms FROM meeting_action_item \
+         WHERE completed != 0 AND meeting_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let mut rows = stmt.query([serde_json::to_string(meetings).unwrap_or_default()])?;
+    while let Some(r) = rows.next()? {
+        let (text, at): (String, i64) = (r.get(1)?, r.get(2)?);
+        let e = out.entry((r.get(0)?, item_hash(&text))).or_insert(at);
+        *e = at.max(*e);
+    }
+    Ok(out)
 }
 
 /// SQL true for a `topic_step st` row the judge may see: any step when `include_google`,

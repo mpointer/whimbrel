@@ -86,6 +86,8 @@ pub fn evidence(store: &memory::Store, citations: &[serde_json::Value]) -> Vec<E
                 .flatten()
                 .and_then(|a| a.title.filter(|t| !t.trim().is_empty()))
                 .map(|label| Evidence { label, ts_unix_ms: None }),
+            // Live alerts do not read notes; an answer that cites one lists it by its first line.
+            R::Note { id } => store.note_hit(id).ok().flatten().map(|n| Evidence { label: n.title, ts_unix_ms: Some(n.ts_unix_ms) }),
         };
         let Some(entry) = entry else { continue };
         let minute = |e: &Evidence| e.ts_unix_ms.map(|ms| ms.div_euclid(60_000));

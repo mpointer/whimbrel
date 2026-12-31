@@ -232,6 +232,10 @@ pub struct MeetingFacts {
     pub minutes: Option<i64>,
     pub status: String,
     pub this_pc: bool,
+    /// How many recordings a continued meeting has (#1438); 1 for every other meeting.
+    pub recordings: usize,
+    /// How many of them are marked transcribed. Only read when there is more than one.
+    pub transcribed: usize,
     pub audio_bytes: Option<u64>,
     pub has_transcript: bool,
     pub has_summary: bool,
@@ -257,6 +261,9 @@ impl MeetingFacts {
             yes(self.has_transcript),
             yes(self.has_summary),
         );
+        if self.recordings > 1 {
+            line.push_str(&format!(" · {} recordings, {} transcribed", self.recordings, self.transcribed));
+        }
         if let Some(notice) = &self.notice {
             line.push_str(&format!(" · {notice}"));
         }
@@ -315,6 +322,30 @@ fn time_label(ms: Option<i64>) -> String {
         .unwrap_or_else(|| "never this session".into())
 }
 
+/// The size of every recording's audio that is still on disk, and each one's transcription
+/// or summary failure. With more than one recording a notice says which it belongs to.
+/// `audio` is in part order.
+fn recording_facts(audio: &[Option<String>]) -> (Option<u64>, Option<String>) {
+    use crate::meetings::pipeline::{summary_failure, transcription_notice, TranscriptionNotice};
+    let mut bytes = None;
+    let mut notices = Vec::new();
+    for (index, path) in audio.iter().enumerate() {
+        let Some(path) = path.as_deref().map(Path::new) else { continue };
+        if let Ok(md) = std::fs::metadata(path) {
+            bytes = Some(bytes.unwrap_or(0) + md.len());
+        }
+        let transcription = transcription_notice(path).map(|n| match n {
+            TranscriptionNotice::Failed { message } => format!("transcription failed: {message}"),
+            TranscriptionNotice::NoSpeech => "no speech detected".into(),
+        });
+        let summary = summary_failure(path).map(|m| format!("summary failed: {m}"));
+        for notice in transcription.into_iter().chain(summary) {
+            notices.push(if audio.len() > 1 { format!("recording {}: {notice}", index + 1) } else { notice });
+        }
+    }
+    (bytes, (!notices.is_empty()).then(|| notices.join(" · ")))
+}
+
 /// The report for this PC, from the app's state.
 pub fn report(state: &AppState) -> String {
     let mut app = vec![
@@ -349,6 +380,15 @@ pub fn report(state: &AppState) -> String {
             }
         }
         Err(e) => ai.push(format!("Keys unreadable: {e}")),
+    }
+    // Never the address: it can name the user's machines.
+    if routing.preferred_provider == crate::settings::Provider::Custom {
+        ai.push(format!("Own server: {}", match routing.custom_provider() {
+            Some(p) if p.is_local() && llm::CustomServer::parse(&routing.custom_base_url).is_ok_and(|s| s.is_this_computer()) => "on this PC",
+            Some(p) if p.is_local() => "on the user's network, counted as local",
+            Some(_) => "on another computer",
+            None => "not used (no address or model, or local-only mode)",
+        }));
     }
 
     let capture = match &state.capture {
@@ -391,30 +431,34 @@ pub fn report(state: &AppState) -> String {
 
     let own = state.identity.as_ref().map(|i| i.device_id.clone()).unwrap_or_default();
     let meetings = match &state.store {
-        Some(store) => match store.call_blocking(|s| s.recent_meetings(MEETINGS).map_err(|e| e.to_string())) {
+        Some(store) => match store.call_blocking(|s| {
+            let rows = s.recent_meetings(MEETINGS).map_err(|e| e.to_string())?;
+            rows.into_iter()
+                .map(|m| s.meeting_parts(m.id).map(|parts| (m, parts)).map_err(|e| e.to_string()))
+                .collect::<Result<Vec<_>, String>>()
+        }) {
             Ok(Ok(rows)) => rows
                 .into_iter()
-                .map(|m| {
-                    let audio = m.audio_path.as_deref().map(Path::new);
+                .map(|(m, parts)| {
+                    // One recording goes by the meeting row, as the rest of the app reads it.
+                    let audio: Vec<Option<String>> = if parts.len() > 1 {
+                        parts.iter().map(|p| p.audio_path.clone()).collect()
+                    } else {
+                        vec![m.audio_path.clone()]
+                    };
+                    let (audio_bytes, notice) = recording_facts(&audio);
                     MeetingFacts {
                         id: m.id,
                         start_unix_ms: m.start_unix_ms,
                         minutes: m.end_unix_ms.map(|end| (end - m.start_unix_ms) / 60_000),
                         status: format!("{:?}", m.status),
                         this_pc: m.device_id == own,
-                        audio_bytes: audio.and_then(|a| std::fs::metadata(a).ok()).map(|md| md.len()),
-                        has_transcript: m.transcript_path.is_some(),
+                        recordings: parts.len().max(1),
+                        transcribed: parts.iter().filter(|p| p.transcribed).count(),
+                        audio_bytes,
+                        has_transcript: m.transcript_path.is_some() || parts.iter().any(|p| p.transcript_path.is_some()),
                         has_summary: m.summary_tldr.is_some(),
-                        notice: {
-                            use crate::meetings::pipeline::{summary_failure, transcription_notice, TranscriptionNotice};
-                            let transcription = audio.and_then(transcription_notice).map(|n| match n {
-                                TranscriptionNotice::Failed { message } => format!("transcription failed: {message}"),
-                                TranscriptionNotice::NoSpeech => "no speech detected".into(),
-                            });
-                            let summary = audio.and_then(summary_failure).map(|m| format!("summary failed: {m}"));
-                            let both: Vec<String> = transcription.into_iter().chain(summary).collect();
-                            (!both.is_empty()).then(|| both.join(" · "))
-                        },
+                        notice,
                     }
                 })
                 .collect(),
@@ -559,6 +603,30 @@ mod tests {
     }
 
     #[test]
+    fn every_recording_counts_and_a_failure_says_which() {
+        let dir = TempDir::new("parts");
+        let file = |name: &str, bytes: usize| {
+            let path = dir.0.join(name);
+            std::fs::write(&path, vec![0u8; bytes]).unwrap();
+            Some(path.to_string_lossy().into_owned())
+        };
+        let first = file("system-audio-20261101-090000.wav", 1000);
+        let second = file("system-audio-20261101-093000.wav", 2000);
+        std::fs::write(dir.0.join("transcription-failed-20261101-093000.marker"), "model missing").unwrap();
+
+        let (bytes, notice) = recording_facts(&[first, second.clone()]);
+        assert_eq!(bytes, Some(3000));
+        assert_eq!(notice.as_deref(), Some("recording 2: transcription failed: model missing"));
+
+        let (_, alone) = recording_facts(&[second]);
+        assert_eq!(alone.as_deref(), Some("transcription failed: model missing"), "one recording is not numbered");
+        assert_eq!(recording_facts(&[None]), (None, None));
+
+        let line = MeetingFacts { id: 3, start_unix_ms: 0, minutes: None, status: "Completed".into(), this_pc: true, recordings: 2, transcribed: 1, audio_bytes: bytes, has_transcript: true, has_summary: true, notice }.line();
+        assert!(line.contains("· 2 recordings, 1 transcribed · recording 2:"), "{line}");
+    }
+
+    #[test]
     fn the_report_names_no_key_and_the_zip_is_redacted() {
         let dir = TempDir::new("zip");
         let meeting = MeetingFacts {
@@ -567,6 +635,8 @@ mod tests {
             minutes: Some(62),
             status: "Completed".into(),
             this_pc: true,
+            recordings: 1,
+            transcribed: 0,
             audio_bytes: Some(4096),
             has_transcript: true,
             has_summary: false,

@@ -308,6 +308,8 @@ pub fn restore_snapshot(
         Some(key) => memory::Store::open_keyed(req.dest_library, req.models_dir, key, &memory::KeyedOpenOptions::default())?,
     };
     store.run_owed_client_cleanup()?;
+    // The notes' search copies and topic memberships are made again from the notes themselves.
+    store.rebuild_note_index()?;
     drop(store);
     guard.armed = false;
     Ok(outcome)

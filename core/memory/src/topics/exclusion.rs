@@ -466,7 +466,7 @@ pub(crate) fn ensure_exclusion_schema(conn: &rusqlite::Connection) -> rusqlite::
 
 /// Every `items` kind and how exclusion reaches it (held to `crate::ITEM_KINDS` by
 /// `core/api/src/mcp_item_coverage.rs`).
-pub const EXCLUSION_ITEM_KINDS: [(&str, crate::mcp_items::Coverage); 6] = {
+pub const EXCLUSION_ITEM_KINDS: [(&str, crate::mcp_items::Coverage); 7] = {
     use crate::mcp_items::Coverage::{Covered, NotApplicable};
     [
         ("capture", Covered("names over title, text and url (capture_items_naming)")),
@@ -475,13 +475,14 @@ pub const EXCLUSION_ITEM_KINDS: [(&str, crate::mcp_items::Coverage); 6] = {
         ("calendar_event", Covered("names (name_hits_limited) and contacts over actors")),
         ("snapshot", Covered("names lift its meeting, whose slides are then excluded")),
         ("mcp_item", Covered("names (name_hits_limited) and contacts over actors")),
+        ("note", Covered("filed under the client (note_topic), names (name_hits_limited) and contacts' addresses in the text")),
     ]
 };
 
 /// Tables that say who is excluded, or that the topic paths match by name: `(table, whether an
 /// insert moves the generation, the columns an update must touch to move it, and a condition on
 /// OLD and NEW)`. A write that moves the generation makes the next read compute in full.
-const RULES_TABLES: [(&str, bool, &str, &str); 10] = [
+const RULES_TABLES: [(&str, bool, &str, &str); 11] = [
     ("client_control", true, "", ""),
     // An insert is noted instead (see below); it is applied to the cached material.
     ("topic_member", false, "topic_id, source_id, origin", ""),
@@ -499,6 +500,8 @@ const RULES_TABLES: [(&str, bool, &str, &str); 10] = [
     // naming batch keys on the generation.
     ("topic_source", false, "kind, ref_id, title", ""),
     ("topic_source_text", false, "text", ""),
+    // Which notes are filed under a client.
+    ("note_topic", true, "note_id, topic_key, present", ""),
 ];
 
 /// Content tables: `(table, dirty tag, id of the row to check, extra WHEN, WHEN of a delete that
@@ -737,6 +740,8 @@ impl Store {
                 self.add_member(&mut out, &m.kind, r, &key_hash(key))?;
             }
         }
+        let filed = self.notes_filed_under_any(&out.topic_keys, None)?;
+        out.items.extend(filed);
         out.attendee_emails = self.client_only_emails(&out.topic_ids)?;
         Ok(out)
     }
@@ -773,6 +778,21 @@ impl Store {
             }
         }
         Ok(())
+    }
+
+    /// The `items` ids of the notes filed under any topic of `keys`. `ids_sql`, when given, limits them to the ids that subquery
+    /// selects (the rows noted dirty).
+    fn notes_filed_under_any<'k>(&self, keys: impl IntoIterator<Item = &'k String>, ids_sql: Option<&str>) -> rusqlite::Result<Vec<i64>> {
+        let keys = serde_json::to_string(&keys.into_iter().collect::<Vec<_>>()).map_err(crate::json_to_sql_error)?;
+        let filter = ids_sql.map(|q| format!(" AND i.id IN ({q})")).unwrap_or_default();
+        self.conn
+            .prepare(&format!(
+                "SELECT DISTINCT i.id FROM note_topic nt JOIN items i ON i.external_id = nt.note_id AND i.source = '{}' \
+                 WHERE i.kind = 'note' AND nt.present = 1 AND nt.topic_key IN (SELECT value FROM json_each(?1)){filter}",
+                crate::notes::NOTE_SOURCE
+            ))?
+            .query_map([keys], |r| r.get(0))?
+            .collect()
     }
 
     /// The email thread holding email item `item_id`, if this device has it.
@@ -1014,7 +1034,7 @@ impl Store {
                         m.items.insert(h.ref_id);
                         m.threads.extend(self.thread_of_email(h.ref_id)?);
                     }
-                    "calendar_event" | "mcp_item" => {
+                    "calendar_event" | "mcp_item" | "note" => {
                         m.items.insert(h.ref_id);
                     }
                     // `capture_item.id`: its `items` twin, the id every other path uses.
@@ -1105,6 +1125,18 @@ impl Store {
         for id in emails {
             if let Some(t) = self.thread_of_email(id)? {
                 newly.thread(m, t);
+            }
+        }
+        // A note has no people of its own: an address typed into it counts, however it is written, as in the check on a
+        // hosted prompt (`llm::guard::ExclusionSet::find_in`).
+        let contacts: Vec<String> = m.attendee_emails.iter().cloned().collect();
+        let mut stmt = self.conn.prepare(&format!("SELECT id, body_text FROM items WHERE kind = 'note'{}", filter("items", "id", true)))?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (id, text) = row?;
+            let read = crate::words::readings(&text);
+            if read.undecidable || read.texts.iter().any(|t| crate::words::names_any(t, &contacts)) {
+                newly.item(m, id);
             }
         }
         Ok(())
@@ -1257,12 +1289,16 @@ impl Store {
                 return Ok(true);
             }
         }
+        // Notes written (or copied into `items` again) after they were filed.
+        for id in self.notes_filed_under_any(&m.topic_keys, Some(&dirty("items")))? {
+            newly.item(m, id);
+        }
         // Names, as `name_hits_limited` and `capture_items_naming` read them, without the
         // full-text prefilter: the whole-word matcher decides.
         if !m.terms.is_empty() {
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT id, kind, thread_id, coalesce(title, ''), body_text, url FROM items \
-                 WHERE kind IN ('email', 'calendar_event', 'snapshot', 'capture', 'mcp_item') AND id IN ({})",
+                 WHERE kind IN ('email', 'calendar_event', 'snapshot', 'capture', 'mcp_item', 'note') AND id IN ({})",
                 dirty("items")
             ))?;
             let rows = stmt.query_map([], |r| {
@@ -1278,6 +1314,7 @@ impl Store {
                         }
                     }
                     "calendar_event" if names(&format!("{title}\n{body}")) => newly.item(m, id),
+                    "note" if names(&body) => newly.item(m, id),
                     "mcp_item" if names(&format!("{title}\n{body}")) || names(&url.clone().unwrap_or_default()) => newly.item(m, id),
                     "snapshot" if names(&format!("{title}\n{body}")) => {
                         if let Some(meeting) = thread {
@@ -3224,6 +3261,91 @@ mod tests {
         let m = s.excluded_material_with(&acme).unwrap();
         assert!(m.items.contains(&in_title) && m.items.contains(&in_text));
         assert!(m.excludes("mcp_item", in_title));
+    }
+
+    fn note(s: &Store, text: &str) -> (String, i64) {
+        let n = s.create_note(text, "dev-a", 1_000).unwrap();
+        let item = s.conn.query_row("SELECT id FROM items WHERE kind = 'note' AND external_id = ?1", [&n.id], |r| r.get(0)).unwrap();
+        (n.id, item)
+    }
+
+    fn file_note(s: &Store, id: &str, key: &str) {
+        s.conn.execute("INSERT INTO note_topic (note_id, topic_key, present, updated_ms) VALUES (?1, ?2, 1, 1)", params![id, key]).unwrap();
+    }
+
+    /// Each reason alone, for a note there at the first read and for one written after it.
+    #[test]
+    fn a_note_is_excluded_when_filed_naming_or_holding_a_contacts_address() {
+        let (_d, s) = store();
+        let a = s.create_seed_topic("Acme", &[], None).unwrap();
+        let sid = file(&s, a.topic_id, "meeting", 5);
+        s.conn.execute("INSERT INTO entity (kind, key, display, updated_at_unix_ms) VALUES ('person', 'email:wile@coyote.example', 'Wile', 1)", []).unwrap();
+        let entity = s.conn.last_insert_rowid();
+        s.conn.execute("INSERT INTO entity_mention (entity_id, source_id) VALUES (?1, ?2)", params![entity, sid]).unwrap();
+        let make = || {
+            let (filed_id, filed) = note(&s, "Thoughts on price");
+            file_note(&s, &filed_id, &a.key);
+            let named = note(&s, "Call Acme back").1;
+            let contact = note(&s, "Ask (Wile@Coyote.example).").1;
+            let kept = note(&s, "Tacos with pat@x.com").1;
+            (filed_id, filed, named, contact, kept)
+        };
+        let (first_id, filed, named, contact, kept) = make();
+        exclude(&s, &a.key);
+        let m = s.excluded_material_with(&acme).unwrap();
+        assert_eq!([filed, named, contact, kept].map(|i| m.excludes("note", i)), [true, true, true, false], "first read");
+
+        // Written after it: the name and the address come from the noted rows alone.
+        let fulls = full_recomputes();
+        let named = note(&s, "Acme again").1;
+        let contact = note(&s, "wile@coyote.example wrote").1;
+        let (edited_id, edited) = note(&s, "Nothing yet");
+        assert!(!s.excluded_material_with(&acme).unwrap().excludes("note", edited));
+        s.save_note(&edited_id, "Now about Acme", "dev-a", 2_000).unwrap();
+        // An edit to a filed note keeps it out.
+        s.save_note(&first_id, "Other thoughts", "dev-a", 2_000).unwrap();
+        let m = s.excluded_material_with(&acme).unwrap();
+        assert_eq!(full_recomputes(), fulls, "applied from the noted rows");
+        assert_eq!([named, contact, edited, filed].map(|i| m.excludes("note", i)), [true; 4], "later reads");
+
+        let (late_id, late) = note(&s, "Loose page");
+        assert!(!s.excluded_material_with(&acme).unwrap().excludes("note", late));
+        file_note(&s, &late_id, &a.key);
+        assert!(s.excluded_material_with(&acme).unwrap().excludes("note", late), "filing counts at once");
+        s.conn.execute("UPDATE note_topic SET present = 0 WHERE note_id = ?1", [&late_id]).unwrap();
+        assert!(!s.excluded_material_with(&acme).unwrap().excludes("note", late), "and so does taking it out");
+    }
+
+    /// However a contact's address is written, as the check on a hosted prompt reads it (`words::readings`).
+    #[test]
+    fn a_note_holding_a_contacts_address_in_another_form_is_excluded() {
+        let (_d, s) = store();
+        let a = s.create_seed_topic("Acme", &[], None).unwrap();
+        let sid = file(&s, a.topic_id, "meeting", 5);
+        s.conn.execute("INSERT INTO entity (kind, key, display, updated_at_unix_ms) VALUES ('person', 'email:wile@coyote.example', 'Wile', 1)", []).unwrap();
+        let entity = s.conn.last_insert_rowid();
+        s.conn.execute("INSERT INTO entity_mention (entity_id, source_id) VALUES (?1, ?2)", params![entity, sid]).unwrap();
+        let forms = [
+            "wile@coyote.example's offer",
+            "_wile@coyote.example_",
+            "to wile+pricing@coyote.example",
+            "?to=wile%40coyote.example",
+            "wile&#64;coyote.example",
+        ];
+        let make = || forms.map(|f| note(&s, f).1);
+        let first = make();
+        exclude(&s, &a.key);
+        let kept = note(&s, "50% off & more, says pat@coyote.example").1;
+        let m = s.excluded_material_with(&acme).unwrap();
+        for (f, id) in forms.iter().zip(first) {
+            assert!(m.excludes("note", id), "first read: {f}");
+        }
+        assert!(!m.excludes("note", kept), "another person there");
+        let later = make();
+        let m = s.excluded_material_with(&acme).unwrap();
+        for (f, id) in forms.iter().zip(later) {
+            assert!(m.excludes("note", id), "later read: {f}");
+        }
     }
 
     #[test]

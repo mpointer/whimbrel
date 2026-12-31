@@ -18,12 +18,16 @@ const h = vi.hoisted(() => {
     cheapFirst: false,
     googleAiBillingConfirmed: false,
     remoteOllamaGoogleData: false,
+    lanServerIsLocal: true,
     ollamaModel: "llama",
     anthropicModel: "a1",
     openaiModel: "o1",
     googleModel: "g1",
     openrouterModel: "",
     whimbrelModel: "claude-sonnet-5-5",
+    customBaseUrl: "",
+    customModel: "",
+    customContextTokens: null as number | null,
     userDailyCapCents: null,
     globalDailyCapCents: 500,
   };
@@ -31,6 +35,7 @@ const h = vi.hoisted(() => {
   const make = () => ({
     budgets: [{ provider: "openai", cents: 1000 }],
     imageSearchKey: null as string | null,
+    customServerKey: null as string | null,
     keys: [
       { provider: "anthropic", masked: null as string | null, syncEnabled: false },
       { provider: "openai", masked: "sk-example-not-a-key" as string | null, syncEnabled: false },
@@ -46,6 +51,8 @@ const h = vi.hoisted(() => {
   const api = {
     state: make(),
     aiSettings: vi.fn(),
+    customServerCheck: vi.fn(),
+    setCustomServerKey: vi.fn(),
     keyCheck: vi.fn(),
     localModelRemove: vi.fn(),
     openExternal: vi.fn(),
@@ -138,6 +145,65 @@ beforeEach(() => {
   h.setProviderBudget.mockResolvedValue([]);
 });
 
+describe("The custom server card", () => {
+  const field = (tree: Tree, label: string) => {
+    const name = tree.one((n) => n.tag === "label" && text(n).trim() === label, label);
+    return tree.one((n) => n.props.id === name.props.htmlFor, `${label} field`);
+  };
+
+  const click = (tree: Tree, label: string) => call(tree.one((n) => n.tag === "button" && text(n).trim() === label, label), "onClick");
+
+  it("says what is sent there, Gmail and Calendar text included, before anything is set up", async () => {
+    const tree = await open("ai.page.providers");
+    expect(tree.text()).toContain("That includes text from Gmail and Google Calendar when the server is on this PC, a private network address or Tailscale.");
+    expect(tree.text()).not.toContain("Use this server");
+  });
+
+  it("saves the address, checks the server and offers its models, then makes it the provider", async () => {
+    h.state.routing = { ...h.state.routing, customBaseUrl: "http://192.168.1.9:8080", customModel: "m1" };
+    h.customServerCheck.mockResolvedValue({ place: "privateNetwork", models: ["m1", "m2"], problem: null });
+    const tree = await open("ai.page.providers");
+    expect(tree.text()).toContain("This address uses http");
+    click(tree, "Check");
+    await tree.settle();
+    expect(h.customServerCheck).toHaveBeenCalledOnce();
+    expect(tree.text()).toContain("This server is on your private network or Tailscale. Models found: 2.");
+    change(field(tree, "Server model"), "m2");
+    expect(h.setRoutingSettings).toHaveBeenLastCalledWith(expect.objectContaining({ customModel: "m2", preferredProvider: "ollama" }));
+    click(tree, "Use this server");
+    expect(h.setRoutingSettings).toHaveBeenLastCalledWith(expect.objectContaining({ preferredProvider: "custom" }));
+  });
+
+  it("saves a context window beside the model, and an empty box clears it", async () => {
+    h.state.routing = { ...h.state.routing, customBaseUrl: "http://192.168.1.9:8080", customModel: "m1" };
+    const tree = await open("ai.page.providers");
+    expect(tree.text()).toContain("Leave empty to use what the server reports. Whimbrel uses a small context if neither is known.");
+    const box = () => field(tree, "Context window (tokens)");
+    change(box(), "8k");
+    tree.render();
+    call(box(), "onBlur");
+    tree.render();
+    expect(h.setRoutingSettings).not.toHaveBeenCalled();
+    expect(tree.text()).toContain("Enter a whole number.");
+    change(box(), "131072");
+    tree.render();
+    call(box(), "onBlur");
+    expect(h.setRoutingSettings).toHaveBeenLastCalledWith(expect.objectContaining({ customContextTokens: 131072, customModel: "m1" }));
+
+    h.state.routing = { ...h.state.routing, customContextTokens: 131072 };
+    const again = await open("ai.page.providers");
+    change(field(again, "Context window (tokens)"), "");
+    again.render();
+    call(field(again, "Context window (tokens)"), "onBlur");
+    expect(h.setRoutingSettings).toHaveBeenLastCalledWith(expect.objectContaining({ customContextTokens: null }));
+  });
+
+  it("never draws the saved key", async () => {
+    h.state.customServerKey = SECRET;
+    expect(everything(await open("ai.page.providers"))).not.toContain(SECRET);
+  });
+});
+
 describe("Local-only mode comes first", () => {
   it("is the first control in the section, a switch named Local-only mode, with the anchor on its row once", async () => {
     const tree = await open();
@@ -158,7 +224,7 @@ describe("Local-only mode comes first", () => {
   it("draws every anchor of the section once, on the page pages.ts says (issue 1338)", async () => {
     for (const page of [null, ...sectionPages("ai").map((p) => p.id)]) {
       const tree = await open(page);
-      for (const id of ["ai.localOnly", "ai.provider", "ai.ollama", "ai.whimbrelAI", "ai.keys", "ai.instructions", "ai.usage", "ai.typesafe", "ai.semanticSearch"]) {
+      for (const id of ["ai.localOnly", "ai.provider", "ai.ollama", "ai.customServer", "ai.whimbrelAI", "ai.keys", "ai.instructions", "ai.usage", "ai.typesafe", "ai.semanticSearch"]) {
         expect(tree.all((n) => n.props.id === id), `${id} on ${page}`).toHaveLength(pageFor("ai", id) === page ? 1 : 0);
       }
     }

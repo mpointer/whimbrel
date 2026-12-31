@@ -3,6 +3,7 @@ import { hotkeyPanelClose, hotkeyPanelRead, openAiSettings, windowAsk } from "..
 import { describeError, isCommandError } from "../errors";
 import { useL10n } from "../l10n";
 import { WButton, WIconButton, WRoot } from "../system";
+import { customServerOnNetwork } from "../api";
 import { askErrorText, contextLine, initialState, reduce } from "./hotkeyPanelModel";
 
 /**
@@ -14,6 +15,8 @@ export function HotkeyPanel() {
   const [state, dispatch] = useReducer(reduce, initialState);
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
+  const [onNetwork, setOnNetwork] = useState(false);
+  const checking = useRef(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (copyTimer.current && clearTimeout(copyTimer.current)), []);
   const stateRef = useRef(state);
@@ -21,7 +24,14 @@ export function HotkeyPanel() {
 
   useEffect(() => {
     hotkeyPanelRead().then(
-      (read) => dispatch({ type: "read", read }),
+      (read) =>
+        // Which computer a local answer comes from, asked before the line is shown.
+        Promise.resolve(customServerOnNetwork())
+          .then((v) => v === true, () => false)
+          .then((v) => {
+            setOnNetwork(v);
+            dispatch({ type: "read", read });
+          }),
       (e) => dispatch({ type: "read_error", message: isCommandError(e) ? describeError(e) : String(e) }),
     );
   }, []);
@@ -43,10 +53,28 @@ export function HotkeyPanel() {
     const s = stateRef.current;
     const text = query.trim();
     if (!text || s.phase === "blocked" || s.phase === "reading" || s.phase === "asking" || s.requestId === null) return;
+    const requestId = s.requestId;
+    // The line may say "this computer" from before a change of settings: look again, and show the new line instead of sending.
+    if (!onNetwork && s.destination && s.destination.kind !== "hosted") {
+      if (checking.current) return;
+      checking.current = true;
+      void Promise.resolve(customServerOnNetwork())
+        .then((v) => v === true, () => false)
+        .then((moved) => {
+          checking.current = false;
+          if (moved) setOnNetwork(true);
+          else send(s, requestId, text);
+        });
+      return;
+    }
+    send(s, requestId, text);
+  };
+
+  const send = (s: typeof state, requestId: number, text: string) => {
     // The reducer bumps askSeq on "ask"; events and the reply for this ask carry the new value.
     const mine = s.askSeq + 1;
     dispatch({ type: "ask" });
-    windowAsk(s.requestId, text, (event) => dispatch({ type: "event", askSeq: mine, event })).then(
+    windowAsk(requestId, text, (event) => dispatch({ type: "event", askSeq: mine, event })).then(
       (reply) => dispatch({ type: "reply", askSeq: mine, reply }),
       (err) => dispatch({ type: "ask_error", askSeq: mine, message: askErrorText(err, s.destination) }),
     );
@@ -63,7 +91,7 @@ export function HotkeyPanel() {
     );
   };
 
-  const line = state.read && state.destination ? contextLine(state.read.window, state.destination, state.truncated) : null;
+  const line = state.read && state.destination ? contextLine(state.read.window, state.destination, state.truncated, onNetwork) : null;
   const blocked = state.phase === "blocked";
 
   // The text sent, where it goes and the answer; the panel is also hidden from a shared screen (the shell, window.rs).

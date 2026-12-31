@@ -20,8 +20,20 @@ protocol PhoneReadStore: AnyObject {
     func topicSnapshots() -> [PhoneTopicSnapshot]
     /// One topic page; nil when it is absent or deleted.
     func topicSnapshot(key: String) -> PhoneTopicSnapshot?
+    /// The Clients list, with status and order worked out now; nil when it could not be read.
+    func clientThreads() -> PhoneClientThreads?
+    /// The core's notes switch: off in every release until notes are finished on every system.
+    func notesEnabled() -> Bool
+    /// Every note, newest edit first.
+    func notes() -> [PhoneNoteSummary]
+    func note(id: String) -> PhoneNoteRead
     /// This replica's meeting id for a meeting recorded as `sourceMeetingId` on `deviceId`.
     func meetingId(deviceId: String, sourceMeetingId: Int64) -> Int64?
+}
+
+extension PhoneReadStore {
+    /// The notes a screen may show: none while the switch is off.
+    func shownNotes() -> [PhoneNoteSummary] { notesEnabled() ? notes() : [] }
 }
 
 #if os(iOS)
@@ -77,6 +89,24 @@ extension CoreMemoryStore: PhoneReadStore {
     func topicSnapshot(key: String) -> PhoneTopicSnapshot? {
         // Core answers the JSON text `null` for a missing page, which fails to decode: nil.
         decode(key.withCString { whimbrel_topic_snapshot_json(handle, $0) })
+    }
+
+    func clientThreads() -> PhoneClientThreads? {
+        decode(whimbrel_client_threads_phone_json(handle))
+    }
+
+    func notesEnabled() -> Bool { whimbrel_notes_enabled() }
+
+    func notes() -> [PhoneNoteSummary] {
+        decode(whimbrel_note_list_json(handle, nil)) ?? []
+    }
+
+    func note(id: String) -> PhoneNoteRead {
+        struct Result: Decodable { let status: String; let note: PhoneNote? }
+        let result: Result? = decode(id.withCString { whimbrel_note_get_json(handle, $0) })
+        guard let result else { return .failed }
+        if let note = result.note { return .note(note) }
+        return result.status == "missing" ? .missing : .failed
     }
 
     func meetingId(deviceId: String, sourceMeetingId: Int64) -> Int64? {

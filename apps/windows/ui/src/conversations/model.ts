@@ -29,9 +29,9 @@ export function askTarget(tab: TabId, topicId: number | null, filtered = false):
 
 /** The composer's button. Only an everything question is held to a place, so only it may name one ("Ask, on this PC"). A topic question is
  *  held to this PC when the control said so, but the page's own button names no place; a meeting question is never held. Both say "Send". */
-export function composerLabel(scope: ConversationScopeView, preview: RoutePreviewView | null): string {
+export function composerLabel(scope: ConversationScopeView, preview: RoutePreviewView | null, onNetwork: boolean | null = false): string {
   if (scope.kind !== "everything") return t("Send");
-  const named = askLabel(preview);
+  const named = askLabel(preview, onNetwork);
   return named === t("Ask") ? t("Send") : named;
 }
 
@@ -79,12 +79,12 @@ export function meetingPointers(answer: string, citations: readonly ContextItemR
 export const isOllamaCloudModel = (model: string | null | undefined): boolean =>
   /(^|[^a-z0-9])cloud($|[^a-z0-9])/i.test(model ?? "");
 
-/** Whether a model runs on this PC (core's `is_hosted`, the Rust shell's `made_here`): the bundled one, or an Ollama model that is not one of
- *  Ollama's cloud models. An unknown provider is not claimed as local. */
+/** Whether a model counts as local (core's `is_hosted`, the Rust shell's `made_here`): the bundled one, a model of Ollama, or of a
+ *  custom server on this PC or the person's own network, that is not one of Ollama's cloud models. An unknown provider is not claimed as local. */
 export function madeHere(provider: string | null | undefined, model: string | null | undefined): boolean {
   const name = (provider ?? "").trim();
   if (name === "local") return true;
-  return name === "ollama" && !isOllamaCloudModel(model);
+  return (name === "ollama" || name === "custom_local") && !isOllamaCloudModel(model);
 }
 
 /** What the page asks the shell to keep: the question, the answer and the cited pointers, with what the answer's own events said about it.

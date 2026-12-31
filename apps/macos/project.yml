@@ -158,7 +158,10 @@ targets:
           # plain SQLite, in the core library and in the MCP server it starts. Mac only: the
           # iOS xcframework (apps/mobile/ios/scripts/build-ffi-xcframework.sh) and Android
           # stay on plain SQLite.
-          cargo build --release -p ffi --features sqlcipher
+          # A Debug app can turn on unfinished screens with environment variables (dev-switches).
+          FEATURES=sqlcipher
+          if [ "$CONFIGURATION" = "Debug" ]; then FEATURES=sqlcipher,dev-switches; fi
+          cargo build --release -p ffi --features "$FEATURES"
           cargo build --release -p mcp-server --bin whimbrel-mcp-server --features sqlcipher
           "$SRCROOT/../../scripts/bundle-llama-server.sh"
         basedOnDependencyAnalysis: false
@@ -219,7 +222,7 @@ targets:
         # library name (core/ffi) — unrelated to the app's own product name.
         OTHER_LDFLAGS: -lwhimbrel_core -lc++
         INFOPLIST_FILE: Whimbrel/Info.plist
-        MARKETING_VERSION: "0.9.102"
+        MARKETING_VERSION: "0.9.103"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:

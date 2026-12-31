@@ -8,6 +8,10 @@ import { t } from "../../../../../l10n";
 export interface LeavesInputs {
   /** Hosted providers with a key saved, by name ("Anthropic"), plus "Whimbrel AI" while it is the chosen provider and signed in. */
   hostedProviders: string[];
+  /** The custom server is the chosen provider, set up, and not on this PC. */
+  customServer?: boolean;
+  /** That server is on the user's network and counts as local, so local-only mode sends to it. */
+  customOnNetwork?: boolean;
   localOnly: boolean;
   syncOn: boolean;
   syncDevices: number;
@@ -50,7 +54,7 @@ export function providerState(hosted: readonly string[]): string {
 }
 
 export function leavesRows(i: LeavesInputs): LeavesRow[] {
-  const hostedOn = !i.localOnly && i.hostedProviders.length > 0;
+  const hostedOn = !i.localOnly && (i.hostedProviders.length > 0 || !!i.customServer);
   const typesafeOn = i.typesafeKey && !i.localOnly && (i.typesafeTopics || i.typesafeSteps);
   const typesafeState = !i.typesafeKey
     ? t("Off (the default).")
@@ -71,16 +75,19 @@ export function leavesRows(i: LeavesInputs): LeavesRow[] {
       sees: [
         t("The provider whose key you added receives the text needed for that request, under its own terms. Known secrets are redacted first."),
         hostedOn ? t("The text of the window you ask about is sent to the model you chose, as in Ask.") : null,
+        i.customServer ? t("Your custom server receives the text needed for each request, at the address you entered.") : null,
         i.whimbrelAiTerms || null,
       ]
         .filter((s): s is string => !!s)
         .join(" "),
-      state: i.localOnly
+      state: i.localOnly && i.customOnNetwork
+        ? t("Local-only mode: AI requests go only to this PC and your server on your network.")
+        : i.localOnly
         ? t("Local-only mode: no AI requests leave this PC.")
-        : i.hostedProviders.length === 0
+        : !hostedOn
           ? t("No hosted keys. Only local models run.")
-          : providerState(i.hostedProviders),
-      active: hostedOn,
+          : [providerState(i.hostedProviders), i.customServer ? t("Custom server.") : ""].filter(Boolean).join(" "),
+      active: hostedOn || !!i.customOnNetwork,
     },
     {
       id: "syncRelay",

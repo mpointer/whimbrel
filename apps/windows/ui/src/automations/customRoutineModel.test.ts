@@ -100,12 +100,15 @@ describe("the dialog's reads line", () => {
   });
 
   it("names the hosted provider a run sends to, and says nothing when it stays on this PC", () => {
-    const routing = { localOnly: false, preferredProvider: "anthropic" as const };
+    const routing = { localOnly: false, preferredProvider: "anthropic" as const, customBaseUrl: "", customModel: "" };
     expect(hostedNote("default", routing)).toBe("This routine sends what it reads to Anthropic each time it runs.");
     expect(hostedNote("openai/gpt-x", routing)).toBe("This routine sends what it reads to OpenAI each time it runs.");
     expect(hostedNote("cheapest", routing)).toBe("This routine may send what it reads to a hosted AI provider each time it runs.");
     expect(hostedNote("ollama/llama", routing)).toBeNull();
-    expect(hostedNote("default", { localOnly: false, preferredProvider: "ollama" })).toBeNull();
+    expect(hostedNote("default", { ...routing, preferredProvider: "ollama" })).toBeNull();
+    const custom = { ...routing, preferredProvider: "custom" as const, customModel: "m" };
+    expect(hostedNote("default", { ...custom, customBaseUrl: "http://localhost:8080" })).toBeNull();
+    expect(hostedNote("default", { ...custom, customBaseUrl: "192.168.1.9:8080" })).toBe("This routine sends what it reads to your custom server each time it runs.");
     expect(hostedNote("openai/gpt-x", { ...routing, localOnly: true })).toBeNull();
     expect(hostedNote("default", null)).toBeNull();
   });

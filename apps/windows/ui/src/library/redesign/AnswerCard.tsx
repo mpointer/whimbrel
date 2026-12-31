@@ -1,6 +1,7 @@
 // The answer: its words with the numbered source marks where the model put them, Copy answer, Stop while it streams, the note that answers can be
 // wrong, the model that answered and the notes that say how it was made. The answer is announced once, when it finishes, never while it streams.
 
+import { useOnNetwork } from "../../onNetwork";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { openAiSettings } from "../../api";
@@ -61,7 +62,9 @@ export function AnswerCard({ turn, filter, selected, onMark, onStop, legacyChips
   }, [turn.status, turn.text]);
 
   const busy = turn.status === "starting" || turn.status === "waiting" || turn.status === "streaming" || turn.status === "blocking";
-  const status = statusLine(turn);
+  // Read when the card appears, which for a live answer is when it was asked.
+  const onNetwork = useOnNetwork();
+  const status = statusLine(turn, onNetwork);
   const copy = () => {
     navigator.clipboard.writeText(turn.text).then(
       () => {
@@ -72,7 +75,7 @@ export function AnswerCard({ turn, filter, selected, onMark, onStop, legacyChips
       () => {},
     );
   };
-  const answered = answeredLine(turn);
+  const answered = answeredLine(turn, onNetwork);
   const left = turn.status === "done" && turn.leftOut != null ? leftOutLine(turn.leftOut) : null;
   return (
     <section className={`${turn.status === "failed" ? "th-find-answer th-find-answer-failed" : "th-find-answer"}${compact ? " th-cv-answer" : ""}`} aria-label={t("Answer")}>

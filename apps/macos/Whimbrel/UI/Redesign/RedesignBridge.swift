@@ -76,7 +76,8 @@ enum RedesignBridge {
         return WTheme(
             palette: colors, colorScheme: colorScheme, contrast: contrast,
             shape: shape(SkinStore.shared.selected), type: type(SkinStore.shared.selected), motion: motion(SkinStore.shared.selected),
-            texture: texture(SkinStore.shared.selected))
+            texture: texture(SkinStore.shared.selected),
+            systemStatusColors: ThemeStore.shared.selected.id == "high-contrast")
     }
 }
 

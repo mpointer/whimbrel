@@ -64,11 +64,12 @@ describe("colors come from tokens.css", () => {
 });
 
 describe("Default theme and tokens.css agree", () => {
-  const tokens = Object.keys(defaultTheme.light);
+  // The two status colors are not `--color-*` variables: status.test.ts pins their `--status-*` values.
+  const tokens = Object.keys(defaultTheme.light).filter((t) => t !== "danger" && t !== "waiting");
 
   it("themes/default.json has the 15 tokens in both variants", () => {
     expect(tokens).toHaveLength(15);
-    expect(Object.keys(defaultTheme.dark).sort()).toEqual([...tokens].sort());
+    expect(Object.keys(defaultTheme.dark).filter((t) => t !== "danger" && t !== "waiting").sort()).toEqual([...tokens].sort());
   });
 
   it("matches the light values in :root", () => {

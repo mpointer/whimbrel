@@ -166,6 +166,12 @@ extension DemoSyncStore: PhoneReadStore {
 
     func topicSnapshots() -> [PhoneTopicSnapshot] { Self.isEmptyDemo ? [] : Self.topics() }
     func topicSnapshot(key: String) -> PhoneTopicSnapshot? { topicSnapshots().first { $0.topicKey == key } }
+    /// The demo keeps the Topics tab as it was: no summaries, so no Clients list.
+    func clientThreads() -> PhoneClientThreads? { nil }
+    /// The demo has no notes: they are not released.
+    func notesEnabled() -> Bool { false }
+    func notes() -> [PhoneNoteSummary] { [] }
+    func note(id: String) -> PhoneNoteRead { .missing }
     func meetingId(deviceId: String, sourceMeetingId: Int64) -> Int64? { deviceId == "demo-mac-a" && sourceMeetingId == 1 ? 1 : nil }
 }
 

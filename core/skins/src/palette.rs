@@ -27,9 +27,18 @@ pub enum Token {
     Selection,
     Highlight,
     TextOnAccent,
+    /// Status: overdue. A palette that leaves it out uses its own `error` (`contrast::StatusColour`).
+    Danger,
+    /// Status: waiting on them.
+    Waiting,
 }
 
 impl Token {
+    /// The two tokens a palette may leave out. A parsed palette holds one only when its file sets it, so
+    /// writing a palette back adds nothing to it.
+    pub const OPTIONAL: [Token; 2] = [Token::Danger, Token::Waiting];
+
+    /// The tokens every parsed palette holds.
     pub const ALL: [Token; 15] = [
         Token::BackgroundPage,
         Token::BackgroundCard,
@@ -65,6 +74,8 @@ impl Token {
             Token::Selection => "selection",
             Token::Highlight => "highlight",
             Token::TextOnAccent => "textOnAccent",
+            Token::Danger => "danger",
+            Token::Waiting => "waiting",
         }
     }
 }
@@ -74,7 +85,8 @@ pub fn hex_string(c: Rgb) -> String {
     format!("#{c:06X}")
 }
 
-/// One appearance's colours. A parsed palette holds all 15 tokens (missing ones filled from Default).
+/// One appearance's colours. A parsed palette holds all of `Token::ALL` (missing ones filled from Default),
+/// and the `Token::OPTIONAL` ones its file sets.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Variant(pub BTreeMap<Token, Rgb>);
 
@@ -87,7 +99,7 @@ impl Variant {
         self.0.insert(token, colour);
     }
 
-    fn from_list(list: [(Token, Rgb); 15]) -> Variant {
+    fn from_list(list: [(Token, Rgb); 17]) -> Variant {
         Variant(list.into_iter().collect())
     }
 }
@@ -116,7 +128,7 @@ pub struct Palette {
     pub id: String,
     pub name: String,
     pub author: String,
-    /// Both variants always hold all 15 tokens.
+    /// Both variants always hold all of `Token::ALL`.
     pub light: Variant,
     pub dark: Variant,
     pub variants: Variants,
@@ -169,6 +181,8 @@ pub fn default_palette() -> Palette {
             (Selection, 0xEAE1CD),
             (Highlight, 0xF6E8D0),
             (TextOnAccent, 0xFFFFFF),
+            (Danger, 0xB3261E),
+            (Waiting, 0x2B59B0),
         ]),
         dark: Variant::from_list([
             (BackgroundPage, 0x1C1712),
@@ -187,6 +201,8 @@ pub fn default_palette() -> Palette {
             (Highlight, 0x57462D),
             // White is 3.26:1 on the accent, below the 4.5:1 guard; near-black is 5.46:1.
             (TextOnAccent, 0x1C1712),
+            (Danger, 0xF2877E),
+            (Waiting, 0x8DB4F7),
         ]),
         variants: Variants::Both,
     }
@@ -201,7 +217,8 @@ fn hex(value: &Value) -> Option<Rgb> {
     u32::from_str_radix(s.strip_prefix('#')?, 16).ok()
 }
 
-/// `None` when any known token's value is not `#rrggbb`; unknown keys are ignored. Not contrast-checked.
+/// `None` when any required token's value is not `#rrggbb`; a bad optional one is dropped, and unknown keys
+/// are ignored. Not contrast-checked.
 fn variant(raw: &serde_json::Map<String, Value>) -> Option<Variant> {
     let mut v = Variant::default();
     for token in Token::ALL {
@@ -209,11 +226,20 @@ fn variant(raw: &serde_json::Map<String, Value>) -> Option<Variant> {
             v.set(token, hex(value)?);
         }
     }
+    for token in Token::OPTIONAL {
+        if let Some(colour) = raw.get(token.name()).and_then(hex) {
+            v.set(token, colour);
+        }
+    }
     Some(v)
 }
 
 fn filled(over: &Variant, base: &Variant) -> Variant {
     let mut v = base.clone();
+    // The base's status colours are not this palette's: without its own, `danger` is its own `error`.
+    for token in Token::OPTIONAL {
+        v.0.remove(&token);
+    }
     for (&token, &colour) in &over.0 {
         v.set(token, colour);
     }

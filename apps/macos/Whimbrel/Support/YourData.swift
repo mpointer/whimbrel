@@ -31,6 +31,10 @@ enum YourData {
         var typesafeOn: Bool
         /// Whimbrel AI's data sentence when it is a hosted provider here, else nil.
         var whimbrelAITerms: String? = nil
+        /// The custom server is the chosen provider, set up, and not on this Mac (issue 1480).
+        var customServer = false
+        /// That server is on the person's network and counts as local, so Local-only mode sends to it.
+        var customOnNetwork = false
     }
 
     /// "Keys for A, B." for providers that use a key; Whimbrel AI has none (prepaid credit),
@@ -44,20 +48,24 @@ enum YourData {
     }
 
     static func outbound(_ i: Inputs) -> [Outbound] {
-        let hostedOn = !i.localOnly && !i.hostedProviders.isEmpty
+        let hostedOn = !i.localOnly && (!i.hostedProviders.isEmpty || i.customServer)
         let providers = Outbound(
             channel: .providers,
             title: String(localized: "AI providers"),
             when: String(localized: "When you ask a question, summarize a meeting, or run a routine with a hosted model."),
             sees: [String(localized: "The provider whose key you added receives the text needed for that request, under its own terms. Known secrets are redacted first."),
                    hostedOn ? String(localized: "The text of the window you ask about is sent to the model you chose, as in Ask.") : nil,
-                   i.whimbrelAITerms].compactMap { $0 }.joined(separator: " "),
-            state: i.localOnly
+                   i.whimbrelAITerms,
+                   i.customServer ? String(localized: "Your custom server receives the text needed for each request, at the address you entered.") : nil]
+                .compactMap { $0 }.joined(separator: " "),
+            state: i.localOnly && i.customOnNetwork
+                ? String(localized: "Local-only mode: AI requests go only to this Mac and your server on your network.", comment: "State of the AI providers row in \"What leaves this Mac\" while Local-only mode is on and the person's own server on their network is the choice.")
+                : i.localOnly
                 ? String(localized: "Local-only mode: no AI requests leave this Mac.", comment: "State of the AI providers row in \"What leaves this Mac\" while Local-only mode is on.")
-                : i.hostedProviders.isEmpty
+                : !hostedOn
                     ? String(localized: "No hosted keys. Only local models run.")
-                    : Self.providerState(i.hostedProviders),
-            active: hostedOn
+                    : [Self.providerState(i.hostedProviders), i.customServer ? String(localized: "Custom server.") : ""].filter { !$0.isEmpty }.joined(separator: " "),
+            active: hostedOn || i.customOnNetwork
         )
         let relay = Outbound(
             channel: .syncRelay,

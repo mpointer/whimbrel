@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 use crate::client_inventory::{inventory, ClientItem, ItemKind};
 use crate::envelope::{ApiError, ApiResult};
-use crate::your_data::{file_stem, inside, meeting_markdown, rfc3339, ymd};
+use crate::your_data::{file_stem, inside, meeting_markdown, notes_on, rfc3339, ymd};
 
 /// What to export beyond the client's linked material.
 #[derive(Debug, Clone, Default)]
@@ -223,6 +223,7 @@ fn write_text(
     let mut conversations = String::new();
     let mut steps = String::new();
     let mut mcp_items = String::new();
+    let mut notes = String::new();
     items.sort_by(|a, b| a.date_unix_ms.cmp(&b.date_unix_ms).then(a.id.cmp(&b.id)));
     for item in items {
         let row_id = || item.id.parse::<i64>().map_err(|_| ApiError::ProviderFailure);
@@ -305,6 +306,11 @@ fn write_text(
                     line(&mut mcp_items, &row)?;
                 }
             }
+            ItemKind::Note => {
+                if let Some(row) = store.export_note_row(row_id()?).map_err(db)? {
+                    line(&mut notes, &row)?;
+                }
+            }
             ItemKind::Thread | ItemKind::VaultNote | ItemKind::ExportFolder => {}
         }
     }
@@ -316,11 +322,33 @@ fn write_text(
         ("conversations.jsonl", &conversations),
         ("steps.jsonl", &steps),
         ("mcp_items.jsonl", &mcp_items),
+        ("notes.jsonl", &notes),
     ] {
+        if name == "notes.jsonl" && !notes_on() {
+            continue;
+        }
         write_new(&inside(folder, name)?, text).map_err(ioe)?;
     }
-    let page = store.topic_page(topic_id, now_unix_ms).map_err(db)?;
-    let page = serde_json::to_string_pretty(&page).map_err(|_| ApiError::ProviderFailure)?;
+    let mut page = store.topic_page(topic_id, now_unix_ms).map_err(db)?;
+    // Notes are in `notes.jsonl`, the ticked ones: the page would add those filed under another client too.
+    if let Some(page) = &mut page {
+        page.notes.clear();
+        page.notes_total = 0;
+    }
+    if !notes_on() {
+        // A filed note is also a member of its topic: its first line would be here.
+        if let Some(page) = &mut page {
+            let before = page.recent.len();
+            page.recent.retain(|m| m.kind != "note");
+            page.recent_total -= (before - page.recent.len()) as i64;
+        }
+    }
+    let mut page = serde_json::to_string_pretty(&page).map_err(|_| ApiError::ProviderFailure)?;
+    if !notes_on() {
+        // The page's last two fields, emptied above: no export says anything of notes while they are off.
+        // A JSON string holds no line break, so this can only match the fields themselves.
+        page = page.replace(",\n  \"notes\": [],\n  \"notes_total\": 0", "");
+    }
     write_new(&inside(folder, "topic.json")?, &page).map_err(ioe)?;
     write_new(&inside(folder, "README.md")?, &readme(now_unix_ms, opts.include_media)).map_err(ioe)?;
     Ok(media)
@@ -350,12 +378,14 @@ fn readme(now_unix_ms: i64, media: bool) -> String {
          - `conversations.jsonl`: Ask conversations with their answers and, for an answer with numbered sources, the sources it cited (number, kind and id).\n\
          - `steps.jsonl`: steps and their notes.\n\
          - `mcp_items.jsonl`: items a client such as Claude added through MCP, one JSON object per line (what it was, its source, the client that added it, time, title, text, link and people).\n\
+         {}\
          - `topic.json`: the client's page.\n\
          {}\n\
          This folder is a plain copy of private data, and it is yours to keep or delete. Whimbrel remembers \
          where it is so that deleting the client can offer to remove it. Copies of this folder in {} \
          or cloud backups are yours to handle.\n",
         rfc3339(now_unix_ms),
+        if notes_on() { "- `notes.jsonl`: notes you wrote, one JSON object per line.\n" } else { "" },
         if media {
             "- `media/`: audio recordings and slide images, by meeting.\n"
         } else {
@@ -786,6 +816,50 @@ mod tests {
         // Never the other platform's backup tool.
         assert_eq!(readme.contains("Time Machine"), !cfg!(windows), "{readme}");
         assert!(!readme.contains("Zorblax"));
+    }
+
+    /// Filing through the store's own calls: a note only here is exported, one filed under another
+    /// client too is neither in `notes.jsonl` nor in `topic.json` until ticked, and unfiling drops it.
+    #[test]
+    fn export_follows_filing_and_keeps_a_shared_note_out() {
+        crate::your_data::NOTES_ON.with(|c| c.set(Some(true)));
+        let e = env();
+        let a = e.store.create_seed_topic("Zorblax", &[], None).unwrap();
+        let g = e.store.create_seed_topic("Globex", &[], None).unwrap();
+        let note = |text: &str| e.store.create_note(text, "dev-a", 5_000).unwrap().id;
+        let own = note("Pricing\nquokka terms");
+        let shared = note("Joint\nnarwhal plan");
+        e.store.file_note(&own, &a.key, 6_000).unwrap();
+        e.store.file_note(&shared, &a.key, 6_000).unwrap();
+        e.store.file_note(&shared, &g.key, 6_000).unwrap();
+        let inv = inventory(&e.store, &a.key).unwrap();
+        let notes = |items: &[ClientItem]| items.iter().filter(|i| i.kind == ItemKind::Note).count();
+        assert_eq!((notes(&inv.linked), notes(&inv.possible)), (1, 1), "each once");
+
+        let out = |name: &str| {
+            let folder = export_client(&e.store, &a.key, &e.dir.path().join(name), &ExportOptions::default()).unwrap();
+            (all_text(&folder), read(&folder, "notes.jsonl").lines().count())
+        };
+        let (text, lines) = out("one");
+        assert!(text.contains("quokka") && !text.contains("narwhal"), "{text}");
+        assert_eq!(lines, 1);
+        e.store.unfile_note(&own, &a.key, 7_000).unwrap();
+        let (text, lines) = out("two");
+        assert!(!text.contains("quokka"));
+        assert_eq!(lines, 0);
+        e.store.unfile_note(&shared, &g.key, 7_000).unwrap();
+        let (text, lines) = out("three");
+        assert!(text.contains("narwhal"));
+        assert_eq!(lines, 1);
+
+        // Switch off: no note file, no note text, and neither the README nor the page says notes exist.
+        crate::your_data::NOTES_ON.with(|c| c.set(Some(false)));
+        let folder = export_client(&e.store, &a.key, &e.dir.path().join("off"), &ExportOptions::default()).unwrap();
+        assert!(!folder.join("notes.jsonl").exists());
+        let text = all_text(&folder);
+        assert!(!text.contains("narwhal") && !text.contains("Joint") && !text.contains("notes.jsonl"), "{text}");
+        let page: serde_json::Value = serde_json::from_str(&read(&folder, "topic.json")).unwrap();
+        assert!(page.get("topic").is_some() && page.get("notes").is_none() && page.get("notes_total").is_none(), "{page}");
     }
 
     #[test]

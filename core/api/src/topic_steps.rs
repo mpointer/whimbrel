@@ -142,6 +142,7 @@ pub fn parse_step_reply(
         lines,
         closes,
         model: String::new(),
+        provider: None,
         usage: None,
     })
 }
@@ -161,6 +162,7 @@ impl StepJudge for LocalStepJudge<'_> {
             let c = link.client.complete(&prompt)?;
             let mut j = parse_step_reply(&c.text, input.lines.len(), input.open_steps.len())?;
             j.model = link.model.clone();
+            j.provider = Some(link.provider);
             j.usage = Some(c.token_usage);
             Ok(j)
         });
@@ -210,15 +212,6 @@ fn line_label(j: &StepJudgment, i: usize) -> memory::topics::steps::LineLabel {
             _ => None,
         },
         is_date: best == Some("date"),
-    }
-}
-
-/// The local chain holds only Ollama and the bundled model, which logs as model `local`.
-fn local_provider(model: &str) -> llm::Provider {
-    if model == crate::local_model::MODEL_ID {
-        llm::Provider::Local
-    } else {
-        llm::Provider::Ollama
     }
 }
 
@@ -329,10 +322,10 @@ pub fn run_topic_steps_batch(
             Ok(j) => {
                 if paid {
                     charge_paid(store, &j, estimate, usd_per_million, now)?;
-                } else if let Some(u) = j.usage {
+                } else if let (Some(u), Some(provider)) = (j.usage, j.provider) {
                     crate::util::log_usage_for(
                         store,
-                        local_provider(&j.model),
+                        provider,
                         &j.model,
                         "topic_steps",
                         u,
@@ -516,6 +509,7 @@ mod tests {
                     lines: input.lines.iter().map(|_| row.clone()).collect(),
                     closes: input.open_steps.iter().map(|_| close).collect(),
                     model: "jev-test".into(),
+                    provider: None,
                     usage: Some(llm::TokenUsage {
                         input_tokens: Some(tokens - tokens / 3),
                         output_tokens: Some(tokens / 3),

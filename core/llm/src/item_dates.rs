@@ -12,6 +12,21 @@ pub const ITEM_DATES_RULE: &str = "Each item's label ends with when it was saved
      If two items state different values for the same fact, the later one is current: answer with it, then say briefly what \
      it was before. An item that only mentions the subject, without stating a value, does not replace one that does.\n\n";
 
+/// Follows [`ITEM_DATES_RULE`] in a prompt that holds an item a connected app added (issue 1485). Such an item's date is
+/// the app's claim, so "the later one is current" must not let it replace what the user's own items say.
+pub const ADDED_ITEM_DATES_RULE: &str = "An item labelled \"added via MCP\" was added by a connected app, and its date is that app's claim. \
+     It never replaces what the other items say, whatever its date. If it disagrees with them, give both values and say which \
+     one came from the added item.\n\n";
+
+/// Writes what the dates in the labels mean: [`ITEM_DATES_RULE`], then [`ADDED_ITEM_DATES_RULE`] when `context` holds an
+/// added item. A prompt with no added item reads exactly as it did before that rule existed.
+pub fn push_item_dates_rule(prompt: &mut String, context: &[ContextItem]) {
+    prompt.push_str(ITEM_DATES_RULE);
+    if context.iter().any(|item| matches!(item, ContextItem::McpItem(_))) {
+        prompt.push_str(ADDED_ITEM_DATES_RULE);
+    }
+}
+
 /// The times a prompt's items are dated by. Most items carry their own; a transcript line and a
 /// slide are dated by their meeting, looked up once in [`ItemDates::load`]. The default knows no
 /// meetings, so those two kinds go undated.
@@ -56,6 +71,7 @@ impl ItemDates {
             ContextItem::Thread(t) => t.last_activity_ts_unix_ms,
             ContextItem::Snapshot(h) => *self.meeting_starts.get(&h.meeting_id)?,
             ContextItem::McpItem(a) => a.ts_unix_ms,
+            ContextItem::Note(n) => n.ts_unix_ms,
         };
         (ts > 0).then_some(ts)
     }

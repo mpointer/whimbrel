@@ -80,8 +80,8 @@ fn the_default_palette_mirrors_themes_default_json() {
     )
     .unwrap();
     assert_eq!(from_file, fallback);
-    assert_eq!(fallback.light.0.len(), 15);
-    assert_eq!(fallback.dark.0.len(), 15);
+    assert_eq!(fallback.light.0.len(), 17);
+    assert_eq!(fallback.dark.0.len(), 17);
 }
 
 fn invalid(name: &str) -> Option<Palette> {
@@ -687,7 +687,12 @@ fn golden_inputs() -> Vec<(String, &'static str, Variant)> {
 fn repair_matches_the_golden_file() {
     let path = repo().join("skins/testdata/repair/palette-repair.json");
     let mut produced = Vec::new();
-    for (name, set, input) in golden_inputs() {
+    for (name, set, mut input) in golden_inputs() {
+        // Repair never reads or moves the optional status colours, so the golden file (which the Mac
+        // runs too) holds the tokens repair works on.
+        for token in Token::OPTIONAL {
+            input.0.remove(&token);
+        }
         let (fixed, changed) = repair_variant(&input, &pairs_named(set));
         produced.push(serde_json::json!({
             "name": name, "pairs": set, "input": input, "expected": fixed,

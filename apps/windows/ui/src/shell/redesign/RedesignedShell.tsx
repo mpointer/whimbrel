@@ -26,15 +26,16 @@ import { useSkin } from "../../useSkin";
 import { pauseChoiceLabel } from "./captureChoices";
 import { PAUSE_CHOICES, pauseDeadline, pauseEndLabel, type PauseChoice } from "./captureModel";
 import { HeaderRow } from "./HeaderRow";
+import { HelpMenu } from "./HelpMenu";
 import { scrollToThreadPart, useThreadParts } from "./outline";
-import { liveShortcutOf, shortcutHint, shortcutOf } from "./shortcuts";
+import { isNewNoteKey, liveShortcutOf, shortcutHint, shortcutOf } from "./shortcuts";
 import { useCapture } from "./useCapture";
 import { useRecording } from "./useRecording";
 import { useShortViewport } from "./shortViewport";
 import "../../system/restyle.css";
 import "./shell.css";
 
-const ICONS: Record<TabId, WIconName> = { today: "today", meetings: "meetings", library: "library", topics: "topics", conversations: "chat", automations: "automations", integrations: "apps", settings: "settings" };
+const ICONS: Record<TabId, WIconName> = { today: "today", meetings: "meetings", notes: "notes", library: "library", topics: "topics", conversations: "chat", automations: "automations", integrations: "apps", settings: "settings" };
 
 export interface RedesignedShellProps {
   tabs: readonly Tab[];
@@ -48,11 +49,13 @@ export interface RedesignedShellProps {
   onOpenStatus: () => void;
   /** The header field's Enter: open the Library tab on Find (what to search is in the Find store). Enter never asks. */
   onFind: () => void;
+  /** Ctrl+Shift+N. Left out while notes are off. */
+  onNewNote?: () => void;
   /** The banners, the heading and the section, as the old shell lays them out inside its panel. */
   children: ReactNode;
 }
 
-export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptured, onOpenStatus, onFind, children }: RedesignedShellProps) {
+export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptured, onOpenStatus, onFind, onNewNote, children }: RedesignedShellProps) {
   const { locale } = useL10n();
   const skin = useSkin();
   const elements = elementsFromOptions(skin.skin.today.options, skin.skin.today.archetype);
@@ -97,6 +100,11 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
         }
         return;
       }
+      if (onNewNote && isNewNoteKey(e)) {
+        e.preventDefault();
+        onNewNote();
+        return;
+      }
       const action = shortcutOf(e, order);
       if (!action) return;
       e.preventDefault();
@@ -106,7 +114,7 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [order, onChoose]);
+  }, [order, onChoose, onNewNote]);
 
   const state = capture.state;
   const choices = [
@@ -169,6 +177,7 @@ export function RedesignedShell({ tabs, active, onChoose, waiting, onWhatIsCaptu
         }
         footer={
           <>
+            <HelpMenu />
             <ModelStatusLine />
             <SyncStoppedLine onOpen={onOpenStatus} />
           </>

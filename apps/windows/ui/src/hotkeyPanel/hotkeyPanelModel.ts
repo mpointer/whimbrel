@@ -6,9 +6,15 @@ import type { ChatEvent, DestinationView, HotkeyPanelRead, ProviderFailureReason
 import { t } from "../l10n";
 import { applyEvent, newTurn } from "../chat/chatModel";
 
-/** "This will be answered on this computer", or who the text goes to. */
-export function destinationText(destination: DestinationView): string {
-  if (destination.kind !== "hosted") return t("This will be answered on this computer");
+/** "This will be answered on this computer", or who the text goes to. `onNetwork`: the person's own server, on their network,
+ *  is the one that answers a local question. */
+export function destinationText(destination: DestinationView, onNetwork = false): string {
+  if (destination.kind !== "hosted") {
+    if (!onNetwork) return t("This will be answered on this computer");
+    return destination.kind === "local_only"
+      ? t("This will be answered by your server on your network only")
+      : t("This will be answered by your server on your network");
+  }
   switch (destination.provider) {
     case "anthropic":
       return t("The text above will be sent to Anthropic");
@@ -20,6 +26,8 @@ export function destinationText(destination: DestinationView): string {
       return t("The text above will be sent to OpenRouter");
     case "whimbrel":
       return t("The text above will be sent to Anthropic, through Whimbrel's server");
+    case "custom":
+      return t("The text above will be sent to your custom server");
     default:
       // A provider this build doesn't know: name it, never claim the text stays here.
       return t("The text above will be sent to {provider}", { provider: destination.provider });
@@ -27,7 +35,7 @@ export function destinationText(destination: DestinationView): string {
 }
 
 /** The two lines above the field. `reading` is empty when nothing was read. */
-export function contextLine(outcome: WindowReadView, destination: DestinationView, truncated: boolean): { reading: string; destination: string } {
+export function contextLine(outcome: WindowReadView, destination: DestinationView, truncated: boolean, onNetwork = false): { reading: string; destination: string } {
   let reading = "";
   if (outcome.kind === "read") {
     const kind = outcome.isSelection ? t("selected text") : t("visible text");
@@ -37,7 +45,7 @@ export function contextLine(outcome: WindowReadView, destination: DestinationVie
       : t("Reading: {app} ({kind})", { app: outcome.appName, kind });
     if (truncated) reading += t(" — first part only");
   }
-  return { reading, destination: destinationText(destination) };
+  return { reading, destination: destinationText(destination, onNetwork) };
 }
 
 /** Why the panel's destination can't answer, in words true for that destination: in local-only

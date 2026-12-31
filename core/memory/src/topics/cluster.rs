@@ -271,7 +271,7 @@ impl Cx<'_> {
             );
         }
         let n_sources: i64 =
-            conn.query_row("SELECT COUNT(*) FROM topic_source", [], |r| r.get(0))?;
+            conn.query_row("SELECT COUNT(*) FROM topic_source WHERE kind != 'note'", [], |r| r.get(0))?;
         Ok(Cx {
             conn,
             n_sources: n_sources as f64,

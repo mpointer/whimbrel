@@ -124,6 +124,11 @@ pub fn context_filter(store: &memory::Store) -> llm::ContextFilter {
     llm::ContextFilter::load(store)
 }
 
+/// [`context_filter`] for Ask and window Ask, which read the person's notes.
+pub(crate) fn ask_filter(store: &memory::Store) -> llm::ContextFilter {
+    context_filter(store).with_notes()
+}
+
 /// Whether any link of `chain` leaves this computer ([`llm::is_hosted`]: Ollama cloud models too).
 pub fn chain_is_hosted(chain: &[llm::ChainLink]) -> bool {
     chain.iter().any(|l| llm::is_hosted(l.provider, &l.model))
@@ -342,8 +347,11 @@ pub fn streamed_is_hosted(routing: &crate::RoutingConfig) -> bool {
 /// prepare refuses instead of handing the shell a prompt it would send to Ollama's servers.
 pub fn local_only_mode_refuses(routing: &crate::RoutingConfig) -> bool {
     // A shell that does not say which Ollama model it streams: core cannot know it is on this
-    // computer, so local-only mode fails closed (fix round 2, M4).
-    routing.sensitive && (routing.ollama_model.trim().is_empty() || ollama_is_cloud(routing))
+    // computer, so local-only mode fails closed (fix round 2, M4). The user's own server on this
+    // computer answers instead of Ollama.
+    routing.sensitive
+        && routing.custom_provider() != Some(llm::Provider::CustomLocal)
+        && (routing.ollama_model.trim().is_empty() || ollama_is_cloud(routing))
 }
 
 /// The refusal for a request that carries an excluded client and has no local model to go to.

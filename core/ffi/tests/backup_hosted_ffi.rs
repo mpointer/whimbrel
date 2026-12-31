@@ -90,6 +90,8 @@ fn the_header_declares_every_hosted_function() {
         "whimbrel_recovery_diagnose_words",
         "whimbrel_backup_recovery_probe",
         "whimbrel_backup_recover_enrol",
+        "whimbrel_backup_recovery_confirm_enrolled",
+        "whimbrel_backup_recovery_replace",
         "whimbrel_backup_restore_list",
         "whimbrel_backup_restore_check",
         "whimbrel_backup_restore_run",
@@ -560,4 +562,69 @@ fn start_fresh_returns_the_new_database_and_needs_a_request_id() {
     let bad = take(whimbrel_backup_start_fresh(request(&f, ID_TOKEN, json!({})).as_ptr()));
     assert_eq!(bad["code"], "invalid", "{bad}");
     assert_eq!(f.count("POST /v1/backup/start_fresh"), 1, "no request id, no call");
+}
+
+fn replace(f: &Fake, current: &CString, new: Option<&CString>) -> Value {
+    take(whimbrel_backup_recovery_replace(
+        request(f, ID_TOKEN, json!({ "account_id": fake_server::ACCOUNT_ID })).as_ptr(),
+        current.as_ptr(),
+        std::ptr::null(),
+        std::ptr::null(),
+        new.map_or(std::ptr::null(), |n| n.as_ptr()),
+        GROUP_KEY.as_ptr(),
+        32,
+    ))
+}
+
+#[test]
+fn confirming_and_replacing_need_the_key_on_file() {
+    let f = Fake::start();
+    let old = backup::recovery::RecoveryKey::generate();
+    let new = backup::recovery::RecoveryKey::generate();
+    set_first_key(&f, &old);
+    assert_eq!(replace(&f, &words_of(&new), None)["code"], "wrong_key");
+    assert_eq!(replace(&f, &words_of(&old), None)["ok"], true);
+    assert_eq!(replace(&f, &words_of(&old), Some(&words_of(&new)))["ok"], true);
+    assert_eq!(replace(&f, &words_of(&old), None)["code"], "wrong_key");
+    assert_eq!(replace(&f, &words_of(&new), None)["ok"], true);
+}
+
+#[test]
+fn confirming_from_a_file_with_the_wrong_passphrase_sends_nothing() {
+    let f = Fake::start();
+    let rk = backup::recovery::RecoveryKey::generate();
+    set_first_key(&f, &rk);
+    let file = rk.sealed_file("a long enough passphrase").unwrap();
+    let before = f.state.lock().unwrap().log.len();
+    let by_file = |pass: &str| {
+        take(whimbrel_backup_recovery_replace(
+            request(&f, ID_TOKEN, json!({ "account_id": fake_server::ACCOUNT_ID })).as_ptr(),
+            std::ptr::null(),
+            c(&file).as_ptr(),
+            c(pass).as_ptr(),
+            std::ptr::null(),
+            GROUP_KEY.as_ptr(),
+            32,
+        ))
+    };
+    assert_eq!(by_file("not the passphrase at all")["code"], "wrong_passphrase");
+    assert_eq!(f.state.lock().unwrap().log.len(), before);
+    assert_eq!(by_file("a long enough passphrase")["ok"], true);
+}
+
+#[test]
+fn the_enrolment_can_be_confirmed_with_the_servers_own_blob() {
+    let f = Fake::start();
+    let rk = backup::recovery::RecoveryKey::generate();
+    set_first_key(&f, &rk);
+    let got = enrol(&f, &words_of(&rk));
+    let held = f.state.lock().unwrap().recovery.clone().unwrap().0;
+    let req = request(
+        &f,
+        ID_TOKEN,
+        json!({ "recovery_blob": got["recovery_blob"], "recovery_version": got["recovery_version"] }),
+    );
+    let out = take(whimbrel_backup_recovery_confirm_enrolled(req.as_ptr(), words_of(&rk).as_ptr(), std::ptr::null(), std::ptr::null()));
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(f.state.lock().unwrap().recovery.clone().unwrap().0, held);
 }

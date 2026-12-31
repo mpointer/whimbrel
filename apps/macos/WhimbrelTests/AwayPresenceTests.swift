@@ -97,7 +97,8 @@ final class AwayPresenceTests: XCTestCase {
         var json = AwayPresence.adding(AwaySkip(title: "A", startMs: S, setAtMs: 1, skip: true), to: "[]", nowMs: S)
         json = AwayPresence.adding(AwaySkip(title: "A", startMs: S, setAtMs: 2, skip: false), to: json, nowMs: S)
         XCTAssertEqual(AwayPresence.skips(json).map(\.setAtMs), [2])
-        let stale = AwayPresence.adding(AwaySkip(title: "B", startMs: S - 13 * hour, setAtMs: 1, skip: true), to: json, nowMs: S)
-        XCTAssertEqual(AwayPresence.skips(stale).map(\.title), ["A"])
+        let old = AwayPresence.json([AwaySkip(title: "Old", startMs: S - 13 * hour, setAtMs: 1, skip: true)])
+        let pruned = AwayPresence.adding(AwaySkip(title: "A", startMs: S, setAtMs: 2, skip: true), to: old, nowMs: S)
+        XCTAssertEqual(AwayPresence.skips(pruned).map(\.title), ["A"])
     }
 }

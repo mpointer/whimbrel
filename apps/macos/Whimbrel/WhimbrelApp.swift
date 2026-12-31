@@ -234,6 +234,17 @@ struct WhimbrelCommands: Commands {
             Button("Send Feedback…") { NSWorkspace.shared.open(WhimbrelApp.feedbackMailURL()) }
             Button("Join the Whimbrel Discord…") { NSWorkspace.shared.open(WhimbrelApp.discordURL) }
         }
+        // Notes are hidden until they are finished everywhere (issue 1402).
+        if NotesSwitch.enabled {
+            CommandGroup(after: .newItem) {
+                Button(String(localized: "New note")) {
+                    host.appState?.openTimeline?()
+                    host.appState?.newNote()
+                }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(host.appState == nil)
+            }
+        }
         CommandMenu("Go") {
             ForEach(WhimbrelTab.visibleTabs) { tab in
                 Button(tab.rawValue) {

@@ -84,6 +84,8 @@ pub(crate) const ROW_TYPE_ZSTD_CAPABILITY: &str = "zstd_capability";
 /// every device then leaves it out of the devices-to-update count. Read by that count only; the marker gates
 /// (`all_peers_have_marker`) still count the device, and nothing is ever deleted for it.
 pub(crate) const ROW_TYPE_DEVICE_RETIRED: &str = "device_retired";
+/// This device joins note rows. Marker at `local_seq` 0.
+pub(crate) const ROW_TYPE_NOTES_CAPABILITY: &str = "notes_capability";
 /// The `kind_tag` backfill's advisory claim (`kind_backfill`): written at `local_seq` 0 under the claiming
 /// device's own id, its `created_at_unix_ms` refreshed every step. Like every marker it is never pulled (pulls
 /// read `local_seq > cursor`, cursor from 0) and no query reads it by `row_type` alone.
@@ -570,7 +572,7 @@ async fn push_items_capability_marker(
 }
 
 /// The markers a pushing device announces every round, in [`push_items_capability_marker`].
-pub(crate) const PUSHING_MARKERS: [&str; 8] = [
+pub(crate) const PUSHING_MARKERS: [&str; 9] = [
     ROW_TYPE_ITEMS_CAPABILITY,
     // Every device that pushes applies skin rows (the phone only pulls, and skips them), so it says
     // so the same way: a peer seeing this for the first time re-pushes every skin it has.
@@ -587,6 +589,8 @@ pub(crate) const PUSHING_MARKERS: [&str; 8] = [
     ROW_TYPE_ZSTD_CAPABILITY,
     // Custom routine definitions wait for this one.
     ROW_TYPE_ROUTINES_CAPABILITY,
+    // Notes wait for this one ([`set_notes_gate`]).
+    ROW_TYPE_NOTES_CAPABILITY,
 ];
 
 /// `markers` at `local_seq` 0 in one statement, so a peer never sees some of them and not others.
@@ -597,6 +601,12 @@ async fn push_markers(
     device_id: &str,
     markers: &[&str],
 ) -> Result<(), SyncEngineError> {
+    #[cfg(test)]
+    let markers: &[&str] = &markers
+        .iter()
+        .copied()
+        .filter(|m| !(old_notes_build() && *m == ROW_TYPE_NOTES_CAPABILITY))
+        .collect::<Vec<_>>();
     let now = now_unix_ms();
     let values = vec!["(?, 0, ?, ?, ?)"; markers.len()].join(", ");
     let sql = format!(
@@ -623,7 +633,7 @@ async fn push_markers(
 /// announce every gating marker it honours, or desktops would hold their topic rows for good. A new
 /// `all_peers_have_marker` gate for a row type the phone applies must add its marker here in the same
 /// release, or every paired phone (and any retired one, for good) holds those rows back.
-pub(crate) const PULL_ONLY_MARKERS: [&str; 7] = [
+pub(crate) const PULL_ONLY_MARKERS: [&str; 8] = [
     ROW_TYPE_ITEMS_CAPABILITY,
     ROW_TYPE_TOPICS_CAPABILITY,
     ROW_TYPE_TOPIC_PAGE_CAPABILITY,
@@ -632,6 +642,8 @@ pub(crate) const PULL_ONLY_MARKERS: [&str; 7] = [
     ROW_TYPE_ZSTD_CAPABILITY,
     // The shared pull applies custom routine definitions on a phone of this build too.
     ROW_TYPE_ROUTINES_CAPABILITY,
+    // And note rows.
+    ROW_TYPE_NOTES_CAPABILITY,
 ];
 
 /// The pull-only round's only write: [`PULL_ONLY_MARKERS`] at `local_seq` 0, in one statement, so a peer
@@ -744,6 +756,7 @@ pub(crate) async fn publish_retired_devices(
     store: &Store,
     own_device_id: &str,
 ) {
+    publish_replaced_devices(conn, group_key, store, own_device_id).await;
     let queue = match store.retired_device_queue() {
         Ok(q) => q,
         Err(e) => {
@@ -758,7 +771,9 @@ pub(crate) async fn publish_retired_devices(
             continue;
         }
         let publish = async {
-            if peer_has_marker(conn, &id, ROW_TYPE_CLIENT_CONTROLS_CAPABILITY).await?
+            // A device with both markers holds nothing back any more.
+            if (peer_has_marker(conn, &id, ROW_TYPE_CLIENT_CONTROLS_CAPABILITY).await?
+                && peer_has_marker(conn, &id, ROW_TYPE_NOTES_CAPABILITY).await?)
                 || !peer_has_rows(conn, &id).await?
             {
                 return Ok::<(), SyncEngineError>(());
@@ -776,6 +791,42 @@ pub(crate) async fn publish_retired_devices(
     if !done.is_empty() {
         if let Err(e) = store.clear_retired_devices(&done) {
             eprintln!("[sync] removed devices not cleared: {e}");
+        }
+    }
+}
+
+/// The same marker for an identity this computer replaced (#1510). The server has removed it, so it is marked even
+/// though it announced the client marker: it will never announce a later one, and a gate that waits for it would wait
+/// for good.
+async fn publish_replaced_devices(conn: &Connection, group_key: &GroupKey, store: &Store, own_device_id: &str) {
+    let ids = match store.replaced_device_ids() {
+        Ok(ids) => ids,
+        Err(e) => {
+            eprintln!("[sync] replaced ids not read: {e}");
+            return;
+        }
+    };
+    let mut done = Vec::new();
+    for id in ids {
+        if id == own_device_id {
+            done.push(id);
+            continue;
+        }
+        let publish = async {
+            if peer_has_rows(conn, &id).await? {
+                push_marker(conn, group_key, &id, ROW_TYPE_DEVICE_RETIRED).await?;
+                round_peers::forget_markers();
+            }
+            Ok::<(), SyncEngineError>(())
+        };
+        match publish.await {
+            Ok(()) => done.push(id),
+            Err(e) => eprintln!("[sync] a replaced id was not published: {e}"),
+        }
+    }
+    if !done.is_empty() {
+        if let Err(e) = store.clear_replaced_device_ids(&done) {
+            eprintln!("[sync] replaced ids not cleared: {e}");
         }
     }
 }
@@ -916,6 +967,62 @@ pub(crate) async fn compression_allowed(conn: &Connection, own_device_id: &str) 
         }
     }
     true
+}
+
+/// Whether notes are released in this build: until then nothing of a note is sent.
+pub(crate) fn notes_released() -> bool {
+    #[cfg(test)]
+    if let Some(on) = NOTES_RELEASED.with(|c| c.get()) {
+        return on;
+    }
+    memory::notes::notes_enabled()
+}
+
+/// The notes gate: opens when every other device has announced [`ROW_TYPE_NOTES_CAPABILITY`] or was removed, and
+/// stores what the store needs to queue notes and name the devices waited for. Returns the row types to hold back.
+/// A failed read holds them all and changes nothing. `own` false (the former self's rows after a restore): hold
+/// only, without storing.
+pub(crate) async fn set_notes_gate(conn: &Connection, store: &Store, device_id: &str, own: bool) -> Vec<&'static str> {
+    const NOTE_ROWS: [&str; 2] = [memory::notes::OUTBOX_ROW_TYPE_NOTE, memory::notes::OUTBOX_ROW_TYPE_NOTE_TOPIC];
+    const ALL: [&str; 3] = [NOTE_ROWS[0], NOTE_ROWS[1], memory::notes::OUTBOX_ROW_TYPE_NOTE_PURGED];
+    let released = notes_released();
+    let peers: Result<(Vec<String>, Vec<String>), SyncEngineError> = async {
+        let (mut capable, mut waiting) = (Vec::new(), Vec::new());
+        if released {
+            for peer in distinct_peer_device_ids(conn, device_id).await? {
+                if peer_has_marker(conn, &peer, ROW_TYPE_NOTES_CAPABILITY).await? {
+                    capable.push(peer);
+                } else if !peer_has_marker(conn, &peer, ROW_TYPE_DEVICE_RETIRED).await? {
+                    waiting.push(peer);
+                }
+            }
+        }
+        Ok((capable, waiting))
+    }
+    .await;
+    let Ok((capable, waiting)) = peers else { return ALL.to_vec() };
+    if own && released && !store.notes_sync_open(device_id).unwrap_or(false) {
+        // A library begun again under a kept device id (Delete everything on Windows, and on a Mac before #1510)
+        // numbers from 1, and peers have read
+        // past those numbers: a row sent now would count as sent and never be read. Hold note rows until this
+        // library's numbers are past what the relay holds. Never raise them here: its meeting ids begin again
+        // too, and above the peers' cursors its new meetings would replace the old ones there.
+        match (own_top_seq(conn, device_id).await, store.peek_local_seq()) {
+            (Ok(top), Ok(next)) if next > top => {}
+            _ => return ALL.to_vec(),
+        }
+    }
+    if own {
+        if let Err(e) = store.set_notes_sync_gate(device_id, released, &capable, &waiting) {
+            eprintln!("[sync] notes not queued: {e}");
+            return ALL.to_vec();
+        }
+    }
+    match (released, waiting.is_empty()) {
+        (false, _) => ALL.to_vec(),
+        (true, false) => NOTE_ROWS.to_vec(),
+        (true, true) => Vec::new(),
+    }
 }
 
 /// Encrypts one content row's JSON: compressed (format 2) when `compress`, plain (format 1) otherwise.
@@ -1705,6 +1812,28 @@ fn budget_only(peer_budget: std::time::Duration) -> Pace {
 /// Most pending-dependency rows fetched by one batched query (keeps the SQL well under
 /// SQLite's bound-parameter limit).
 const PENDING_LOOKUP_CHUNK: usize = 200;
+
+mod catch_up;
+
+#[cfg(test)]
+pub(crate) fn catch_up_fail_listing(fail: bool) {
+    catch_up::counter::FAIL_LISTING.with(|f| f.set(fail));
+}
+
+#[cfg(test)]
+pub(crate) fn catch_up_parent_fetches() -> usize {
+    catch_up::counter::PARENT_FETCHES.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+pub(crate) fn catch_up_round_limit(limit: Option<std::time::Duration>) {
+    catch_up::counter::ROUND_LIMIT.with(|l| l.set(limit));
+}
+
+#[cfg(test)]
+pub(crate) fn catch_up_fetched() -> usize {
+    catch_up::counter::FETCHED.with(std::cell::Cell::get)
+}
 
 // Counts `sync_row` reads on the pull path, so tests can assert the pending pass is batched.
 #[cfg(test)]
@@ -2548,6 +2677,10 @@ fn apply_parent_row(
     if old_build_puller() && TOMBSTONE_ROW_TYPES.contains(&row_type) {
         return Ok(());
     }
+    #[cfg(test)]
+    if old_notes_build() && row_type.starts_with("note") {
+        return Ok(());
+    }
     let local_id = match row_type {
         ROW_TYPE_CAPTURE_ITEM => {
             let item: memory::AppliedCaptureItem =
@@ -2962,6 +3095,7 @@ fn apply_parent_row(
             };
             store
                 .apply_synced_topic_seed(&seed)
+                .and_then(|_| store.owe_note_refile())
                 .map_err(|e| SyncEngineError::Query(e.to_string()))?;
             return Ok(());
         }
@@ -3103,6 +3237,25 @@ fn apply_parent_row(
                 store
                     .apply_synced_topic_seed(&seed)
                     .map_err(|e| SyncEngineError::Query(e.to_string()))?;
+            }
+            return Ok(());
+        }
+        // Notes are joined, never overwritten (`memory::notes`). A row that does not parse is skipped.
+        memory::notes::OUTBOX_ROW_TYPE_NOTE => {
+            if let Ok(row) = serde_json::from_slice::<memory::notes::NoteRow>(plaintext) {
+                store.apply_synced_note(&row).map_err(|e| SyncEngineError::Query(e.to_string()))?;
+            }
+            return Ok(());
+        }
+        memory::notes::OUTBOX_ROW_TYPE_NOTE_TOPIC => {
+            if let Ok(row) = serde_json::from_slice::<memory::notes::NoteTopicRow>(plaintext) {
+                store.apply_synced_note_topic(&row).map_err(|e| SyncEngineError::Query(e.to_string()))?;
+            }
+            return Ok(());
+        }
+        memory::notes::OUTBOX_ROW_TYPE_NOTE_PURGED => {
+            if let Ok(row) = serde_json::from_slice::<memory::notes::NotePurgedRow>(plaintext) {
+                store.apply_note_purged(&row).map_err(|e| SyncEngineError::Query(e.to_string()))?;
             }
             return Ok(());
         }
@@ -3327,16 +3480,17 @@ pub(crate) async fn delete_forgotten_meeting_rows(
 /// know one skipped its rows and moved its cursor past them for good, so a build that knows them reads them all again
 /// once ([`catch_up_tombstones`]). None waits for every device to update: a computer that is gone (the old one, after a
 /// restore onto a new computer) never would.
-const TOMBSTONE_ROW_TYPES: [&str; 4] = [
+const TOMBSTONE_ROW_TYPES: [&str; 5] = [
     ROW_TYPE_MEETING_FORGOTTEN,
     ROW_TYPE_CLIENT_ITEM_FORGOTTEN,
     ROW_TYPE_TOPIC_SEED_PURGED,
     ROW_TYPE_MEETING_EDIT,
+    memory::notes::OUTBOX_ROW_TYPE_NOTE_PURGED,
 ];
 
 /// The set of [`TOMBSTONE_ROW_TYPES`] this build knows; bump it when one is added, so every device reads them
 /// all again once.
-const TOMBSTONE_TYPES_VERSION: &str = "2";
+const TOMBSTONE_TYPES_VERSION: &str = "3";
 
 /// kv: the [`TOMBSTONE_TYPES_VERSION`] this database has caught up to, with every peer done.
 const TOMBSTONE_CATCH_UP_KEY: &str = "sync_tombstone_types_caught_up";
@@ -3347,11 +3501,11 @@ fn catch_up_peer_key(peer: &str) -> String {
 }
 
 /// One page of a peer's tombstone rows in `(?2, ?3]` of `local_seq`: a seek on the primary key's
-/// `(device_id, local_seq)` prefix, filtered to the four types. The window bounds what one query reads, so a peer
+/// `(device_id, local_seq)` prefix, filtered to the five types. The window bounds what one query reads, so a peer
 /// with millions of other rows between two tombstones still moves forward query by query. Over pages and windows
 /// it reads every row of the peer, once per database per tombstone-types version.
 const CATCH_UP_SQL: &str = "SELECT local_seq, row_type, ciphertext FROM sync_row \
-     WHERE device_id = ?1 AND local_seq > ?2 AND local_seq <= ?3 AND row_type IN (?4, ?5, ?6, ?7) ORDER BY local_seq LIMIT ?8";
+     WHERE device_id = ?1 AND local_seq > ?2 AND local_seq <= ?3 AND row_type IN (?4, ?5, ?6, ?7, ?8) ORDER BY local_seq LIMIT ?9";
 
 /// A peer's highest `local_seq`: where its catch-up is done.
 const CATCH_UP_END_SQL: &str = "SELECT MAX(local_seq) FROM sync_row WHERE device_id = ?1";
@@ -3381,6 +3535,10 @@ const CATCH_UP_BACKSTOP_SLACK: std::time::Duration = std::time::Duration::from_s
 thread_local! {
     /// Tests: this thread pulls as a build from before the tombstone row types (it skips them, no catch-up).
     pub(crate) static OLD_BUILD_PULLER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: this thread syncs as the build before notes synced (no notes marker, note rows skipped).
+    pub(crate) static OLD_NOTES_BUILD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: whether notes are released.
+    pub(crate) static NOTES_RELEASED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     /// Tests: the catch-up fails for this peer.
     pub(crate) static CATCH_UP_FAILS_FOR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     /// Tests: the catch-up budget, and a delay per row (a slow relay).
@@ -3390,6 +3548,11 @@ thread_local! {
     pub(crate) static FILTERED_PULL_TEST_SPAN: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
     /// Tests: the span of one catch-up query.
     pub(crate) static CATCH_UP_TEST_SPAN: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn old_notes_build() -> bool {
+    OLD_NOTES_BUILD.with(|c| c.get())
 }
 
 /// Whether this puller predates the tombstone row types (only ever true in tests).
@@ -3530,6 +3693,7 @@ async fn catch_up_peer(
                     TOMBSTONE_ROW_TYPES[1],
                     TOMBSTONE_ROW_TYPES[2],
                     TOMBSTONE_ROW_TYPES[3],
+                    TOMBSTONE_ROW_TYPES[4],
                     CATCH_UP_PAGE
                 ],
             )
@@ -4455,7 +4619,18 @@ async fn pull_content_with_budget_mode(
     if let (Ok(json), Ok(mut last)) = (serde_json::to_string(&stats), LAST_PULL_STATS.lock()) {
         *last = json;
     }
+    // Notes already linked to a topic that has just arrived join it.
+    if let Err(e) = store.refile_notes_if_owed() {
+        eprintln!("[sync] notes not filed under new topics: {e}");
+    }
     result
+}
+
+/// Tests: one phone round, newest first, `rows` to a page. Whether rows are left.
+#[cfg(test)]
+pub(crate) async fn test_pull_newest_first(conn: &Connection, group_key: &GroupKey, store: &Store, own_device_id: &str, rows: i64) -> Result<bool, SyncEngineError> {
+    let pace = Pace { rows, peer_budget: std::time::Duration::from_secs(60), round_budget: None };
+    pull_round_mode(conn, group_key, store, own_device_id, pace, &PullOptions::default(), true, true, &mut Vec::new()).await
 }
 
 /// Tests drive one round directly; production goes through `pull_round_mode`.
@@ -4532,6 +4707,11 @@ async fn pull_round_mode(
     };
     let peers = distinct_peer_device_ids(conn, own_device_id).await?;
     let first_stats = all_stats.len();
+    // The cloud runner reads only its grant, so it has nothing to catch up.
+    let catching_up = options.row_type_allowlist.is_none();
+    if catching_up {
+        catch_up::start(store, &peers)?;
+    }
     for peer in &peers {
         let peer = peer.as_str();
         if !former_ready && store.is_former_device(peer).unwrap_or(true) {
@@ -4817,6 +4997,10 @@ async fn pull_round_mode(
             }
         }
         more |= store.older_sync_history_loading().map_err(query_err)?;
+    }
+    // Rows read past before the fixes for #1443 and #1455: only once this round has nothing else to do.
+    if catching_up && !more {
+        catch_up::run(conn, group_key, store, &peers, pace.peer_budget, round_started, &filter).await;
     }
     // A peer's client deletes applied this round (or in an earlier round whose clean-up failed): the full-text
     // index pages are merged once, as on the deleting device (X6 final review, Major 4). Never fails the pull.
@@ -6678,12 +6862,14 @@ pub(crate) mod tests {
         }
 
         let store_b = Store::open_in_memory().unwrap();
-        pull_content(&conn, &group_key, &store_b, "device-b")
-            .await
-            .unwrap();
-        pull_content(&conn, &group_key, &store_b, "device-b")
-            .await
-            .unwrap();
+        // The row cap alone: a pass also stops after `PULL_PEER_TIME_BUDGET`, which a busy machine reaches first.
+        let options = PullOptions::default();
+        let pull = || {
+            let pace = budget_only(std::time::Duration::from_secs(3600));
+            pull_content_with_budget(&conn, &group_key, &store_b, "device-b", pace, &options, false)
+        };
+        pull().await.unwrap();
+        pull().await.unwrap();
 
         // Two passes fully drain the backlog (500 + 51 rows) despite the still-unresolved
         // segment at the very front -- the old design would have re-fetched local_seq

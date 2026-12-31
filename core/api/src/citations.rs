@@ -37,6 +37,7 @@ fn card(store: &Store, r: &ContextItemRef) -> CitationCard {
         ContextItemRef::Thread { id } => ("thread", id, "Activity"),
         ContextItemRef::Snapshot { id } => ("snapshot", id, "Slide"),
         ContextItemRef::McpItem { id } => ("mcp_item", id, "Added"),
+        ContextItemRef::Note { id } => ("note", id, "Note"),
     };
     let mut c = CitationCard {
         kind: kind.into(),
@@ -82,6 +83,10 @@ fn card(store: &Store, r: &ContextItemRef) -> CitationCard {
         // Added items stay on the computer that received them: a phone never holds one.
         ContextItemRef::McpItem { id } => store.export_mcp_item_row(id).ok().flatten().map(|a| {
             c.title = a.title.filter(|t| !t.is_empty()).unwrap_or_else(|| "Added item".into());
+        }),
+        ContextItemRef::Note { id } => store.note_hit(id).ok().flatten().map(|n| {
+            c.title = n.title;
+            c.ts_unix_ms = Some(n.ts_unix_ms);
         }),
     };
     if hit.is_none() {

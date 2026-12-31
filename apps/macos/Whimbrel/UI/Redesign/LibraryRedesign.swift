@@ -364,7 +364,7 @@ struct LibraryStatusHeader: View {
                     WButton(String(localized: "Dismiss"), kind: .quiet) { headphonesWarningDismissed = true }.fixedSize()
                 }
             }
-            if appState.activeMeetingId != nil {
+            if let meetingId = appState.activeMeetingId {
                 VStack(alignment: .leading, spacing: theme.space(8)) {
                     HStack {
                         Text("Recording: \(appState.activeMeetingTitle ?? "Meeting")\(appState.activeMeetingIsContinued ? " \u{00B7} Continued" : "")")
@@ -373,10 +373,8 @@ struct LibraryStatusHeader: View {
                         WButton(String(localized: "End Meeting"), kind: .secondary) { Task { @MainActor in appState.endActiveMeetingIfNeeded() } }.fixedSize()
                     }
                     Text("Notes").wFont(.caption).foregroundStyle(theme.textSecondary)
-                    TextEditor(text: Binding(get: { appState.meetingNotes }, set: { appState.meetingNotes = $0 }))
-                        .wFont(.body).scrollContentBackground(.hidden).frame(height: 80).padding(theme.space(6))
-                        .background(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous).fill(theme.backgroundPage))
-                        .overlay(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous).stroke(theme.controlBorder, lineWidth: 1))
+                    LibraryLiveNotesEditor(meetingId: meetingId, store: appState.coreStore)
+                        .id(meetingId)
                 }
             } else {
                 HStack {
@@ -391,5 +389,57 @@ struct LibraryStatusHeader: View {
         .padding(theme.space(14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .wContentCard()
+    }
+}
+
+/// The notes of the meeting in progress in Library's status header: the same autosaved draft as Today's editor
+/// (`meeting_note_draft.personal_notes`), so they survive a crash and show on both screens.
+private struct LibraryLiveNotesEditor: View {
+    @EnvironmentObject var appState: AppState
+    @Environment(\.wTheme) private var theme
+    let meetingId: Int64
+    let store: CoreMemoryStore?
+    @StateObject private var autosave: ActiveNoteAutosaveController
+    /// Off until the draft is read: a save writes the whole text, so typing before then would replace it.
+    @State private var loaded = false
+
+    init(meetingId: Int64, store: CoreMemoryStore?) {
+        self.meetingId = meetingId
+        self.store = store
+        _autosave = StateObject(wrappedValue: ActiveNoteAutosaveController { text, now in
+            guard let store else { return false }
+            CoreMemoryStore.accessQueue.async { _ = store.savePersonalNotes(meetingId: meetingId, notes: text, nowUnixMs: now) }
+            return true
+        })
+    }
+
+    var body: some View {
+        TextEditor(text: $autosave.noteText)
+            .wFont(.body).scrollContentBackground(.hidden).frame(height: 80).padding(theme.space(6))
+            .background(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous).fill(theme.backgroundPage))
+            .overlay(RoundedRectangle(cornerRadius: theme.shape.controlRadius, style: .continuous).stroke(theme.controlBorder, lineWidth: 1))
+            .disabled(!loaded)
+            .onAppear(perform: load)
+            .onDisappear {
+                loaded = false
+                autosave.flush()
+            }
+            .onChange(of: autosave.noteText) { _, text in appState.liveNotesLastLine = LiveMeetingAdapter.lastLine(of: text) }
+    }
+
+    private func load() {
+        guard let store else { return }
+        // Queues what the Today pane this one replaces has not saved yet, ahead of the read; the turn's delay
+        // covers a pane that flushes as it goes away.
+        NotificationCenter.default.post(name: ActiveNoteAutosaveController.flushRequest, object: nil)
+        DispatchQueue.main.async {
+            CoreMemoryStore.accessQueue.async {
+                let text = store.getMeetingNoteDraft(meetingId: meetingId)?.personalNotes ?? ""
+                DispatchQueue.main.async {
+                    autosave.seed(text)
+                    loaded = true
+                }
+            }
+        }
     }
 }

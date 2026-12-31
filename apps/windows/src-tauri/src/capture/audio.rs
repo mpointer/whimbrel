@@ -105,8 +105,22 @@ pub struct StreamStats {
     /// Peak absolute sample (0..=32767) — a quick "was anything captured" check.
     pub peak: i16,
     pub error: Option<String>,
+    /// The first error writing this stream's file (a full disk). The stream goes on, so nothing else would show it.
+    pub write_error: Option<String>,
+    /// That first error was a full disk.
+    pub disk_full: bool,
     /// How many times the stream was reopened after a health failure or device change.
     pub reopens: u32,
+}
+
+/// What a degraded reason is about, least serious first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Problem {
+    /// A stream gave up or sounds worse; the rest is still recorded.
+    Stream,
+    /// A file no longer takes audio.
+    Write,
+    DiskFull,
 }
 
 /// What the recorder can read while a recording runs.
@@ -114,7 +128,7 @@ pub struct StreamStats {
 pub struct Live {
     /// Unix ms of the last packet with an audible sample on any stream; 0 before one.
     pub last_audible_unix_ms: AtomicI64,
-    degraded: Mutex<Option<String>>,
+    degraded: Mutex<Option<(Problem, String)>>,
     /// A recording pause is on: each stream releases its audio client (so Windows stops showing the
     /// microphone in use) and keeps its WAV open until resume or stop.
     paused: AtomicBool,
@@ -131,7 +145,7 @@ pub struct Live {
 
 impl Live {
     pub fn degraded(&self) -> Option<String> {
-        self.degraded.lock().unwrap().clone()
+        self.degraded.lock().unwrap().as_ref().map(|(_, reason)| reason.clone())
     }
 
     /// Starts keeping the level meter's peaks (the first read asks for it). One relaxed load per packet when off.
@@ -198,10 +212,16 @@ impl Live {
 
     /// Keeps the first reason: it's the one that explains the rest.
     pub fn set_degraded(&self, reason: String) {
+        self.set_problem(Problem::Stream, reason);
+    }
+
+    /// The first reason stays, unless a more serious one comes: a microphone that gave up must not hide that nothing is
+    /// saved any more (issue 1558).
+    fn set_problem(&self, problem: Problem, reason: String) {
         let mut slot = self.degraded.lock().unwrap();
-        if slot.is_none() {
+        if slot.as_ref().is_none_or(|(shown, _)| *shown < problem) {
             tracing::warn!(reason = %reason, "meeting recording degraded");
-            *slot = Some(reason);
+            *slot = Some((problem, reason));
         }
     }
 }
@@ -733,8 +753,16 @@ fn capture_into(
     if stats.error.is_none() && stats.reopens > 0 {
         tracing::info!(?source, reopens = stats.reopens, "an audio stream recovered after reopening");
     }
-    wav.finalize().map_err(|e| e.to_string())?;
-    Ok(())
+    // The last of the audio and the header's length are written here, so this can be where a full disk first shows.
+    let finalized = wav.finalize().map_err(|e| {
+        note_write_error(&e, stats);
+        e.to_string()
+    });
+    if let Some(e) = &stats.write_error {
+        tracing::error!(?source, error = %e, "an audio stream's file stopped taking audio");
+    }
+    report_write_error(stats, &options.live);
+    finalized
 }
 
 /// Holds a paused stream with no audio client open until resume or stop, then (on resume) writes
@@ -763,9 +791,32 @@ fn hold_while_paused<W: std::io::Write + std::io::Seek>(
     tracing::info!(?source, padded_frames = now_frames, "recording resumed: reopening the audio stream");
 }
 
+/// Writes one sample, keeping the first error (issue 1558): the capture goes on whether or not the file takes it.
+fn put<W: std::io::Write + std::io::Seek>(sample: i16, wav: &mut hound::WavWriter<W>, stats: &mut StreamStats) {
+    if let Err(e) = wav.write_sample(sample) {
+        note_write_error(&e, stats);
+    }
+}
+
+fn note_write_error(e: &hound::Error, stats: &mut StreamStats) {
+    if stats.write_error.is_none() {
+        stats.disk_full = matches!(e, hound::Error::IoError(io) if io.kind() == std::io::ErrorKind::StorageFull);
+        stats.write_error = Some(e.to_string());
+    }
+}
+
+/// Says so while the meeting is still going, once a stream's file has stopped taking audio.
+fn report_write_error(stats: &StreamStats, live: &Live) {
+    if stats.disk_full {
+        live.set_problem(Problem::DiskFull, tr("Your disk is full, so this meeting is no longer being saved.", &[]));
+    } else if stats.write_error.is_some() {
+        live.set_problem(Problem::Write, tr("Whimbrel can't save this meeting's audio, so part of it may be missing.", &[]));
+    }
+}
+
 fn pad_silence<W: std::io::Write + std::io::Seek>(n: i64, wav: &mut hound::WavWriter<W>, written: &mut i64, stats: &mut StreamStats) {
     for _ in 0..n {
-        let _ = wav.write_sample(0i16);
+        put(0, wav, stats);
     }
     *written += n;
     stats.frames_padded += n as u64;
@@ -886,8 +937,9 @@ fn run_client<W: std::io::Write + std::io::Seek>(
                     let mut packet_peak: i16 = 0;
                     for &s in &samples {
                         packet_peak = packet_peak.max(s.saturating_abs());
-                        let _ = wav.write_sample(s);
+                        put(s, wav, stats);
                     }
+                    report_write_error(stats, &options.live);
                     stats.peak = stats.peak.max(packet_peak);
                     options.live.note_level(source, packet_peak);
                     if packet_peak > 1 {
@@ -932,7 +984,7 @@ fn run_client<W: std::io::Write + std::io::Seek>(
             samples.clear();
             converter.flush(&mut samples);
             for &s in &samples {
-                let _ = wav.write_sample(s);
+                put(s, wav, stats);
             }
             *written += samples.len() as i64;
             stats.frames_from_device += samples.len() as u64;
@@ -1265,6 +1317,66 @@ mod tests {
     fn giving_up_names_the_half_that_still_records() {
         assert!(gave_up_reason(Source::EndpointLoopback).contains("microphone only"));
         assert!(gave_up_reason(Source::Microphone).contains("system audio only"));
+    }
+
+    /// A disk that is full after `room` bytes.
+    struct FullDisk {
+        inner: std::io::Cursor<Vec<u8>>,
+        room: usize,
+        /// The Windows error it answers with.
+        error: i32,
+    }
+
+    impl std::io::Write for FullDisk {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.inner.get_ref().len() + buf.len() > self.room {
+                return Err(std::io::Error::from_raw_os_error(self.error));
+            }
+            self.inner.write(buf)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl std::io::Seek for FullDisk {
+        fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.inner.seek(to)
+        }
+    }
+
+    #[test]
+    fn a_full_disk_is_kept_as_the_first_write_error_and_reported_while_recording() {
+        let spec = hound::WavSpec { channels: 1, sample_rate: SAMPLE_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL, and a drive that was unplugged.
+        for (error, says) in [(112, "Your disk is full"), (39, "Your disk is full"), (21, "Whimbrel can't save")] {
+            let disk = FullDisk { inner: std::io::Cursor::new(Vec::new()), room: 1_000, error };
+            let mut wav = hound::WavWriter::new(disk, spec).unwrap();
+            let (mut written, mut stats, live) = (0, StreamStats::default(), Live::default());
+            pad_silence(100, &mut wav, &mut written, &mut stats);
+            report_write_error(&stats, &live);
+            assert_eq!((stats.write_error.as_deref(), live.degraded()), (None, None), "there is room");
+            pad_silence(1_000, &mut wav, &mut written, &mut stats);
+            put(7, &mut wav, &mut stats);
+            report_write_error(&stats, &live);
+            assert!(live.degraded().unwrap().starts_with(says), "{error}");
+            assert_eq!(written, 1_100, "the file's clock keeps counting");
+        }
+    }
+
+    #[test]
+    fn a_file_that_takes_no_audio_replaces_a_stream_reason_and_nothing_replaces_a_full_disk() {
+        let live = Live::default();
+        let error = |disk_full| StreamStats { write_error: Some("x".into()), disk_full, ..Default::default() };
+        let says = |text: &str| live.degraded().unwrap().starts_with(text);
+        live.set_degraded(gave_up_reason(Source::Microphone));
+        report_write_error(&error(false), &live);
+        assert!(says("Whimbrel can't save"));
+        report_write_error(&error(true), &live);
+        assert!(says("Your disk is full"));
+        report_write_error(&error(false), &live);
+        live.set_degraded("later".into());
+        assert!(says("Your disk is full"));
     }
 
     #[test]

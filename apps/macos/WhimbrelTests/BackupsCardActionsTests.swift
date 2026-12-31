@@ -79,9 +79,22 @@ final class BackupsCardActionsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(engine.statusCalls, 2)
     }
 
+    func testConfirmAndReplaceOpenTheKeyScreen() {
+        var a = actions()
+        var asked: [Bool] = []
+        var saves = 0
+        a.saveRecoveryKey = { saves += 1 }
+        a.proveRecoveryKey = { asked.append($0) }
+        a.handle("saveRecoveryKey")
+        XCTAssertEqual(saves, 1)
+        a.handle("confirmKey")
+        a.handle("replaceKey")
+        XCTAssertEqual(asked, [false, true])
+    }
+
     func testButtonsForScreensThatComeLaterDoNothing() {
         let a = actions()
-        for id in ["saveRecoveryKey", "backUpToFile", "confirmKey", "restore", "testRestore", "download", "unknown"] { a.handle(id) }
+        for id in ["backUpToFile", "confirmKey", "replaceKey", "restore", "testRestore", "download", "unknown"] { a.handle(id) }
         XCTAssertTrue(calls.isEmpty && opened.isEmpty && copied.isEmpty)
         XCTAssertEqual(engine.runs.count, 0)
     }

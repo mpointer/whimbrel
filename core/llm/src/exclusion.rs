@@ -36,7 +36,8 @@ pub fn is_ollama_cloud_model(model: &str) -> bool {
 pub fn is_hosted(provider: Provider, model: &str) -> bool {
     match provider {
         Provider::Local => false,
-        Provider::Ollama => is_ollama_cloud_model(model),
+        // A custom server on this computer can be Ollama, cloud models included.
+        Provider::Ollama | Provider::CustomLocal => is_ollama_cloud_model(model),
         _ => true,
     }
 }
@@ -80,6 +81,8 @@ pub struct ContextFilter {
     /// For a prompt that stays on this computer: what would decide for a hosted one, and the inputs it refused
     /// ([`Self::noting`]).
     noting: Option<Box<(ContextFilter, RefCell<HashSet<String>>)>>,
+    /// Whether this reader gets notes ([`Self::with_notes`]).
+    notes: bool,
 }
 
 enum Mode {
@@ -93,12 +96,29 @@ enum Mode {
 impl ContextFilter {
     /// Lets everything through: for a prompt that stays on this computer.
     pub fn none() -> Self {
-        Self { mode: Mode::Open, left_out: RefCell::default(), noting: None }
+        Self { mode: Mode::Open, left_out: RefCell::default(), noting: None, notes: false }
     }
 
     /// Leaves everything out: the exclusion setting cannot be read.
     pub fn closed() -> Self {
-        Self { mode: Mode::Closed, left_out: RefCell::default(), noting: None }
+        Self { mode: Mode::Closed, left_out: RefCell::default(), noting: None, notes: false }
+    }
+
+    /// The same filter for a reader that may have the person's own notes: Ask, window Ask and the day digest. Off by default,
+    /// so a new reader gets none until someone decides it should. Without it today: routines (the same code runs in the
+    /// cloud, which does not read notes in 1.0) and the live question draft. Claude's tools have them while notes are
+    /// switched on.
+    pub fn with_notes(mut self) -> Self {
+        self.notes = true;
+        if let Some(n) = &mut self.noting {
+            n.0.notes = true;
+        }
+        self
+    }
+
+    /// Whether this reader gets notes.
+    pub fn reads_notes(&self) -> bool {
+        self.notes
     }
 
     /// Lets everything through, as [`Self::none`] does, and notes what `hosted` would leave out. Retrieval cuts a long item
@@ -147,7 +167,7 @@ impl ContextFilter {
         match read(store) {
             Some((terms, material)) if !material.is_empty() => {
                 let set = ExclusionSet::new(terms);
-                Self { mode: Mode::Excluding { set, material }, left_out: RefCell::default(), noting: None }
+                Self { mode: Mode::Excluding { set, material }, left_out: RefCell::default(), noting: None, notes: false }
             }
             Some(_) => Self::none(),
             None => Self::closed(),
@@ -203,6 +223,10 @@ impl ContextFilter {
 
     /// Whether `item` may go into a hosted prompt. Records the ones it may not.
     pub fn keeps(&self, item: &ContextItem) -> bool {
+        // Not an excluded client's doing, so it is not counted as left out.
+        if matches!(item, ContextItem::Note(_)) && !self.notes {
+            return false;
+        }
         self.note(item);
         let keep = match &self.mode {
             Mode::Open => true,
@@ -333,6 +357,7 @@ fn item_ref(item: &ContextItem) -> (&'static str, i64) {
         ContextItem::Thread(t) => ("thread", t.id),
         ContextItem::RoutineRun(r) => ("routine_run", r.id),
         ContextItem::McpItem(a) => ("mcp_item", a.id),
+        ContextItem::Note(n) => ("note", n.id),
     }
 }
 

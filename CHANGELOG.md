@@ -4,6 +4,67 @@ Notable changes to Whimbrel. Releases ship to Mac and Windows at the same time.
 
 ## [Unreleased]
 
+## [0.9.103] - 2026-12-30
+
+### Mac and Windows
+- Home has a new Clients tab. It shows each client or topic you named on a two-week line, with what you owe, what they owe you and what is overdue. Click a row to open it in place, or double-click for its page.
+- Choose what you call the work you track, such as Clients, Customers or Projects, in Settings under Topics.
+- Topic pages keep steps that need a second look under To review. A date read from your screen that you haven't confirmed says "Check date" instead of overdue.
+- Sections of Home can be closed. Help is now in the sidebar, and the recording bar can show the in-meeting window.
+- Ask finds the right notes, meetings and email more often, most of all for questions that need more than one source or ask about something that changed. It now sends more of your library with each question when the model has room for it.
+- In Ask, an item added by a connected app no longer replaces what your own notes and meetings say just because it carries a later date. Ask gives both and says which came from the added item.
+- Ask now skips menus, toolbars and other parts that repeat across an app's screens when it reads your screen captures to answer a question, so more of the answer comes from what you were looking at.
+- In a very long Ask chat, a model that runs on your computer or your own server is now sent only the newest turns, about a quarter of what the model can read at once. Before, the whole chat was sent every time and could grow past what the model can read. Hosted models still get the whole chat.
+- Ask searches email by meaning as well as by words.
+- A question about a very busy day or week, asked of a model that runs on your computer or your own server, now lists the soonest events that fit what the model can read and says how many more there are. Before, a long list could be more than the model can read. Hosted models get the same list as before.
+- A screen captured several times is sent to the model once.
+- In Local-only mode, routines can now use Whimbrel's downloaded model.
+- A model server on your own network or Tailscale now counts as local, so Local-only mode and excluded clients can use it. A switch under Custom server turns this off.
+- Long recordings transcribed with Whisper no longer repeat one line over and over or skip stretches of speech.
+- Routines no longer request a digest again every minute when a model's answer can't be read.
+- Passwords and API keys that Whimbrel recognizes are now removed from the text of meeting slides, including slides already saved.
+- Sync: meetings, transcript lines and captures that a computer missed after a failed upload now arrive.
+- When backups are up to date, the Backups card now has a Replace key button, so you can make a new recovery key if someone else has seen your words.
+- Replacing your recovery key no longer shows the section about this computer's library key.
+- Going back to a backup no longer leads to recordings on that computer being deleted a week later.
+- Whimbrel now leaves out most passwords you choose to show on screen, not only hidden ones.
+
+### Mac
+- You can now use your own model server, if it works like the OpenAI API: enter its address and model in Settings, AI, Providers, Custom server. The address, model and key stay on that Mac.
+- A custom server on your Mac, your private network or Tailscale receives Gmail and Calendar text when a request needs it. A server at a public address receives it only if you allow it, and must use https.
+- Whimbrel now warns you when the microphone fails to start.
+- Messages about low disk space and stopped recordings now also show while Whimbrel is in front.
+- Notes typed in Library during a recording are now saved as you type.
+- Screen memory never reads text from common password managers.
+- On Mac, you can now confirm or replace your recovery key from the Backups card, and restoring your library confirms the key you used.
+- On Mac, the Save recovery key button now shows on the Backups card.
+- Copy words, Print QR code and Save file now stay on screen while your new recovery words are shown.
+- After Delete everything, what this Mac records next reaches your other computers and no longer replaces anything there.
+- After you restore a backup, summaries you regenerate for meetings from before the restore now reach your other devices. Regenerate is no longer offered on a meeting recorded by another device, where the new summary would have stayed on this Mac.
+
+### Windows
+- Ask uses more context with your own model server when the server reports its context window. You can also set the window yourself in Settings.
+- You can now use your own model server, if it works like the OpenAI API: enter its address and model in Settings, AI, Providers, Custom server. The address, model and key stay on that PC.
+- A custom server on your PC, your private network or Tailscale receives Gmail and Calendar text when a request needs it. A server at a public address receives it only if you allow it, and must use https.
+- Meeting links open in your browser instead of inside Whimbrel.
+- Notes and summaries are saved while you type, even if you never pause.
+- After Delete everything, what this PC records next reaches your other computers and no longer replaces anything there.
+- If you delete your sync account and later make a new one, everything on this PC now syncs to it. Before, meetings that had already synced were left out.
+- Whimbrel now tells you during a meeting if your disk is full and the recording is no longer being saved.
+- If a recording doesn't stop cleanly, Whimbrel now repairs its audio file, and Compress all no longer risks deleting the audio.
+- You can now move the in-meeting window by dragging it.
+- While a meeting's calendar event is still on, its card on Home and its note now offer Resume recording. The new audio joins the same meeting, with one transcript and one summary. If you have edited the summary, Whimbrel asks whether to keep your edits.
+- In Ask, the source numbers in an answer now stay inside the sentence instead of each going on its own line.
+
+### Phones
+- On Android, meeting reminders now always show the right number of minutes until the meeting.
+- The Topics list now shows what you owe, what is owed to you and what is overdue for each client or topic.
+- Sync: meetings, transcript lines and captures that your phone missed after a failed upload now arrive.
+
+### Website
+- The privacy page says what a custom server receives.
+- Two new pages compare Whimbrel with ElevenAI and with Notion Notetaker, including where each is ahead today.
+
 ## [0.9.102] - 2026-12-25
 
 ### Mac and Windows

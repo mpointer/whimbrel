@@ -29,6 +29,15 @@ final class AudioCaptureServiceTests: XCTestCase {
         XCTAssertEqual(result.peak, 0.05, accuracy: 0.0001)
     }
 
+    /// #1559: without a reason nothing warns, and the recording looks normal with the person's voice missing.
+    @MainActor func testAMicrophoneThatFailsToStartRaisesAWarning() {
+        struct Busy: Error {}
+        let audio = AudioCaptureService()
+        audio.startMicrophone(timestamp: UUID().uuidString) { _ in throw Busy() }
+        XCTAssertFalse(audio.micActive)
+        XCTAssertEqual(audio.micDegradedReason, String(localized: "The microphone didn't start. Your voice isn't being recorded."))
+    }
+
     func testRealSpeechLevelAudioIsAudible() {
         // Real speech/loud-moment peaks observed this session ranged 0.13-0.33.
         // 0.2 sits comfortably in that range and must still register as audible.

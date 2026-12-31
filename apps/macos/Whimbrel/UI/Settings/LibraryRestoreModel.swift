@@ -158,6 +158,8 @@ final class LibraryRestoreModel: ObservableObject {
     private var goBackConfirmed = false
     private var cancelFlag: BackupCancel?
     private var fileText: String?
+    /// The confirmation sent after an enrolment, so a test can wait for it.
+    private(set) var confirmation: Task<Void, Never>?
 
     init(actions: Actions, mode: Mode = .newComputer, onClose: @escaping () -> Void = {}) {
         self.actions = actions
@@ -280,6 +282,9 @@ final class LibraryRestoreModel: ObservableObject {
             }
             enrollment = got
             groupKey = got.groupKey
+            // Only after the sync key is safe, on the side, and never a reason for the restore to fail: the Backups
+            // card asks instead.
+            confirmation = Task.detached { _ = engine.confirmEnrolled(credentials, key: key, enrollment: got) }
             self.key = nil
             wordsText = ""
             passphrase = ""

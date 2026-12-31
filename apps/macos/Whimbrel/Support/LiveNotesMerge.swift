@@ -2,9 +2,10 @@ import Foundation
 
 /// The notes a meeting's summary (and its stored "Your notes") is built from.
 ///
-/// Two places hold what the user typed while recording: the in-memory Library header editor
-/// (`AppState.meetingNotes`, handed to the transcription job) and the Today screen's live note
-/// field, which autosaves to `meeting_note_draft.personal_notes`. The summary must see both.
+/// Two places hold notes while recording: `AppState.meetingNotes` (in memory, handed to the
+/// transcription job: what a continued or rejoined meeting carried over) and the live note fields
+/// on Today and in Library, which autosave to `meeting_note_draft.personal_notes`. The summary must
+/// see both. In the rule below, "Library" means the first of these, where Library's editor used to write.
 ///
 /// Rule (`combined`): Library text first, then the draft's lines that Library does not already
 /// hold. A draft line is dropped only when its trimmed text matches a not yet matched Library

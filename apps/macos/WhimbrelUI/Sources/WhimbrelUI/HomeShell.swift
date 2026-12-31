@@ -218,6 +218,15 @@ private struct WFitsWhole: ViewModifier {
     }
 }
 
+extension WShell {
+    /// Adds "Show in-meeting window" to the recording bar. Nil leaves the bar as it is.
+    public func showsMeetingWindow(_ action: (() -> Void)?) -> WShell {
+        var shell = self
+        shell.onShowMeetingWindow = action
+        return shell
+    }
+}
+
 public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k
@@ -225,6 +234,8 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
     @State private var ownQuery = ""
     @State private var ownFilter = WHomeFilter()
     @FocusState private var fieldFocused: Bool
+    /// "Show in-meeting window" on the recording bar. Nil draws no button.
+    var onShowMeetingWindow: (() -> Void)?
     let items: [WShellItem]
     let selection: String
     let onSelect: (String) -> Void
@@ -351,6 +362,13 @@ public struct WShell<Choices: View, Footer: View, Banner: View, Content: View>: 
                     )
                     .padding(.horizontal, theme.space(20))
                     .padding(.top, theme.space(12))
+                    if let onShowMeetingWindow {
+                        HStack {
+                            Spacer(minLength: 0)
+                            WAction(strings.live.showInMeetingWindow, glyph: "macwindow.on.rectangle", kind: .quiet, action: onShowMeetingWindow)
+                        }
+                        .padding(.horizontal, theme.space(20))
+                    }
                 }
                 VStack(alignment: .leading, spacing: theme.space(12)) {
                     WShellHeaderRow(

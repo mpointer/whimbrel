@@ -261,13 +261,18 @@ public struct WTypeStyle: Sendable, Equatable {
     public var strongWeight: WWeight { bodyWeight?.emphasis ?? .bold }
 }
 
-/// The colors a component can use: the 15 skinnable colors plus the fixed ones, resolved for one variant.
+/// What a status color says. Each is always shown with a word and a shape.
+public enum WStatus: String, CaseIterable, Sendable {
+    case danger, warning, waiting, success
+}
+
+/// The colors a component can use: the 17 skinnable colors plus the fixed ones, resolved for one variant.
 /// Built by injection (the SwiftUI environment), never read from a singleton.
 public struct WTheme: Sendable, Equatable {
     public static let skinnableKeys: [String] = [
         "backgroundPage", "backgroundCard", "border", "textPrimary", "textSecondary",
         "accentPrimary", "accentSecondary", "accentHighlight", "error", "warning",
-        "success", "link", "selection", "highlight", "textOnAccent",
+        "success", "link", "selection", "highlight", "textOnAccent", "danger", "waiting",
     ]
 
     public static let fixedColors: [String: WFixedColor] = [
@@ -279,7 +284,8 @@ public struct WTheme: Sendable, Equatable {
     ]
 
     public let variant: WVariant
-    /// The 15 skinnable colors as 0xRRGGBB. A key missing from the input palette falls back to Thread.
+    /// The 17 skinnable colors as 0xRRGGBB. A key missing from the input palette falls back to Thread, except `danger`,
+    /// which is then the palette's own `error`.
     public let palette: [String: UInt32]
     /// The 12 fixed colors resolved for `variant`.
     public let fixed: [String: UInt32]
@@ -293,7 +299,11 @@ public struct WTheme: Sendable, Equatable {
     /// The page texture the skin asks for. Drawn only where `drawsTexture` says.
     public let texture: WTexture
 
-    public init(palette: [String: UInt32], variant: WVariant, shape: WShape = .thread, type: WTypeStyle = .thread, motion: WMotion = .thread, texture: WTexture = .none) {
+    /// The picked palette is High Contrast: status is drawn in the system's label color, as with Increase Contrast.
+    public let systemStatusColors: Bool
+
+    public init(palette: [String: UInt32], variant: WVariant, shape: WShape = .thread, type: WTypeStyle = .thread, motion: WMotion = .thread, texture: WTexture = .none, systemStatusColors: Bool = false) {
+        self.systemStatusColors = systemStatusColors
         self.shape = shape
         self.type = type
         self.motion = motion
@@ -302,6 +312,7 @@ public struct WTheme: Sendable, Equatable {
         for key in Self.skinnableKeys {
             if let value = palette[key] { resolved[key] = value }
         }
+        if palette["danger"] == nil { resolved["danger"] = resolved["error"] }
         self.variant = variant
         self.palette = resolved
         self.fixed = Self.fixedColors.mapValues { $0.value(for: variant) }
@@ -315,9 +326,10 @@ public struct WTheme: Sendable, Equatable {
         shape: WShape = .thread,
         type: WTypeStyle = .thread,
         motion: WMotion = .thread,
-        texture: WTexture = .none
+        texture: WTexture = .none,
+        systemStatusColors: Bool = false
     ) {
-        self.init(palette: palette, variant: WVariant(colorScheme: colorScheme, contrast: contrast), shape: shape, type: type, motion: motion, texture: texture)
+        self.init(palette: palette, variant: WVariant(colorScheme: colorScheme, contrast: contrast), shape: shape, type: type, motion: motion, texture: texture, systemStatusColors: systemStatusColors)
     }
 
     public static func thread(variant: WVariant) -> WTheme {
@@ -368,6 +380,37 @@ public struct WTheme: Sendable, Equatable {
 
     public var isDark: Bool { variant.isDark }
     public var isHighContrast: Bool { variant.isHighContrast }
+
+    /// A status color for words (4.5 to 1) or a mark (3 to 1) on the page and the card. One that would not read is the
+    /// text color, alone: the palette's own `warning`, `success` and `error` stay as they are for everything else.
+    public func statusHex(_ status: WStatus, mark: Bool = false) -> UInt32 {
+        let text = palette["textPrimary"] ?? 0
+        guard let color = palette[status.rawValue] else { return text }
+        let minimum: Double = mark ? 3 : 4.5
+        let reads = ["backgroundPage", "backgroundCard"].allSatisfy { Self.contrast(color, palette[$0] ?? 0) >= minimum }
+        return reads ? color : text
+    }
+
+    /// Whether status is drawn in the system's label color (Increase Contrast, or the High Contrast palette), so the
+    /// word and the shape carry the meaning.
+    public var drawsSystemStatusColors: Bool { isHighContrast || systemStatusColors }
+
+    /// `statusHex` as a color, or the system's label color where `drawsSystemStatusColors`.
+    public func statusColor(_ status: WStatus, mark: Bool = false) -> Color {
+        drawsSystemStatusColors ? Color.primary : Color(wHex: statusHex(status, mark: mark))
+    }
+
+    private static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        func luminance(_ hex: UInt32) -> Double {
+            func channel(_ value: UInt32) -> Double {
+                let c = Double(value) / 255
+                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel((hex >> 16) & 0xFF) + 0.7152 * channel((hex >> 8) & 0xFF) + 0.0722 * channel(hex & 0xFF)
+        }
+        let (la, lb) = (luminance(a), luminance(b))
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
 
     private func skin(_ key: String) -> Color { Color(wHex: palette[key] ?? 0) }
     private func fix(_ key: String) -> Color { Color(wHex: fixed[key] ?? 0) }

@@ -15,6 +15,8 @@ struct BackupsCardActions {
     var saveRecoveryKey: () -> Void = {}
     /// Opens "Restore from a backup" on a computer that has a library (task c4). The card does not offer the button yet.
     var restore: () -> Void = {}
+    /// "Confirm key" (false) and "Replace key" (true), issue 1383.
+    var proveRecoveryKey: (_ replace: Bool) -> Void = { _ in }
 
     static let plusURL = URL(string: "https://whimbrelapp.com/pricing")!
 
@@ -45,10 +47,14 @@ struct BackupsCardActions {
             openURL(Self.plusURL)
         case .saveRecoveryKey:
             saveRecoveryKey()
-        // The screens behind these arrive in the next pull requests; the card does not offer them yet.
         case .restore:
             restore()
-        case .backUpToFile, .confirmKey, .testRestore, .download:
+        case .confirmKey:
+            proveRecoveryKey(false)
+        case .replaceKey:
+            proveRecoveryKey(true)
+        // The screens behind these arrive in later pull requests; the card does not offer them yet.
+        case .backUpToFile, .testRestore, .download:
             break
         }
     }

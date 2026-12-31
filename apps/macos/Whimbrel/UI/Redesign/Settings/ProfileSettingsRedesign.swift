@@ -7,7 +7,7 @@ enum ProfileSettingsAdapter {
     static func labels() -> WProfileLabels {
         var l = WProfileLabels()
         l.profile = String(localized: "Profile")
-        l.intro = String(localized: "Whimbrel uses this to frame summaries, answers, meeting briefs and recaps for you. It follows your routing settings, so Local-only keeps it on this Mac.")
+        l.intro = String(localized: "Whimbrel uses this to frame summaries, answers, meeting briefs and recaps for you. It follows your routing settings, so Local-only keeps it away from hosted models.")
         l.useProfile = String(localized: "Use my profile in summaries and answers")
         l.suggest = String(localized: "Suggest additions from my meetings")
         l.name = String(localized: "Name")

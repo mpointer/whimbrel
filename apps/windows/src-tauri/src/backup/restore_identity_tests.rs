@@ -227,3 +227,20 @@ fn a_new_computer_never_lists_the_old_id() {
     list_kept(&root, &store);
     assert_eq!(store.get(FORMER_IDS_KEY).unwrap(), None);
 }
+
+/// #1510: a switched restore over a library ends the recovery hold at launch (the marker still pauses sync), and the
+/// restored library, not yet chosen about, keeps the identity. A restore not yet switched to keeps its hold.
+#[test]
+fn a_switched_restore_ends_the_hold_and_keeps_the_identity() {
+    use crate::settings::SettingsFile;
+
+    let (s, _) = rotated();
+    let current = DeviceIdentity::load_or_create(&*s).unwrap().0.device_id;
+    let root = go_back_marker("1510-active", &s, true);
+    crate::syncing::new_library::write_record(&*s, &current, "another library").unwrap();
+    let store = StoreHandle::open(root.join("library.sqlite"), root.join("models")).unwrap();
+    crate::syncing::new_library::at_launch(&root, &s, &Mutex::new(SettingsFile::load(&root.join("settings.json"))), &store);
+    assert_eq!(s.get_string(SYNC_SERVICE, accounts::SYNC_RECOVERY_HOLD).unwrap(), None);
+    assert_eq!(DeviceIdentity::load_or_create(&*s).unwrap().0.device_id, current);
+    assert_eq!(s.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_REPLACED).unwrap(), None);
+}

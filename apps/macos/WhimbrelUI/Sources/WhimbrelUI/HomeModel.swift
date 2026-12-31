@@ -315,12 +315,27 @@ public struct WHomeSection: Identifiable, Equatable, Sendable {
     /// When set, the section starts as this one line ("6 meetings in the next 4 days") with a chevron that opens the rows. The app
     /// sets it on a busy day so Today's own meetings keep the space; nothing is hidden, one click shows every row.
     public var summary: String?
+    /// Whether the header collapses the section. False draws the plain label, as before.
+    public var collapses = false
+    /// The person closed the section: only its header shows, with `closedCount`.
+    public var isClosed = false
+    /// "3": how many rows a closed section holds.
+    public var closedCount: String?
 
     public init(kind: Kind, title: String, rows: [WHomeRow], summary: String? = nil) {
         self.kind = kind
         self.title = title
         self.rows = rows
         self.summary = summary
+    }
+
+    /// The section with a header that collapses it, closed when its id is in `closed`.
+    public func collapsing(closed: Set<String>) -> WHomeSection {
+        var section = self
+        section.collapses = true
+        section.isClosed = closed.contains(id)
+        section.closedCount = String(rows.count)
+        return section
     }
 }
 
@@ -446,6 +461,8 @@ public struct WHomeActions {
     public var openBlock: (String) -> Void = { _ in }
     /// A row's action in a section below the line.
     public var rowAction: (WHomeSection.Kind, String) -> Void = { _, _ in }
+    /// A section's header was chosen: closes the section, or opens it again. The section's id.
+    public var toggleSection: (String) -> Void = { _ in }
     public var retry: () -> Void = {}
     /// The Away Mode item in an upcoming meeting's menu: flips the skip for the meeting with this row id.
     public var toggleAwaySkip: (String) -> Void = { _ in }

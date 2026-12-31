@@ -10,7 +10,7 @@ use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use backup::hosted::recover_enrol;
+use backup::hosted::{recover_enrol, recovery_confirm_enrolled, recovery_replace};
 use backup::keys::BackupKeys;
 use backup::newcomputer::{self, NewComputerRestore, RowState};
 use backup::recovery::RecoveryKey;
@@ -72,7 +72,7 @@ pub extern "C" fn whimbrel_backup_recovery_probe(request_json: *const c_char) ->
 /// group key locally. `request_json`: `base_url`, `id_token`, `device_public_key`, optional `platform` ("mac").
 /// The key is `words_json` (24 words), or `file_text` and `passphrase` (a sealed account recovery file); pass NULL for
 /// what is not used. One attempt, never retried. Result (a secret: free with `whimbrel_core_free_secret_string`):
-/// `{"ok":true,"account_id","turso_token","turso_database_url","group_key_base64","recovery_version"}`. A wrong
+/// `{"ok":true,"account_id","turso_token","turso_database_url","group_key_base64","recovery_version","recovery_blob"}`. A wrong
 /// key is code `wrong_key`; five wrong proofs in 10 minutes make `recovery_paused`; a file that does not open
 /// is `wrong_passphrase`.
 #[unsafe(no_mangle)]
@@ -84,14 +84,7 @@ pub extern "C" fn whimbrel_backup_recover_enrol(
 ) -> *mut c_char {
     run(|| {
         let req = parse(request_json)?;
-        let rk = if words_json.is_null() {
-            let file = Zeroizing::new(cstr_to_string(file_text).ok_or_else(|| invalid("no key given"))?);
-            let pass = Zeroizing::new(cstr_to_string(passphrase).ok_or_else(|| invalid("no passphrase"))?);
-            RecoveryKey::from_sealed_file(&file, &pass)
-                .map_err(|_| error_json(&backup::BackupError::WrongPassphrase))?
-        } else {
-            RecoveryKey::from_words(&words_arg(words_json)?).map_err(|e| error_json(&e))?
-        };
+        let rk = key_given(words_json, file_text, passphrase)?;
         let platform = req.get("platform").and_then(Value::as_str);
         let device_key = str_field(&req, "device_public_key")?;
         let got = recover_enrol(&client_for(&req)?, &rk, device_key, platform).map_err(|e| error_json(&e))?;
@@ -103,9 +96,80 @@ pub extern "C" fn whimbrel_backup_recover_enrol(
             "turso_database_url": got.turso_database_url,
             "group_key_base64": base64_encode(&bytes),
             "recovery_version": got.recovery_version,
+            "recovery_blob": got.recovery_blob,
         });
         bytes.zeroize();
         Ok(out)
+    })
+}
+
+/// The recovery key as the person gave it: `words_json` (24 words), or `file_text` and `passphrase` (a sealed
+/// account recovery file) when `words_json` is NULL.
+fn key_given(words_json: *const c_char, file_text: *const c_char, passphrase: *const c_char) -> Result<RecoveryKey, String> {
+    if !words_json.is_null() {
+        return RecoveryKey::from_words(&words_arg(words_json)?).map_err(|e| error_json(&e));
+    }
+    let file = Zeroizing::new(cstr_to_string(file_text).ok_or_else(|| invalid("no key given"))?);
+    let pass = Zeroizing::new(cstr_to_string(passphrase).ok_or_else(|| invalid("no passphrase"))?);
+    RecoveryKey::from_sealed_file(&file, &pass).map_err(|_| error_json(&backup::BackupError::WrongPassphrase))
+}
+
+/// Confirms the key that just enrolled this computer (issue 1383): the server's own `recovery_blob` and
+/// `recovery_version` from `whimbrel_backup_recover_enrol` are stored again with a proof from the same key, so the
+/// server records this computer as the one that saved it. `request_json`: `base_url`, `id_token`,
+/// `device_public_key`, `recovery_blob`, `recovery_version`. The key is given as for the enrolment. `{"ok":true}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_recovery_confirm_enrolled(
+    request_json: *const c_char,
+    words_json: *const c_char,
+    file_text: *const c_char,
+    passphrase: *const c_char,
+) -> *mut c_char {
+    run(|| {
+        let req = parse(request_json)?;
+        let rk = key_given(words_json, file_text, passphrase)?;
+        let blob = str_field(&req, "recovery_blob")?;
+        let version = req.get("recovery_version").and_then(Value::as_i64).ok_or_else(|| invalid("no recovery_version"))?;
+        let device_key = str_field(&req, "device_public_key")?;
+        recovery_confirm_enrolled(&client_for(&req)?, &rk, blob, version, device_key).map_err(|e| error_json(&e))?;
+        Ok(json!({ "ok": true }))
+    })
+}
+
+/// Proves the key given is the one on file and stores a key in its place (issue 1383): `new_words_json`, or the
+/// same key when that is NULL, which is all "Confirm key" does. `request_json`: `base_url`, `id_token`,
+/// `device_public_key`, `account_id`. The current key is given as for the enrolment. The proof is sent once.
+/// `{"ok":true}`; a key that is not the one on file is `wrong_key` and counts toward `recovery_paused`.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_recovery_replace(
+    request_json: *const c_char,
+    words_json: *const c_char,
+    file_text: *const c_char,
+    passphrase: *const c_char,
+    new_words_json: *const c_char,
+    group_key: *const u8,
+    group_key_len: usize,
+) -> *mut c_char {
+    run(|| {
+        let req = parse(request_json)?;
+        let current = key_given(words_json, file_text, passphrase)?;
+        let new = if new_words_json.is_null() { None } else { Some(key_given(new_words_json, std::ptr::null(), std::ptr::null())?) };
+        let gk = key32(group_key, group_key_len)
+            .map_err(|_| invalid("the sync key must be 32 bytes"))?
+            .ok_or_else(|| invalid("no sync key"))?;
+        let account_id = str_field(&req, "account_id")?;
+        let device_key = str_field(&req, "device_public_key")?;
+        recovery_replace(
+            &client_for(&req)?,
+            &current,
+            new.as_ref().unwrap_or(&current),
+            &sync::GroupKey::from_bytes(*gk),
+            account_id,
+            device_key,
+            i64::from(backup::recovery::WRAP_VERSION),
+        )
+        .map_err(|e| error_json(&e))?;
+        Ok(json!({ "ok": true }))
     })
 }
 

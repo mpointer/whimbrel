@@ -418,7 +418,7 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: var(--bg-alt)
 .post-list h2 a:hover { text-decoration: underline; }
 .post-list p { margin: .3em 0 0; }
 
-/* Holiday banner (scripts/holiday-banner.mjs), on the home pages until 31 December 2026.
+/* Holiday banner (scripts/holiday-banner.mjs), on the home pages through 3 January 2027.
    A dark band in both themes, like the other ink bands. */
 .holiday-banner { position: relative; height: 124px; overflow: hidden; background: linear-gradient(180deg, #1C1712 0%, #2E241C 100%); }
 .holiday-banner > svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 96px; }

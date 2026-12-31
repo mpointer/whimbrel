@@ -31,7 +31,7 @@ describe("the Thread control border token", () => {
   it("is a new token: the card hairline (border) keeps its values", () => {
     expect(T.palette.light.border.toLowerCase()).toBe("#d5dbe3");
     expect(T.palette.dark.border.toLowerCase()).toBe("#2b3745");
-    expect(Object.keys(T.palette.light)).toHaveLength(15);
+    expect(Object.keys(T.palette.light)).toHaveLength(17);
   });
 
   it("is written for Thread's palette only (the .w-thread class, or data-palette=thread on the root, which is how a skin applies it), never on :root alone", () => {

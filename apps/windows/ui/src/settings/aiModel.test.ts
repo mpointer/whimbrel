@@ -47,6 +47,8 @@ describe("a chosen Ollama model that isn't installed", () => {
 const routing: RoutingSettings = {
   preferredProvider: "anthropic",
   whimbrelModel: "claude-haiku-4-5",
+  customBaseUrl: "",
+  customModel: "",
   ollamaModel: "gemma4:12b",
   anthropicModel: "claude-haiku-4-5",
   openaiModel: "gpt-4o-mini",
@@ -57,6 +59,7 @@ const routing: RoutingSettings = {
   useLocalModel: true,
   googleAiBillingConfirmed: false,
   remoteOllamaGoogleData: false,
+  lanServerIsLocal: true,
 };
 
 const google: ProviderInfoView = {

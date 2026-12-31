@@ -10,6 +10,7 @@ import type {
 } from "../generated/types";
 import { timeLabel } from "../library/rows";
 import { t } from "../l10n";
+import { customSetUp } from "../settings/customServer";
 
 /**
  * Whether Today should generate a recap now. Generating holds the store for a model
@@ -81,7 +82,8 @@ export function greeting(name: string, now: Date, locale: string): { kicker: str
  * (`whimbrelSignedIn`) in place of a key.
  */
 export function askAvailable(routing: RoutingSettings, keys: ProviderKey[], whimbrelSignedIn = false): boolean {
-  if (routing.preferredProvider === "ollama") return true;
+  // A custom server that isn't set up, or that Local-only mode rules out, leaves the question to Ollama.
+  if (routing.preferredProvider === "ollama" || routing.preferredProvider === "custom") return true;
   if (routing.preferredProvider === "whimbrel") return !routing.localOnly && whimbrelSignedIn;
   // OpenRouter also needs a picked model: without one, core adds no link for it.
   if (routing.preferredProvider === "openrouter" && !routing.openrouterModel.trim()) return false;
@@ -103,6 +105,8 @@ export function askModelLabel(routing: RoutingSettings): string {
       return routing.openrouterModel;
     case "whimbrel":
       return routing.whimbrelModel;
+    case "custom":
+      return customSetUp(routing) ? routing.customModel : routing.ollamaModel;
   }
 }
 

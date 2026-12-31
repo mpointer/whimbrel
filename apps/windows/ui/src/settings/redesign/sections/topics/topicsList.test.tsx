@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Tree, text, type TNode } from "../../../../testkit/tree";
 
 vi.mock("react", async (actual) => (await import("../../../../testkit/tree")).withStubbedHooks(await actual<typeof import("react")>()));
+vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
 vi.stubGlobal("setInterval", () => 0);
 vi.stubGlobal("clearInterval", () => {});
 vi.stubGlobal("document", { activeElement: null, getElementById: () => null });

@@ -67,6 +67,7 @@ struct TodayView: View {
         }
         .navigationDestination(for: Int64.self) { MeetingDetailView(meetingId: $0, sync: sync, labels: labels) }
         .navigationDestination(for: TopicRoute.self) { TopicPageView(key: $0.key, sync: sync) }
+        .navigationDestination(for: PhoneNoteRoute.self) { NoteView(id: $0.id, sync: sync) }
         .task(id: sync.readRevision) { await model.reload(sync: sync, now: Date(), calendar: .current) }
         // The clock moves "up next" along (no store read, no sync needed): at least once a minute, sooner when the shown meeting expires.
         .task {

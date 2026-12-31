@@ -114,7 +114,7 @@ struct SkinPreviewHome: View {
         // Motion off: the same theme with no durations, so a section that would fade in is drawn in place. Inside `redesignThemed`,
         // which sets the theme this reads.
         .transformEnvironment(\.wTheme) { theme in
-            theme = WTheme(palette: theme.palette, variant: theme.variant, shape: theme.shape, type: theme.type, motion: .none, texture: theme.texture)
+            theme = WTheme(palette: theme.palette, variant: theme.variant, shape: theme.shape, type: theme.type, motion: .none, texture: theme.texture, systemStatusColors: theme.systemStatusColors)
         }
         .redesignThemed()
         .allowsHitTesting(false)

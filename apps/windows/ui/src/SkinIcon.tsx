@@ -8,6 +8,7 @@ import type { TabId } from "./tabs";
 export const TAB_ICON: Record<TabId, IconRole | null> = {
   today: "today",
   meetings: "meetings",
+  notes: null,
   library: "ask",
   topics: null,
   conversations: null,
@@ -16,11 +17,11 @@ export const TAB_ICON: Record<TabId, IconRole | null> = {
   settings: "settings",
 };
 
-/** A tab's icon: its skin role's, or a fixed glyph (Topics a tag, Conversations bubbles, Integrations a link). */
+/** A tab's icon: its skin role's, or a fixed glyph (Topics a tag, Conversations bubbles, Integrations a link, Notes a page). */
 export function TabIcon({ id }: { id: TabId }) {
   const role = TAB_ICON[id];
   if (role) return <SkinIcon role={role} />;
-  const symbol = id === "conversations" ? "bubble.left.and.bubble.right" : id === "integrations" ? "link" : "tag";
+  const symbol = id === "conversations" ? "bubble.left.and.bubble.right" : id === "integrations" ? "link" : id === "notes" ? "doc.text" : "tag";
   const tag = ICON_TABLE.find((e) => e.symbol === symbol);
   return (
     <span className="skin-icon" style={{ fontFamily: ICON_FONT }} aria-hidden="true">

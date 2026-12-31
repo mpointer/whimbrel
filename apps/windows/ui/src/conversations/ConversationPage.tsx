@@ -9,10 +9,12 @@ import { useSkin } from "../useSkin";
 import { localizedVoice, voiceText } from "../today/layoutModel";
 import { useAskState } from "../library/redesign/askState";
 import { Detail, type Selection } from "../library/Detail";
+import { openNote } from "../notes/notes";
 import { askReadiness, type FindOpen } from "../library/redesign/findModel";
 import { useRoutePreview } from "../library/redesign/routePreview";
 import { menuKeyDown, WButton, WIcon, WIconButton, WMoreMenu, WNotice } from "../system";
 import { ExchangeView } from "./ExchangeView";
+import { useOnNetwork } from "../onNetwork";
 import { composerLabel, menuTopics } from "./model";
 import { createPageController, type PageController, type PageState } from "./pageController";
 import type { ConversationScopeView, RoutePreviewView, TopicRefView } from "../generated/types";
@@ -62,6 +64,7 @@ export function ConversationPage({ conversationId, draft, onBack, version }: Con
   }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (target: FindOpen) => {
+    if (target.kind === "note") return openNote(target.noteId);
     opener.current = document.activeElement?.getAttribute("data-open-key") ?? null;
     setSelected({ kind: target.kind, id: target.id, line: target.line });
     // The button that was pressed is hidden now: focus moves to the detail, which is read from its start.
@@ -357,13 +360,14 @@ function Composer({ ctrl, page }: { ctrl: PageController; page: PageState }) {
   useEffect(() => {
     if (page.restore) setText((now) => (now.trim() === "" ? page.restore!.text : now));
   }, [page.restore]);
-  const label = composerLabel(page.scope, preview);
+  const onNetwork = useOnNetwork(preview);
+  const label = composerLabel(page.scope, preview, onNetwork);
   const send = async () => {
     const words = text.trim();
     if (!words || page.busy) return;
     // The words leave the field only once the question has gone out. When it is refused (the route changed under the button's promise) they
     // stay, with the note saying why, so the question is not lost. Words typed meanwhile are never cleared.
-    const started = await ctrl.ask(words, preview);
+    const started = await ctrl.ask(words, preview, onNetwork);
     if (started) setText((now) => (now.trim() === words ? "" : now));
   };
   if (readiness === "unavailable") {

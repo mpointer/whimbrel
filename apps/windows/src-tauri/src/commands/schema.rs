@@ -45,6 +45,7 @@ pub fn schema_bundle() -> Value {
     generator.subschema_for::<super::restored_library::BannerAction>();
     generator.subschema_for::<super::restored_library::BannerView>();
     generator.subschema_for::<super::ai::AiSettings>();
+    generator.subschema_for::<super::ai::ServerCheckView>();
     generator.subschema_for::<super::ai::ProviderKey>();
     generator.subschema_for::<super::ai::KeyCheckView>();
     generator.subschema_for::<super::ai::UsageRowView>();
@@ -134,6 +135,9 @@ pub fn schema_bundle() -> Value {
     generator.subschema_for::<super::topic_page::TopicLookup>();
     generator.subschema_for::<super::topic_page::TopicNamesView>();
     generator.subschema_for::<super::topic_page::TopicStepsView>();
+    generator.subschema_for::<super::notes::NoteResult>();
+    generator.subschema_for::<super::notes::TopicNotesView>();
+    generator.subschema_for::<super::notes::WaitingDevice>();
     generator.subschema_for::<crate::question_alert::OpenMeetingRequest>();
     generator.subschema_for::<super::connectors::CalendarAccounts>();
     generator.subschema_for::<super::mcp::McpServerView>();
@@ -157,6 +161,7 @@ pub fn schema_bundle() -> Value {
     generator.subschema_for::<super::profile::ProfileFields>();
     generator.subschema_for::<super::profile::ProfileSwitches>();
     generator.subschema_for::<super::profile::SuggestionView>();
+    generator.subschema_for::<crate::settings::WorkWord>();
     generator.subschema_for::<super::routines::RoutineView>();
     generator.subschema_for::<super::routines::RunView>();
     generator.subschema_for::<super::routines::HostView>();
@@ -186,6 +191,8 @@ pub fn schema_bundle() -> Value {
     generator.subschema_for::<super::conversations::SavedExchangeResult>();
     generator.subschema_for::<super::conversations::ConversationTopicView>();
     generator.subschema_for::<super::conversations::ConversationPageView>();
+    generator.subschema_for::<super::client_threads::ClientThreadsView>();
+    generator.subschema_for::<super::client_threads::ClientThreadDetailView>();
     let mut definitions: Map<String, Value> = generator.definitions().clone().into_iter().collect();
     for schema in definitions.values_mut() {
         ref_siblings_to_all_of(schema);

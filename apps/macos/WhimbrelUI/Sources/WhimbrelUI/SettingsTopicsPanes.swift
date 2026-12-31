@@ -63,11 +63,23 @@ public struct WTopicsSettingsView: View {
             if let error = model.error {
                 WSettingsRowFrame(label: "", detail: nil, controlSpeaksLabel: false, errorText: error) { EmptyView() }
             }
+            if let word = model.word { wordRows(word) }
             WSettingsList(label: l.yourTopics, items: model.seeds.map(seedItem), emptyText: l.noTopicsText(hasSuggestions: !model.suggestions.isEmpty))
             WSettingsRow(label: l.addTopicLabel, buttonTitle: l.addTopic, highlighted: on(a.add)) { editor = Editor(seed: nil) }
                 .wAnchor(a.add)
         }
         .wSettingsAnchored(a.list, highlighted: highlighted)
+    }
+
+    /// The word for the work the person tracks. A word of their own asks for one and many.
+    @ViewBuilder private func wordRows(_ word: WWorkWordModel) -> some View {
+        WSettingsPickerRow(
+            label: word.label, options: word.options.map { WSettingsOption(id: $0.id, title: $0.title) }, selection: word.selection,
+            onSelect: actions.setWord)
+        if word.selection == word.ownOptionId {
+            WSettingsTextFieldRow(label: word.oneLabel, text: Binding(get: { word.one }, set: actions.setWordOne))
+            WSettingsTextFieldRow(label: word.manyLabel, text: Binding(get: { word.many }, set: actions.setWordMany))
+        }
     }
 
     private func seedItem(_ seed: WTopicSeedModel) -> WSettingsListItem {

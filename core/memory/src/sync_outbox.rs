@@ -173,7 +173,21 @@ static LOCAL_WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 /// sync sends queues one). A shell reads it, without touching the database, to see that
 /// something new is waiting to be sent and start a round soon instead of at the next interval.
 pub fn local_write_count() -> u64 {
+    // A delayed operation (a note's save) counts again when it falls due, so a round starts then.
+    let due = DELAYED_DUE.load(std::sync::atomic::Ordering::Relaxed);
+    if due != 0 && crate::now_unix_ms() >= due && DELAYED_DUE.swap(0, std::sync::atomic::Ordering::Relaxed) != 0 {
+        LOCAL_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     LOCAL_WRITES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static DELAYED_DUE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// An operation queued to be sent at `due_unix_ms`: the latest one set wins, so typing puts it off.
+pub(crate) fn count_local_write_at(due_unix_ms: i64) {
+    if COUNT_PAUSED.with(|c| c.get()) == 0 {
+        DELAYED_DUE.store(due_unix_ms, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 thread_local! {
@@ -286,7 +300,7 @@ pub fn claim_due_outbox_batch_except(
               AND row_type NOT IN (SELECT value FROM json_each(?7))
             -- A forget goes first: behind a backlog it would wait hours while the meeting stays on other devices.
             -- So do a client delete's tombstones and seed purge.
-            ORDER BY row_type IN ('meeting_forgotten', 'client_item_forgotten', 'topic_seed_purged') DESC,
+            ORDER BY row_type IN ('meeting_forgotten', 'client_item_forgotten', 'topic_seed_purged', 'note_purged') DESC,
                      created_at_unix_ms, local_seq
             LIMIT ?3
          )

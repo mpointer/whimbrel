@@ -282,6 +282,42 @@ pub extern "C" fn whimbrel_topics_page_json(
         .and_then(|p| to_json(&p)))
 }
 
+/// `1` when Home's client threads are switched on (`threads::enabled`), else `0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_client_threads_enabled() -> i32 {
+    memory::topics::threads::enabled() as i32
+}
+
+/// Home's client threads from `start` to `end` as JSON; NULL on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_client_threads_json(
+    handle: *mut StoreHandle,
+    start_unix_ms: i64,
+    end_unix_ms: i64,
+) -> *mut c_char {
+    out(store(handle)
+        .and_then(|s| {
+            s.client_threads(start_unix_ms, end_unix_ms, api::util::now_unix_ms())
+                .ok()
+        })
+        .and_then(|t| to_json(&t)))
+}
+
+/// One client, opened, as JSON; the JSON text "null" when `topic_id` is not a named topic;
+/// NULL on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_client_thread_detail_json(
+    handle: *mut StoreHandle,
+    topic_id: i64,
+) -> *mut c_char {
+    out(store(handle)
+        .and_then(|s| {
+            s.client_thread_detail(topic_id, api::util::now_unix_ms())
+                .ok()
+        })
+        .and_then(|d| to_json(&d)))
+}
+
 /// Applies a `StepAction` (`{"action":"done"}`, `{"action":"dismiss","reason":"not_mine"}`...)
 /// to step `key`. `0` ok, `1` unknown key, `-1` failure, bad JSON or a dismiss reason other
 /// than `not_mine` / `not_task`.
@@ -472,6 +508,16 @@ pub extern "C" fn whimbrel_topics_publish_snapshots(
 pub extern "C" fn whimbrel_topic_snapshots_json(handle: *mut StoreHandle) -> *mut c_char {
     out(store(handle)
         .and_then(|s| s.topic_page_snapshots().ok())
+        .and_then(|l| to_json(&l)))
+}
+
+/// The phones' Clients list, `{"rows":[..]}` in order, worked out now from the stored snapshots.
+/// A row whose computer sends no summary yet has a null `status` and is last; the list is only for
+/// showing when some row has a status. NULL on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_client_threads_phone_json(handle: *mut StoreHandle) -> *mut c_char {
+    out(store(handle)
+        .and_then(|s| s.client_threads_phone(api::util::now_unix_ms()).ok())
         .and_then(|l| to_json(&l)))
 }
 
@@ -978,6 +1024,41 @@ mod tests {
         whimbrel_memory_close(h);
     }
     #[test]
+    fn client_threads_phone_json_lists_rows_in_order() {
+        let (_d, h, _) = open();
+        let s = unsafe { &(*h).0 };
+        s.set_own_device_id("phone-1");
+        assert_eq!(json(whimbrel_client_threads_phone_json(h)), serde_json::json!({ "rows": [] }));
+        let now = api::util::now_unix_ms();
+        let page = |key: &str, name: &str, threads: serde_json::Value| {
+            serde_json::from_value(serde_json::json!({
+                "topic_key": key, "name": name, "kind": "customer", "deleted": false, "lead": null, "role": null,
+                "next_meeting": null, "you_owe": [], "owed_to_you": [], "done": [], "recent": [],
+                "recent_total": 0, "truncated": false, "built_at_unix_ms": now, "built_by": "Mac", "threads": threads,
+            }))
+            .unwrap()
+        };
+        let sum = serde_json::json!({ "you_owe": 1, "owed_to_you": 0, "due_dates": ["2020-01-02"], "excluded": true,
+            "last_activity_unix_ms": now - 1000, "quiet_here_only": false,
+            "next_meeting": { "title": "Sync", "start_unix_ms": now + 3_600_000 } });
+        s.apply_synced_topic_page_snapshot(&page("a", "Acme", serde_json::Value::Null), now).unwrap();
+        s.apply_synced_topic_page_snapshot(&page("b", "Beta", sum), now).unwrap();
+        assert_eq!(
+            json(whimbrel_client_threads_phone_json(h)),
+            serde_json::json!({ "rows": [
+                { "topic_key": "b", "name": "Beta", "kind": "customer", "status": "overdue", "overdue": 1,
+                  "due_date": null, "quiet_days": null, "quiet_here_only": false, "you_owe": 1, "owed_to_you": 0,
+                  "excluded": true, "next_meeting": { "title": "Sync", "start_unix_ms": now + 3_600_000 } },
+                { "topic_key": "a", "name": "Acme", "kind": "customer", "status": null, "overdue": 0,
+                  "due_date": null, "quiet_days": null, "quiet_here_only": false, "you_owe": 0, "owed_to_you": 0,
+                  "excluded": false, "next_meeting": null },
+            ] })
+        );
+        assert!(whimbrel_client_threads_phone_json(ptr::null_mut()).is_null());
+        whimbrel_memory_close(h);
+    }
+
+    #[test]
     fn snapshots_json_round_trips() {
         let (_d, h, _) = open();
         unsafe { &(*h).0 }.set_own_device_id("mac-1");
@@ -1029,6 +1110,18 @@ mod tests {
         assert_eq!(whimbrel_meeting_id_for_source(h, c("peer-9").as_ptr(), 77), -1);
         assert_eq!(whimbrel_meeting_id_for_source(ptr::null_mut(), c("peer-9").as_ptr(), 77), -1);
         assert_eq!(whimbrel_meeting_id_for_source(h, ptr::null(), 77), -1);
+        whimbrel_memory_close(h);
+    }
+
+    #[test]
+    fn client_threads_read_as_json_and_refuse_a_null_handle() {
+        let (_dir, h, _path) = open();
+        let rows = json(whimbrel_client_threads_json(h, 0, i64::MAX / 2));
+        assert_eq!(rows, serde_json::json!({ "named_topics": 0, "rows": [] }));
+        assert_eq!(json(whimbrel_client_thread_detail_json(h, 1)), serde_json::Value::Null);
+        assert!(whimbrel_client_threads_json(ptr::null_mut(), 0, 1).is_null());
+        assert!(whimbrel_client_thread_detail_json(ptr::null_mut(), 1).is_null());
+        assert_eq!(whimbrel_client_threads_enabled(), 1);
         whimbrel_memory_close(h);
     }
 }

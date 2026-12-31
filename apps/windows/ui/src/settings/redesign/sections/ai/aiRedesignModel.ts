@@ -60,6 +60,7 @@ export const budgetInvalidMessage = () => t("A monthly budget is a dollar amount
 export function providerPrivacyLine(provider: Provider): string {
   if (provider === "ollama") return t("Ollama is free. A model that runs on this PC keeps everything on this PC.");
   if (provider === "whimbrel") return t("Your request goes through Whimbrel's server to Anthropic. Whimbrel keeps a record of tokens used, not what you asked.");
+  if (provider === "custom") return t("What you ask is sent to the server at the address you enter.");
   return t("{provider} is a hosted service: what you ask is sent to it, not kept on this PC.", { provider: providerLabel(provider) });
 }
 

@@ -14,6 +14,20 @@ enum TopicsAdapter {
             + WTopicEditorRule.kinds.map { WChoice(id: $0, title: TopicsSettingsPane.kindLabel($0)) }
     }
 
+    /// "What do you call the work you track?": the listed words, then a word of the person's own. An unset or unknown
+    /// stored word shows as Clients.
+    static func wordModel(word: String, one: String, many: String) -> WWorkWordModel {
+        let shown = word == WorkWord.custom || WorkWord.listed.contains(word) ? word : WorkWord.client
+        return WWorkWordModel(
+            label: String(localized: "What do you call the work you track?", comment: "Settings, Topics, and once in onboarding: the question over the choice of word (Clients, Projects and so on)."),
+            options: WorkWord.listed.map { WChoice(id: $0, title: WorkWord.manyTitle($0)) }
+                + [WChoice(id: WorkWord.custom, title: String(localized: "A word of your own", comment: "Settings, Topics: the last choice of word for the work a person tracks. It asks for the word for one and for many."))],
+            selection: shown, ownOptionId: WorkWord.custom,
+            oneLabel: String(localized: "One", comment: "Settings, Topics: label of the field for the person's own word for one piece of work, such as Patient."),
+            manyLabel: String(localized: "Many", comment: "Settings, Topics: label of the field for the person's own word for many pieces of work, such as Patients."),
+            one: one, many: many)
+    }
+
     static func seedModels(_ seeds: [TopicSeed]) -> [WTopicSeedModel] {
         seeds.map {
             WTopicSeedModel(
@@ -163,14 +177,19 @@ struct TopicsSettingsRedesignView: View {
 }
 
 private struct TopicsSettingsRedesignBody: View {
-    let appState: AppState
+    /// Observed: with a plain `let`, SwiftUI skips this body when a setting changes, so a switch or a text box keeps its
+    /// old value, and a text box then writes that old value back.
+    @ObservedObject var appState: AppState
     let highlighted: String?
     @StateObject private var runtime: TopicsRuntime
+    /// Watched for the word the person chose for the work they track.
+    @ObservedObject private var profile: ProfileSettings
 
     init(appState: AppState, highlighted: String?) {
         self.appState = appState
         self.highlighted = highlighted
         _runtime = StateObject(wrappedValue: TopicsRuntime(appState: appState))
+        profile = appState.profile
     }
 
     var body: some View {
@@ -190,15 +209,28 @@ private struct TopicsSettingsRedesignBody: View {
         let input = WEstimateInput(
             awaitingStart: steps.awaitingStart, estimateFailed: steps.estimateFailed, estimate: estimate, startFailed: steps.startFailed,
             keyRejected: steps.keyRejected, overBudget: steps.overBudget)
-        return WTopicsModel(
+        var model = WTopicsModel(
             labels: TopicsAdapter.labels(), error: runtime.errorText, seeds: TopicsAdapter.seedModels(runtime.seeds), kindChoices: TopicsAdapter.kindChoices(),
             suggestions: TopicsAdapter.suggestionModels(runtime.suggestions), showsPlaceholderNote: TopicPlaceholderNote.isVisible(provisionalCount: runtime.provisionalCount),
             names: runtime.names, nameChips: TopicsAdapter.chips(names: runtime.names, suggested: runtime.suggestedNames, profileName: appState.profile.name),
             stepsOn: steps.enabled, stepsDisabledReason: TopicsAdapter.stepsDisabledReason(hasKey: appState.replyPriority.hasKey),
             stepsNotes: TopicsAdapter.stepsNotes(input, noModel: appState.topicStepsNoModel), anchors: SettingsAnchorID.topics)
+        // The choice of word belongs to Home's client threads: hidden until that switch is on.
+        if ClientThreadsSwitch.enabled {
+            model.word = TopicsAdapter.wordModel(word: profile.workWord, one: profile.workWordOne, many: profile.workWordMany)
+        }
+        return model
     }
 
     private func actions() -> WTopicsActions {
+        var actions = topicActions()
+        actions.setWord = { profile.workWord = $0 }
+        actions.setWordOne = { profile.workWordOne = $0 }
+        actions.setWordMany = { profile.workWordMany = $0 }
+        return actions
+    }
+
+    private func topicActions() -> WTopicsActions {
         WTopicsActions(
             saveTopic: { key, name, aliases, kind in
                 runtime.run({ $0.topicSeedSave(key: key, name: name, aliases: aliases, kind: kind) }, failure: String(localized: "Could not save that topic."))

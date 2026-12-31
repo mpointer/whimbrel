@@ -97,7 +97,43 @@ struct PhoneRoutingPrefs {
     var customInstructions: String { defaults.string(forKey: Self.prefix + "summary.customPromptInstructions") ?? "" }
 }
 
-/// Pull-only settings sync: takes the account's API keys and routing fields. Never pushes.
+/// The word the person chose for the work they track (issue 1403), synced from a computer as three profile
+/// settings. Unset, or a value this build does not know, reads as "Clients".
+struct PhoneWorkWord: Equatable {
+    static let fields = ["profile.workWord", "profile.workWordOne", "profile.workWordMany"]
+
+    /// `client`, `customer`, `project`, `engagement`, `product`, `matter`, `case`, `account` or `custom`.
+    let word: String
+    /// The person's own word for many of them, when `word` is `custom`.
+    let many: String
+
+    init(word: String, many: String) {
+        self.word = word
+        self.many = many
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        word = defaults.string(forKey: PhoneRoutingPrefs.prefix + "profile.workWord") ?? ""
+        many = (defaults.string(forKey: PhoneRoutingPrefs.prefix + "profile.workWordMany") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The list's heading: "Clients and topics", or the same for the chosen word.
+    var heading: String {
+        switch word {
+        case "customer": String(localized: "Customers and topics")
+        case "project": String(localized: "Projects and topics")
+        case "engagement": String(localized: "Engagements and topics")
+        case "product": String(localized: "Products and topics")
+        case "matter": String(localized: "Matters and topics")
+        case "case": String(localized: "Cases and topics")
+        case "account": String(localized: "Accounts and topics")
+        case "custom" where !many.isEmpty: String(localized: "\(many) and topics")
+        default: String(localized: "Clients and topics")
+        }
+    }
+}
+
+/// Pull-only settings sync: takes the account's API keys, routing fields and the chosen word. Never pushes.
 /// A key is applied only while this phone's toggle for it is on, and the toggle arrives in
 /// the same round as the key, so the key lands one round later (the core's `apply_plan`).
 final class PhoneSettingsSync {
@@ -171,7 +207,7 @@ final class PhoneSettingsSync {
     private static let wipeLock = NSLock()
 
     private static func handles(_ key: String) -> Bool {
-        if key.hasPrefix("routing.") || key == "summary.customPromptInstructions" { return true }
+        if key.hasPrefix("routing.") || key == "summary.customPromptInstructions" || PhoneWorkWord.fields.contains(key) { return true }
         return AskProvider.allCases.contains { key == "apiKey.\($0.rawValue)" || key == "apiKey.\($0.rawValue).syncEnabled" }
     }
 

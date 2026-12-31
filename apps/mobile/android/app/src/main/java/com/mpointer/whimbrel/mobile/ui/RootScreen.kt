@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.sp
 import com.mpointer.whimbrel.mobile.R
 import com.mpointer.whimbrel.mobile.ask.AskModel
 import com.mpointer.whimbrel.mobile.read.MeetingsModel
+import com.mpointer.whimbrel.mobile.WhimbrelApplication
 import com.mpointer.whimbrel.mobile.read.TopicsModel
+import com.mpointer.whimbrel.mobile.read.WorkWord
 import com.mpointer.whimbrel.mobile.read.RoutinesModel
 import com.mpointer.whimbrel.mobile.read.TodayModel
 import com.mpointer.whimbrel.mobile.sync.DeviceApproval
@@ -86,7 +88,8 @@ fun RootScreen(
     var returnTab by rememberSaveable { mutableStateOf<RootTab?>(null) }
     // The open topic page; null shows the Topics list.
     var topicKey by rememberSaveable { mutableStateOf(start.topicKey) }
-    val topics = remember { TopicsModel() }
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? WhimbrelApplication
+    val topics = remember { TopicsModel(word = { app?.workWord() ?: WorkWord("client") }) }
     // Ask runs only while its tab is the one showing: leaving the tab ends it, as on the iPhone.
     var lastTab by remember { mutableStateOf(tab) }
     LaunchedEffect(tab) {

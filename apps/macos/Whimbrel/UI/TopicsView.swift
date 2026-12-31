@@ -9,6 +9,8 @@ struct TopicsView: View {
     @State private var page: TopicPage?
     /// The shown topic's conversations, newest first; nil until they are read.
     @State private var conversations: [CoreMemoryStore.ConversationSummary]?
+    /// The shown topic's notes (issue 1402); nil while notes are switched off or not read yet.
+    @State private var topicNotes: StoredTopicNotes?
     @State private var hasLoaded = false
     /// The topic the last finished load was for (nil: the first topic), so a page that came back empty stops the spinner.
     @State private var answeredFor: Int64??
@@ -21,10 +23,10 @@ struct TopicsView: View {
     @State private var reviewFlag: ClientReviewFlag?
     @Environment(\.openSettings) private var openSettings
 
-    private static let groups: [(kind: String, title: String)] = [
-        ("customer", String(localized: "Customer")), ("product", String(localized: "Product")), ("project", String(localized: "Project")),
+    private static var groups: [(kind: String, title: String)] { [
+        ("customer", WorkWord.current.customerKindLabel), ("product", String(localized: "Product")), ("project", String(localized: "Project")),
         ("subject", String(localized: "Subject")), ("other", String(localized: "Other")),
-    ]
+    ] }
 
     var body: some View {
         Group {
@@ -76,7 +78,7 @@ struct TopicsView: View {
                     if let page {
                         // A new identity per topic resets the page's expanded sections and drafts.
                         TopicPageView(page: page, errorText: errorText, run: run, clientBridge: appState.clientControlsBridge(),
-                                      openClientReview: { openClientReview(page.topic, $0) }, conversations: conversations)
+                                      openClientReview: { openClientReview(page.topic, $0) }, conversations: conversations, notes: topicNotes)
                             .id(page.topic.topicId)
                     }
                 case .loading:
@@ -179,6 +181,7 @@ struct TopicsView: View {
             let p = id.flatMap { store.topicPage(topicId: $0) }
             // The conversations asked on (or joined to) this topic.
             let convs = p.map { store.topicConversations(topicId: $0.topic.topicId) }
+            let notes = NotesSwitch.enabled ? p.flatMap { store.topicNotes(topicId: $0.topic.topicId, limit: TopicPageView.notesShown) } : nil
             let flag = try? store.clientReviewFlag().get()
             DispatchQueue.main.async {
                 reviewFlag = flag
@@ -196,6 +199,7 @@ struct TopicsView: View {
                 guard appState.selectedTopicId == wanted else { return }
                 page = p
                 conversations = convs
+                topicNotes = notes
                 answeredFor = .some(p == nil ? wanted : p?.topic.topicId)
                 if wanted == nil, let id { appState.selectedTopicId = id }
             }
@@ -295,7 +299,10 @@ private enum StepSheet: Identifiable {
     }
 }
 
-private struct TopicPageView: View {
+struct TopicPageView: View {
+    /// The most notes a topic page lists.
+    static let notesShown = 20
+
     @EnvironmentObject var appState: AppState
     @Environment(\.openWindow) private var openWindow
     let page: TopicPage
@@ -307,6 +314,8 @@ private struct TopicPageView: View {
     /// The topic's conversations, newest first. (Its Ask is the shell's one Ask
     /// bar, pinned at the foot, which asks about the topic shown: `WhimbrelTab.pinnedAsk`.)
     let conversations: [CoreMemoryStore.ConversationSummary]?
+    /// The topic's notes, newest edit first; nil while notes are switched off.
+    var notes: StoredTopicNotes? = nil
 
     @AppStorage("com.mpointer.kestrel.topicSummaryCollapsed") private var summaryCollapsed = false
     @State private var roleDraft = ""
@@ -341,14 +350,17 @@ private struct TopicPageView: View {
                 if let next = page.nextMeeting {
                     section("Next meeting") { nextMeeting(next) }
                 }
-                section("You owe") { steps(page.youOwe, empty: "Nothing you owe right now.") }
-                section("Owed to you") { steps(page.owedToYou, empty: "Nothing owed to you right now.") }
+                let open = TopicOpenSteps(page: page, enabled: ClientThreadsSwitch.enabled)
+                section("You owe") { steps(open.youOwe, empty: "Nothing you owe right now.") }
+                section("Owed to you") { steps(open.owedToYou, empty: "Nothing owed to you right now.") }
+                if !open.toReview.isEmpty { toReview(open.toReview) }
                 if !page.done.isEmpty {
                     DisclosureGroup(isExpanded: $showDone) { steps(page.done, empty: nil) } label: { heading("Done") }
                 }
                 if !page.older.isEmpty {
                     DisclosureGroup(isExpanded: $showOlder) { steps(page.older, empty: nil) } label: { heading("Older") }
                 }
+                if let notes { section("Notes") { noteRows(notes) } }
                 if let conversations, !conversations.isEmpty {
                     section("Conversations") { conversationRows(conversations) }
                 }
@@ -462,7 +474,26 @@ private struct TopicPageView: View {
         }
     }
 
+    /// The open steps that do not count on Home, with how many there are in gray.
+    private func toReview(_ list: [StepView]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                heading("To review")
+                Text(verbatim: list.count.formatted()).restyledFont(.callout).foregroundStyle(Color.whimbrelTextSecondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            steps(list, empty: nil)
+        }
+    }
+
     private func stepRow(_ step: StepView) -> some View {
+        // Only with the switch on: until then a date from the screen reads as it does today.
+        let checkDate = ClientThreadsSwitch.enabled && step.isCheckDate
+        return stepRow(step, checkDate: checkDate)
+    }
+
+    private func stepRow(_ step: StepView, checkDate: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                 if step.confirmed {
@@ -479,8 +510,14 @@ private struct TopicPageView: View {
                 if step.fromScreen { Text("from screen") }
                 Text("asked \(TopicDates.monthDay(TopicDates.date(ms: step.askedAtUnixMs)))")
                 if let due = step.dueDate {
-                    let text = TopicDates.dueText(due)
-                    Text(text).foregroundStyle(TopicDates.isOverdue(due) ? Color.whimbrelError : Color.whimbrelTextSecondary)
+                    if checkDate {
+                        // Read from the screen and never confirmed: the date is shown, and never as overdue.
+                        Text("due \(TopicDates.dayText(due))")
+                        Text("Check date")
+                    } else {
+                        let text = TopicDates.dueText(due)
+                        Text(text).foregroundStyle(TopicDates.isOverdue(due) ? Color.whimbrelError : Color.whimbrelTextSecondary)
+                    }
                 }
             }
             .restyledFont(.caption)
@@ -504,6 +541,7 @@ private struct TopicPageView: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     if !step.confirmed { Button("Confirm") { act(step, .confirm) } }
+                    if checkDate { Button("Change date") { sheet = .edit(step) } }
                     Button("Edit") { sheet = .edit(step) }
                 }
             }
@@ -567,6 +605,29 @@ private struct TopicPageView: View {
         case "calendar": "calendar"
         case "episode": "display"
         default: "doc"
+        }
+    }
+
+    /// The topic's notes, each opening on the Notes page, and a new note already filed here.
+    private func noteRows(_ notes: StoredTopicNotes) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            ForEach(notes.notes) { note in
+                Button { appState.openNote(id: note.id) } label: {
+                    HStack(spacing: Spacing.sm) {
+                        Text(note.title.isEmpty ? String(localized: "Note") : note.title)
+                            .restyledFont(.callout)
+                            .foregroundStyle(Color.whimbrelTextPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: Spacing.sm)
+                        Text(TopicDates.day(TopicDates.date(ms: note.editedMs)))
+                            .restyledFont(.caption)
+                            .foregroundStyle(Color.whimbrelTextSecondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Button("New note") { appState.newNote(topicKey: page.topic.key) }.restyledButton(.secondary)
         }
     }
 

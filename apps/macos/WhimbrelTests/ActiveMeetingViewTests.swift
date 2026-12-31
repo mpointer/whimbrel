@@ -15,6 +15,25 @@ final class ActiveMeetingViewTests: XCTestCase {
         XCTAssertEqual(saved, ["ab"], "nothing pending, nothing saved")
     }
 
+    /// #1562: ending or quitting must not lose what was typed inside the debounce.
+    @MainActor
+    func testAFlushRequestSavesPendingTextBeforeReturning() {
+        var saved: [String] = []
+        let controller = ActiveNoteAutosaveController(debounceSeconds: 60) { text, _ in saved.append(text); return true }
+        controller.noteText = "typed just before quitting"
+        NotificationCenter.default.post(name: ActiveNoteAutosaveController.flushRequest, object: nil)
+        XCTAssertEqual(saved, ["typed just before quitting"])
+    }
+
+    /// #1562: Library's card must not go back to notes held only in memory.
+    func testLibraryNotesUseTheAutosavedDraft() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Whimbrel/UI/Redesign/LibraryRedesign.swift")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(source.contains("appState.meetingNotes"))
+        XCTAssertTrue(source.contains("store.savePersonalNotes(meetingId: meetingId"))
+    }
+
     @MainActor
     func testSeedingDoesNotSave() {
         var saved: [String] = []

@@ -16,12 +16,18 @@ pub enum Provider {
     /// Anthropic's models through Whimbrel's server, paid from prepaid Whimbrel credit.
     /// Used only when it is the user's preferred provider.
     Whimbrel,
+    /// The user's own OpenAI-compatible server (`crate::custom_server`) anywhere but on this
+    /// computer. Hosted for every rule, a private network's server included.
+    Custom,
+    /// The same setting when the server is this computer: on-device, like Ollama.
+    CustomLocal,
 }
 
 impl Provider {
-    /// NFR-PRV-1: local-first — only Ollama and the bundled model run entirely on-device.
+    /// NFR-PRV-1: local-first — Ollama, the bundled model and a custom server at a loopback
+    /// address run on-device.
     pub fn is_local(&self) -> bool {
-        matches!(self, Provider::Ollama | Provider::Local)
+        matches!(self, Provider::Ollama | Provider::Local | Provider::CustomLocal)
     }
 
     /// Lowercase provider name for logging/persistence (e.g. `usage_log.provider`).
@@ -36,6 +42,8 @@ impl Provider {
             Provider::OpenRouter => "openrouter",
             Provider::Local => "local",
             Provider::Whimbrel => "whimbrel",
+            Provider::Custom => "custom",
+            Provider::CustomLocal => "custom_local",
         }
     }
 
@@ -49,6 +57,8 @@ impl Provider {
             "openrouter" => Some(Provider::OpenRouter),
             "local" => Some(Provider::Local),
             "whimbrel" => Some(Provider::Whimbrel),
+            "custom" => Some(Provider::Custom),
+            "custom_local" => Some(Provider::CustomLocal),
             _ => None,
         }
     }
@@ -226,6 +236,7 @@ impl ProviderFailureKind {
             Provider::OpenRouter => "OpenRouter",
             Provider::Local => "The downloaded model",
             Provider::Whimbrel => "Whimbrel AI",
+            Provider::Custom | Provider::CustomLocal => "Your custom server",
         };
         match self {
             Self::OllamaModelMissing { model } => format!(
@@ -501,7 +512,7 @@ mod tests {
         assert_eq!(Provider::Whimbrel.as_str(), "whimbrel");
         assert_eq!(Provider::parse("whimbrel"), Some(Provider::Whimbrel));
         assert!(!Provider::Whimbrel.is_local());
-        for p in [Provider::Ollama, Provider::Anthropic, Provider::OpenAI, Provider::Google, Provider::OpenRouter, Provider::Local, Provider::Whimbrel] {
+        for p in [Provider::Ollama, Provider::Anthropic, Provider::OpenAI, Provider::Google, Provider::OpenRouter, Provider::Local, Provider::Whimbrel, Provider::Custom, Provider::CustomLocal] {
             assert_eq!(Provider::parse(p.as_str()), Some(p));
         }
         assert_eq!(

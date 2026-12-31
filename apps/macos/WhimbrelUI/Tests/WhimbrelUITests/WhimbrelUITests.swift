@@ -118,7 +118,7 @@ import Testing
                 #expect(theme.fixed[name] == fixed.value(for: variant), "\(name) in \(variant)")
             }
             #expect(theme.fixed.count == 12)
-            #expect(theme.palette.count == 15)
+            #expect(theme.palette.count == 17)
         }
     }
 

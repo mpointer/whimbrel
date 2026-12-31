@@ -363,3 +363,116 @@ struct PhoneTopicSnapshot: Decodable, Identifiable, Equatable {
         self.builtAtUnixMs = builtAtUnixMs; self.builtBy = builtBy
     }
 }
+
+/// The Clients list on the Topics tab (issue 1403), as the core works it out when it is read
+/// (`whimbrel_client_threads_phone_json`). The core decides each status and the order.
+struct PhoneClientThreads: Decodable, Equatable {
+    let rows: [PhoneClientThread]
+
+    /// The rows to show: all of them when some row has a status, none otherwise. With none the
+    /// Topics tab is the list it was before, so a build can ship before computers send summaries.
+    var shown: [PhoneClientThread] { rows.contains { $0.status != nil } ? rows : [] }
+
+    init(rows: [PhoneClientThread]) { self.rows = rows }
+}
+
+/// One client or topic in the list. Read-only.
+struct PhoneClientThread: Decodable, Identifiable, Equatable {
+    enum Status: String, CaseIterable, Equatable {
+        case overdue, dueSoon = "due_soon", waiting, onTrack = "on_track", quiet
+    }
+
+    struct Meeting: Decodable, Equatable {
+        let title: String
+        let startUnixMs: Int64
+
+        enum CodingKeys: String, CodingKey { case title, startUnixMs = "start_unix_ms" }
+    }
+
+    let topicKey: String
+    let name: String
+    /// Nil: the computer that sent this page sends no summary yet, so only the name means anything.
+    let status: Status?
+    /// How many counted items are past their date.
+    let overdue: Int64
+    /// The earliest counted date from today on, "YYYY-MM-DD".
+    let dueDate: String?
+    let quietDays: Int64?
+    /// Another device may hold activity that the sending computer lacks.
+    let quietHereOnly: Bool
+    let youOwe: Int64
+    let owedToYou: Int64
+    /// Within the next seven days.
+    let nextMeeting: Meeting?
+
+    var id: String { topicKey }
+
+    enum CodingKeys: String, CodingKey {
+        case topicKey = "topic_key", name, status, overdue, dueDate = "due_date", quietDays = "quiet_days"
+        case quietHereOnly = "quiet_here_only", youOwe = "you_owe", owedToYou = "owed_to_you", nextMeeting = "next_meeting"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        topicKey = try c.decode(String.self, forKey: .topicKey)
+        name = try c.decode(String.self, forKey: .name)
+        // A status this build does not know reads as none: the row keeps its name and the list still loads.
+        status = try c.decodeIfPresent(String.self, forKey: .status).flatMap(Status.init(rawValue:))
+        overdue = try c.decodeIfPresent(Int64.self, forKey: .overdue) ?? 0
+        dueDate = try c.decodeIfPresent(String.self, forKey: .dueDate)
+        quietDays = try c.decodeIfPresent(Int64.self, forKey: .quietDays)
+        quietHereOnly = try c.decodeIfPresent(Bool.self, forKey: .quietHereOnly) ?? false
+        youOwe = try c.decodeIfPresent(Int64.self, forKey: .youOwe) ?? 0
+        owedToYou = try c.decodeIfPresent(Int64.self, forKey: .owedToYou) ?? 0
+        nextMeeting = try c.decodeIfPresent(Meeting.self, forKey: .nextMeeting)
+    }
+
+    /// For tests.
+    init(topicKey: String, name: String, status: Status? = nil, overdue: Int64 = 0, dueDate: String? = nil, quietDays: Int64? = nil,
+         quietHereOnly: Bool = false, youOwe: Int64 = 0, owedToYou: Int64 = 0, nextMeeting: Meeting? = nil) {
+        self.topicKey = topicKey; self.name = name; self.status = status; self.overdue = overdue; self.dueDate = dueDate
+        self.quietDays = quietDays; self.quietHereOnly = quietHereOnly; self.youOwe = youOwe; self.owedToYou = owedToYou
+        self.nextMeeting = nextMeeting
+    }
+}
+
+// MARK: Notes (issue 1402). Phones only read them.
+
+/// A note as a list shows it (core's `NoteSummary`).
+struct PhoneNoteSummary: Decodable, Identifiable, Equatable {
+    let id: String
+    let title: String
+    /// The text after the title, on one line, cut.
+    let preview: String
+    let editedMs: Int64
+    /// Set on the other copy of a note that two computers edited at once.
+    let conflictOf: String?
+    /// The keys of its topics. None: the note is unfiled.
+    let topicKeys: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, preview, editedMs = "edited_ms", conflictOf = "conflict_of", topicKeys = "topic_keys"
+    }
+}
+
+/// One note with its whole text.
+struct PhoneNote: Decodable, Equatable {
+    let id: String
+    let body: String
+    let editedMs: Int64
+    let conflictOf: String?
+
+    enum CodingKeys: String, CodingKey { case id, body, editedMs = "edited_ms", conflictOf = "conflict_of" }
+}
+
+/// What reading one note answered. `failed` is a read that did not work, not a note that is gone.
+enum PhoneNoteRead: Equatable {
+    case note(PhoneNote)
+    case missing
+    case failed
+}
+
+/// Where an open note is in a navigation stack.
+struct PhoneNoteRoute: Hashable {
+    let id: String
+}

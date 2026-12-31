@@ -65,7 +65,7 @@ impl From<TopicListEntry> for TopicListItemView {
 
 /// Where a link on the page goes: a Library detail or the meeting page. `None` (an email
 /// thread, which Windows has no page for) shows as plain text.
-fn open_target(open: Option<OpenTarget>) -> Option<LibraryTarget> {
+pub(crate) fn open_target(open: Option<OpenTarget>) -> Option<LibraryTarget> {
     let open = open?;
     match open.window.as_str() {
         "meeting-detail" => Some(LibraryTarget::Meeting { id: open.id }),
@@ -98,6 +98,11 @@ pub struct TopicStepView {
     pub note: Option<String>,
     /// What closed it, for a step a newer item marked done.
     pub closed_by: Option<String>,
+    /// Counts on Home. An open step of an active topic that does not is "To review".
+    pub counted: bool,
+    /// overdue, due_soon, later, check (a date read from the screen that nobody confirmed) or
+    /// none.
+    pub due_state: String,
 }
 
 impl From<StepView> for TopicStepView {
@@ -116,6 +121,8 @@ impl From<StepView> for TopicStepView {
             confirmed: s.confirmed,
             note: s.note,
             closed_by: s.closed_by,
+            counted: s.counted,
+            due_state: s.due_state.code().to_string(),
         }
     }
 }

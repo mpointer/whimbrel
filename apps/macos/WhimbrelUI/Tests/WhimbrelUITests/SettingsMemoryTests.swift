@@ -145,6 +145,11 @@ import Testing
         #expect(WExcludedAppsFilter.filter([], search: "") == .noneRunning)
     }
 
+    @Test func anAlwaysExcludedAppReadsAsExcluded() {
+        #expect(WExcludedApp(id: "a", name: "Vault", excluded: false, always: true).excluded)
+        #expect(!WExcludedApp(id: "b", name: "Mail").always)
+    }
+
     @Test func theSectionHasTwelveDistinctAnchorsInTheGallery() async {
         await MainActor.run {
             let all = WSettingsWindowGallery.anchorsMemory.all

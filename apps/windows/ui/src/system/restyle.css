@@ -266,6 +266,9 @@
 .w-shell .rt .topic-step-text--done {
   color: var(--color-text-secondary);
 }
+.w-shell .rt .topic-section-count {
+  font-weight: 400;
+}
 .w-shell .rt .topic-overdue {
   color: var(--color-error);
   font-weight: var(--weight-emphasis, 600);

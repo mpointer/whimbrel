@@ -2,6 +2,7 @@ import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 
 import {
   meetingForget,
   meetingRecordStart,
+  meetingRecordingStatus,
   meetingRecordStop,
   meetingRegenerate,
   meetingRegenerationConflict,
@@ -20,6 +21,7 @@ import { fallbackAction, fallbackLine } from "./summaryFallback";
 import { describeError, isCommandError } from "../errors";
 import type { ActionItemView, LiveTranscriptView, TrimInfo, WorkspaceView } from "../generated/types";
 import { TrimSheet } from "./TrimSheet";
+import { ConferenceLink } from "./ConferenceLink";
 import { RecapActions } from "./RecapActions";
 import { useL10n } from "../l10n";
 import { DeviceChip } from "../library/DeviceChip";
@@ -39,19 +41,25 @@ import { SlidesStrip } from "./SlidesStrip";
 import { TranscriptPanel } from "./TranscriptPanel";
 import { TopicChip, useTopicLookup } from "../topics/TopicChip";
 import { overrideOf, phaseTitle, transcriptLanguageOptions, transcriptionNoticeText } from "./workspaceModel";
+import { ResumeQuestion, useResume } from "./useResume";
 
 /** The Mac's autosave delay for the workspace's editors. */
 const AUTOSAVE_MS = 1_500;
+/** The longest an edit waits while the typing never pauses: closing the window runs no cleanup, so only what was saved survives. */
+const AUTOSAVE_MAX_WAIT_MS = 5_000;
 
 function message(e: unknown): string {
   return isCommandError(e) ? describeError(e) : String(e);
 }
 
-/** Saves `value` once the user stops typing for `AUTOSAVE_MS`. A failed save is shown:
- *  silently losing an edit is worse than an error line. Only the user's edits save: `stored`
- *  is what the shell has (set by the workspace's load, and by each save), and a value equal to
- *  it doesn't save. Nor does a new `save` alone, so a summary that changes underneath (a
- *  transcription run finishing) never re-saves stale text over it. */
+/** Saves `value` once the user stops typing for `AUTOSAVE_MS`, and every `AUTOSAVE_MAX_WAIT_MS`
+ *  while they don't. A failed save is shown: silently losing an edit is worse than an error line.
+ *  Only the user's edits save: `stored` is what the shell has (set by the workspace's load, and by
+ *  each save), and a value equal to it doesn't save. Nor does a new `save` alone, so a summary that
+ *  changes underneath (a transcription run finishing) never re-saves stale text over it.
+ *
+ *  Saves run one at a time, in order. Returns `saveInTurn`, for a caller's own write of the same
+ *  field (a last save on the way out) to join that line. */
 export function useAutosave(
   value: string | null,
   save: (value: string) => Promise<unknown>,
@@ -62,14 +70,31 @@ export function useAutosave(
   useEffect(() => {
     latestSave.current = save;
   }, [save]);
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const saveInTurn = useCallback((write: () => Promise<unknown>) => {
+    const done = last.current.then(write);
+    last.current = done.catch(() => {});
+    return done;
+  }, []);
+  // When the oldest unsaved edit was made.
+  const unsavedSince = useRef<number | null>(null);
   useEffect(() => {
-    if (value == null || value === stored.current) return;
+    if (value == null || value === stored.current) {
+      unsavedSince.current = null;
+      return;
+    }
+    unsavedSince.current ??= Date.now();
+    const wait = Math.min(AUTOSAVE_MS, unsavedSince.current + AUTOSAVE_MAX_WAIT_MS - Date.now());
     const timer = setTimeout(() => {
+      unsavedSince.current = null;
       stored.current = value;
-      void latestSave.current(value).catch((e: unknown) => onError(message(e)));
-    }, AUTOSAVE_MS);
+      // Taken now, not when its turn comes: by then `save` may be another meeting's.
+      const write = latestSave.current;
+      void saveInTurn(() => write(value)).catch((e: unknown) => onError(message(e)));
+    }, Math.max(0, wait));
     return () => clearTimeout(timer);
-  }, [value, onError, stored]);
+  }, [value, onError, stored, saveInTurn]);
+  return saveInTurn;
 }
 
 export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId: number; onChanged: () => void; onOpenSettings?: (anchor?: string) => void }) {
@@ -91,6 +116,21 @@ export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId:
   const [trim, setTrim] = useState<TrimInfo | null>(null);
   const [trimming, setTrimming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const resume = useResume(onChanged);
+  const [recordingSince, setRecordingSince] = useState<number | null>(null);
+  const during = view?.phase === "during" && !view.readOnly;
+  useEffect(() => {
+    setRecordingSince(null);
+    if (!during) return;
+    let alive = true;
+    meetingRecordingStatus().then(
+      (status) => alive && status.meetingId === meetingId && setRecordingSince(status.startedUnixMs ?? null),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [during, meetingId]);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const { t, locale } = useL10n();
@@ -244,13 +284,23 @@ export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId:
         {view.attendees.length > 0 && <p className="muted small">{view.attendees.join(", ")}</p>}
         {view.conferenceLink && (
           <p className="small">
-            <a href={view.conferenceLink}>{view.conferenceLink}</a>
+            <ConferenceLink url={view.conferenceLink} />
           </p>
         )}
         {view.processingStage && <p role="status">{view.processingStage}</p>}
       </header>
 
       {view.phase === "after" && <SlidesStrip meetingId={meetingId} refresh={now} />}
+
+      {view.phase === "after" && view.canResume && (
+        <div className="toolbar">
+          <button className="mode" disabled={busy || resume.busy} onClick={() => resume.resume(meetingId)}>
+            {t("Resume recording")}
+          </button>
+        </div>
+      )}
+      <ResumeQuestion resume={resume} />
+      {resume.error && <p role="alert">{resume.error}</p>}
 
       {view.phase === "before" && (
         <div className="toolbar">
@@ -266,7 +316,7 @@ export function Workspace({ meetingId, onChanged, onOpenSettings }: { meetingId:
           {/* Not a live region: the line ticks every second (RecordingCard). The hidden region announces only the state. */}
           <p className="recording-line">
             <span className="recording-dot" aria-hidden="true" />
-            {recordingLine(paused, view.row.tsUnixMs, now)}
+            {recordingLine(paused, recordingSince ?? view.row.tsUnixMs, now)}
           </p>
           <span className="w-visually-hidden" role="status">
             {paused ? t("Recording paused") : t("Recording")}

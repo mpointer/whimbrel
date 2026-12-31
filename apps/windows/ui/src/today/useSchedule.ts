@@ -7,6 +7,8 @@ import type { NextMeetingView, ScheduleView } from "../generated/types";
 const message = (e: unknown): string => (isCommandError(e) ? describeError(e) : String(e));
 
 export interface ScheduleState {
+  /** A recording began by another route (Resume): re-read, as after `start`. */
+  changed: () => void;
   schedule: ScheduleView | null;
   next: NextMeetingView | null;
   now: number;
@@ -89,5 +91,10 @@ export function useSchedule(onChanged: () => void): ScheduleState {
       .finally(() => setStarting(null));
   }, [load, onChanged]);
 
-  return { schedule, next, now, starting, error, start, startNote };
+  const changed = useCallback(() => {
+    load();
+    onChanged();
+  }, [load, onChanged]);
+
+  return { schedule, next, now, starting, error, start, startNote, changed };
 }

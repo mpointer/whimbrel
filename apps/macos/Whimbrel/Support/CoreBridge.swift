@@ -1,4 +1,5 @@
 import Foundation
+import os
 import OSLog
 
 /// JSON shape matching core/memory's `CaptureItem` (NFR-PRT-1 FFI boundary).
@@ -201,6 +202,8 @@ struct CoreContextItemRef: Codable, Equatable {
         case episode, thread, snapshot
         /// An item a local MCP client (such as Claude) added. Opens nothing yet.
         case mcpItem = "mcp_item"
+        /// A note the person wrote. Opens nothing yet.
+        case note
     }
     let kind: Kind
     let id: Int64
@@ -1226,6 +1229,11 @@ struct CoreRoutingConfig: Encodable {
     var streamedOllamaModel: String = ""
     /// That Ollama's base URL; "" is core's default, http://localhost:11434.
     var streamedOllamaBaseUrl: String = ""
+    /// The user's own OpenAI-compatible server (issue 1480): core uses it only while `preferredProvider` is "custom".
+    var customBaseUrl: String = ""
+    var customModel: String = ""
+    var customApiKey: String? = nil
+    var customContextTokens: Int? = nil
     /// The calendar a schedule question ("what do I have tomorrow?") is answered from, set per Ask by
     /// `AppState.askCalendarSnapshot`. Nil leaves the Ask as it was (core/llm calendar_ask).
     var calendar: CoreAskCalendar? = nil
@@ -1251,6 +1259,7 @@ struct CoreRoutingConfig: Encodable {
             ollamaModel: ollamaModel,
             googleAiBillingConfirmed: googleAiBillingConfirmed, remoteOllamaGoogleData: remoteOllamaGoogleData,
             streamedOllamaModel: streamedOllamaModel, streamedOllamaBaseUrl: streamedOllamaBaseUrl,
+            customBaseUrl: customBaseUrl, customModel: customModel, customApiKey: customApiKey, customContextTokens: customContextTokens,
             calendar: calendar
         )
     }
@@ -1260,7 +1269,8 @@ struct CoreRoutingConfig: Encodable {
         CoreRoutingConfig(
             anthropicKey: anthropicKey, openaiKey: openaiKey, googleKey: googleKey, typesafeKey: typesafeKey,
             userDailyCapCents: userDailyCapCents, globalDailyCapCents: globalDailyCapCents,
-            sensitive: true, preferredProvider: "ollama", preferredModel: preferredModel,
+            // A preferred custom server stays named: core keeps it in a local-only chain only when it is on this computer.
+            sensitive: true, preferredProvider: preferredProvider == "custom" ? "custom" : "ollama", preferredModel: preferredModel,
             customInstructions: customInstructions, dailyDigestInstructions: dailyDigestInstructions,
             weeklyDigestInstructions: weeklyDigestInstructions, profile: profile,
             cheapFirst: cheapFirst, useLocalModel: useLocalModel,
@@ -1270,6 +1280,7 @@ struct CoreRoutingConfig: Encodable {
             ollamaModel: ollamaModel,
             googleAiBillingConfirmed: googleAiBillingConfirmed, remoteOllamaGoogleData: remoteOllamaGoogleData,
             streamedOllamaModel: streamedOllamaModel, streamedOllamaBaseUrl: streamedOllamaBaseUrl,
+            customBaseUrl: customBaseUrl, customModel: customModel, customApiKey: customApiKey, customContextTokens: customContextTokens,
             calendar: calendar
         )
     }
@@ -1301,6 +1312,10 @@ struct CoreRoutingConfig: Encodable {
         case remoteOllamaGoogleData = "remote_ollama_google_data"
         case streamedOllamaModel = "streamed_ollama_model"
         case streamedOllamaBaseUrl = "streamed_ollama_base_url"
+        case customBaseUrl = "custom_base_url"
+        case customModel = "custom_model"
+        case customApiKey = "custom_api_key"
+        case customContextTokens = "custom_context_tokens"
         case calendar
     }
 }
@@ -1534,6 +1549,76 @@ struct CoreProviderInfo: Codable, Identifiable, Equatable {
     }
 }
 
+/// What the address of the user's own model server says by itself (`whimbrel_custom_server_place`, core
+/// `llm::CustomServer`): core's rules, with no request. A name that needs looking up is `pending` until
+/// `lookUp` has answered it off the main thread.
+struct CoreCustomServerPlace: Decodable, Equatable {
+    /// The address parsed, so with a model the server is set up.
+    var usable = false
+    /// localhost or a loopback address.
+    var thisComputer = false
+    /// On this computer, or (when the person's switch allows) on their network or Tailscale, and the model is not
+    /// one of Ollama's cloud models: what Local-only mode and excluded clients allow.
+    var local = false
+    /// The address is a name that has to be looked up before `local` is known.
+    var pending = false
+    var https = false
+    var problem: String?
+
+    enum CodingKeys: String, CodingKey {
+        case usable, local, https, pending, problem
+        case thisComputer = "this_computer"
+    }
+
+    /// Never blocks. A name answers with what `lookUp` last found for it.
+    static func of(address: String, model: String) -> CoreCustomServerPlace {
+        let now = read(address: address, model: model, whimbrel_custom_server_place)
+        guard now.pending else { return now }
+        return lookups.withLock { $0[address + "\n" + model] } ?? now
+    }
+
+    /// The address is a name core has to look up. Never blocks.
+    static func needsLookUp(address: String, model: String) -> Bool {
+        read(address: address, model: model, whimbrel_custom_server_place).pending
+    }
+
+    /// Blocking: never on the main thread.
+    static func lookUp(address: String, model: String) -> CoreCustomServerPlace {
+        var found = read(address: address, model: model, whimbrel_custom_server_place_looked_up)
+        found.pending = false
+        lookups.withLock { $0[address + "\n" + model] = found }
+        return found
+    }
+
+    private static let lookups = OSAllocatedUnfairLock<[String: CoreCustomServerPlace]>(initialState: [:])
+
+    private static func read(
+        address: String, model: String, _ ask: (UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+    ) -> CoreCustomServerPlace {
+        guard let json = address.withCString({ a in model.withCString { m in ask(a, m) } }) else { return CoreCustomServerPlace() }
+        defer { whimbrel_core_free_string(json) }
+        return (try? JSONDecoder().decode(CoreCustomServerPlace.self, from: Data(String(cString: json).utf8))) ?? CoreCustomServerPlace()
+    }
+}
+
+/// What the user's own model server answered to Check (`whimbrel_custom_server_check`, core/api::hosted_models::
+/// CustomServerCheck). Never holds the key.
+struct CoreCustomServerCheck: Decodable, Equatable {
+    /// "this_computer", "private_network" or "public"; nil when the address could not be placed.
+    var scope: String?
+    var models: [String] = []
+    /// nil when the list was read; else a stable code.
+    var problem: String?
+
+    /// Blocking (up to 30 s): call off the main actor and never on the store queue. Nil when core gave no answer.
+    static func run(address: String, apiKey: String?) -> CoreCustomServerCheck? {
+        let ask: (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>? = { key in address.withCString { whimbrel_custom_server_check($0, key) } }
+        guard let json = apiKey.map({ $0.withCString(ask) }) ?? ask(nil) else { return nil }
+        defer { whimbrel_core_free_string(json) }
+        return try? JSONDecoder().decode(CoreCustomServerCheck.self, from: Data(String(cString: json).utf8))
+    }
+}
+
 /// What saving a key found out (`whimbrel_key_check`, core/api::hosted_models::KeyCheck),
 /// decoded off its `status` tag.
 enum CoreKeyCheck: Equatable {
@@ -1650,6 +1735,8 @@ enum CoreLLMError: Error, Equatable, Decodable {
         case googleDataWithheld(provider: String)
         /// Not sent: the exclusion setting could not be read, so no hosted request goes until it can.
         case exclusionUnreadable
+        /// The user's own server (issue 1480) could not be reached.
+        case customServerUnreachable
 
         private enum CodingKeys: String, CodingKey { case kind, model, provider }
 
@@ -1670,6 +1757,9 @@ enum CoreLLMError: Error, Equatable, Decodable {
             case "ollama_cut_off": self = .ollamaCutOff(model: try container.decode(String.self, forKey: .model))
             case "google_data_withheld": self = .googleDataWithheld(provider: try container.decode(String.self, forKey: .provider))
             case "exclusion_unreadable": self = .exclusionUnreadable
+            // Only for the user's own server: any other provider keeps the general line.
+            case "network" where ["custom", "custom_local"].contains((try? container.decode(String.self, forKey: .provider)) ?? ""):
+                self = .customServerUnreachable
             default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no message of its own")
             }
         }
@@ -1749,6 +1839,8 @@ enum CoreLLMError: Error, Equatable, Decodable {
             return Self.excludedClientMessage
         case .providerFailureBecause(.exclusionUnreadable):
             return Self.exclusionUnreadableMessage
+        case .providerFailureBecause(.customServerUnreachable):
+            return String(localized: "Whimbrel couldn't reach your custom server. Check that it is running, and its address in Settings → AI.")
         case .noTranscript:
             return String(localized: "There is no transcript for this meeting to ask about.")
         case .noText:
@@ -1801,7 +1893,10 @@ enum CoreLLMError: Error, Equatable, Decodable {
     }
 
     /// Display names for core's paid provider ids (`RoutingSettings.Provider.displayName`).
-    static let providerNames = ["anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "openrouter": "OpenRouter", "whimbrel": "Whimbrel AI"]
+    static let providerNames = [
+        "anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "openrouter": "OpenRouter", "whimbrel": "Whimbrel AI",
+        "custom": String(localized: "Custom server"), "custom_local": String(localized: "Custom server"),
+    ]
 }
 
 /// A provider reached 80 or 100 percent of its monthly budget (`memory::provider_budget::BudgetNotice`).
@@ -2632,7 +2727,7 @@ enum SummaryFallbackNotice {
     /// One whole sentence per cause (never composed from pieces), so each translates as a unit.
     static func line(for fallback: CoreSummaryFallback) -> String {
         let model = fallback.model
-        if fallback.used == "ollama" || fallback.used == "local" {
+        if fallback.used == "ollama" || fallback.used == "local" || fallback.used == "custom_local" {
             switch Cause(reason: fallback.reason) {
             case .signedOut: return String(localized: "Summarized on this Mac with \(model) because you were not signed in to Whimbrel.")
             case .credit: return String(localized: "Summarized on this Mac with \(model) because your Whimbrel AI credit or budget ran out.")
@@ -2810,6 +2905,19 @@ final class CoreMemoryStore {
         whimbrel_memory_close(rawHandle)
     }
 
+    /// Whether this library needs a new device identity (#1510, core `library_identity`). Call on `accessQueue`.
+    func libraryIdentity(recorded: String?, deviceId: String, restoreUnsettled: Bool) -> LibraryCheck? {
+        let out = deviceId.withCString { d in
+            if let recorded {
+                return recorded.withCString { whimbrel_sync_library_identity(handle, $0, d, restoreUnsettled) }
+            }
+            return whimbrel_sync_library_identity(handle, nil, d, restoreUnsettled)
+        }
+        guard let out else { return nil }
+        defer { whimbrel_core_free_string(out) }
+        return try? JSONDecoder().decode(LibraryCheck.self, from: Data(String(cString: out).utf8))
+    }
+
     /// The library `kv` the backup scheduler keeps. Keys start with `backup:`; core refuses any other. Call on
     /// `accessQueue`.
     func backupKVGet(_ key: String) -> String? {
@@ -2821,6 +2929,23 @@ final class CoreMemoryStore {
         guard let out = whimbrel_backup_restore_state(handle) else { return nil }
         defer { whimbrel_core_free_string(out) }
         return RestoreIndexingProgress.decode(String(cString: out))
+    }
+
+    /// A backup restored over this Mac's own library, then kept: core puts the id the library had before the restore on
+    /// the list of ids this Mac sends for, so edits to meetings recorded before the restore reach the other devices.
+    /// Core lists nothing unless `root`'s marker says a kept restore over this Mac's own library, and never after a
+    /// Start fresh. True when the id was added now, nil when core gave no answer. Call on `accessQueue`.
+    func listKeptFormerDevice(root: URL) -> Bool? {
+        guard let out = root.path.withCString({ whimbrel_backup_list_kept_former_device(handle, $0) }) else { return nil }
+        defer { whimbrel_core_free_string(out) }
+        return DeviceStanding.listed(String(cString: out))
+    }
+
+    /// What this library knows about the computer `deviceId`. Nil when core gave no answer. Call on `accessQueue`.
+    func deviceStanding(_ deviceId: String) -> DeviceStanding? {
+        guard let out = deviceId.withCString({ whimbrel_backup_device_standing(handle, $0) }) else { return nil }
+        defer { whimbrel_core_free_string(out) }
+        return DeviceStanding.decode(String(cString: out))
     }
 
     /// Sets a `backup:` key, or deletes it for nil. False when core refused or the write failed.
@@ -3072,6 +3197,100 @@ final class CoreMemoryStore {
     /// The Topics tab's list (live seed topics by name), or nil on failure.
     func topicPageList() -> [TopicListEntry]? {
         topicJSON(whimbrel_topics_page_list_json(handle))
+    }
+
+    // MARK: Notes (issue 1402). Nil is a failed call: the editor then keeps its text.
+
+    func noteCreate(body: String, deviceId: String) -> StoredNoteResult? {
+        topicJSON(body.withCString { b in deviceId.withCString { whimbrel_note_create_json(handle, b, $0) } })
+    }
+
+    /// `loaded` is the text the editor loaded or last saved.
+    func noteSave(id: String, loaded: String, body: String, deviceId: String) -> StoredNoteResult? {
+        topicJSON(id.withCString { i in
+            loaded.withCString { l in body.withCString { b in deviceId.withCString { whimbrel_note_save_json(handle, i, l, b, $0) } } }
+        })
+    }
+
+    func noteGet(id: String) -> StoredNoteResult? {
+        topicJSON(id.withCString { whimbrel_note_get_json(handle, $0) })
+    }
+
+    /// Newest edit first. `query` nil or empty: every note.
+    func noteList(query: String?) -> [StoredNoteSummary]? {
+        guard let query, !query.isEmpty else { return topicJSON(whimbrel_note_list_json(handle, nil)) }
+        return topicJSON(query.withCString { whimbrel_note_list_json(handle, $0) })
+    }
+
+    /// Deletes the note only while its text is still `seen`.
+    func noteDelete(id: String, seen: String, deviceId: String) -> StoredNoteResult? {
+        topicJSON(id.withCString { i in seen.withCString { s in deviceId.withCString { whimbrel_note_delete_json(handle, i, s, $0) } } })
+    }
+
+    /// The editor closed: the waiting save is sent now.
+    func noteEditorClosed(id: String) {
+        _ = id.withCString { whimbrel_note_editor_closed(handle, $0) }
+    }
+
+    /// The note behind an `items` row (what a citation holds).
+    func noteId(forItem itemId: Int64) -> String? {
+        struct Reply: Decodable { let noteId: String? }
+        let reply: Reply? = topicJSON(whimbrel_note_for_item_json(handle, itemId))
+        return reply?.noteId
+    }
+
+    /// The devices holding notes sync back until they update.
+    func notesWaitingDeviceIds() -> [String] {
+        topicJSON(whimbrel_notes_waiting_devices_json(handle)) ?? []
+    }
+
+    /// The notes other computers changed or removed since the last call. Call after a sync round, from one place
+    /// (the Notes page): a call empties the list for the whole app.
+    func notesTakeChanged() -> [String] {
+        topicJSON(whimbrel_notes_take_changed_json()) ?? []
+    }
+
+    func noteTopics(id: String) -> [TopicRef] {
+        topicJSON(id.withCString { whimbrel_note_topics_json(handle, $0) }) ?? []
+    }
+
+    func noteFile(id: String, topicKey: String) -> StoredNoteResult? {
+        topicJSON(id.withCString { i in topicKey.withCString { whimbrel_note_file_json(handle, i, $0) } })
+    }
+
+    func noteUnfile(id: String, topicKey: String) -> StoredNoteResult? {
+        topicJSON(id.withCString { i in topicKey.withCString { whimbrel_note_unfile_json(handle, i, $0) } })
+    }
+
+    /// The topic to offer for the note, or nil.
+    func noteSuggestedTopic(id: String) -> TopicRef? {
+        struct Reply: Decodable { let topic: TopicRef? }
+        let reply: Reply? = topicJSON(id.withCString { whimbrel_note_suggest_topic_json(handle, $0) })
+        return reply?.topic
+    }
+
+    func noteLeaveUnfiled(id: String) -> StoredNoteResult? {
+        topicJSON(id.withCString { whimbrel_note_leave_unfiled_json(handle, $0) })
+    }
+
+    func noteCreateTopicAndFile(id: String, name: String) -> StoredNoteResult? {
+        topicJSON(id.withCString { i in name.withCString { whimbrel_note_create_topic_and_file_json(handle, i, $0) } })
+    }
+
+    /// A topic's notes, newest edit first, and how many there are.
+    func topicNotes(topicId: Int64, limit: Int) -> StoredTopicNotes? {
+        topicJSON(whimbrel_topic_notes_json(handle, topicId, UInt32(clamping: limit)))
+    }
+
+    /// Home's client threads between two moments (issue 1403), in the core's order; nil on failure.
+    func clientThreads(startUnixMs: Int64, endUnixMs: Int64) -> CoreClientThreads? {
+        topicJSON(whimbrel_client_threads_json(handle, startUnixMs, endUnixMs))
+    }
+
+    /// One client opened on Home (issue 1403). Nil: the read failed. `.some(nil)`: the topic is not (or no longer) a
+    /// named topic.
+    func clientThreadDetail(topicId: Int64) -> CoreClientThreadDetail?? {
+        topicJSON(whimbrel_client_thread_detail_json(handle, topicId))
     }
 
     /// One topic's page, or nil when it is absent (or on failure).
@@ -6874,7 +7093,41 @@ struct StepView: Codable, Identifiable {
     let confirmed: Bool
     let note: String?
     let closedBy: String?
+    /// Counts on Home. An open step of an active topic that does not is "To review" (issue 1403).
+    let counted: Bool
+    /// "overdue", "due_soon", "later", "check" (a date read from the screen that nobody confirmed) or "none".
+    let dueState: String
     var id: String { key }
+
+    /// A date read from the screen that nobody confirmed or edited: shown, but never as overdue.
+    var isCheckDate: Bool { dueState == "check" }
+}
+
+/// The client threads switch (issue 1403), as the core decides it: on since 0.9.103.
+/// Everything the feature shows on the Mac asks here.
+enum ClientThreadsSwitch {
+    static var enabled: Bool { whimbrel_client_threads_enabled() == 1 }
+}
+
+/// A topic page's open steps as the page lists them (issue 1403). With the switch off they are the core's two lists, as
+/// before. With it on, "You owe" and "Owed to you" hold the steps that count on Home and the rest sit under "To review".
+struct TopicOpenSteps {
+    let youOwe: [StepView]
+    let owedToYou: [StepView]
+    /// Empty with the switch off.
+    let toReview: [StepView]
+
+    init(page: TopicPage, enabled: Bool) {
+        guard enabled else {
+            youOwe = page.youOwe
+            owedToYou = page.owedToYou
+            toReview = []
+            return
+        }
+        youOwe = page.youOwe.filter(\.counted)
+        owedToYou = page.owedToYou.filter(\.counted)
+        toReview = (page.youOwe + page.owedToYou).filter { !$0.counted }
+    }
 }
 
 /// Core's `SummaryLead`: `kind` "date" (label, date) or "step" (text, due_date).
@@ -7111,6 +7364,8 @@ enum ClientItemKind: String, Codable, Equatable, Hashable {
     case exportFolder = "export_folder"
     /// An item a local MCP client (such as Claude) added.
     case mcpItem = "mcp_item"
+    /// A note the person wrote.
+    case note
 }
 
 /// An item as the review screen sends it back: kind and id only (core matches it against a fresh inventory).

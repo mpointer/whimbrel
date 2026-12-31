@@ -33,7 +33,7 @@ public struct WSkinGalleryLabels: Equatable, Sendable {
 
 public struct WProfileLabels: Equatable, Sendable {
     public var profile = "Profile"
-    public var intro = "Whimbrel uses this to frame summaries, answers, meeting briefs and recaps for you. It follows your routing settings, so Local-only keeps it on this Mac."
+    public var intro = "Whimbrel uses this to frame summaries, answers, meeting briefs and recaps for you. It follows your routing settings, so Local-only keeps it away from hosted models."
     public var useProfile = "Use my profile in summaries and answers"
     public var suggest = "Suggest additions from my meetings"
     public var name = "Name"

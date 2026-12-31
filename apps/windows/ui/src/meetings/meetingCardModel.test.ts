@@ -34,7 +34,7 @@ const event = (over: Partial<ScheduleEvent> = {}): ScheduleEvent => ({
   recordedMeetingId: null,
   prepKey: null,
   hasSummary: false,
-  actionItemCount: 0,
+  actionItemCount: 0, resumable: false,
   ...over,
 });
 

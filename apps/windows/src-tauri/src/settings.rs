@@ -50,6 +50,16 @@ pub mod keys {
     /// settings sync, since whether a key's project has billing on is this PC's key's business.
     pub const GOOGLE_AI_BILLING_CONFIRMED: &str = "routing.googleAIBillingConfirmed";
     pub const REMOTE_OLLAMA_GOOGLE_DATA: &str = "routing.remoteOllamaGoogleData";
+    pub const LAN_SERVER_IS_LOCAL: &str = "routing.lanServerIsLocal";
+    /// The user's own OpenAI-compatible server: its address, its model, and whether it is the
+    /// preferred provider here. Device-local, all three: `localhost` or a LAN address means another
+    /// machine, or none, on the user's other devices. `PREFERRED_PROVIDER` syncs, so it keeps the
+    /// provider picked before and never holds `custom`.
+    pub const CUSTOM_BASE_URL: &str = "routing.customBaseUrl";
+    pub const CUSTOM_MODEL: &str = "routing.customModel";
+    /// The server's context window in tokens as the user set it, for when the server reports none. Device-local too.
+    pub const CUSTOM_CONTEXT_TOKENS: &str = "routing.customContextTokens";
+    pub const CUSTOM_PREFERRED: &str = "routing.customPreferred";
     /// Device-local: OpenRouter prices cached from the catalogue when the key was last
     /// checked, `{model: {in, out}}` in cents per 1K tokens, the shape core parses.
     pub const OPENROUTER_PRICES: &str = "routing.openrouterPrices";
@@ -148,6 +158,11 @@ pub mod keys {
     /// "Other names people call you", comma-separated, for live question alerts. The Mac's field
     /// key; kept apart from `Profile`, since it never goes into a prompt as profile text.
     pub const PROFILE_OTHER_NAMES: &str = "profile.other_names";
+    /// The word the person chose for the work they track (issue 1403): a listed word (`client`, `customer`, ...) or
+    /// `custom`, whose own words for one and for many are the two keys after it. The same names on every device.
+    pub const PROFILE_WORK_WORD: &str = "profile.workWord";
+    pub const PROFILE_WORK_WORD_ONE: &str = "profile.workWordOne";
+    pub const PROFILE_WORK_WORD_MANY: &str = "profile.workWordMany";
     /// Device-local, never synced: when each synced field was last edited on this PC or applied from
     /// another device, `{field_key: unix ms}` (the Mac's `SettingsFieldTimestamps`). Missing is 0.
     pub const SYNC_FIELD_TIMESTAMPS: &str = "sync.fieldTimestamps";
@@ -195,6 +210,8 @@ pub enum Provider {
     /// Whimbrel AI: Anthropic models through Whimbrel's server, paid from prepaid credit. It signs in
     /// with the sync account, so it has no key of its own, and core uses it only when preferred.
     Whimbrel,
+    /// The user's own OpenAI-compatible server. Core uses it only when preferred, too.
+    Custom,
 }
 
 impl Provider {
@@ -207,10 +224,12 @@ impl Provider {
             Provider::Google => "google",
             Provider::Openrouter => "openrouter",
             Provider::Whimbrel => "whimbrel",
+            Provider::Custom => "custom",
         }
     }
 
-    /// The providers with an API key of their own (Whimbrel AI has none).
+    /// The providers with an API key of their own (Whimbrel AI has none). The user's own server is
+    /// not here: its key is optional, and has no budget, key page or sync.
     pub const HOSTED: [Provider; 4] = [Provider::Anthropic, Provider::Openai, Provider::Google, Provider::Openrouter];
 }
 
@@ -229,6 +248,12 @@ pub struct RoutingSettings {
     pub openrouter_model: String,
     /// The Whimbrel AI pick, one of `whimbrel_ai::MODELS`. Device-local (not synced), as on the Mac.
     pub whimbrel_model: String,
+    /// The user's own server: its address, and the model it runs. Device-local.
+    pub custom_base_url: String,
+    pub custom_model: String,
+    /// The server's context window in tokens, as the user set it; `None` leaves it to what the server reports (core
+    /// `RoutingConfig::custom_context_tokens`). Device-local.
+    pub custom_context_tokens: Option<u32>,
     /// `None` = the built-in default cap; `Some(0)` = no cap (Mac semantics).
     pub user_daily_cap_cents: Option<i64>,
     pub global_daily_cap_cents: Option<i64>,
@@ -242,9 +267,13 @@ pub struct RoutingSettings {
     /// The user says their Google AI Studio key's project has billing on, so Gemini may get
     /// Gmail and Calendar text (Google may train on the free tier). Off by default.
     pub google_ai_billing_confirmed: bool,
-    /// Gmail and Calendar text may go to a cloud or remote Ollama model. Off by default. Windows
-    /// only talks to Ollama on 127.0.0.1, so this matters for Ollama's `-cloud` models.
+    /// Gmail and Calendar text may go to the user's own server at a public address, or to an Ollama
+    /// cloud model. Off by default. A server on this PC, a private network or Tailscale doesn't need
+    /// it (`llm::limited_use`). Windows only talks to Ollama on 127.0.0.1.
     pub remote_ollama_google_data: bool,
+    /// A model server on the user's private network or Tailscale counts as local, so local-only mode and excluded
+    /// clients allow it (`llm::set_lan_server_is_local`). On until turned off.
+    pub lan_server_is_local: bool,
     /// Cents per 1K input and output per OpenRouter model id, cached from the catalogue by
     /// the key check. Device-local and never part of the DTO: the UI never edits it.
     #[serde(skip)]
@@ -270,6 +299,9 @@ impl Default for RoutingSettings {
             google_model: hosted.model(llm::Provider::Google).into(),
             openrouter_model: String::new(),
             whimbrel_model: crate::whimbrel_ai::DEFAULT_MODEL.into(),
+            custom_base_url: String::new(),
+            custom_model: String::new(),
+            custom_context_tokens: None,
             user_daily_cap_cents: None,
             global_daily_cap_cents: None,
             local_only: false,
@@ -277,6 +309,7 @@ impl Default for RoutingSettings {
             use_local_model: true,
             google_ai_billing_confirmed: false,
             remote_ollama_google_data: false,
+            lan_server_is_local: true,
             openrouter_prices: BTreeMap::new(),
             output_language: String::new(),
         }
@@ -301,14 +334,20 @@ impl RoutingSettings {
 
     /// The model the preferred provider is set to use.
     pub fn preferred_model(&self) -> &str {
-        match self.preferred_provider {
-            Provider::Ollama => &self.ollama_model,
-            Provider::Anthropic => &self.anthropic_model,
-            Provider::Openai => &self.openai_model,
-            Provider::Google => &self.google_model,
-            Provider::Openrouter => &self.openrouter_model,
-            Provider::Whimbrel => &self.whimbrel_model,
+        self.model_for(self.preferred_provider)
+    }
+
+    /// What the user's own server counts as when it answers first: `CustomLocal` on this PC, else
+    /// `Custom`. `None` when it isn't preferred, isn't set up, or local-only mode rules it out;
+    /// Ollama then answers. Core's `provider_for_streamed_answer` decides the same way.
+    pub fn custom_provider(&self) -> Option<llm::Provider> {
+        let model = self.custom_model.trim();
+        if self.preferred_provider != Provider::Custom || model.is_empty() {
+            return None;
         }
+        let server = llm::CustomServer::parse(&self.custom_base_url).ok()?;
+        llm::set_lan_server_is_local(self.lan_server_is_local);
+        Some(server.provider_for(model)).filter(|p| !self.local_only || p.is_local())
     }
 
     /// `provider`'s default model as the Settings UI holds it.
@@ -320,6 +359,7 @@ impl RoutingSettings {
             Provider::Google => &self.google_model,
             Provider::Openrouter => &self.openrouter_model,
             Provider::Whimbrel => &self.whimbrel_model,
+            Provider::Custom => &self.custom_model,
         }
     }
 
@@ -331,6 +371,7 @@ impl RoutingSettings {
         // builds its config here from the current settings, so setting them here keeps core current
         // at startup and after any AI settings change, before any prompt is built.
         api::routing::set_limited_use_settings(self.limited_use());
+        llm::set_lan_server_is_local(self.lan_server_is_local);
         self.routing_config_unpublished(keys, instructions)
     }
 
@@ -365,6 +406,10 @@ impl RoutingSettings {
             ollama_model: self.ollama_model.clone(),
             // The Ask commands add the calendar for the question being asked (commands/calendar_ask.rs).
             calendar: None,
+            custom_base_url: self.custom_base_url.trim().to_string(),
+            custom_model: self.custom_model.trim().to_string(),
+            custom_api_key: keys.custom.clone(),
+            custom_context_tokens: self.custom_context_tokens.filter(|&n| n > 0).map(|n| n as usize),
         }
     }
 }
@@ -430,13 +475,15 @@ pub struct ApiKeys {
     pub openrouter: Option<String>,
     /// Whimbrel AI's sync ID token and device key, from `whimbrel_ai::cached`; None when sync isn't ready.
     pub whimbrel: Option<crate::whimbrel_ai::Credentials>,
+    /// The user's own server's key; None when it needs none.
+    pub custom: Option<String>,
 }
 
 impl ApiKeys {
-    /// Whether a key is saved for `provider` (Ollama needs none).
+    /// Whether a key is saved for `provider` (Ollama needs none, and the user's own server may not).
     pub fn has(&self, provider: Provider) -> bool {
         let key = match provider {
-            Provider::Ollama => return true,
+            Provider::Ollama | Provider::Custom => return true,
             Provider::Anthropic => &self.anthropic,
             Provider::Openai => &self.openai,
             Provider::Google => &self.google,
@@ -455,6 +502,7 @@ impl std::fmt::Debug for ApiKeys {
             .field("google", &self.google.is_some())
             .field("openrouter", &self.openrouter.is_some())
             .field("whimbrel", &self.whimbrel.is_some())
+            .field("custom", &self.custom.is_some())
             .finish()
     }
 }
@@ -467,6 +515,7 @@ impl ApiKeys {
             google: secrets.get_string(APP_SERVICE, accounts::GOOGLE_API_KEY)?,
             openrouter: secrets.get_string(APP_SERVICE, accounts::OPENROUTER_API_KEY)?,
             whimbrel: crate::whimbrel_ai::cached(),
+            custom: secrets.get_string(APP_SERVICE, accounts::CUSTOM_SERVER_API_KEY)?.filter(|k| !k.trim().is_empty()),
         })
     }
 }
@@ -492,6 +541,15 @@ pub const PAID_PROVIDERS: [&str; 4] = ["anthropic", "openai", "google", "openrou
 /// `budget.monthlyCents.<provider>`.
 pub fn monthly_budget_key(provider: &str) -> String {
     format!("{}{provider}", keys::MONTHLY_BUDGET_PREFIX)
+}
+
+/// The word for the work the person tracks: a listed word or `custom`, and their own words for one and for many.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkWord {
+    pub word: String,
+    pub one: String,
+    pub many: String,
 }
 
 /// The settings file.
@@ -590,10 +648,16 @@ impl SettingsFile {
         }
     }
 
+    /// The preferred provider the user's devices share: the stored one, which the user's own server
+    /// never replaces ([`keys::CUSTOM_PREFERRED`]).
+    pub fn shared_provider(&self) -> Provider {
+        self.get(keys::PREFERRED_PROVIDER).filter(|p| *p != Provider::Custom).unwrap_or(RoutingSettings::default().preferred_provider)
+    }
+
     pub fn routing(&self) -> RoutingSettings {
         let d = RoutingSettings::default();
         RoutingSettings {
-            preferred_provider: self.get(keys::PREFERRED_PROVIDER).unwrap_or(d.preferred_provider),
+            preferred_provider: if self.get(keys::CUSTOM_PREFERRED).unwrap_or(false) { Provider::Custom } else { self.shared_provider() },
             // An installed model stands in for a configured one that isn't installed, chosen or
             // the default (`ollama_default`); Settings → AI still shows a chosen one, with a warning.
             ollama_model: {
@@ -607,6 +671,9 @@ impl SettingsFile {
             google_model: self.hosted_model(keys::GOOGLE_MODEL, llm::Provider::Google),
             openrouter_model: self.get(keys::OPENROUTER_MODEL).unwrap_or(d.openrouter_model),
             whimbrel_model: crate::whimbrel_ai::resolve_pick(self.get(keys::WHIMBREL_MODEL), &crate::whimbrel_ai::offered()),
+            custom_base_url: self.get(keys::CUSTOM_BASE_URL).unwrap_or(d.custom_base_url),
+            custom_model: self.get(keys::CUSTOM_MODEL).unwrap_or(d.custom_model),
+            custom_context_tokens: self.get::<u32>(keys::CUSTOM_CONTEXT_TOKENS).filter(|&n| n > 0),
             user_daily_cap_cents: self.get(keys::USER_DAILY_CAP_CENTS),
             global_daily_cap_cents: self.get(keys::GLOBAL_DAILY_CAP_CENTS),
             local_only: self.get(keys::LOCAL_ONLY_MODE).unwrap_or(d.local_only),
@@ -614,6 +681,7 @@ impl SettingsFile {
             use_local_model: self.get(keys::USE_LOCAL_MODEL).unwrap_or(d.use_local_model),
             google_ai_billing_confirmed: self.get(keys::GOOGLE_AI_BILLING_CONFIRMED).unwrap_or(d.google_ai_billing_confirmed),
             remote_ollama_google_data: self.get(keys::REMOTE_OLLAMA_GOOGLE_DATA).unwrap_or(d.remote_ollama_google_data),
+            lan_server_is_local: self.get(keys::LAN_SERVER_IS_LOCAL).unwrap_or(d.lan_server_is_local),
             openrouter_prices: self.openrouter_prices(),
             output_language: crate::l10n::output_language(&self.output_language_override(), self.multilingual()),
         }
@@ -641,7 +709,15 @@ impl SettingsFile {
     pub fn set_routing(&mut self, r: &RoutingSettings) {
         // A route preview keeps what it learned about Ollama for a few seconds; new settings may change it.
         crate::chat::forget_ollama_probe();
-        self.set(keys::PREFERRED_PROVIDER, Some(r.preferred_provider));
+        let custom = r.preferred_provider == Provider::Custom;
+        self.set(keys::CUSTOM_PREFERRED, custom.then_some(true));
+        if !custom {
+            self.set(keys::PREFERRED_PROVIDER, Some(r.preferred_provider));
+        }
+        let filled = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+        self.set(keys::CUSTOM_BASE_URL, filled(&r.custom_base_url));
+        self.set(keys::CUSTOM_MODEL, filled(&r.custom_model));
+        self.set(keys::CUSTOM_CONTEXT_TOKENS, r.custom_context_tokens.filter(|&n| n > 0));
         // The in-memory stand-in isn't the user's choice: a save of other routing fields that
         // sends it back leaves the stored model as it was, so the pick is never saved or synced.
         let stand_in = crate::ollama_default::pick_for(&self.ollama_model_choice().0).as_deref() == Some(r.ollama_model.as_str());
@@ -660,6 +736,7 @@ impl SettingsFile {
         self.set(keys::USE_LOCAL_MODEL, Some(r.use_local_model));
         self.set(keys::GOOGLE_AI_BILLING_CONFIRMED, Some(r.google_ai_billing_confirmed));
         self.set(keys::REMOTE_OLLAMA_GOOGLE_DATA, Some(r.remote_ollama_google_data));
+        self.set(keys::LAN_SERVER_IS_LOCAL, Some(r.lan_server_is_local));
     }
 
     /// The note feedback this PC keeps; an unreadable value reads as an empty log.
@@ -844,6 +921,20 @@ impl SettingsFile {
     /// Blank removes the key.
     pub fn set_other_names(&mut self, names: &str) {
         self.set(keys::PROFILE_OTHER_NAMES, (!names.trim().is_empty()).then(|| names.to_string()));
+    }
+
+    /// The chosen word for the work the person tracks, as stored: what a word means, and one this build does not know,
+    /// is the UI's to decide (`ui/src/workWord.ts`), so a newer version's word is kept.
+    pub fn work_word(&self) -> WorkWord {
+        let text = |key| self.get::<String>(key).unwrap_or_default();
+        WorkWord { word: text(keys::PROFILE_WORK_WORD), one: text(keys::PROFILE_WORK_WORD_ONE), many: text(keys::PROFILE_WORK_WORD_MANY) }
+    }
+
+    /// Blank removes a key.
+    pub fn set_work_word(&mut self, w: &WorkWord) {
+        for (key, value) in [(keys::PROFILE_WORK_WORD, &w.word), (keys::PROFILE_WORK_WORD_ONE, &w.one), (keys::PROFILE_WORK_WORD_MANY, &w.many)] {
+            self.set(key, (!value.trim().is_empty()).then(|| value.clone()));
+        }
     }
 
     /// The names live question alerts listen for (`live_question::names`).
@@ -1454,6 +1545,16 @@ mod tests {
 
         assert_eq!(SettingsFile::load(&path).routing(), routing);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// What the switch does is core's (`api/tests/lan_switch.rs`); it is process-wide, so this only checks storage.
+    #[test]
+    fn the_network_server_switch_defaults_on_and_is_stored() {
+        let mut s = SettingsFile::load(&temp_path("lanlocal"));
+        let r = s.routing();
+        assert!(r.lan_server_is_local, "on until the user turns it off");
+        s.set_routing(&RoutingSettings { lan_server_is_local: false, ..r });
+        assert!(!s.routing().lan_server_is_local);
     }
 
     #[test]

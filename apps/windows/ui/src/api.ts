@@ -1,7 +1,11 @@
 // Typed wrappers over the shell's Tauri commands (src-tauri/src/commands).
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AudioLevel, StillHerePrompt, ConversationListRow, ConversationPageView, ConversationScopeView, ConversationTopicView, DeleteEverythingPreview, FindFilterInput, FoundPage, MeetingMarkerView, NoteSourcesView, RoutePreviewView, SavedExchangeInput, SavedExchangeResult, SourcedConversationView, TranscriptLinesView } from "./generated/types";
+import type { ClientThreadDetailView, ClientThreadsView, WorkWord } from "./generated/types";
+import { t } from "./l10n";
+import { saveBeforeLeaving } from "./notes/beforeLeaving";
+import type { NoteResult, NoteSummaryView, TopicNotesView, WaitingDevice } from "./generated/types";
+import type { AudioLevel, StillHerePrompt, ConversationListRow, ConversationPageView, ConversationScopeView, ConversationTopicView, DeleteEverythingPreview, FindFilterInput, FoundPage, MeetingMarkerView, NoteSourcesView, RoutePreviewView, SavedExchangeInput, SavedExchangeResult, ServerCheckView, SourcedConversationView, TranscriptLinesView } from "./generated/types";
 import type {
   ClientControl,
   ClientDeleteReceipt,
@@ -195,7 +199,11 @@ export const popupClose = () => invoke<void>("popup_close");
 export const updateReady = () => invoke<string | null>("update_ready");
 /** This x64 build is running under emulation on an Arm PC (`ArmNotice`). */
 export const runningEmulated = () => invoke<boolean>("running_emulated");
-export const installUpdate = () => invoke<void>("install_update");
+/** Installs the downloaded update, which ends the app: a note being typed is saved first, and one that can't be saved stops it. */
+export const installUpdate = async (): Promise<void> => {
+  if (!(await saveBeforeLeaving())) throw t("This note could not be saved. Your text is still here.");
+  return invoke<void>("install_update");
+};
 /** Settings → General's "Check for Updates": starts a check and returns at once. */
 export const checkForUpdates = () => invoke<UpdateCheck>("check_for_updates");
 export const updateCheckStatus = () => invoke<UpdateCheck>("update_check_status");
@@ -281,6 +289,10 @@ export const setApiKey = (provider: Provider, key: string | null) => invoke<Prov
 /** Turns a provider's key sync on or off on this PC; resolves to the keys. */
 export const setApiKeySync = (provider: Provider, enabled: boolean) => invoke<ProviderKey[]>("set_api_key_sync", { provider, enabled });
 /** Saves (or, with null, removes) the skin maker's Brave Search key; resolves to it masked. */
+/** Asks the saved custom server for its models, with the saved key. */
+export const customServerCheck = () => invoke<ServerCheckView>("custom_server_check");
+export const customServerOnNetwork = () => invoke<boolean>("custom_server_on_network");
+export const setCustomServerKey = (key: string | null) => invoke<string | null>("set_custom_server_key", { key });
 export const setImageSearchKey = (key: string | null) => invoke<string | null>("set_image_search_key", { key });
 // Topics (port of PR 631): the TypeSafe key and sorting switch in Settings → AI, and Settings → Topics.
 export const topicSortState = () => invoke<TopicSortView>("topic_sort_state");
@@ -370,6 +382,29 @@ export const topicStepAction = (key: string, action: StepActionInput) => invoke<
 export const topicRoleSet = (topicKey: string, text: string) => invoke<void>("topic_role_set", { topicKey, text });
 /** Each item's topic, in order, in one call. */
 export const topicLookup = (items: TopicLookup[]) => invoke<(TopicRefView | null)[]>("topic_lookup", { items });
+
+// Notes without a recording (issue 1402). `loaded`: the text the editor loaded or last saved; `seen`: the stored text that was deleted.
+export const notesEnabled = () => invoke<boolean>("notes_enabled");
+export const noteCreate = (body: string) => invoke<NoteResult>("note_create", { body });
+export const noteSave = (id: string, loaded: string, body: string) => invoke<NoteResult>("note_save", { id, loaded, body });
+export const noteGet = (id: string) => invoke<NoteResult>("note_get", { id });
+export const noteList = (query: string | null) => invoke<NoteSummaryView[]>("note_list", { query });
+export const noteDelete = (id: string, seen: string) => invoke<NoteResult>("note_delete", { id, seen });
+export const noteEditorClosed = (id: string) => invoke<void>("note_editor_closed", { id });
+export const noteTopics = (id: string) => invoke<TopicRefView[]>("note_topics", { id });
+export const noteFile = (id: string, topicKey: string) => invoke<NoteResult>("note_file", { id, topicKey });
+export const noteUnfile = (id: string, topicKey: string) => invoke<NoteResult>("note_unfile", { id, topicKey });
+export const noteSuggestTopic = (id: string) => invoke<TopicRefView | null>("note_suggest_topic", { id });
+export const noteLeaveUnfiled = (id: string) => invoke<NoteResult>("note_leave_unfiled", { id });
+export const noteCreateTopicAndFile = (id: string, name: string) => invoke<NoteResult>("note_create_topic_and_file", { id, name });
+export const topicNotes = (topicId: number, limit: number) => invoke<TopicNotesView>("topic_notes", { topicId, limit });
+/** The devices that hold notes sync back until they are updated or removed. */
+export const notesWaitingDevices = () => invoke<WaitingDevice[]>("notes_waiting_devices");
+/** Whether closing the window now would lose typing or a delete. */
+export const notesUnsaved = (unsaved: boolean) => invoke<void>("notes_unsaved", { unsaved });
+/** The answer to the shell's `notes-save-now`. */
+export const notesSavedNow = (request: number, saved: boolean) => invoke<void>("notes_saved_now", { request, saved });
+
 export const topicsNamedIn = (text: string) => invoke<TopicRefView[]>("topics_named_in", { text });
 export const topicNames = () => invoke<TopicNamesView>("topic_names");
 export const setTopicNames = (names: string[]) => invoke<TopicNamesView>("set_topic_names", { names });
@@ -474,6 +509,7 @@ export const skinImageApprove = (skinId: string, url: string) => invoke<SkinLine
 /** Opens a file picker; null when it is cancelled. */
 export const skinImageAddFile = (skinId: string) => invoke<SkinLine | null>("skin_image_add_file", { skinId });
 export const meetingRecordStartEvent = (eventId: string) => invoke<MeetingRecordingView>("meeting_record_start_event", { eventId });
+export const meetingRecordContinue = (meetingId: number, replaceEdits: boolean) => invoke<MeetingRecordingView>("meeting_record_continue", { meetingId, replaceEdits });
 export const meetingRecordingStatus = () => invoke<MeetingRecordingView>("meeting_recording_status");
 
 // The Meetings tab (M3.3 Task 5).
@@ -861,3 +897,16 @@ export function chatAskTopic(topicId: number, query: string, conversationId: num
   channel.onmessage = onEvent;
   return invoke<void>("chat_ask_topic", { topicId, query, conversationId, requireLocal, onEvent: channel });
 }
+
+/** The word for the work the person tracks, as stored (`workWord.ts` says what it means). */
+export const workWordGet = () => invoke<WorkWord>("work_word_get");
+export const workWordSet = (word: WorkWord) => invoke<WorkWord>("work_word_set", { word });
+
+/** Client threads on Home and "To review" on a topic page (issue 1403): on since 0.9.103. */
+export const clientThreadsEnabled = () => invoke<boolean>("client_threads_enabled");
+
+export const clientThreads = (startUnixMs: number, endUnixMs: number) => invoke<ClientThreadsView>("client_threads", { startUnixMs, endUnixMs });
+export const clientThreadDetail = (topicId: number) => invoke<ClientThreadDetailView | null>("client_thread_detail", { topicId });
+
+/** Home's "Ask about this window": the same panel as the tray's entry, on the window used before Whimbrel. */
+export const askAboutWindow = () => invoke<void>("hotkey_panel_ask");

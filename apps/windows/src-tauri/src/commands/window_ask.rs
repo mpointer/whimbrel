@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     fn route(provider: &'static str) -> StreamRoute {
-        StreamRoute { provider, model: "m".into(), key: None, device_key: None }
+        StreamRoute { provider, model: "m".into(), key: None, device_key: None, base_url: None }
     }
 
     #[test]

@@ -40,6 +40,7 @@ import com.mpointer.whimbrel.mobile.sync.EnrollmentBackend
 import com.mpointer.whimbrel.mobile.sync.EnrollmentModel
 import com.mpointer.whimbrel.mobile.sync.PhoneKeyStore
 import com.mpointer.whimbrel.mobile.sync.PhoneSettingsSync
+import com.mpointer.whimbrel.mobile.read.WorkWord
 import com.mpointer.whimbrel.mobile.sync.SharedPrefStore
 import com.mpointer.whimbrel.mobile.sync.StorePaths
 import com.mpointer.whimbrel.mobile.sync.StoreRemoval
@@ -99,6 +100,9 @@ class WhimbrelApplication : Application() {
 
     /** The themes; works on every phone, FP16 or not, and never touches [Native]. */
     val themes: ThemeStore by lazy { ThemeStore(prefs) }
+
+    /** The person's word for the work they track, as last synced. */
+    fun workWord(): WorkWord = WorkWord.read(prefs)
 
     private val liveEnrollment: EnrollmentModel by lazy {
         val secrets = SyncSecrets(vault)

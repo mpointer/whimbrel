@@ -60,11 +60,13 @@ fn ref_of(item: &llm::ContextItem) -> Option<SourceRef> {
 }
 
 /// The context Ask would assemble for `text`, with the date window applied when the
-/// question is date-scoped, exactly as `api::ask` does.
+/// question is date-scoped, exactly as `api::ask` does. `budget_tokens` is the general
+/// path's budget; a day question keeps the day Ask's own budget.
 pub fn assemble_like_ask(
     store: &memory::Store,
     text: &str,
     now_unix_ms: i64,
+    budget_tokens: usize,
 ) -> Vec<llm::ContextItem> {
     // As a hosted Ask would: an excluded client's material is left out.
     let filter = api::exclusion::context_filter(store);
@@ -74,7 +76,7 @@ pub fn assemble_like_ask(
             let budget = llm::day_ask::day_ask_budget_tokens([]);
             llm::day_ask::gather_day_ask_context(store, text, now_unix_ms, start, end, APP_CONTEXT_LIMIT, budget, &filter).unwrap_or_default()
         }
-        None => llm::gather_and_assemble_context(store, text, now_unix_ms, APP_CONTEXT_LIMIT, true, true, &filter),
+        None => llm::gather_and_assemble_context_with_budget(store, text, now_unix_ms, APP_CONTEXT_LIMIT, true, true, &filter, budget_tokens),
     }
 }
 
@@ -111,6 +113,7 @@ pub fn run(
     questions: &[Question],
     now_unix_ms: i64,
     phrasing: Phrasing,
+    budget_tokens: usize,
 ) -> (RetrievalResult, Vec<QuestionOutcome>) {
     let outcomes: Vec<QuestionOutcome> = questions
         .iter()
@@ -119,7 +122,7 @@ pub fn run(
                 Phrasing::Natural => &q.natural,
                 Phrasing::Terse => &q.terse,
             };
-            judge(q, phrasing, &assemble_like_ask(store, text, now_unix_ms))
+            judge(q, phrasing, &assemble_like_ask(store, text, now_unix_ms, budget_tokens))
         })
         .collect();
     (summarize(phrasing, &outcomes), outcomes)
@@ -162,7 +165,7 @@ mod tests {
         let now = crate::corpus::default_now_unix_ms();
         let c = generate(&store, DEFAULT_SEED, &CorpusProfile::quick(), now).unwrap();
         let qs = derive(&c);
-        let (res, outcomes) = run(&store, &qs, now, Phrasing::Terse);
+        let (res, outcomes) = run(&store, &qs, now, Phrasing::Terse, llm::ask_budget_tokens([]));
         let single = res.sets.get("single").expect("single set");
         // Keyword search on the bare subject words finds the planted row for most
         // facts; the fake embedder adds nothing, so this is the keyword leg's floor.
@@ -173,6 +176,18 @@ mod tests {
         for o in outcomes.iter().filter(|o| o.set == QuestionSet::Absent) {
             assert!(!o.hit);
         }
+    }
+
+    #[test]
+    fn a_smaller_budget_packs_fewer_items_on_the_general_path() {
+        let (store, _) = open_store(&EmbedderChoice::Fake).unwrap();
+        let now = crate::corpus::default_now_unix_ms();
+        let c = generate(&store, DEFAULT_SEED, &CorpusProfile::quick(), now).unwrap();
+        let qs: Vec<Question> = derive(&c).into_iter().filter(|q| !q.date_scoped).collect();
+        let (small, _) = run(&store, &qs, now, Phrasing::Natural, llm::ASK_BUDGET_MIN_TOKENS);
+        let (large, _) = run(&store, &qs, now, Phrasing::Natural, llm::ASK_BUDGET_MAX_TOKENS);
+        let items = |r: &RetrievalResult| r.sets.values().map(|m| m.mean_items).sum::<f64>();
+        assert!(items(&small) < items(&large), "small {small:?} large {large:?}");
     }
 
     #[test]

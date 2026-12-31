@@ -604,6 +604,8 @@ impl Store {
             ClientItemKind::McpItem => {
                 tx.execute("DELETE FROM items WHERE id = ?1 AND kind = 'mcp_item'", [id()?])?;
             }
+            // The note itself went with its tombstone (`enqueue_client_item_forgotten_tx`).
+            ClientItemKind::Note => {}
         }
         Ok(Some(outcome))
     }

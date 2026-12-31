@@ -124,6 +124,25 @@ enum RestoreSwapLaunch {
     }
 }
 
+/// What core says about the open library and the device key (#1510).
+struct LibraryCheck: Decodable, Equatable {
+    enum Decision: String, Decodable { case unchanged, record, replace }
+    let decision: Decision
+    let library: String
+
+    /// The record kept beside the device key for this library under `deviceId`, as core reads it.
+    func record(deviceId: String) -> String {
+        let object = ["device_id": deviceId, "library": library]
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+}
+
+/// The key of the ids this computer replaced, to be marked as removed on the relay (core `REPLACED_DEVICE_IDS_KEY`).
+enum ReplacedDeviceIds {
+    static let key = "backup:replaced_device_ids"
+}
+
 /// The key the library keeps the device ids it used to have under: rows written under them and not yet sent are sent
 /// under the open id (core's push scan reads it).
 enum FormerDeviceIds {
@@ -135,6 +154,50 @@ enum FormerDeviceIds {
         if ids.contains(id) { return nil }
         ids.append(id)
         return (try? JSONSerialization.data(withJSONObject: ids)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+}
+
+/// What the library knows about another computer's id (core `whimbrel_backup_device_standing`).
+struct DeviceStanding: Equatable {
+    /// An id this Mac had before: its meetings are still sent whole under that id.
+    var former: Bool
+    /// The computer the library was restored from: a changed title or summary of one of its meetings goes up as an
+    /// edit under this Mac's id.
+    var restoredFrom: Bool
+
+    private static func object(_ json: String) -> [String: Any]? {
+        guard let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any], o["ok"] as? Bool == true else { return nil }
+        return o
+    }
+
+    static func decode(_ json: String) -> DeviceStanding? {
+        guard let o = object(json), let former = o["former"] as? Bool, let restoredFrom = o["restored_from"] as? Bool else { return nil }
+        return DeviceStanding(former: former, restoredFrom: restoredFrom)
+    }
+
+    /// The answer of `whimbrel_backup_list_kept_former_device`: whether the id was added now.
+    static func listed(_ json: String) -> Bool? {
+        object(json)?["listed"] as? Bool
+    }
+}
+
+/// True from "Keep this library" until core has listed the id this Mac had before the restore (#1409). Read and
+/// written on the main thread only.
+final class KeptIdListing: @unchecked Sendable {
+    var running = false
+}
+
+/// Whether a summary written on this Mac for a meeting reaches the other devices (#1445). Core sends a meeting only
+/// for the computer that recorded it, so Regenerate is offered only where its result syncs, as on Windows.
+enum MeetingSummaryReach {
+    /// `author` recorded the meeting, `own` is this Mac's id, and `standing` is what the library knows about `author`
+    /// (nil when it was not asked or gave no answer).
+    static func syncs(author: String, own: String, standing: DeviceStanding?) -> Bool {
+        // No identity of its own: nothing syncs from this Mac, and nothing is locked, as before.
+        if own.isEmpty || own == "spike-device" { return true }
+        if author == own { return true }
+        guard let standing else { return false }
+        return standing.former || standing.restoredFrom
     }
 }
 
@@ -152,6 +215,30 @@ enum RestoreSwapAfterLaunch {
         guard let state = engine.status(root: root), state.kind == .goBack, state.phase == .wentBack,
               let former = syncState.previousDeviceIdentityPublicKey() else { return }
         if await record(former) { syncState.forgetPreviousDeviceIdentity() }
+    }
+
+    /// A backup restored over this Mac's own library and kept (#1409): the id the library had before goes on core's
+    /// list, so edits to meetings recorded before the restore reach the other devices. Never for a new computer: the
+    /// old computer can come back with that id, and rows would be lost. `list` asks core, which checks the same marker
+    /// and refuses after a Start fresh. Call before sync starts, at every launch; safe to call again.
+    @MainActor
+    static func listKeptFormerDevice(root: URL, engine: RestoreSwapEngine, list: () async -> Bool?) async {
+        guard keptOverOwnLibrary(engine.status(root: root)) else { return }
+        _ = await list()
+    }
+
+    /// Whether `state` says a restore over this Mac's own library that was kept.
+    static func keptOverOwnLibrary(_ state: RestoreSwapState?) -> Bool {
+        state?.kind == .goBack && state?.phase == .kept
+    }
+
+    /// A restore over a library that has been switched to (or put back, or undone) has nothing left for the enrolment's
+    /// hold to protect: the swap marker pauses sync by itself. The hold is saved, and left set it would keep a library
+    /// begun again from ever being seen (#1510). Call at launch, before `adoptLibrary`.
+    @MainActor
+    static func releaseHoldOfSwitchedRestore(state: RestoreSwapState?, syncState: SyncState) {
+        guard let state, state.kind == .goBack, state.phase != .ready else { return }
+        syncState.endHoldOfSwitchedRestore()
     }
 
     @MainActor

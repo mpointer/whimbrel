@@ -195,13 +195,16 @@ export function RecoveryKeyFlow({
   return (
     <div className="recovery-flow">
       <h4>{copy.title()}</h4>
-      <section aria-labelledby="recovery-library-key">
-        <h5 id="recovery-library-key">{copy.libraryKeyTitle()}</h5>
-        <WSettingsNote>{copy.libraryKeyHelp()}</WSettingsNote>
-        <WButton link onClick={onOpenLibraryKey}>
-          {copy.openLibraryKey()}
-        </WButton>
-      </section>
+      {/* Not while replacing: that is only about the account key. */}
+      {!replacement && (
+        <section aria-labelledby="recovery-library-key">
+          <h5 id="recovery-library-key">{copy.libraryKeyTitle()}</h5>
+          <WSettingsNote>{copy.libraryKeyHelp()}</WSettingsNote>
+          <WButton link onClick={onOpenLibraryKey}>
+            {copy.openLibraryKey()}
+          </WButton>
+        </section>
+      )}
       <section aria-labelledby="recovery-account-key">
         <h5 id="recovery-account-key">{copy.accountKeyTitle()}</h5>
         <WSettingsNote>{copy.accountKeyHelp()}</WSettingsNote>

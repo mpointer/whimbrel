@@ -53,7 +53,7 @@ fn no_bound_retrieves_exactly_what_the_old_call_does() {
     let s = store();
     let none = ContextFilter::none();
     let old = gather_and_assemble_context(&s, "what was the budget review", 9_000_000, 10, true, true, &none);
-    let new = gather_and_assemble_context_scoped(&s, "what was the budget review", 9_000_000, 10, true, true, &ContextFilter::none(), &ctx(&s, &FindFilter::default())).unwrap();
+    let new = gather_and_assemble_context_scoped(&s, "what was the budget review", 9_000_000, 10, true, true, &ContextFilter::none(), &ctx(&s, &FindFilter::default()), llm::ASK_BUDGET_MIN_TOKENS).unwrap();
     assert!(!old.is_empty());
     assert_eq!(refs(&old), refs(&new));
     let prompt = |items: &[llm::ContextItem]| build_ask_prompt(&[], "what was the budget review", items, "", None, &llm::ItemDates::default());
@@ -104,7 +104,7 @@ fn a_date_only_bound_on_a_window_wins_over_the_window() {
 fn an_app_bound_keeps_only_that_apps_captures() {
     let s = store();
     let scope = FindFilter { app_bundle_id: Some("com.a".into()), ..Default::default() };
-    let items = gather_and_assemble_context_scoped(&s, "budget review", 9_000_000, 10, true, true, &ContextFilter::none(), &ctx(&s, &scope)).unwrap();
+    let items = gather_and_assemble_context_scoped(&s, "budget review", 9_000_000, 10, true, true, &ContextFilter::none(), &ctx(&s, &scope), llm::ASK_BUDGET_MIN_TOKENS).unwrap();
     assert!(!items.is_empty());
     for item in &items {
         match item {

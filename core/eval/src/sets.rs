@@ -77,6 +77,15 @@ fn natural_for(f: &PlantedFact) -> String {
         "venue" => format!("Where is the {project} offsite being held?"),
         "release" => format!("What is the {project} release build number?"),
         "milestone" => format!("What is the next {project} milestone ticket called?"),
+        // The absent questions' attributes (`corpus::ABSENT_ATTRIBUTES`).
+        "sponsor" => format!("Who is the {project} sponsor?"),
+        "mascot" => format!("What is the {project} mascot called?"),
+        "warranty" => format!("How long is the {project} warranty?"),
+        "slogan" => format!("What is the {project} slogan?"),
+        "auditor" => format!("Which auditor did {} pick for {project}?", f.person),
+        "insurer" => format!("Which insurer covers {project}?"),
+        "charter" => format!("What number is the {project} charter filed under?"),
+        "penalty" => format!("What penalty did {} agree for {project}?", f.person),
         _ => format!("What is the {project} forecast in units?"),
     }
 }

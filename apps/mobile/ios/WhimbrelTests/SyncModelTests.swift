@@ -40,6 +40,14 @@ final class FakeStore: MeetingSyncStore, PhoneReadStore {
     var pullStats: String?
     func lastPullStats() -> String? { pullStats }
 
+    /// Notes, newest edit first as the core lists them; the switch starts off, as in a release.
+    var notesOn = false
+    var noteList: [PhoneNoteSummary] = []
+    var noteReads: [String: PhoneNoteRead] = [:]
+    func notesEnabled() -> Bool { notesOn }
+    func notes() -> [PhoneNoteSummary] { noteList }
+    func note(id: String) -> PhoneNoteRead { noteReads[id] ?? .missing }
+
     // PhoneReadStore: scripted, and records the thread each read ran on.
     var meetings: [PhoneMeeting] = []
     private(set) var readsOnMainThread: [Bool] = []
@@ -83,6 +91,8 @@ final class FakeStore: MeetingSyncStore, PhoneReadStore {
     var meetingIds: [PhoneMeetingRef: Int64] = [:]
     func topicSnapshots() -> [PhoneTopicSnapshot] { topics }
     func topicSnapshot(key: String) -> PhoneTopicSnapshot? { topics.first { $0.topicKey == key } }
+    var threads: PhoneClientThreads?
+    func clientThreads() -> PhoneClientThreads? { threads }
     func meetingId(deviceId: String, sourceMeetingId: Int64) -> Int64? {
         meetingIds[PhoneMeetingRef(deviceId: deviceId, sourceMeetingId: sourceMeetingId)]
     }

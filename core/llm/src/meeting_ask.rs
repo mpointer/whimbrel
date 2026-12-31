@@ -15,6 +15,10 @@ pub const CONTEXT_BUDGET_CHARS: usize = 24_000;
 /// background, history, the question) and the answer.
 const ASK_RESERVE_TOKENS: usize = 5_000;
 
+/// The most chat history a meeting Ask to a local model carries, in characters: 2,000 tokens of [`ASK_RESERVE_TOKENS`], which
+/// leaves the rest for the instructions, the summary and notes, the question and the answer.
+pub const HISTORY_MAX_CHARS: usize = 2_000 * CONTEXT_CHARS_PER_TOKEN_ESTIMATE;
+
 /// The characters of transcript one Ask prompt to `provider` may carry: its window less
 /// [`ASK_RESERVE_TOKENS`]. Never below [`CONTEXT_BUDGET_CHARS`], the figure every provider
 /// had before the budget followed the window.

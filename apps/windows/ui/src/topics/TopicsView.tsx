@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
-import { backupCardNow, topicPage, topicRoleSet, topicsPageList, topicStepAction, topicSuggestions } from "../api";
+import { backupCardNow, clientThreadsEnabled, topicPage, topicRoleSet, topicsPageList, topicStepAction, topicSuggestions } from "../api";
 import { describeError, isCommandError } from "../errors";
 import type { LibraryTarget, StepActionInput, TopicListItemView, TopicPageView, TopicStepView } from "../generated/types";
 import { useL10n } from "../l10n";
 import { Detail, type Selection } from "../library/Detail";
 import { WEmptyState, WNoticeBox } from "../system";
+import { useWorkWord } from "../useWorkWord";
+import { TopicNotes } from "../notes/TopicNotes";
 import { TopicConversations } from "../conversations/TopicConversations";
 import type { ClientReviewFlag } from "../clientControls";
 import { removalOffered } from "./backupRemoval";
@@ -14,12 +16,15 @@ import { ClientRetentionReviewModel, ClientReviewModel, tauriClientControls, typ
 import {
   attendeeLine,
   chooseTopic,
+  dayText,
   dayTime,
   dueText,
   groupLabel,
   groupOf,
+  isCheckDate,
   listHint,
   monthDay,
+  openSteps,
   RECENT_FIRST,
   summaryLine,
   TOPIC_GROUPS,
@@ -29,6 +34,9 @@ import {
 function message(e: unknown): string {
   return isCommandError(e) ? describeError(e) : String(e);
 }
+
+/** Whether client threads are on (issue 1403): false until the shell has answered, which is the page as it was. */
+const ClientThreads = createContext(false);
 
 const SUMMARY_COLLAPSED = "whimbrel.topicSummaryCollapsed";
 
@@ -50,10 +58,16 @@ function readCollapsed(): boolean {
  */
 export function TopicsView({ request }: { request?: { seq: number; topicId: number } | null }) {
   const { t, locale } = useL10n();
+  // The customers' heading is written with the chosen word.
+  useWorkWord();
   const [list, setList] = useState<TopicListItemView[] | null>(null);
   const [selected, setSelected] = useState<number | null>(request?.topicId ?? null);
   const [page, setPage] = useState<TopicPageView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [threads, setThreads] = useState(false);
+  useEffect(() => {
+    clientThreadsEnabled().then((on) => setThreads(on === true), () => {});
+  }, []);
   const [open, setOpen] = useState<Selection | null>(null);
   // The client review dialogs live here, not on the page, so a receipt stays when the deleted topic leaves the list;
   // and outside the component, so leaving the tab mid-delete still finds the receipt on return.
@@ -218,18 +232,20 @@ export function TopicsView({ request }: { request?: { seq: number; topicId: numb
         {banner}
         {error && <WNoticeBox tone="error">{error}</WNoticeBox>}
         {page ? (
-          <TopicPage
-            key={page.topic.topicId}
-            page={page}
-            onOpen={setOpen}
-            openReview={(mode) => openReview(page.topic.key, page.topic.name, mode)}
-            act={(work) => {
-              setError(null);
-              work()
-                .then(reload)
-                .catch((e: unknown) => setError(message(e)));
-            }}
-          />
+          <ClientThreads.Provider value={threads}>
+            <TopicPage
+              key={page.topic.topicId}
+              page={page}
+              onOpen={setOpen}
+              openReview={(mode) => openReview(page.topic.key, page.topic.name, mode)}
+              act={(work) => {
+                setError(null);
+                work()
+                  .then(reload)
+                  .catch((e: unknown) => setError(message(e)));
+              }}
+            />
+          </ClientThreads.Provider>
         ) : (
           list && (
             <p className="muted">
@@ -279,6 +295,7 @@ function TopicPage({
   };
 
   const line = summaryLine(page, locale);
+  const steps = openSteps(page, useContext(ClientThreads));
   const recent = allRecent ? page.recent : page.recent.slice(0, RECENT_FIRST);
   const hidden = page.recentTotal - page.recent.length;
 
@@ -295,6 +312,7 @@ function TopicPage({
       )}
 
       <TopicConversations topicId={page.topic.topicId} name={page.topic.name} />
+      <TopicNotes topic={page.topic} />
 
       <Section title={t("Your role")}>
         <input
@@ -328,11 +346,16 @@ function TopicPage({
       )}
 
       <Section title={t("You owe")}>
-        <Steps steps={page.youOwe} empty={t("Nothing you owe right now.")} onOpen={onOpen} act={act} />
+        <Steps steps={steps.youOwe} empty={t("Nothing you owe right now.")} onOpen={onOpen} act={act} />
       </Section>
       <Section title={t("Owed to you")}>
-        <Steps steps={page.owedToYou} empty={t("Nothing owed to you right now.")} onOpen={onOpen} act={act} />
+        <Steps steps={steps.owedToYou} empty={t("Nothing owed to you right now.")} onOpen={onOpen} act={act} />
       </Section>
+      {steps.toReview.length > 0 && (
+        <Section title={t("To review")} count={steps.toReview.length}>
+          <Steps steps={steps.toReview} empty="" onOpen={onOpen} act={act} />
+        </Section>
+      )}
       {page.done.length > 0 && (
         <details className="field">
           <summary className="section-label">{t("Done")}</summary>
@@ -376,10 +399,14 @@ function TopicPage({
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+  const { locale } = useL10n();
   return (
     <section className="field">
-      <h3 className="section-label">{title}</h3>
+      <h3 className="section-label">
+        {title}
+        {count !== undefined && <span className="topic-section-count"> {count.toLocaleString(locale)}</span>}
+      </h3>
       {children}
     </section>
   );
@@ -408,7 +435,8 @@ function SourceLink({
   );
 }
 
-type Editing = { kind: "note" } | { kind: "edit" } | null;
+/** `date`: opened by Change date, so the cursor starts in the date. */
+type Editing = { kind: "note" } | { kind: "edit"; date?: boolean } | null;
 
 function Steps({ steps, empty, onOpen, act }: { steps: TopicStepView[]; empty: string; onOpen: (s: Selection) => void; act: Act }) {
   if (steps.length === 0) return empty ? <p className="muted small">{empty}</p> : null;
@@ -430,7 +458,8 @@ function StepRow({ step, onOpen, act }: { step: TopicStepView; onOpen: (s: Selec
   const [dismissing, setDismissing] = useState(false);
   const run = (action: StepActionInput) => act(() => topicStepAction(step.key, action));
   const done = step.status === "done";
-  const due_ = step.dueDate ? dueText(step.dueDate, locale) : null;
+  const checkDate = isCheckDate(step, useContext(ClientThreads));
+  const due_ = !step.dueDate ? null : checkDate ? t("due {day}", { day: dayText(step.dueDate, locale) }) : dueText(step.dueDate, locale);
 
   return (
     <li className="topic-step">
@@ -453,6 +482,7 @@ function StepRow({ step, onOpen, act }: { step: TopicStepView; onOpen: (s: Selec
             · <span className={due_ === t("overdue") ? "topic-overdue" : undefined}>{due_}</span>
           </>
         )}
+        {checkDate && <> · {t("Check date")}</>}
       </p>
       {step.note && <p className="muted small">{t("Note: {note}", { note: step.note })}</p>}
       {done && step.closedBy && <p className="muted small">{t("Closed by {source}", { source: step.closedBy })}</p>}
@@ -484,8 +514,8 @@ function StepRow({ step, onOpen, act }: { step: TopicStepView; onOpen: (s: Selec
             run({ action: "edit", text, dueDate: due || null });
           }}
         >
-          <input className="input grow" value={text} aria-label={t("Step")} autoFocus onChange={(e) => setText(e.target.value)} />
-          <input className="input" type="date" value={due} aria-label={t("Due date")} onChange={(e) => setDue(e.target.value)} />
+          <input className="input grow" value={text} aria-label={t("Step")} autoFocus={!editing.date} onChange={(e) => setText(e.target.value)} />
+          <input className="input" type="date" value={due} aria-label={t("Due date")} autoFocus={editing.date} onChange={(e) => setDue(e.target.value)} />
           <button type="submit" className="mode mode--active" disabled={!text.trim()}>
             {t("Save")}
           </button>
@@ -526,6 +556,11 @@ function StepRow({ step, onOpen, act }: { step: TopicStepView; onOpen: (s: Selec
               {!step.confirmed && (
                 <button className="mode" onClick={() => run({ action: "confirm", confirmed: true })}>
                   {t("Confirm")}
+                </button>
+              )}
+              {checkDate && (
+                <button className="mode" onClick={() => setEditing({ kind: "edit", date: true })}>
+                  {t("Change date")}
                 </button>
               )}
               <button className="mode" onClick={() => setEditing({ kind: "edit" })}>

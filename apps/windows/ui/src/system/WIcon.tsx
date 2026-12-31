@@ -18,6 +18,12 @@ const GLYPHS = {
       <path d="M12.5 9l5-2.5v7l-5-2.5" />
     </>
   ),
+  notes: (
+    <>
+      <path d="M5 3h7l3.5 3.5V17H5z" />
+      <path d="M7.5 9h5.5M7.5 11.8h5.5M7.5 14.5h3" />
+    </>
+  ),
   library: (
     <>
       <rect x="3" y="3.5" width="3.5" height="13" rx="1" />
@@ -60,6 +66,12 @@ const GLYPHS = {
     <>
       <rect x="3" y="4.5" width="14" height="12.5" rx="2" />
       <path d="M3 8.5h14M7 3v3M13 3v3M7 12h.01M10 12h.01M13 12h.01M7 14.5h.01M10 14.5h.01" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <path d="M7.8 8a2.2 2.2 0 1 1 3.3 1.9c-.7.4-1.1.8-1.1 1.6M10 13.8h.01" />
     </>
   ),
   clock: (

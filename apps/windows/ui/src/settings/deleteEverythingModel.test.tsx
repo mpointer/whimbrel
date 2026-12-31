@@ -32,11 +32,11 @@ describe("Delete everything's confirmation", () => {
     expect(confirmLines(preview()).join(" ")).toMatch(/starts like a new install, and its first-run notices show again/);
     expect(stays).toMatch(/downloaded models/);
     expect(stays).toMatch(/everything else Whimbrel keeps in Credential Manager, such as your API keys/);
-    expect(stays).toMatch(/this PC's sync identity/);
+    expect(stays).not.toMatch(/sync identity/);
     expect(stays).not.toMatch(/sync sign-in/);
     // A stored sync sign-in stays and says so: sync on with the account kept, or sync not on (waiting, stopped).
-    expect(confirmLines(preview({ syncOn: true, syncSignedIn: true }), false).join(" ")).toMatch(/its sync sign-in\./);
-    expect(confirmLines(preview({ syncOn: false, syncSignedIn: true }), true).join(" ")).toMatch(/its sync sign-in\./);
+    expect(confirmLines(preview({ syncOn: true, syncSignedIn: true }), false).join(" ")).toMatch(/and your sync sign-in\./);
+    expect(confirmLines(preview({ syncOn: false, syncSignedIn: true }), true).join(" ")).toMatch(/and your sync sign-in\./);
     // Account deleted: the sign-in goes with it, so it is not listed as staying.
     expect(confirmLines(preview({ syncOn: true, syncSignedIn: true }), true).join(" ")).not.toMatch(/sync sign-in/);
   });

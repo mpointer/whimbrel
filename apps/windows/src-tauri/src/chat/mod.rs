@@ -35,8 +35,11 @@ pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// `build_chain`'s fallback model instead of the one the user chose. Seen on a PC with
 /// Ollama installed but not running, where a synthesis question with Opus 5 selected
 /// went to Ollama and then Haiku.
+///
+/// The user's own server keeps every question: like Ollama it costs nothing, and on this PC a
+/// second large model would push it out of the graphics card's memory.
 pub fn effective_routing(routing: &RoutingSettings, query: &str, ollama_up: bool) -> RoutingSettings {
-    if ollama_up && !api::prompts::is_time_critical(query) {
+    if ollama_up && routing.custom_provider().is_none() && !api::prompts::is_time_critical(query) {
         RoutingSettings { preferred_provider: Provider::Ollama, ..routing.clone() }
     } else {
         routing.clone()
@@ -44,9 +47,10 @@ pub fn effective_routing(routing: &RoutingSettings, query: &str, ollama_up: bool
 }
 
 /// Title generation is never time-critical (the Mac routes it with a sentinel
-/// non-time-critical query), so it prefers Ollama whenever Ollama is running.
+/// non-time-critical query), so it prefers Ollama whenever Ollama is running, except to the user's
+/// own server (see [`effective_routing`]).
 pub fn title_routing(routing: &RoutingSettings, ollama_up: bool) -> RoutingSettings {
-    if ollama_up {
+    if ollama_up && routing.custom_provider().is_none() {
         RoutingSettings { preferred_provider: Provider::Ollama, ..routing.clone() }
     } else {
         routing.clone()
@@ -142,7 +146,10 @@ pub fn same_ollama_model(a: &str, b: &str) -> bool {
 /// The provider and model the blocking path will try first, for the UI's label. The
 /// chain can still fall through to another provider.
 pub fn answering(routing: &RoutingSettings) -> (&'static str, String) {
-    if routing.local_only {
+    if let Some(custom) = routing.custom_provider() {
+        (custom.as_str(), routing.custom_model.trim().to_string())
+    } else if routing.local_only || routing.preferred_provider == Provider::Custom {
+        // A server that isn't set up is no link: Ollama is first.
         ("ollama", routing.ollama_model.clone())
     } else {
         (routing.preferred_provider.as_str(), routing.preferred_model().to_string())
@@ -159,6 +166,8 @@ pub struct StreamRoute {
     pub key: Option<String>,
     /// Whimbrel AI only: this PC's device key, sent beside the ID token.
     pub device_key: Option<String>,
+    /// The user's own server only: its address.
+    pub base_url: Option<String>,
 }
 
 impl std::fmt::Debug for StreamRoute {
@@ -170,9 +179,18 @@ impl std::fmt::Debug for StreamRoute {
 /// Whether a question streams, and how. The Mac's `streamRoute`: Ollama always streams;
 /// a hosted provider streams with a key, and without one answers on the blocking path
 /// (its chain falls back). Local-only mode answers from Ollama whatever is preferred, so
-/// it streams Ollama.
+/// it streams Ollama, unless the user's own server is preferred and is on this PC.
 pub fn stream_route(routing: &RoutingSettings, keys: &ApiKeys) -> Option<StreamRoute> {
-    let ollama = || StreamRoute { provider: "ollama", model: routing.ollama_model.clone(), key: None, device_key: None };
+    let ollama = || StreamRoute { provider: "ollama", model: routing.ollama_model.clone(), key: None, device_key: None, base_url: None };
+    if let Some(custom) = routing.custom_provider() {
+        return Some(StreamRoute {
+            provider: custom.as_str(),
+            model: routing.custom_model.trim().to_string(),
+            key: keys.custom.clone(),
+            device_key: None,
+            base_url: Some(routing.custom_base_url.clone()),
+        });
+    }
     if routing.local_only {
         // An Ollama cloud model is not local: local-only mode never streams to it. The blocking
         // path's local-only chain leaves it out too (the bundled model answers, or nothing).
@@ -182,10 +200,11 @@ pub fn stream_route(routing: &RoutingSettings, keys: &ApiKeys) -> Option<StreamR
         return Some(ollama());
     }
     let hosted = |provider: &'static str, key: &Option<String>, model: &str| {
-        key.clone().filter(|k| !k.is_empty()).map(|key| StreamRoute { provider, model: model.to_string(), key: Some(key), device_key: None })
+        key.clone().filter(|k| !k.is_empty()).map(|key| StreamRoute { provider, model: model.to_string(), key: Some(key), device_key: None, base_url: None })
     };
     match routing.preferred_provider {
-        Provider::Ollama => Some(ollama()),
+        // The user's own server without an address or a model: core plans for Ollama too.
+        Provider::Ollama | Provider::Custom => Some(ollama()),
         Provider::Google => hosted("google", &keys.google, &routing.google_model),
         Provider::Anthropic => hosted("anthropic", &keys.anthropic, &routing.anthropic_model),
         Provider::Openai => hosted("openai", &keys.openai, &routing.openai_model),
@@ -199,6 +218,7 @@ pub fn stream_route(routing: &RoutingSettings, keys: &ApiKeys) -> Option<StreamR
             model: routing.whimbrel_model.clone(),
             key: Some(c.id_token.clone()),
             device_key: Some(c.device_key.clone()),
+            base_url: None,
         }),
     }
 }
@@ -224,7 +244,7 @@ pub fn start_stream(prompt: &str, route: &StreamRoute) -> Option<api::inference:
     match (route.provider, route.key.as_deref(), route.device_key.as_deref()) {
         ("whimbrel", Some(id_token), Some(device_key)) => api::inference::start_whimbrel(prompt, &route.model, id_token, device_key, gate),
         ("whimbrel", ..) => None,
-        _ => api::inference::start(prompt, &route.model, route.provider, route.key.as_deref(), None, gate),
+        _ => api::inference::start(prompt, &route.model, route.provider, route.key.as_deref(), route.base_url.as_deref(), gate),
     }
 }
 
@@ -234,7 +254,7 @@ pub fn start_stream(prompt: &str, route: &StreamRoute) -> Option<api::inference:
 pub fn local_instead(route: Option<StreamRoute>, ollama_up: bool, local_installed: bool) -> Option<StreamRoute> {
     match route {
         Some(r) if r.provider == "ollama" && !ollama_up && local_installed => {
-            Some(StreamRoute { provider: "local", model: api::local_model::MODEL_ID.to_string(), key: None, device_key: None })
+            Some(StreamRoute { provider: "local", model: api::local_model::MODEL_ID.to_string(), key: None, device_key: None, base_url: None })
         }
         other => other,
     }
@@ -331,6 +351,15 @@ fn snapshot_entry(h: &memory::MeetingSnapshotHit) -> ContextEntry {
     }
 }
 
+fn episode_entry(e: memory::Episode) -> ContextEntry {
+    ContextEntry {
+        item: ContextItemRef::Episode { id: e.id },
+        label: e.window_title.filter(|t| !t.trim().is_empty()).unwrap_or(e.app_bundle_id),
+        ts_unix_ms: Some(e.start_ts_unix_ms),
+        open: Some(LibraryTarget::Episode { id: e.id }),
+    }
+}
+
 fn thread_entry(t: memory::Thread) -> ContextEntry {
     ContextEntry {
         item: ContextItemRef::Thread { id: t.id },
@@ -346,16 +375,18 @@ fn add_unseen(out: &mut Vec<ContextEntry>, more: impl IntoIterator<Item = Contex
     out.extend(more.into_iter().filter(|e| seen.insert(e.item)));
 }
 
-/// The candidates a citation can resolve against: the Mac's `fetchContextItems`
-/// (`TimelineView+Ask.swift`). Keyword captures, transcripts and slides (5 each), then
-/// semantic ones not already listed, 5 routine runs, 10 episodes, the 5 email threads
-/// whose messages match (PR 628), and the 10 threads waiting on the user. A display
-/// resolver only; retrieval for the answer itself is `api::ask`'s own. Errors read as
-/// empty: this never fails a question.
+/// The candidates a citation can resolve against. Keyword captures, transcripts and slides
+/// (each as many as Ask's widest search asks for, `CONTEXT_LIMIT * llm::LEG_POOL_FACTOR`), then
+/// semantic ones not already listed, 5 routine runs, the episodes that match then 10 recent ones, the email threads whose
+/// messages match (PR 628) by keyword then by meaning, and the 10 threads waiting on the user. A display resolver only;
+/// retrieval for the answer itself is `api::ask`'s own. Errors read as empty: this never fails
+/// a question.
 pub fn fetch_context(store: &memory::Store, query: &str) -> Vec<ContextEntry> {
-    let captures = store.search_keyword(query, CONTEXT_LIMIT).unwrap_or_default();
-    let transcripts = store.search_transcript_keyword(query, CONTEXT_LIMIT).unwrap_or_default();
-    let slides = store.search_snapshot_keyword_with_meeting_ts(query, CONTEXT_LIMIT).unwrap_or_default();
+    // Ask ranks a wider pool than it packs, so a cited item can be any of what each search returned.
+    let pool = CONTEXT_LIMIT * llm::LEG_POOL_FACTOR;
+    let captures = store.search_keyword(query, pool).unwrap_or_default();
+    let transcripts = store.search_transcript_keyword(query, pool).unwrap_or_default();
+    let slides = store.search_snapshot_keyword_with_meeting_ts(query, pool).unwrap_or_default();
     let mut out: Vec<ContextEntry> = captures
         .iter()
         .map(capture_entry)
@@ -365,9 +396,9 @@ pub fn fetch_context(store: &memory::Store, query: &str) -> Vec<ContextEntry> {
     // Ask's own retrieval always fuses keyword and semantic hits, so a citation can point at
     // either; keyword search ORs its words (PR 622) and is rarely empty now. The semantic hits
     // follow the keyword ones, minus any already listed (as on the Mac).
-    let captures = store.search_semantic(query, CONTEXT_LIMIT).unwrap_or_default();
-    let transcripts = store.search_transcript_semantic(query, CONTEXT_LIMIT).unwrap_or_default();
-    let slides = store.search_snapshot_semantic_with_meeting_ts(query, CONTEXT_LIMIT).unwrap_or_default();
+    let captures = store.search_semantic(query, pool).unwrap_or_default();
+    let transcripts = store.search_transcript_semantic(query, pool).unwrap_or_default();
+    let slides = store.search_snapshot_semantic_with_meeting_ts(query, pool).unwrap_or_default();
     let semantic = captures.iter().map(capture_entry).chain(transcripts.iter().map(transcript_entry)).chain(slides.iter().map(|(h, _)| snapshot_entry(h)));
     add_unseen(&mut out, semantic);
     out.extend(store.recent_routine_runs_across_all(5).unwrap_or_default().into_iter().map(|r| ContextEntry {
@@ -376,16 +407,14 @@ pub fn fetch_context(store: &memory::Store, query: &str) -> Vec<ContextEntry> {
         ts_unix_ms: Some(r.ran_at_unix_ms),
         open: None,
     }));
-    out.extend(store.recent_episodes(10).unwrap_or_default().into_iter().map(|e| ContextEntry {
-        item: ContextItemRef::Episode { id: e.id },
-        label: e.window_title.filter(|t| !t.trim().is_empty()).unwrap_or(e.app_bundle_id),
-        ts_unix_ms: Some(e.start_ts_unix_ms),
-        open: Some(LibraryTarget::Episode { id: e.id }),
-    }));
-    // Ask finds email through its thread (PR 628); those come first, then the waiting
-    // threads not already listed.
-    let email = store.search_email_thread_keyword(query, CONTEXT_LIMIT).unwrap_or_default();
+    // Ask searches every episode, however old, so the ones that match come before the 10 recent ones.
+    add_unseen(&mut out, store.search_episodes(query, i64::MIN, i64::MAX, pool).unwrap_or_default().into_iter().map(episode_entry));
+    add_unseen(&mut out, store.recent_episodes(10).unwrap_or_default().into_iter().map(episode_entry));
+    // Ask finds email through its thread (PR 628); those come first, then the threads found
+    // by meaning, then the waiting threads, each minus any already listed.
+    let email = store.search_email_thread_keyword(query, pool).unwrap_or_default();
     out.extend(email.into_iter().map(|hit| thread_entry(hit.thread)));
+    add_unseen(&mut out, store.search_email_thread_semantic(query, pool).unwrap_or_default().into_iter().map(|hit| thread_entry(hit.thread)));
     add_unseen(&mut out, store.threads_needing_attention(10).unwrap_or_default().into_iter().map(thread_entry));
     out
 }
@@ -571,6 +600,38 @@ mod tests {
     }
 
     #[test]
+    fn the_users_own_server_streams_every_question_and_in_local_only_mode_only_from_this_pc_or_network() {
+        let at = |address: &str, local_only: bool| RoutingSettings {
+            custom_base_url: address.into(),
+            custom_model: "my-model".into(),
+            local_only,
+            ..routing(Provider::Custom)
+        };
+        let with_key = ApiKeys { custom: Some("secret".into()), ..keys(None) };
+        let servers = [("localhost:8080", "custom_local"), ("192.168.1.9:8080", "custom_local"), ("https://93.184.216.34", "custom"), ("models.example.com", "custom")];
+        for (address, provider) in servers {
+            let r = at(address, false);
+            let route = stream_route(&r, &with_key).unwrap();
+            assert_eq!((route.provider, route.model.as_str(), route.key.as_deref(), route.base_url.as_deref()), (provider, "my-model", Some("secret"), Some(address)));
+            assert!(!format!("{route:?}").contains("secret"));
+            assert_eq!(stream_route(&r, &keys(None)).unwrap().key, None, "no key is fine");
+            assert_eq!(answering(&r), (provider, "my-model".to_string()));
+            assert_eq!(effective_routing(&r, "Summarize what happened today", true).preferred_provider, Provider::Custom);
+            assert_eq!(title_routing(&r, true).preferred_provider, Provider::Custom);
+
+            let local = at(address, true);
+            let want = if provider == "custom_local" { "custom_local" } else { "ollama" };
+            assert_eq!(stream_route(&local, &with_key).unwrap().provider, want, "{address}");
+            assert_eq!(answering(&local).0, want);
+        }
+        // Not set up: Ollama, as core plans it.
+        for r in [at("", false), RoutingSettings { custom_model: " ".into(), ..at("localhost:8080", false) }] {
+            assert_eq!(stream_route(&r, &with_key).unwrap().provider, "ollama");
+            assert_eq!(answering(&r).0, "ollama");
+        }
+    }
+
+    #[test]
     fn local_only_streams_ollama_and_never_a_hosted_provider() {
         for provider in [Provider::Google, Provider::Anthropic, Provider::Openai] {
             let r = RoutingSettings { local_only: true, ..routing(provider) };
@@ -726,6 +787,26 @@ mod tests {
     }
 
     #[test]
+    fn a_capture_past_the_fifth_keyword_hit_can_still_be_cited() {
+        // Ask asks each search for its pool, not five, so any of those may be cited.
+        let store = memory::Store::open_in_memory().unwrap();
+        let steps = ["audit", "backup", "cutover", "drain", "export", "freeze", "import", "lock", "migrate", "notify", "rollback", "verify"];
+        for (i, step) in (0_i64..).zip(steps) {
+            let record = ingest::CaptureRecord {
+                ts_unix_ms: 1_757_520_000_000 + i * 60_000,
+                bundle_id: "notepad.exe".into(),
+                window_title: format!("Plan: {step}"),
+                url: None,
+                text: format!("the falcon migration plan: {step} the old cluster"),
+                source: "uia".into(),
+            };
+            ingest::ingest_record(&store, "dev", &record).unwrap();
+        }
+        let captures = fetch_context(&store, "falcon").iter().filter(|e| matches!(e.item, ContextItemRef::Capture { .. })).count();
+        assert!(captures > CONTEXT_LIMIT, "{captures} capture candidates");
+    }
+
+    #[test]
     fn semantic_hits_follow_keyword_hits_without_repeats() {
         let entry = |item| ContextEntry { item, label: String::new(), ts_unix_ms: None, open: None };
         let mut out = vec![entry(ContextItemRef::Capture { id: 1 }), entry(ContextItemRef::Transcript { id: 2 })];
@@ -769,6 +850,55 @@ mod tests {
         assert_eq!(threads[0].label, "Budget");
         assert_eq!(threads.iter().filter(|e| e.item == ContextItemRef::Thread { id: budget }).count(), 1);
         assert_eq!(threads.len(), 2, "the other waiting thread still follows");
+    }
+
+    /// Texts holding "kite" embed to one unit vector and every other text to an orthogonal one (as in core's tests), so
+    /// "kitesurf" is near the question "kite" and shares no word with it.
+    struct TwoAxisEmbedder;
+    impl memory::Embedder for TwoAxisEmbedder {
+        fn embed(&self, text: &str) -> Result<Vec<f32>, memory::EmbeddingError> {
+            let mut v = vec![0.0; memory::EMBEDDING_OUTPUT_DIM];
+            v[usize::from(!text.to_lowercase().contains("kite"))] = 1.0;
+            Ok(v)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn email_threads_found_by_meaning_follow_the_keyword_ones() {
+        // Ask also finds email by meaning, so a citation can point at a thread no word of the question is in.
+        let store = memory::Store::open_with_embedder(std::path::Path::new(":memory:"), std::sync::Arc::new(TwoAxisEmbedder)).unwrap();
+        let email = |id: &str, thread: &str, subject: &str, body: &str, ts: i64| memory::NewEmailItem {
+            device_id: "dev".into(),
+            external_id: id.into(),
+            ts_unix_ms: ts,
+            from: "priya@example.com".into(),
+            to: "me@example.com".into(),
+            subject: subject.into(),
+            body_text: body.into(),
+            gmail_thread_id: thread.into(),
+            account_email: "me@example.com".into(),
+            gmail_labels: vec!["INBOX".into()],
+            list_unsubscribe: false,
+        };
+        store
+            .upsert_email_items(&[
+                email("m-1", "t-1", "Gear", "the kite bag is packed", 1_000),
+                email("m-2", "t-2", "Lessons", "kitesurf lessons on saturday", 2_000),
+                email("m-3", "t-3", "Lunch", "Lunch on Friday?", 3_000),
+            ])
+            .unwrap();
+        while store.run_thread_state_sync_job(5_000).unwrap() {}
+        while store.reindex_batch(100).unwrap() > 0 {}
+        let waiting = store.threads_needing_attention(10).unwrap();
+        let id = |ext: &str| waiting.iter().find(|t| t.external_thread_id == ext).expect("the thread waits on me").id;
+        let (gear, lessons, lunch) = (id("t-1"), id("t-2"), id("t-3"));
+
+        let context = fetch_context(&store, "kite");
+        let threads: Vec<ContextItemRef> = context.iter().filter(|e| matches!(e.item, ContextItemRef::Thread { .. })).map(|e| e.item).collect();
+        assert_eq!(threads, [gear, lessons, lunch].map(|id| ContextItemRef::Thread { id }), "by keyword, then by meaning, then waiting, each once");
     }
 
     #[test]

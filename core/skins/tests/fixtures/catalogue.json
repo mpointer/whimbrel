@@ -199,7 +199,9 @@
       "link",
       "selection",
       "highlight",
-      "textOnAccent"
+      "textOnAccent",
+      "danger",
+      "waiting"
     ]
   },
   "shape": {

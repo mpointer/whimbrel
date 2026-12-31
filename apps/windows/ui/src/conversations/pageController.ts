@@ -18,6 +18,7 @@ import {
   conversationSetTopic,
   meetingAsk,
 } from "../api";
+import { customServerOnNetwork } from "../api";
 import type { ConversationPageView, ConversationScopeView, FindFilterInput, RoutePreviewView, TopicRefView } from "../generated/types";
 import { t } from "../l10n";
 import { newSourcedTurn, turnsOf, type SourcedTurn } from "../library/redesign/askSession";
@@ -119,7 +120,7 @@ export interface PageController {
   /** Re-reads a stored conversation (a title landed, a keep finished). Does nothing while a question is in flight. */
   refresh(): Promise<void>;
   /** True when the question went out; false when it was refused (busy, empty, or the route no longer says what the button promised). */
-  ask(query: string, shown?: RoutePreviewView | null): Promise<boolean>;
+  ask(query: string, shown?: RoutePreviewView | null, shownOnNetwork?: boolean | null): Promise<boolean>;
   askEverythingInstead(): Promise<boolean>;
   retry(): void;
   stop(): void;
@@ -326,7 +327,7 @@ export function createPageController(): PageController {
         /* the page keeps what it shows */
       }
     },
-    async ask(query, shown = null) {
+    async ask(query, shown = null, shownOnNetwork = null) {
       const words = query.trim();
       if (!words || state.status !== "ready" || state.busy) return false;
       set({ busy: true, note: null });
@@ -334,7 +335,13 @@ export function createPageController(): PageController {
       if (state.scope.kind === "everything" || state.scope.kind === "topic") {
         // The Ask button's promise, checked against the route the call makes: a question held to this PC never reaches a hosted model.
         // A topic Ask is held the same way (`chat_ask_topic`'s `require_local`); a meeting Ask names no place and is never held.
-        const decision = await resolveSend(shown, () => (state.scope.kind === "topic" ? pageDeps.preview(words, null, NO_FILTER_INPUT) : pageDeps.preview(words, state.id, kept)));
+        const decision = await resolveSend(
+          shown,
+          () => (state.scope.kind === "topic" ? pageDeps.preview(words, null, NO_FILTER_INPUT) : pageDeps.preview(words, state.id, kept)),
+          undefined,
+          undefined,
+          { shownOnNetwork, readNow: customServerOnNetwork },
+        );
         if (disposed) return false;
         if (!decision.go) {
           set({ busy: false, note: t("Where this answer would come from has changed since the button was drawn. Check the button, then ask again.") });

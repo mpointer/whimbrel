@@ -14,6 +14,8 @@
     "error": "#FF8A8A",
     "warning": "#FFD27A",
     "success": "#6EE7C0",
+    "danger": "#FF8A8A",
+    "waiting": "#8DB4F7",
     "link": "#8FD3FF",
     "selection": "#173A52",
     "highlight": "#1F4C6B",

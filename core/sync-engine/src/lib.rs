@@ -35,9 +35,15 @@ mod restore_tests;
 #[cfg(test)]
 mod meeting_edit_tests;
 #[cfg(test)]
+mod notes_tests;
+#[cfg(test)]
 mod restore_refusal_tests;
 #[cfg(test)]
 mod scan_order_tests;
+#[cfg(test)]
+mod catch_up_tests;
+#[cfg(test)]
+mod new_library_tests;
 mod slice_backfill;
 mod tls;
 pub use kind_backfill::{

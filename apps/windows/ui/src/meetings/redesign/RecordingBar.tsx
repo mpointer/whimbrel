@@ -2,10 +2,12 @@
 // screen's column and for the shell's bar on every other section (redesign flag on only), so the two never differ.
 
 import { useEffect, useRef, useState } from "react";
+import { meetingBarShow } from "../../api";
 import { t } from "../../l10n";
 import { WButton, WLevelMeter, WRecordingIndicator, type WRecordingState } from "../../system";
 import type { RecordingControls } from "../../shell/redesign/useRecording";
 import { announcementFor, audioIsArriving, liveControls, recordedSeconds, type LiveState } from "./liveModel";
+import { useClientThreadsEnabled } from "../../today/redesign/ClientThreads";
 import { useAudioLevel } from "./useAudioLevel";
 
 /** The indicator's state for a screen state. A read-only meeting (another device's) shows as recording, with no controls. */
@@ -53,6 +55,7 @@ export function RecordingBar({ rec, state: given, readOnlyElapsedSeconds, stage 
   const controls = liveControls(state, rec.busy);
   const level = useAudioLevel(state === "recording" || state === "problem" || state === "resuming");
   const announcement = useAnnouncement(state);
+  const threads = useClientThreadsEnabled();
   if (!barState) return null;
   const seconds =
     state === "readOnly" ? readOnlyElapsedSeconds : rec.view && rec.view.startedUnixMs != null ? recordedSeconds(rec.view, rec.now, rec.readAt) : undefined;
@@ -70,6 +73,11 @@ export function RecordingBar({ rec, state: given, readOnlyElapsedSeconds, stage 
         actions={
           controls.pause || controls.stop ? (
             <>
+              {threads && showMeter ? (
+                <WButton variant="quiet" onClick={() => void meetingBarShow().catch(() => {})}>
+                  {t("Show in-meeting window")}
+                </WButton>
+              ) : null}
               {controls.pause ? (
                 <WButton icon={controls.pause === "pause" ? "pause" : "play"} disabled={controls.pauseDisabled} onClick={controls.pause === "pause" ? rec.pause : rec.resume}>
                   {controls.pause === "pause" ? t("Pause") : t("Resume")}

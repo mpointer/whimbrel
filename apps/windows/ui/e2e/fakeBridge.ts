@@ -142,7 +142,7 @@ function fixtures(skins: SkinDto[], now: number, lang: string) {
       events: [
         { eventId: "e1", title: long, startUnixMs: now + 9 * MIN, endUnixMs: now + 39 * MIN, attendees: ["ann@acme.test", "bob@acme.test", "cy@acme.test", "dee@acme.test"], recordedMeetingId: null },
         { eventId: "e2", title: LONG_WORD, startUnixMs: now + 90 * MIN, endUnixMs: now + 120 * MIN, attendees: [], recordedMeetingId: null },
-        { eventId: "e3", title: "Design review", startUnixMs: now + 180 * MIN, endUnixMs: now + 240 * MIN, attendees: ["d@x.test"], recordedMeetingId: 7 },
+        { eventId: "e3", title: "Design review", startUnixMs: now + 180 * MIN, endUnixMs: now + 240 * MIN, attendees: ["d@x.test"], recordedMeetingId: 7, resumable: true },
         { eventId: "e4", title: "Board prep", startUnixMs: now + 300 * MIN, endUnixMs: now + 330 * MIN, attendees: ["ceo@x.test"], recordedMeetingId: null },
         { eventId: "e5", title: "Late review", startUnixMs: now + 400 * MIN, endUnixMs: now + 430 * MIN, attendees: [], recordedMeetingId: null },
       ],

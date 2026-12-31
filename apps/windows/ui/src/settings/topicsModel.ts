@@ -3,6 +3,8 @@
 
 import type { TopicSeedView, TopicSortEstimate, TopicSortView } from "../generated/types";
 import { t } from "../l10n";
+import { currentWorkWord } from "../useWorkWord";
+import { customerKindLabel } from "../workWord";
 
 /** Settings → Topics and the estimate row reload this often (the Mac's 30 s). */
 export const TOPICS_REFRESH_MS = 30_000;
@@ -13,7 +15,7 @@ export type TopicKind = (typeof TOPIC_KINDS)[number];
 export function kindLabel(kind: string): string {
   switch (kind) {
     case "customer":
-      return t("Customer");
+      return customerKindLabel(currentWorkWord());
     case "product":
       return t("Product");
     case "project":

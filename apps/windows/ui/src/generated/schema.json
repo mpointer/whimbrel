@@ -116,6 +116,13 @@
           },
           "type": "array"
         },
+        "customServerKey": {
+          "description": "The key of the user's own server, masked; `None` when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "imageSearchKey": {
           "description": "The Brave Search key the skin maker finds images with, masked; `None` when unset.",
           "type": [
@@ -1780,6 +1787,52 @@
       ],
       "type": "object"
     },
+    "ClientThreadDetailView": {
+      "properties": {
+        "owedToYou": {
+          "items": {
+            "$ref": "#/definitions/ThreadItemView"
+          },
+          "type": "array"
+        },
+        "row": {
+          "$ref": "#/definitions/ThreadRowView"
+        },
+        "youOwe": {
+          "items": {
+            "$ref": "#/definitions/ThreadItemView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "row",
+        "youOwe",
+        "owedToYou"
+      ],
+      "type": "object"
+    },
+    "ClientThreadsView": {
+      "properties": {
+        "namedTopics": {
+          "description": "0 is the first-use state.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "rows": {
+          "description": "Already in order.",
+          "items": {
+            "$ref": "#/definitions/ThreadRowView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "namedTopics",
+        "rows"
+      ],
+      "type": "object"
+    },
     "CommandError": {
       "oneOf": [
         {
@@ -2168,6 +2221,23 @@
             },
             "kind": {
               "const": "mcp_item",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "note",
               "type": "string"
             }
           },
@@ -2921,6 +2991,24 @@
         "cancelled"
       ],
       "type": "object"
+    },
+    "DueStateView": {
+      "oneOf": [
+        {
+          "enum": [
+            "overdue",
+            "due_soon",
+            "later",
+            "none"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "check",
+          "description": "A date read from the screen that nobody confirmed: never amber or red.",
+          "type": "string"
+        }
+      ]
     },
     "EncryptOutcome": {
       "oneOf": [
@@ -3697,7 +3785,7 @@
           "type": "integer"
         },
         "kind": {
-          "description": "`capture`, `transcript`, `snapshot` (a slide), `thread`, `episode`, `routine_run` or `meeting`.",
+          "description": "`capture`, `transcript`, `snapshot` (a slide), `thread`, `episode`, `routine_run`, `meeting` or `note`.",
           "type": "string"
         },
         "meetingId": {
@@ -3716,6 +3804,13 @@
           ]
         },
         "meetingTitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "noteId": {
+          "description": "A note: its own id, to open it by.",
           "type": [
             "string",
             "null"
@@ -5084,6 +5179,17 @@
       ],
       "type": "object"
     },
+    "MarkKindView": {
+      "enum": [
+        "meeting",
+        "screen_work",
+        "email",
+        "note",
+        "next_meeting",
+        "due"
+      ],
+      "type": "string"
+    },
     "McpClientView": {
       "properties": {
         "createdUnixMs": {
@@ -5694,6 +5800,214 @@
         }
       ]
     },
+    "NoteResult": {
+      "oneOf": [
+        {
+          "properties": {
+            "note": {
+              "$ref": "#/definitions/NoteTextView"
+            },
+            "status": {
+              "const": "ok",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "note"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The text sent is what was stored.",
+          "properties": {
+            "note": {
+              "$ref": "#/definitions/NoteTextView"
+            },
+            "status": {
+              "const": "unchanged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "note"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Nothing was typed since `loaded`, and another computer changed the note: this is its text.",
+          "properties": {
+            "note": {
+              "$ref": "#/definitions/NoteTextView"
+            },
+            "status": {
+              "const": "newer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "note"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Both changed. `note` holds what was typed, `copy` the other text.",
+          "properties": {
+            "copy": {
+              "$ref": "#/definitions/NoteTextView"
+            },
+            "note": {
+              "$ref": "#/definitions/NoteTextView"
+            },
+            "status": {
+              "const": "conflict",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "note",
+            "copy"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Not deleted: the text is no longer the one that was seen.",
+          "properties": {
+            "note": {
+              "$ref": "#/definitions/NoteTextView"
+            },
+            "status": {
+              "const": "changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "note"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "empty",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "limit": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "full",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "limit"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Deleted, or never there.",
+          "properties": {
+            "status": {
+              "const": "missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Deleted for good with its client: the text must not be saved again as a new note.",
+          "properties": {
+            "status": {
+              "const": "purged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "unknownTopic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "emptyName",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "existed": {
+              "type": "boolean"
+            },
+            "note": {
+              "$ref": "#/definitions/NoteTextView"
+            },
+            "status": {
+              "const": "filed",
+              "type": "string"
+            },
+            "topic": {
+              "$ref": "#/definitions/TopicRefView"
+            }
+          },
+          "required": [
+            "status",
+            "note",
+            "topic",
+            "existed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "NoteRow": {
       "properties": {
         "action": {
@@ -5772,6 +6086,85 @@
         "decisions",
         "openQuestions",
         "actionItems"
+      ],
+      "type": "object"
+    },
+    "NoteSummaryView": {
+      "description": "A note as a list shows it.",
+      "properties": {
+        "conflictOf": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "editedMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "preview": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "topicKeys": {
+          "description": "None: the note is unfiled.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "preview",
+        "createdMs",
+        "editedMs",
+        "topicKeys"
+      ],
+      "type": "object"
+    },
+    "NoteTextView": {
+      "properties": {
+        "authorDeviceId": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "conflictOf": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "editedMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body",
+        "createdMs",
+        "editedMs",
+        "authorDeviceId"
       ],
       "type": "object"
     },
@@ -6671,6 +7064,11 @@
         {
           "const": "whimbrel",
           "description": "Whimbrel AI: Anthropic models through Whimbrel's server, paid from prepaid credit. It signs in\nwith the sync account, so it has no key of its own, and core uses it only when preferred.",
+          "type": "string"
+        },
+        {
+          "const": "custom",
+          "description": "The user's own OpenAI-compatible server. Core uses it only when preferred, too.",
           "type": "string"
         }
       ]
@@ -8342,6 +8740,22 @@
           "description": "Light tasks (titles, topic names, profile suggestions) use the cheapest model the\nuser has. On by default, matching core.",
           "type": "boolean"
         },
+        "customBaseUrl": {
+          "description": "The user's own server: its address, and the model it runs. Device-local.",
+          "type": "string"
+        },
+        "customContextTokens": {
+          "description": "The server's context window in tokens, as the user set it; `None` leaves it to what the server reports (core\n`RoutingConfig::custom_context_tokens`). Device-local.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "customModel": {
+          "type": "string"
+        },
         "globalDailyCapCents": {
           "format": "int64",
           "type": [
@@ -8355,6 +8769,10 @@
         },
         "googleModel": {
           "type": "string"
+        },
+        "lanServerIsLocal": {
+          "description": "A model server on the user's private network or Tailscale counts as local, so local-only mode and excluded\nclients allow it (`llm::set_lan_server_is_local`). On until turned off.",
+          "type": "boolean"
         },
         "localOnly": {
           "description": "FR-CHAT-5 local-only mode: Ollama only, whatever else is configured.",
@@ -8374,7 +8792,7 @@
           "$ref": "#/definitions/Provider"
         },
         "remoteOllamaGoogleData": {
-          "description": "Gmail and Calendar text may go to a cloud or remote Ollama model. Off by default. Windows\nonly talks to Ollama on 127.0.0.1, so this matters for Ollama's `-cloud` models.",
+          "description": "Gmail and Calendar text may go to the user's own server at a public address, or to an Ollama\ncloud model. Off by default. A server on this PC, a private network or Tailscale doesn't need\nit (`llm::limited_use`). Windows only talks to Ollama on 127.0.0.1.",
           "type": "boolean"
         },
         "useLocalModel": {
@@ -8402,11 +8820,14 @@
         "googleModel",
         "openrouterModel",
         "whimbrelModel",
+        "customBaseUrl",
+        "customModel",
         "localOnly",
         "cheapFirst",
         "useLocalModel",
         "googleAiBillingConfirmed",
-        "remoteOllamaGoogleData"
+        "remoteOllamaGoogleData",
+        "lanServerIsLocal"
       ],
       "type": "object"
     },
@@ -8868,6 +9289,10 @@
             "null"
           ]
         },
+        "resumable": {
+          "description": "The recorded meeting can be recorded again while this event is on (#1438).",
+          "type": "boolean"
+        },
         "startUnixMs": {
           "format": "int64",
           "type": "integer"
@@ -8883,7 +9308,8 @@
         "endUnixMs",
         "attendees",
         "hasSummary",
-        "actionItemCount"
+        "actionItemCount",
+        "resumable"
       ],
       "type": "object"
     },
@@ -8946,6 +9372,100 @@
         "name"
       ],
       "type": "object"
+    },
+    "ServerCheckView": {
+      "description": "What the user's own server said (core/api::hosted_models::check_custom_server).",
+      "properties": {
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ServerPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ServerProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "type": "object"
+    },
+    "ServerPlace": {
+      "description": "Where the user's own server is.",
+      "oneOf": [
+        {
+          "enum": [
+            "thisComputer",
+            "public"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "privateNetwork",
+          "description": "A private network address or a Tailscale one.",
+          "type": "string"
+        }
+      ]
+    },
+    "ServerProblem": {
+      "description": "Why the user's own server can't be used, or its models can't be listed.",
+      "oneOf": [
+        {
+          "enum": [
+            "becamePublic",
+            "unreachable"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "invalid",
+          "description": "Not an address of a server.",
+          "type": "string"
+        },
+        {
+          "const": "hasCredentials",
+          "description": "A user name or password in the address.",
+          "type": "string"
+        },
+        {
+          "const": "needsHttps",
+          "description": "A public address without https.",
+          "type": "string"
+        },
+        {
+          "const": "notFound",
+          "description": "The name wasn't found, or it moved from a private address to a public one.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "The server rejected the key, or wants one.",
+          "type": "string"
+        },
+        {
+          "const": "noModelList",
+          "description": "It answered, but not with a model list. Some servers have none.",
+          "type": "string"
+        }
+      ]
     },
     "SetupBegun": {
       "oneOf": [
@@ -10459,6 +10979,140 @@
       ],
       "type": "object"
     },
+    "ThreadItemView": {
+      "properties": {
+        "askedAtUnixMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "direction": {
+          "description": "`mine` or `owed`.",
+          "type": "string"
+        },
+        "dueDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dueState": {
+          "$ref": "#/definitions/DueStateView"
+        },
+        "key": {
+          "description": "Pass to `topic_step_action`.",
+          "type": "string"
+        },
+        "open": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LibraryTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceKind": {
+          "type": "string"
+        },
+        "sourceTitle": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "text",
+        "direction",
+        "dueState",
+        "sourceKind",
+        "sourceTitle",
+        "askedAtUnixMs"
+      ],
+      "type": "object"
+    },
+    "ThreadMarkView": {
+      "description": "Everything of one kind on one local day.",
+      "properties": {
+        "atUnixMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "day": {
+          "description": "`YYYY-MM-DD`, local.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/MarkKindView"
+        },
+        "noteId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "open": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LibraryTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DueStateView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Due marks only."
+        }
+      },
+      "required": [
+        "day",
+        "kind",
+        "count",
+        "atUnixMs",
+        "title"
+      ],
+      "type": "object"
+    },
+    "ThreadMeetingView": {
+      "properties": {
+        "eventId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startUnixMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "startUnixMs"
+      ],
+      "type": "object"
+    },
     "ThreadRow": {
       "properties": {
         "id": {
@@ -10496,6 +11150,111 @@
         "status"
       ],
       "type": "object"
+    },
+    "ThreadRowView": {
+      "properties": {
+        "dueDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "excluded": {
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "customer, product, project or subject.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastActivityUnixMs": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lastContactUnixMs": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "marks": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/definitions/ThreadMarkView"
+          },
+          "type": "array"
+        },
+        "nextMeeting": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadMeetingView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overdue": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "owedToYou": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "quietDays": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "quietHereOnly": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/definitions/ThreadStatusView"
+        },
+        "toReview": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "topic": {
+          "$ref": "#/definitions/TopicRefView"
+        },
+        "youOwe": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "topic",
+        "status",
+        "overdue",
+        "quietHereOnly",
+        "youOwe",
+        "owedToYou",
+        "toReview",
+        "excluded",
+        "marks"
+      ],
+      "type": "object"
+    },
+    "ThreadStatusView": {
+      "enum": [
+        "overdue",
+        "due_soon",
+        "waiting",
+        "on_track",
+        "quiet"
+      ],
+      "type": "string"
     },
     "Thumbnail": {
       "properties": {
@@ -10815,6 +11574,25 @@
       ],
       "type": "object"
     },
+    "TopicNotesView": {
+      "properties": {
+        "notes": {
+          "items": {
+            "$ref": "#/definitions/NoteSummaryView"
+          },
+          "type": "array"
+        },
+        "total": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "notes",
+        "total"
+      ],
+      "type": "object"
+    },
     "TopicPageView": {
       "properties": {
         "done": {
@@ -11038,6 +11816,10 @@
         "confirmed": {
           "type": "boolean"
         },
+        "counted": {
+          "description": "Counts on Home. An open step of an active topic that does not is \"To review\".",
+          "type": "boolean"
+        },
         "direction": {
           "description": "`mine` (You owe) or `owed` (Owed to you).",
           "type": "string"
@@ -11048,6 +11830,10 @@
             "string",
             "null"
           ]
+        },
+        "dueState": {
+          "description": "overdue, due_soon, later, check (a date read from the screen that nobody confirmed) or\nnone.",
+          "type": "string"
         },
         "fromScreen": {
           "description": "Found on a screen (a Teams episode): captures are partial, so the page says so.",
@@ -11097,7 +11883,9 @@
         "fromScreen",
         "askedAtUnixMs",
         "status",
-        "confirmed"
+        "confirmed",
+        "counted",
+        "dueState"
       ],
       "type": "object"
     },
@@ -11904,6 +12692,23 @@
       ],
       "type": "object"
     },
+    "WaitingDevice": {
+      "description": "A device that holds notes sync back until it is updated or removed.",
+      "properties": {
+        "id": {
+          "description": "Pass to `client_retire_device`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
     "WhimbrelAiView": {
       "description": "Settings → AI's Whimbrel AI card (the Mac's `whimbrelAICard`).",
       "properties": {
@@ -12099,6 +12904,26 @@
         }
       ]
     },
+    "WorkWord": {
+      "description": "The word for the work the person tracks: a listed word or `custom`, and their own words for one and for many.",
+      "properties": {
+        "many": {
+          "type": "string"
+        },
+        "one": {
+          "type": "string"
+        },
+        "word": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "word",
+        "one",
+        "many"
+      ],
+      "type": "object"
+    },
     "WorkspacePhase": {
       "description": "The workspace's phase, matching core's `WorkspaceState`.",
       "enum": [
@@ -12126,6 +12951,10 @@
         },
         "canChooseLanguage": {
           "description": "\"Transcript language\" is offered: multilingual mode is on, and this PC still has the\nmeeting's audio to transcribe again (the Mac's `MeetingOptionsMenu`).",
+          "type": "boolean"
+        },
+        "canResume": {
+          "description": "\"Resume recording\" is offered: the meeting's calendar event is still on (#1438).",
           "type": "boolean"
         },
         "canResummarize": {
@@ -12167,6 +12996,11 @@
         },
         "openQuestionsAreEdited": {
           "type": "boolean"
+        },
+        "partOffsetCs": {
+          "description": "While it records: how far along the meeting clock the running recording begins, in\ncentiseconds. 0 unless the meeting was recorded again.",
+          "format": "int64",
+          "type": "integer"
         },
         "personalNotes": {
           "type": "string"
@@ -12265,6 +13099,8 @@
         "hasTranscript",
         "readOnly",
         "canResummarize",
+        "canResume",
+        "partOffsetCs",
         "canChooseLanguage"
       ],
       "type": "object"

@@ -243,9 +243,26 @@ pub(crate) fn ensure_topic_tables(conn: &Connection) -> rusqlite::Result<()> {
         );
         DROP TRIGGER IF EXISTS topic_source_items_ad;
         CREATE TRIGGER topic_source_items_ad AFTER DELETE ON items
-        WHEN old.kind IN ('email', 'calendar_event', 'snapshot') BEGIN
+        WHEN old.kind IN ('email', 'calendar_event', 'snapshot', 'note') BEGIN
             DELETE FROM topic_source WHERE kind = old.kind AND ref_id = old.id;
         END;
+        -- A note's copy written or edited: topic_index reads it (again). Notes it has not read yet
+        -- (written by an earlier build) are queued once.
+        CREATE TRIGGER IF NOT EXISTS topic_written_note_ai AFTER INSERT ON items
+        WHEN new.kind = 'note' AND new.source = 'whimbrel.note' AND new.external_id IS NOT NULL BEGIN
+            INSERT INTO topic_dirty SELECT 'note', new.id
+             WHERE NOT EXISTS (SELECT 1 FROM topic_dirty WHERE kind = 'note' AND ref_id = new.id);
+        END;
+        CREATE TRIGGER IF NOT EXISTS topic_written_note_au
+        AFTER UPDATE OF title, body_text, ts_unix_ms ON items
+        WHEN new.kind = 'note' AND new.source = 'whimbrel.note' AND new.external_id IS NOT NULL BEGIN
+            INSERT INTO topic_dirty SELECT 'note', new.id
+             WHERE NOT EXISTS (SELECT 1 FROM topic_dirty WHERE kind = 'note' AND ref_id = new.id);
+        END;
+        INSERT INTO topic_dirty SELECT 'note', i.id FROM items i
+         WHERE i.kind = 'note' AND i.source = 'whimbrel.note' AND i.external_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM topic_source s WHERE s.kind = 'note' AND s.ref_id = i.id)
+           AND NOT EXISTS (SELECT 1 FROM topic_dirty d WHERE d.kind = 'note' AND d.ref_id = i.id);
         -- A meeting marked removed loses its source; when it is unmarked (by this device's
         -- presence, a peer's sync, or a re-poll that changes it) the indexer cursor moves
         -- back to just before it, so it is indexed again. Rows already indexed re-scan as no-ops.
@@ -748,7 +765,7 @@ mod tests {
             )
             .unwrap();
         assert!(
-            sql.contains("WHEN old.kind IN ('email', 'calendar_event', 'snapshot')"),
+            sql.contains("WHEN old.kind IN ('email', 'calendar_event', 'snapshot', 'note')"),
             "{sql}"
         );
     }

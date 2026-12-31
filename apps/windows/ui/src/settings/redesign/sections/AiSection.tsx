@@ -4,13 +4,14 @@ import { modelField, modelWarningLine, ollamaWarningLine } from "../../aiModel";
 import { SectionPageList } from "../PageList";
 import type { SectionProps } from "../types";
 import { AiKeysCard, AiRoutingCard, WhimbrelAiCard } from "./ai/AiMain";
+import { AiCustomServerCard } from "./ai/AiCustomServer";
 import { AiSearchModelCard } from "./ai/AiSearchModel";
 import { AiTypeSafeCard } from "./ai/AiTypeSafe";
 import { AiInstructionsCard, AiUsageCard } from "./ai/AiUsage";
 import { useAi } from "./ai/useAi";
 
 /** Settings > AI. The first page is Local-only mode, with where to start while no AI is set up. Then the pages:
- *  Providers (Whimbrel AI, API keys, Ollama), Tasks (which model does what, TypeSafe, semantic search) and Usage and
+ *  Providers (Whimbrel AI, API keys, Ollama, a custom server), Tasks (which model does what, TypeSafe, semantic search) and Usage and
  *  prompts (usage and caps, instructions) (issue 1338). */
 export function AiSection({ page, onPage }: SectionProps) {
   const ai = useAi();
@@ -23,6 +24,7 @@ export function AiSection({ page, onPage }: SectionProps) {
           <WhimbrelAiCard view={ai.whimbrel} refreshModels={ai.loadWhimbrelModels} />
           <AiKeysCard ai={ai} settings={settings} />
           <AiRoutingCard ai={ai} settings={settings} part="ollama" />
+          <AiCustomServerCard ai={ai} settings={settings} />
         </>
       );
     case "ai.page.tasks":

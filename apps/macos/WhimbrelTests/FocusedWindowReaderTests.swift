@@ -8,6 +8,7 @@ private final class FakeProvider: FocusedElementProvider, @unchecked Sendable {
     var trusted = true
     var selection: String?
     var window: (title: String, text: String, url: String?)?
+    var mayBeExcludedSite = false
     var ocr: String?
     var forbidTextReads = false
     var screenAllowed = true
@@ -27,11 +28,11 @@ private final class FakeProvider: FocusedElementProvider, @unchecked Sendable {
         return selection
     }
 
-    func windowText(pid: pid_t) -> (title: String, text: String, url: String?)? {
+    func windowText(pid: pid_t) -> (title: String, text: String, url: String?, mayBeExcludedSite: Bool)? {
         windowCalls += 1
         if Thread.isMainThread { sawMainThread = true }
         if forbidTextReads { XCTFail("windowText must not be called") }
-        return window
+        return window.map { ($0.title, $0.text, $0.url, mayBeExcludedSite) }
     }
 
     func ocrText(pid: pid_t) async -> String? {
@@ -61,6 +62,26 @@ final class FocusedWindowReaderTests: XCTestCase {
         XCTAssertEqual(ctx.source, .selection)
         XCTAssertEqual(ctx.appName, "Notes")
         XCTAssertEqual(ctx.title, "Plan")
+    }
+
+    func test_a_page_whose_address_could_not_be_read_is_not_read_another_way() async {
+        let p = FakeProvider()
+        p.window = (title: "Bank", text: "", url: nil)
+        p.mayBeExcludedSite = true
+        p.selection = "balance"
+        p.ocr = "balance details in the picture"
+        let result = await reader(p).read(frontmost: app)
+        guard case .unreadable = result else { return XCTFail("expected unreadable, got \(result)") }
+        XCTAssertEqual(p.selectionCalls + p.ocrCalls, 0)
+    }
+
+    func test_a_browser_whose_window_did_not_answer_is_not_read_another_way() async {
+        let p = FakeProvider()
+        p.selection = "balance"
+        p.ocr = "balance details in the picture"
+        let result = await reader(p).read(frontmost: (bundleId: "com.apple.Safari", name: "Safari", pid: pid_t(1234)))
+        guard case .unreadable = result else { return XCTFail("expected unreadable, got \(result)") }
+        XCTAssertEqual(p.selectionCalls + p.ocrCalls, 0)
     }
 
     func test_window_text_used_when_no_selection() async {

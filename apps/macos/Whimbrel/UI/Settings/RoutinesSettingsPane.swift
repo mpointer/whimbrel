@@ -132,7 +132,8 @@ struct RoutinesSettingsPane: View {
     @MainActor
     static func modelPrefOptions(routing: RoutingSettings) -> [ModelPrefOption] {
         var options = [
-            ModelPrefOption(value: "default", label: "Default (\(routing.preferredProvider.displayName))"),
+            // What Default really runs on: Ollama while the custom server is chosen but not set up.
+            ModelPrefOption(value: "default", label: "Default (\(routing.effectiveProvider.displayName))"),
             ModelPrefOption(value: "cheapest", label: "Cheapest model you have"),
         ]
         // The stored model, never this Mac's in-memory stand-in: a routine's pref syncs.

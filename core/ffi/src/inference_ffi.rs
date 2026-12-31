@@ -17,7 +17,9 @@ use crate::{cstr_to_string, json_to_c_string};
 /// downgraded to a different provider — ADR 0002 §7). `base_url_override` is null in
 /// production (Ollama defaults to `http://localhost:11434`, Gemini to Google's API host);
 /// tests pass a fake server's URL. For `"whimbrel"`, `api_key` is the Google ID token and
-/// `base_url_override` is the device's public key (both required).
+/// `base_url_override` is the device's public key (both required). For `"custom"`, the user's
+/// own OpenAI-compatible server, `base_url_override` is its address (required) and `api_key`
+/// its key (null when it needs none).
 ///
 /// Returns immediately — the actual network/model work runs on the registry's own Tokio
 /// runtime, never on the caller's thread and never behind `StoreHandle`.

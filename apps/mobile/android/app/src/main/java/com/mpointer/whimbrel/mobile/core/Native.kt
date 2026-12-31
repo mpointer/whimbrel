@@ -68,6 +68,10 @@ internal object Native : CoreNative {
     override fun memoryUpcomingCalendarEvents(handle: Long, fromUnixMs: Long, untilUnixMs: Long, limit: Long): String? =
         nMemoryUpcomingCalendarEvents(handle, fromUnixMs, untilUnixMs, limit).fromCOutput()
     override fun topicSnapshotsJson(handle: Long): String? = nTopicSnapshotsJson(handle).fromCOutput()
+    override fun clientThreadsPhoneJson(handle: Long): String? = nClientThreadsPhoneJson(handle).fromCOutput()
+    override fun notesEnabled(): Boolean = nNotesEnabled()
+    override fun noteListJson(handle: Long): String? = nNoteListJson(handle).fromCOutput()
+    override fun noteGetJson(handle: Long, id: String): String? = nNoteGetJson(handle, id.toCString()).fromCOutput()
 
     override fun syncWrapGroupKey(senderSecretKeyBase64: String, recipientPublicKeyBase64: String, groupKeyBase64: String): String? =
         nSyncWrapGroupKey(senderSecretKeyBase64.toCString(), recipientPublicKeyBase64.toCString(), groupKeyBase64.toCString()).fromCOutput()
@@ -130,6 +134,10 @@ internal object Native : CoreNative {
     private external fun nMeetingLastLike(handle: Long, title: ByteArray, beforeUnixMs: Long, attendeesJson: ByteArray): ByteArray?
     private external fun nMemoryUpcomingCalendarEvents(handle: Long, from: Long, until: Long, limit: Long): ByteArray?
     private external fun nTopicSnapshotsJson(handle: Long): ByteArray?
+    private external fun nClientThreadsPhoneJson(handle: Long): ByteArray?
+    private external fun nNotesEnabled(): Boolean
+    private external fun nNoteListJson(handle: Long): ByteArray?
+    private external fun nNoteGetJson(handle: Long, id: ByteArray): ByteArray?
     private external fun nSyncWrapGroupKey(senderSecret: ByteArray, recipientPublic: ByteArray, groupKey: ByteArray): ByteArray?
     private external fun nSyncWorkerApproveDevice(baseUrl: ByteArray, idToken: ByteArray, devicePublicKey: ByteArray, targetDeviceId: ByteArray, wrappedGroupKey: ByteArray): ByteArray?
     private external fun nMeetingIdForSource(handle: Long, deviceId: ByteArray, sourceMeetingId: Long): Long

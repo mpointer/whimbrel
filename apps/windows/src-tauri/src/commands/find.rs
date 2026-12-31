@@ -123,7 +123,7 @@ impl FindOrderInput {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundCard {
-    /// `capture`, `transcript`, `snapshot` (a slide), `thread`, `episode`, `routine_run` or `meeting`.
+    /// `capture`, `transcript`, `snapshot` (a slide), `thread`, `episode`, `routine_run`, `meeting` or `note`.
     pub kind: String,
     pub id: i64,
     /// False when the row is gone from this PC: no title, no text.
@@ -148,12 +148,15 @@ pub struct FoundCard {
     pub sender: Option<String>,
     /// Why a transcript line matched a person: `speaker` or `attendee`.
     pub via: Option<String>,
+    /// A note: its own id, to open it by.
+    pub note_id: Option<String>,
 }
 
 pub fn found_card(card: SourceCard, labeler: &DeviceLabeler) -> FoundCard {
     FoundCard {
         device: card.device_id.as_deref().map(|d| tag(labeler, d)),
         kind: card.kind,
+        note_id: card.note_id,
         id: card.id,
         found: card.found,
         ts_unix_ms: card.ts_unix_ms,

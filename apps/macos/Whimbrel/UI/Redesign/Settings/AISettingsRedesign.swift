@@ -60,7 +60,9 @@ enum AIAdapter {
     static func placeholder(hasKey: Bool, prefixHint: String) -> String { hasKey ? prefixHint : "" }
 
     /// Which control picks the default model, by provider and by what is loaded (the classic rules).
-    static func defaultModelControl(provider: RoutingSettings.Provider, options: [String], selection: String, ollamaModel: String) -> WDefaultModelControl {
+    static func defaultModelControl(provider: RoutingSettings.Provider, options: [String], selection: String, ollamaModel: String, customModel: String = "") -> WDefaultModelControl {
+        // The custom server's model is the one typed or picked in its card; this row edits the same value.
+        if provider == .custom { return .text(value: customModel) }
         if provider == .ollama && options.isEmpty { return .text(value: ollamaModel) }
         if options.isEmpty { return .none }
         return .picker(options: options, selection: selection)
@@ -80,6 +82,48 @@ enum AIAdapter {
 
     static func providerChoices() -> [WChoice] {
         RoutingSettings.Provider.allCases.map { WChoice(id: $0.rawValue, title: $0.displayName) }
+    }
+
+    // MARK: The user's own server (issue 1480). The words are the Windows ones, with "Mac" for "PC".
+
+    /// What a check problem code from core says.
+    static func customProblemLine(_ code: String) -> String {
+        switch code {
+        case "invalid": return String(localized: "That isn't a server address. Enter one like http://localhost:8080 or https://models.example.com.")
+        case "has_credentials": return String(localized: "Take the user name and password out of the address. If the server needs a key, save it below.")
+        case "needs_https": return String(localized: "A server on the public internet needs an address that starts with https://.")
+        case "not_found": return String(localized: "Whimbrel couldn't find a server with that name.")
+        case "became_public": return String(localized: "This name led to your own network a short while ago and now leads to a public address, so Whimbrel isn't sending anything to it. Check the address.")
+        case "refused": return String(localized: "The server answered but refused the request. Check the key.")
+        case "no_model_list": return String(localized: "The server answered but didn't send a list of models. Type the model's name yourself.")
+        default: return String(localized: "Whimbrel couldn't reach the server. Check that it is running and that the address and port are right.")
+        }
+    }
+
+    /// Where the server is and what it has: "This server is on your private network or Tailscale. Models found: 3."
+    static func customCheckLine(_ check: CoreCustomServerCheck) -> String? {
+        var parts: [String] = []
+        switch check.scope {
+        case "this_computer": parts.append(String(localized: "This server is on this Mac."))
+        case "private_network": parts.append(String(localized: "This server is on your private network or Tailscale."))
+        case "public": parts.append(String(localized: "This server is at a public address."))
+        default: break
+        }
+        if check.problem == nil { parts.append(String(localized: "Models found: \(check.models.count).")) }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// The model row of the card: the checked server's list with the current choice kept in it, else typed.
+    static func customModelControl(models: [String], selection: String) -> WDefaultModelControl {
+        models.isEmpty ? .text(value: selection) : .picker(options: selection.isEmpty ? models : RoutingSettings.including(selection, in: models), selection: selection)
+    }
+
+    /// The line under the default model while the custom server is the provider (the Windows rules).
+    static func customProviderNote(isCustom: Bool, localOnly: Bool, setUp: Bool, onThisMac: Bool, onOwnNetwork: Bool = false) -> String? {
+        guard isCustom else { return nil }
+        if localOnly && onThisMac { return String(localized: "Local-only mode is on: AI requests go to your custom server on this Mac.") }
+        if localOnly && onOwnNetwork { return String(localized: "Local-only mode is on: AI requests go to your custom server on your network.") }
+        return setUp ? nil : String(localized: "Your custom server needs an address and a model, so requests go to Ollama for now. Set it up under Providers.")
     }
 
     static func usageDays(_ rows: [CoreUsageRow]) -> [WUsageDayModel] {
@@ -110,7 +154,7 @@ enum AIAdapter {
         var l = WAILabels()
         l.sectionTitle = SettingsRedesign.title(.ai)
         l.providersPage = String(localized: "Providers", comment: "Settings, AI: name of the page with Whimbrel AI, API keys and Ollama.")
-        l.providersPageSummary = String(localized: "Whimbrel AI, your own API keys and Ollama", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
+        l.providersPageSummary = String(localized: "Whimbrel AI, your own API keys, Ollama and a custom server", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
         l.tasksPage = String(localized: "Tasks", comment: "Settings, AI: name of the page with small tasks, image search, reply priorities, defaults and limits.")
         l.tasksPageSummary = String(localized: "Small tasks, image search, reply priorities, defaults and limits", comment: "Settings, the line under a page in the list of a section's pages: what is on that page.")
         l.usagePage = String(localized: "Usage and prompts", comment: "Settings, AI: name of the page with model usage and prompts.")
@@ -151,7 +195,29 @@ enum AIAdapter {
         l.ollamaNote = String(localized: "Local server, no API key needed. It runs on this Mac. If you point Whimbrel at an Ollama server on another computer, your prompts go to that server.")
         l.useLocalModel = String(localized: "Use local model")
         l.remoteGoogleData = String(localized: "Allow Gmail and Calendar text with a cloud or remote Ollama model")
-        l.remoteGoogleDataNote = String(localized: "Off keeps Gmail and Calendar text on this computer when Ollama runs elsewhere.")
+        l.remoteGoogleDataNote = String(localized: "Off leaves Gmail and Calendar text out of requests to an Ollama cloud model.")
+        l.customServer = String(localized: "Custom server")
+        l.customServerNote = String(localized: "Use any model server that works like the OpenAI API, on this Mac or elsewhere. The address, model and key stay on this Mac.")
+        l.customServerSends = String(localized: "Whimbrel sends this server what you ask and the text needed to answer it. That includes text from Gmail and Google Calendar when the server is on this Mac, a private network address or Tailscale. For a public address or an Ollama cloud model, that text is left out unless you allow it below.")
+        l.serverAddress = String(localized: "Server address")
+        l.serverUnencrypted = String(localized: "This address uses http, so the text isn't encrypted on its way there, unless it goes over Tailscale, which encrypts it.")
+        l.serverKey = String(localized: "Server key (optional)")
+        l.pasteKey = String(localized: "Paste key")
+        l.removeServerKeyTitle = String(localized: "Remove the custom server's key from this Mac?")
+        l.checkServer = String(localized: "Check the server")
+        l.check = String(localized: "Check")
+        l.checking = String(localized: "Checking…")
+        l.serverModel = String(localized: "Server model")
+        l.contextWindow = String(localized: "Context window (tokens)")
+        l.contextWindowNote = String(localized: "Leave empty to use what the server reports. Whimbrel uses a small context if neither is known.")
+        l.customGoogleData = String(localized: "Allow Gmail and Calendar text with a public server or a cloud model")
+        l.customGoogleDataNote = String(localized: "This is the same setting as the one for Ollama cloud models.")
+        l.customLanLocal = String(localized: "Treat servers on my network as local")
+        l.customLanLocalNote = String(localized: "On: a server on your private network or Tailscale can answer in Local-only mode and for excluded clients. Its text still leaves this Mac for that server. Off: only a server on this Mac can. An Ollama cloud model never counts.")
+        l.usesServerFirst = String(localized: "Whimbrel uses this server first.")
+        l.preferredProvider = String(localized: "Preferred provider")
+        l.serverNotUsedYet = String(localized: "Whimbrel doesn't use this server yet.")
+        l.useThisServer = String(localized: "Use this server")
         l.cheapFirst = String(localized: "Use the cheapest model for small tasks")
         l.cheapFirstNote = String(localized: "Conversation titles, topic names and profile suggestions go to the local model first, then to the cheapest model you have a key for. Chat, summaries and digests keep using your default provider. Each routine picks its own model in Routines.")
         l.imageSearchNote = String(localized: "Lets the skin chat in General settings find images on the web, with strict safe-search. Searches count toward the daily spending limit. The key stays on this Mac. Local-only mode blocks it.")
@@ -207,8 +273,36 @@ final class AIRuntime: ObservableObject {
     @Published var providers: [CoreProviderInfo] = CoreMemoryStore.providers()
     @Published var hasImageSearchKey = KeychainService.exists(for: .imageSearch)
     @Published var localModelInstalled = LocalModel.isInstalled
+    /// The custom server's last check, and the address it was about (issue 1480).
+    @Published var customCheck: CoreCustomServerCheck?
+    @Published var customCheckedAddress = ""
+    @Published var isCheckingCustom = false
 
     var routing: RoutingSettings { appState.routing }
+
+    /// What the last check said, while it is still about the address in the box.
+    var currentCustomCheck: CoreCustomServerCheck? { customCheckedAddress == routing.customBaseUrl ? customCheck : nil }
+
+    /// Asks the server for its models, off the main thread. The key is read from the Keychain there and goes only to core.
+    func checkCustomServer() {
+        let address = routing.customBaseUrl
+        guard !isCheckingCustom, !address.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        isCheckingCustom = true
+        customCheck = nil
+        Task {
+            let check = await Task.detached { CoreCustomServerCheck.run(address: address, apiKey: KeychainService.load(for: .customServer)) }.value
+            customCheck = check ?? CoreCustomServerCheck(scope: nil, models: [], problem: "unreachable")
+            customCheckedAddress = address
+            isCheckingCustom = false
+        }
+    }
+
+    /// The context window box. Answers the line to show when what was typed is not a whole number.
+    func setCustomContext(_ text: String) -> String? {
+        guard let tokens = RoutingSettings.contextTokens(from: text) else { return String(localized: "Enter a whole number.") }
+        if tokens != routing.customContextTokens { routing.customContextTokens = tokens }
+        return nil
+    }
 
     // MARK: Keys (the classic save, check and clear steps)
 
@@ -220,6 +314,7 @@ final class AIRuntime: ObservableObject {
         case "openrouter": return routing.hasOpenRouterKey
         case "typesafe": return appState.replyPriority.hasKey
         case "imageSearch": return hasImageSearchKey
+        case "customServer": return routing.hasCustomServerKey
         default: return false
         }
     }
@@ -236,6 +331,12 @@ final class AIRuntime: ObservableObject {
             let saved = KeychainService.save(value, for: .imageSearch)
             statuses[id] = saved ? KeyStatus(text: String(localized: "Saved."), isError: false) : KeyStatus(text: String(localized: "Failed to save key."), isError: true)
             hasImageSearchKey = KeychainService.exists(for: .imageSearch)
+            return saved
+        case "customServer":
+            let saved = routing.saveCustomServerKey(value)
+            statuses[id] = saved ? KeyStatus(text: String(localized: "Saved."), isError: false) : KeyStatus(text: String(localized: "Failed to save key."), isError: true)
+            // What an earlier check said was with the earlier key.
+            if saved { customCheck = nil }
             return saved
         default:
             guard let provider = RoutingSettings.Provider(rawValue: id) else { return false }
@@ -273,6 +374,9 @@ final class AIRuntime: ObservableObject {
         case "openai": routing.clearOpenAIKey()
         case "google": routing.clearGoogleKey()
         case "openrouter": routing.clearOpenRouterKey()
+        case "customServer":
+            routing.clearCustomServerKey()
+            customCheck = nil
         default: return
         }
         statuses[id] = KeyStatus(text: String(localized: "Cleared."), isError: false)
@@ -295,6 +399,8 @@ final class AIRuntime: ObservableObject {
         case .google: return routing.googleModels
         case .openrouter: return routing.openrouterModels
         case .whimbrel: return routing.whimbrelModelOptions
+        // Its list comes from Check, in its own card.
+        case .custom: return []
         }
     }
 
@@ -320,6 +426,7 @@ final class AIRuntime: ObservableObject {
         case .google: routing.googleDefaultModel = value
         case .openrouter: routing.openrouterDefaultModel = value
         case .whimbrel: routing.whimbrelDefaultModel = value
+        case .custom: routing.customModel = value
         }
     }
 
@@ -333,7 +440,7 @@ final class AIRuntime: ObservableObject {
         case .google: routing.googleDefaultModel = options[0]
         case .whimbrel: routing.whimbrelDefaultModel = RoutingSettings.whimbrelFallback(in: options)
         // OpenRouter is never snapped to a model the person did not pick; Ollama keeps their pick too.
-        case .ollama, .openrouter: break
+        case .ollama, .openrouter, .custom: break
         }
     }
 
@@ -404,7 +511,9 @@ struct AISettingsRedesignView: View {
 }
 
 private struct AISettingsRedesignBody: View {
-    let appState: AppState
+    /// Observed: with a plain `let`, SwiftUI skips this body when a setting changes, so a switch or a text box keeps its
+    /// old value, and a text box then writes that old value back.
+    @ObservedObject var appState: AppState
     let highlighted: String?
     let reveal: String?
     @StateObject private var runtime: AIRuntime
@@ -480,6 +589,7 @@ private struct AISettingsRedesignBody: View {
         case .openrouter: return routing.openrouterDefaultModel
         case .ollama: return routing.ollamaDefaultModel
         case .whimbrel: return routing.whimbrelDefaultModel
+        case .custom: return routing.customModel
         }
     }
 
@@ -491,6 +601,7 @@ private struct AISettingsRedesignBody: View {
         case .openrouter: return (routing.hasOpenRouterKey, routing.isLoadingOpenRouterModels, routing.openrouterModels, routing.openrouterModelsError)
         case .ollama: return (true, routing.isLoadingOllamaModels, routing.ollamaModels, routing.ollamaModelsError)
         case .whimbrel: return (routing.hasKey(for: .whimbrel), routing.isLoadingWhimbrelModels, routing.whimbrelModelOptions, routing.whimbrelModelsError)
+        case .custom: return (routing.customSetUp, runtime.isCheckingCustom, runtime.currentCustomCheck?.models ?? [], nil)
         }
     }
 
@@ -555,8 +666,12 @@ private struct AISettingsRedesignBody: View {
         let spend = runtime.spendToday.map { String(localized: "\($0.userCents)¢ (this identity) / \($0.globalCents)¢ (global)") } ?? String(localized: "No figure yet", comment: "Shown as today's AI spend when the figure is not available.")
         return WRoutingModel(
             providers: AIAdapter.providerChoices(), provider: provider.rawValue,
-            model: AIAdapter.defaultModelControl(provider: provider, options: runtime.options(for: provider), selection: routing.preferredModel, ollamaModel: routing.ollamaDefaultModel),
-            unavailableNotes: notes, userCapCents: routing.userDailyCapCents, globalCapCents: routing.globalDailyCapCents, spendText: spend)
+            model: AIAdapter.defaultModelControl(
+                provider: provider, options: runtime.options(for: provider), selection: routing.preferredModel, ollamaModel: routing.ollamaDefaultModel,
+                customModel: routing.customModel),
+            unavailableNotes: notes,
+            providerNote: AIAdapter.customProviderNote(
+                isCustom: provider == .custom, localOnly: routing.localOnlyMode, setUp: routing.customSetUp, onThisMac: routing.customOnThisMac, onOwnNetwork: routing.customOnOwnNetwork), userCapCents: routing.userDailyCapCents, globalCapCents: routing.globalDailyCapCents, spendText: spend)
     }
 
     private func usageModel() -> WUsageModel {
@@ -575,8 +690,16 @@ private struct AISettingsRedesignBody: View {
         let missing = routing.ollamaMissingChoice.map {
             String(localized: "\($0.chosen) isn't installed. Whimbrel is using \($0.using) until you install it or choose another model.")
         }
+        var labels = AIAdapter.labels()
+        // A custom server on this Mac is local, so Local-only mode keeps it: the switch says so.
+        if routing.preferredProvider == .custom, routing.customOnThisMac {
+            labels.localOnlyNote = String(localized: "AI requests go only to your custom server and Ollama on this computer, and question alerts are not emailed. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.", comment: "Description of the Local-only mode switch in Settings, AI, while the person's own model server on this Mac is the chosen provider. Says what stays on this computer and what still uses the network.")
+        }
+        if routing.preferredProvider == .custom, routing.customOnOwnNetwork {
+            labels.localOnlyNote = String(localized: "AI requests go only to your custom server on your network and Ollama on this computer, and question alerts are not emailed. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.", comment: "Description of the Local-only mode switch in Settings, AI, while the person's own model server on their network is the chosen provider and counts as local. Says where requests go and what else uses the network.")
+        }
         return WAIModel(
-            labels: AIAdapter.labels(), localOnly: routing.localOnlyMode, onRamp: ramp, localModel: runtime.localModelInstalled ? .installed : .notInstalled,
+            labels: labels, localOnly: routing.localOnlyMode, onRamp: ramp, localModel: runtime.localModelInstalled ? .installed : .notInstalled,
             whimbrel: whimbrelModel(),
             providers: [
                 providerModel(.anthropic, keyTitle: String(localized: "Anthropic API Key"), anchor: .aiAnthropicKey),
@@ -597,12 +720,39 @@ private struct AISettingsRedesignBody: View {
             typeSafe: typeSafeModel(), routing: routingModel(), usage: usageModel(),
             prompts: WPromptsModel(
                 surfaces: AIAdapter.promptChoices(), selected: surface.rawValue, text: appState.promptLibrary.instructions[surface] ?? "", help: surface.helpText),
-            maxBudgetCents: RoutingSettings.maxBudgetCents, anchors: SettingsAnchorID.ai)
+            maxBudgetCents: RoutingSettings.maxBudgetCents, anchors: SettingsAnchorID.ai, customServer: customServerModel())
+    }
+
+    /// The Custom server card (issue 1480). Core says where the address is; nothing here holds the key.
+    private func customServerModel() -> WCustomServerModel {
+        let place = routing.customPlace
+        let check = runtime.currentCustomCheck
+        let address = routing.customBaseUrl.trimmingCharacters(in: .whitespaces)
+        return WCustomServerModel(
+            address: routing.customBaseUrl,
+            sendsUnencrypted: place.usable && !place.thisComputer && !place.https && !address.isEmpty,
+            key: WKeyRowModel(title: String(localized: "Server key (optional)"), isSaved: runtime.hasKey("customServer"), status: runtime.status("customServer")),
+            isChecking: runtime.isCheckingCustom, checkLine: check.flatMap(AIAdapter.customCheckLine),
+            checkProblem: check?.problem.map(AIAdapter.customProblemLine),
+            model: AIAdapter.customModelControl(models: check?.models ?? [], selection: routing.customModel),
+            contextTokens: routing.customContextTokens.map(String.init) ?? "",
+            remoteGoogleData: routing.remoteOllamaGoogleData, lanIsLocal: routing.lanServerIsLocal, isSetUp: routing.customSetUp, inUse: routing.preferredProvider == .custom)
     }
 
     // MARK: Actions
 
     private func actions() -> WAIActions {
+        var all = baseActions()
+        all.setCustomAddress = { routing.customBaseUrl = $0 }
+        all.setCustomModel = { routing.customModel = $0.trimmingCharacters(in: .whitespaces) }
+        all.setCustomContext = { runtime.setCustomContext($0) }
+        all.checkCustomServer = { runtime.checkCustomServer() }
+        all.useCustomServer = { routing.preferredProvider = .custom }
+        all.setLanServerIsLocal = { routing.lanServerIsLocal = $0 }
+        return all
+    }
+
+    private func baseActions() -> WAIActions {
         WAIActions(
             setLocalOnly: { routing.localOnlyMode = $0 },
             removeLocalModel: { LocalModel.remove(); runtime.localModelInstalled = LocalModel.isInstalled },

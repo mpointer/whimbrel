@@ -1,0 +1,28 @@
+<en-US>
+• The Topics list now shows what you owe, what is owed to you and what is overdue for each client or topic.
+• Sync: meetings, transcript lines and captures that your phone missed after a failed upload now arrive.
+</en-US>
+<es-ES>
+• La lista de Temas ahora muestra lo que debes, lo que te deben y lo que está vencido de cada cliente o tema.
+• Sincronización: las reuniones, las líneas de transcripción y las capturas que el teléfono no recibió tras una subida fallida ahora llegan.
+</es-ES>
+<es-MX>
+• La lista de Temas ahora muestra lo que debes, lo que te deben y lo que está vencido de cada cliente o tema.
+• Sincronización: las reuniones, las líneas de transcripción y las capturas que tu teléfono no recibió después de una subida fallida ahora llegan.
+</es-MX>
+<fr-FR>
+• La liste Sujets affiche désormais vos engagements, les engagements envers vous et ce qui est en retard pour chaque client ou sujet.
+• Synchronisation : les réunions, les lignes de transcription et les captures que votre téléphone n’avait pas reçues après un envoi échoué arrivent désormais.
+</fr-FR>
+<fr-CA>
+• La liste Sujets affiche maintenant vos engagements, les engagements envers vous et ce qui est en retard pour chaque client ou sujet.
+• Synchronisation : les réunions, les lignes de transcription et les captures que votre téléphone n’avait pas reçues après un téléversement échoué arrivent maintenant.
+</fr-CA>
+<de-DE>
+• Die Liste „Themen“ zeigt jetzt für jeden Kunden und jedes Thema Ihre Zusagen, Zusagen an Sie und was überfällig ist.
+• Synchronisierung: Meetings, Transkriptzeilen und Bildschirmaufnahmen, die nach einem fehlgeschlagenen Upload auf Ihrem iPhone fehlten, kommen jetzt an.
+</de-DE>
+<pt-BR>
+• A lista Tópicos agora mostra o que você deve, o que devem a você e o que está atrasado para cada cliente ou tópico.
+• Sincronização: reuniões, linhas de transcrição e capturas que o seu celular não recebeu depois de um envio com falha agora chegam.
+</pt-BR>

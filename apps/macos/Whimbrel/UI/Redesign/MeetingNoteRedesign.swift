@@ -415,7 +415,7 @@ extension MeetingDetailContentView {
                 isRegenerating: isRegenerating, regenerating: String(localized: "Regenerating…"), stage: appState.processingStage,
                 hasContent: hasContent, failure: noteFailure, placeholder: noteSummaryPlaceholderText,
                 notYet: String(localized: "Summary will be generated once the meeting ends.")),
-            canEdit: completed, canRegenerate: transcriptText != nil, isEditing: isEditing,
+            canEdit: completed, canRegenerate: canRegenerateSummary, isEditing: isEditing,
             canSendRecap: completed, canCopy: !summaryPlainText.isEmpty, sentLine: recapSent.map(recapSentText),
             summary: summaryLine, decisions: decisions.lines, openQuestions: questions.lines, actionItems: items,
             marks: marks, provenance: provenance, selectedSource: noteSelectedSource,
@@ -441,7 +441,7 @@ extension MeetingDetailContentView {
         noteFeedbackLog = NoteFeedbackStore.load()
         noteFeedbackJustAnswered = true
         noteFeedbackEmail = nil
-        let canRegenerate = transcriptText != nil
+        let canRegenerate = canRegenerateSummary
         noteFeedbackFollowUp = WNoteFollowUp.after(rating: rating, provider: currentProvider, canRegenerate: canRegenerate, emailReady: false)
         guard let store = appState.coreStore else { return }
         let meetingId = meeting.id, provider = currentProvider
@@ -530,7 +530,7 @@ extension MeetingDetailContentView {
             if let fallback = shownSummaryFallback {
                 SummaryFallbackNoticeView(
                     fallback: fallback, isWorking: isRegenerating, errorMessage: resummarizeError,
-                    canResummarize: transcriptText != nil, onResummarize: resummarizeWithWhimbrel)
+                    canResummarize: canRegenerateSummary, onResummarize: resummarizeWithWhimbrel)
             }
             if partsLoaded, parts.count <= 1, MeetingDetailLogic.guessedNameCount(names: speakerNames) > 0 {
                 let guessed = MeetingDetailLogic.guessedNameCount(names: speakerNames)
@@ -548,8 +548,9 @@ extension MeetingDetailContentView {
                     .font(.whimbrelBody(.callout))
                     .foregroundStyle(Color.whimbrelTextSecondary)
             }
-            if namesChanged {
-                NamesChangedBanner(updating: isRegenerating, canUpdate: transcriptText != nil, error: regenerateError) { regenerate() }
+            // Not on a meeting whose new summary would stay on this Mac (#1445).
+            if namesChanged, summarySyncs {
+                NamesChangedBanner(updating: isRegenerating, canUpdate: canRegenerateSummary, error: regenerateError) { regenerate() }
             }
             // A failed Regenerate on a note that has a summary: the line is never hidden.
             if let failure = noteFailure, meeting.summaryTldr != nil || regeneratedSummary != nil, !isEditing {

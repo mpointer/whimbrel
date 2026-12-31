@@ -8,7 +8,7 @@ use tauri::State;
 
 use crate::error::CommandError;
 use crate::profile::{edit_fits, new_fact_id, Fact, FactError, Profile, MAX_CHARS, MAX_FACTS, MAX_FACT_CHARS};
-use crate::settings::SettingsFile;
+use crate::settings::{SettingsFile, WorkWord};
 use crate::state::AppState;
 use crate::l10n::tr;
 
@@ -148,6 +148,25 @@ pub fn profile_remove_fact(state: State<'_, AppState>, id: String) -> Result<Pro
         p.remove_fact(&id);
         Ok(())
     })
+}
+
+/// The word for the work the person tracks (issue 1403), as stored.
+#[tauri::command]
+pub fn work_word_get(state: State<'_, AppState>) -> WorkWord {
+    state.settings.lock().unwrap().work_word()
+}
+
+/// Longer than any word, short enough for a tab.
+const MAX_WORD_CHARS: usize = 40;
+
+#[tauri::command]
+pub fn work_word_set(state: State<'_, AppState>, word: WorkWord) -> Result<WorkWord, CommandError> {
+    let cut = |s: String| s.chars().take(MAX_WORD_CHARS).collect::<String>();
+    let word = WorkWord { word: word.word, one: cut(word.one), many: cut(word.many) };
+    let mut file = state.settings.lock().unwrap();
+    crate::syncing::settings::edit(&mut file, |f| f.set_work_word(&word));
+    file.save().map_err(|e| CommandError::invalid_input(tr("Could not save settings: {error}", &[("error", &e.to_string())])))?;
+    Ok(file.work_word())
 }
 
 /// The pending suggestions, newest last, each with its source meeting's title.

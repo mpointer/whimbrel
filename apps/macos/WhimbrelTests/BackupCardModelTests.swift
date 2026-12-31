@@ -68,7 +68,7 @@ final class BackupCardModelTests: XCTestCase {
         XCTAssertEqual(c.statusText, "Not included")
         XCTAssertEqual(c.tone, .neutral)
         XCTAssertEqual(c.line, "Hosted backups are included in Plus.")
-        XCTAssertEqual(labels(c), ["See Plus"], "the recovery key and file buttons wait for the screens that follow")
+        XCTAssertEqual(labels(c), ["Save recovery key", "See Plus"], "the file button waits for its screen")
     }
 
     func testAMessageThatDoesNotMentionPlusGetsTheSentenceAfterIt() {
@@ -101,21 +101,25 @@ final class BackupCardModelTests: XCTestCase {
     func testNeedsRecoveryKeyBeforeTheFirstUpload() {
         let c = card(inputs(keyConfirmed: false))
         XCTAssertEqual(c.statusText, "Setup needed")
-        XCTAssertEqual(c.line, "Save your recovery key to turn on backups.")
+        XCTAssertEqual(c.line, "Confirm your recovery key to turn on backups.")
         XCTAssertEqual(c.tone, .neutral)
+        XCTAssertEqual(labels(c), ["Confirm key", "Replace key"])
         let none = card(inputs(status: .fixture(keyExists: false)))
         XCTAssertEqual(none.line, "Save your recovery key to turn on backups.")
+        XCTAssertEqual(labels(none), ["Save recovery key"])
     }
 
-    /// Confirming a key is not built (issue 1383), so the server's flag shows the normal card, not a warning with no button.
-    func testKeySetterSignedOutShowsTheNormalCard() {
+    func testKeySetterSignedOutOffersConfirmOrReplace() {
         let c = card(inputs(status: .fixture(reconfirm: true)))
-        let normal = card(inputs())
-        XCTAssertEqual(c.statusText, normal.statusText)
-        XCTAssertEqual(c.tone, normal.tone)
-        XCTAssertEqual(c.line, normal.line)
-        XCTAssertEqual(c.buttons.map(\.id), normal.buttons.map(\.id))
-        XCTAssertNotEqual(c.statusText, "Confirm key")
+        XCTAssertEqual(c.statusText, "Confirm key")
+        XCTAssertEqual(c.tone, .warning)
+        XCTAssertEqual(c.line, "The computer that saved your recovery key was signed out. Confirm or replace your key.")
+        XCTAssertEqual(labels(c), ["Confirm key", "Replace key", "Back up now"])
+    }
+
+    func testAFailingBackupIsNotHiddenByTheReconfirmFlag() {
+        let c = card(inputs(status: .fixture(reconfirm: true), lastVerified: ms(daysAgo: 1), failures: 3, code: "offline", health: .failing))
+        XCTAssertEqual(c.statusText, "Needs attention")
     }
 
     func testKeyMissingOnThisComputer() {
@@ -173,7 +177,7 @@ final class BackupCardModelTests: XCTestCase {
         XCTAssertEqual(c.statusText, "Up to date")
         XCTAssertEqual(c.tone, .good)
         XCTAssertEqual(c.line, "Last backup today at 03:12. 0.4 GB stored.")
-        XCTAssertEqual(labels(c), ["Back up now", "Restore"], "Test restore now comes with its screen")
+        XCTAssertEqual(labels(c), ["Back up now", "Restore", "Replace key"], "Test restore now comes with its screen")
     }
 
     func testHealthyYesterday() {
@@ -267,7 +271,7 @@ final class BackupCardModelTests: XCTestCase {
     }
 
     func testNoBackupsYetIsNotShownBeforeTheKeyIsSaved() {
-        XCTAssertEqual(card(inputs(keyConfirmed: false, lastVerified: nil)).line, "Save your recovery key to turn on backups.")
+        XCTAssertEqual(card(inputs(keyConfirmed: false, lastVerified: nil)).line, "Confirm your recovery key to turn on backups.")
     }
 
     func testServerUnreachableIsNeverGreen() {

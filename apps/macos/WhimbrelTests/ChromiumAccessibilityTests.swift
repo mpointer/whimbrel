@@ -48,6 +48,82 @@ final class ChromiumAccessibilityTests: XCTestCase {
         XCTAssertTrue(AXTextWalker.skips(role: "AXTextField", subrole: "AXSecureTextField", skipWebAreas: false))
     }
 
+    private func isPassword(_ role: String, _ names: String..., subrole: String? = nil) -> Bool {
+        AXTextWalker.isPasswordField(role: role, subrole: subrole) { names }
+    }
+
+    func testAHiddenPasswordFieldNeedsNoLabel() {
+        XCTAssertTrue(isPassword("AXTextField", subrole: "AXSecureTextField"))
+    }
+
+    func testAShownPasswordFieldIsKnownByItsLabelOrIdentifier() {
+        for name in ["Password", "newPassword2", "user_passwd", "login-pwd", "txtPwd", "novaSenha", "Passcode", "Passwort", "Passwörter",
+                     "Neues Kennwort", "Contraseña", "Mot de passe", "Senha atual", "Palavra-passe", "pass", "user_pass"] {
+            XCTAssertTrue(isPassword("AXTextField", "field", name), name)
+        }
+    }
+
+    func testOrdinaryFieldsAndTextAboutPasswordsAreStillRead() {
+        for name in ["Email", "Search", "Desenhar", "Palabras clave", "Passenger name", "Compass", "Passport number", ""] {
+            XCTAssertFalse(isPassword("AXTextField", name), name)
+        }
+        for role in ["AXLink", "AXButton", "AXStaticText", "AXHeading"] {
+            XCTAssertFalse(isPassword(role, "Forgot password?"), role)
+        }
+    }
+
+    private func isClear(_ tree: [Int: [Int]], password: Int? = nil, maxNodes: Int = 10, maxDepth: Int = 10) -> Bool {
+        AXTextWalker.isClear(0, maxNodes: maxNodes, maxDepth: maxDepth,
+                             isPassword: { $0 == password }, children: { tree[$0] ?? [] })
+    }
+
+    func testAPictureIsReadOnlyWhenTheWholeWindowWasCheckedAndHasNoPasswordField() {
+        let tree = [0: [1, 2], 2: [3]]
+        XCTAssertTrue(isClear(tree))
+        XCTAssertTrue(isClear(tree, maxNodes: 4, maxDepth: 3))
+        XCTAssertFalse(isClear(tree, password: 3))
+        XCTAssertFalse(isClear(tree, maxNodes: 3), "stopped at the node limit")
+        XCTAssertFalse(isClear(tree, maxDepth: 2), "stopped at the depth limit")
+        XCTAssertFalse(AXTextWalker.isClear(0, maxNodes: 10, maxDepth: 10, isPassword: { _ in false },
+                                            children: { $0 == 0 ? [1] : nil }), "a part that did not answer")
+    }
+
+    func testAnAttributeThatWasNotReadIsNotTakenForAMissingOne() {
+        for error in [AXError.success, .noValue, .attributeUnsupported, .notImplemented] {
+            XCTAssertTrue(AXTextWalker.answered(error), "\(error.rawValue)")
+        }
+        for error in [AXError.cannotComplete, .invalidUIElement, .failure, .apiDisabled, .illegalArgument] {
+            XCTAssertFalse(AXTextWalker.answered(error), "\(error.rawValue)")
+        }
+    }
+
+    func testAFieldThatCouldNotBeCheckedIsNotTakenForAnOrdinaryOne() {
+        func isPassword(_ values: [String: String], failing: String? = nil) -> Bool? {
+            AXTextWalker.checkPasswordField("field") { _, name in
+                name == failing ? (nil, .cannotComplete) : values[name].map { ($0 as CFString, .success) } ?? (nil, .noValue)
+            }
+        }
+        let field = ["AXRole": "AXTextField", "AXTitle": "Email"]
+        XCTAssertEqual(isPassword(field), false)
+        XCTAssertEqual(isPassword(["AXRole": "AXTextField", "AXTitle": "Password"], failing: "AXDOMIdentifier"), true)
+        for name in ["AXRole", "AXSubrole", "AXTitle", "AXDOMIdentifier", "AXTitleUIElement"] {
+            XCTAssertNil(isPassword(field, failing: name), name)
+        }
+        XCTAssertEqual(isPassword(["AXRole": "AXStaticText"], failing: "AXTitle"), false, "only a field's label is asked about")
+    }
+
+    func testABrowserPageWithoutAReadableAddressMayBeAnExcludedSite() {
+        let unread = AXTextWalker.Extraction(text: "", url: nil, incomplete: true)
+        XCTAssertTrue(unread.mayBeExcludedSite(in: "com.apple.Safari"))
+        XCTAssertTrue(unread.mayBeExcludedSite(in: "com.google.Chrome"))
+        XCTAssertFalse(unread.mayBeExcludedSite(in: "com.apple.Notes"), "not a browser")
+        XCTAssertTrue(AXTextWalker.Extraction(text: "", url: "https://frame.example", pageAddressUnread: true)
+            .mayBeExcludedSite(in: "com.apple.Safari"), "the address of a frame inside the page")
+        XCTAssertFalse(AXTextWalker.Extraction(text: "", url: nil).mayBeExcludedSite(in: "com.apple.Safari"), "everything was read")
+        XCTAssertFalse(AXTextWalker.Extraction(text: "", url: "https://x.org", incomplete: true).mayBeExcludedSite(in: "com.apple.Safari"))
+        XCTAssertFalse(AXTextWalker.Extraction(text: "", url: nil, exclusionURL: "https://x.org", incomplete: true).mayBeExcludedSite(in: "com.google.Chrome"))
+    }
+
     func testEveryChromiumBrowserIsChecked() {
         XCTAssertTrue(ChromiumAccessibility.bundleIDs.isSubset(of: BrowserMeetingCheck.knownBrowserBundleIDs))
     }

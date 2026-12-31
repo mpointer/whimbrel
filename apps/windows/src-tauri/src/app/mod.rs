@@ -229,6 +229,12 @@ pub fn run() {
             commands::ai::set_api_key,
             commands::ai::set_api_key_sync,
             commands::ai::set_image_search_key,
+            commands::ai::set_custom_server_key,
+            commands::ai::custom_server_check,
+            commands::ai::custom_server_on_network,
+            commands::client_threads::client_threads_enabled,
+            commands::client_threads::client_threads,
+            commands::client_threads::client_thread_detail,
             commands::topic_page::topics_page_list,
             commands::topic_page::topic_page,
             commands::topic_page::topic_step_action,
@@ -241,6 +247,24 @@ pub fn run() {
             commands::topic_page::set_topic_steps_enabled,
             commands::topic_page::topic_steps_estimate,
             commands::topic_page::start_topic_steps,
+            commands::notes::notes_enabled,
+            commands::notes::note_create,
+            commands::notes::note_save,
+            commands::notes::note_get,
+            commands::notes::note_list,
+            commands::notes::note_delete,
+            commands::notes::note_editor_closed,
+            commands::notes::note_for_item,
+            commands::notes::note_topics,
+            commands::notes::note_file,
+            commands::notes::note_unfile,
+            commands::notes::note_suggest_topic,
+            commands::notes::note_leave_unfiled,
+            commands::notes::note_create_topic_and_file,
+            commands::notes::topic_notes,
+            commands::notes::notes_waiting_devices,
+            commands::notes::notes_unsaved,
+            commands::notes::notes_saved_now,
             commands::vault::vault_settings,
             commands::vault::set_vault_enabled,
             commands::vault::choose_vault_folder,
@@ -413,6 +437,8 @@ pub fn run() {
             commands::profile::profile_suggestions,
             commands::profile::profile_accept_suggestion,
             commands::profile::profile_dismiss_suggestion,
+            commands::profile::work_word_get,
+            commands::profile::work_word_set,
             commands::routines::routines_list,
             commands::routines::routine_set_enabled,
             commands::routines::routine_set_schedule,
@@ -459,6 +485,7 @@ pub fn run() {
             commands::window_ask::window_ask,
             crate::hotkey_panel::hotkey_panel_read,
             crate::hotkey_panel::hotkey_panel_close,
+            crate::hotkey_panel::hotkey_panel_ask,
             crate::hotkey_panel::hotkey_status,
             crate::hotkey_panel::set_hotkey_shortcut,
             commands::chat::chat_conversations,
@@ -473,6 +500,7 @@ pub fn run() {
             commands::schedule::today_schedule,
             commands::schedule::today_upcoming,
             commands::schedule::meeting_record_start_event,
+            commands::schedule::meeting_record_continue,
             commands::skins::skins_list,
             commands::skins::skin_image,
             commands::skins::skin_sources,
@@ -583,6 +611,13 @@ pub fn run() {
         // Closing the last window asks to exit with no code; staying in the tray is the
         // point. Tray → Quit calls `exit(0)`, which carries a code and goes through.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+        // Quit and a requested restart: a note being typed is saved first (notes_closing). A plain Tauri restart (an
+        // unsupervised debug build) can't be held.
+        RunEvent::ExitRequested { code: Some(code), api, .. } if code != tauri::RESTART_EXIT_CODE => {
+            if crate::notes_closing::hold(app, move |app| app.exit(code), crate::restart::exit_was_stopped) {
+                api.prevent_exit();
+            }
+        }
         // Before the store opened there is no tray: closing the main window is the screen's
         // Quit (the setup with fresh words asks first; the migration refuses), so no
         // invisible process is left behind (brief 2.7).
@@ -601,7 +636,19 @@ pub fn run() {
             }
         }
         // The main window closing (to the tray) while "Use Whimbrel AI?" is up is Not now.
-        RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed, .. } if label == MAIN_WINDOW => {
+        RunEvent::WindowEvent { label, event: event @ (WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed), .. } if label == MAIN_WINDOW => {
+            // A note being typed is saved before its page is destroyed; then the window closes.
+            if let WindowEvent::CloseRequested { api, .. } = &event {
+                let close = |app: &AppHandle| {
+                    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                        let _ = window.destroy();
+                    }
+                };
+                if crate::notes_closing::hold(app, close, || {}) {
+                    api.prevent_close();
+                    return;
+                }
+            }
             crate::plus_prompt::window_closed();
         }
         // The user came back to the main window (focus, or restored from the tray): a content sync
@@ -702,11 +749,14 @@ fn finish_launch(app: &AppHandle, outcome: LaunchOutcome<StoreHandle>) {
     }
     if let Some(store) = &store {
         crate::backup::restore_identity::list_kept(&paths.root, store);
+        // A library begun again gets a new sync identity before anything is stamped with one (#1510).
+        crate::syncing::new_library::at_launch(&paths.root, &launch.secrets, &launch.settings, store);
     }
     let mcp_gate = launch.mcp.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let mut state = AppState::start(paths, launch.secrets.clone(), launch.settings.clone(), Launched { store, mcp_gate });
     state.start_capture();
     state.start_jobs();
+    commands::notes::set_app(app);
     state.start_sync();
     // A restored library on a new computer is kept at once; its key becomes db-key and the sync hold is released.
     crate::backup::swap_launch::finish_new_computer(&state.paths.root, &launch.secrets, state.sync.as_ref());

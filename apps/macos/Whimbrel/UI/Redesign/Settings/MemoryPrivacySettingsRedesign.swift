@@ -146,6 +146,7 @@ enum MemoryPrivacyAdapter {
         l.appsHelp = String(localized: "Turn on an app to leave it out.", comment: "Help under the list of apps in Never captured.")
         l.appsSearchPlaceholder = String(localized: "Search running apps…")
         l.noRunningApps = String(localized: "No running apps found.")
+        l.alwaysExcluded = String(localized: "Always excluded", comment: "Settings, Memory & privacy: under a password manager in the list of apps whose screen text is never captured. Its switch is locked on.")
         l.noMatches = String(localized: "No matches.")
         l.sitesLabel = String(localized: "Sites never captured")
         l.sitesHelp = String(localized: "Pages on these sites, and their subdomains, are dropped before anything is saved. Works in browsers that expose the page address.")
@@ -1032,7 +1033,7 @@ private struct MemoryPrivacySettingsRedesignBody: View {
             labels: l, memory: memory,
             memoryReason: MemoryPrivacyAdapter.memoryReason(memory: memory, accessibilityGranted: appState.permissions.accessibilityGranted, noStoreShown: noStoreShown),
             memoryDisabledReason: controls.caption.map(LibraryCopyRedesign.map), storeOpen: controls.enabled, showScreenCaptures: appState.showScreenCaptures,
-            apps: runtime.apps.map { WExcludedApp(id: $0.bundleId, name: $0.name, excluded: exclusions.isExcluded($0.bundleId)) },
+            apps: runtime.apps.map { WExcludedApp(id: $0.bundleId, name: $0.name, excluded: exclusions.isExcluded($0.bundleId), always: exclusions.isAlwaysExcluded($0.bundleId)) },
             sites: Array(exclusions.excludedDomains),
             localOnlyLine: LocalOnlyLine.text(localOnly: appState.routing.localOnlyMode),
             counts: runtime.counts.map(countItems),
@@ -1100,7 +1101,9 @@ private struct MemoryPrivacySettingsRedesignBody: View {
         let inputs = YourData.Inputs(
             hostedProviders: providers, localOnly: appState.routing.localOnlyMode, syncOn: syncOn, syncDevices: appState.syncState.devices.count,
             googleAccounts: accounts, typesafeOn: KeychainService.load(for: .typesafe)?.isEmpty == false,
-            whimbrelAITerms: whimbrelAI ? runtime.providerRows.first(where: { $0.id == "whimbrel" })?.dataTerms?.localizedText : nil)
+            whimbrelAITerms: whimbrelAI ? runtime.providerRows.first(where: { $0.id == "whimbrel" })?.dataTerms?.localizedText : nil,
+            customServer: appState.routing.customServerElsewhereInUse,
+            customOnNetwork: appState.routing.preferredProvider == .custom && appState.routing.customOnOwnNetwork)
         return YourData.outbound(inputs).map { row in
             WOutboundRow(
                 id: row.id.rawValue, title: row.title, state: row.state, when: row.when, sees: row.sees,

@@ -597,6 +597,8 @@ public struct WSettingsListItem: Identifiable {
     public var actions: [WSettingsListAction]
     /// A switch on the trailing edge (an app that is excluded, a routine that is on).
     public var toggle: (isOn: Bool, onChange: (Bool) -> Void)?
+    /// The switch shows its state and cannot be changed; `note` says why.
+    public var toggleLocked: Bool
     public var edit: WSettingsListEdit?
     /// Anything that belongs inside the row: a merge picker, a two-step confirm (`WInlineConfirm`).
     public var inline: AnyView?
@@ -605,7 +607,7 @@ public struct WSettingsListItem: Identifiable {
     public init(
         id: String, title: String, caption: String? = nil, chip: String? = nil, chipTone: WStatusTone = .neutral,
         note: String? = nil, noteTone: WStatusTone = .neutral, actions: [WSettingsListAction] = [],
-        toggle: (isOn: Bool, onChange: (Bool) -> Void)? = nil, edit: WSettingsListEdit? = nil, inline: AnyView? = nil, highlighted: Bool = false
+        toggle: (isOn: Bool, onChange: (Bool) -> Void)? = nil, toggleLocked: Bool = false, edit: WSettingsListEdit? = nil, inline: AnyView? = nil, highlighted: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -616,6 +618,7 @@ public struct WSettingsListItem: Identifiable {
         self.noteTone = noteTone
         self.actions = actions
         self.toggle = toggle
+        self.toggleLocked = toggleLocked
         self.edit = edit
         self.inline = inline
         self.highlighted = highlighted
@@ -811,6 +814,7 @@ struct WSettingsListRow: View {
             WFlowLayout(spacing: theme.space(8), lineSpacing: theme.space(6)) {
                 if let toggle = item.toggle {
                     WSettingsToggleControl(label: item.title, isOn: toggle.isOn, onChange: toggle.onChange)
+                        .disabled(item.toggleLocked)
                 }
                 ForEach(item.actions) { action in
                     WButton(action.title, kind: action.kind, action: action.run)

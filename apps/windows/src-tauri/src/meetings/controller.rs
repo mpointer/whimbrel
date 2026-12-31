@@ -163,6 +163,48 @@ struct PauseView {
     resuming: bool,
 }
 
+/// Reopens a finished meeting and adds the part its new recording goes into, naming the file.
+/// Returns the meeting as it was and the part's number. On an error nothing is changed.
+fn begin_resumed_part(
+    s: &memory::Store,
+    meeting_id: i64,
+    own_device_id: &str,
+    now_unix_ms: i64,
+    recordings: &Path,
+    file: &str,
+) -> Result<(Meeting, i64), String> {
+    let meeting = s.get_meeting(meeting_id).map_err(|e| e.to_string())?.ok_or_else(|| tr("That meeting is gone.", &[]))?;
+    let trimmed = s.is_trimmed(meeting_id).map_err(|e| e.to_string())?;
+    let parts = s.meeting_parts(meeting_id).map_err(|e| e.to_string())?;
+    let (_, lines) = s.get_transcript_segments_page(meeting_id, 0, 0).map_err(|e| e.to_string())?;
+    // With nothing recorded there is no first part to add to.
+    let recorded = meeting.audio_path.is_some() || meeting.transcript_path.is_some() || lines > 0;
+    if meeting.device_id != own_device_id || meeting.status != MeetingStatus::Completed || trimmed || !recorded {
+        return Err(tr("This meeting can't be recorded again.", &[]));
+    }
+    // For a meeting recorded before parts were kept: its audio's length places part 1.
+    let part1_audio_ms = meeting
+        .audio_path
+        .as_deref()
+        .filter(|_| parts.is_empty())
+        .and_then(|audio| stamp_of(Path::new(audio)))
+        .and_then(|stamp| stranded_audio(recordings, &stamp))
+        .map(|(_, ms)| ms);
+    s.reopen_meeting(meeting_id).map_err(|e| e.to_string())?;
+    let part = match s.begin_meeting_part_with_audio(meeting_id, now_unix_ms, None, part1_audio_ms) {
+        Ok(part) => part,
+        Err(e) => {
+            let _ = s.undo_meeting_reopen(meeting_id, 0);
+            return Err(e.to_string());
+        }
+    };
+    if let Err(e) = s.set_meeting_part_audio(meeting_id, part, file) {
+        let _ = s.undo_meeting_reopen(meeting_id, part);
+        return Err(e.to_string());
+    }
+    Ok((meeting, part))
+}
+
 /// Rows this device left `recording` (the app quit or crashed mid-meeting). Pure.
 pub fn orphaned_recordings(meetings: &[Meeting], own_device_id: &str) -> Vec<i64> {
     meetings
@@ -196,6 +238,9 @@ pub struct Active {
     spans: PausedSpans,
     /// When the audio started (the recorder's own clock zero, to within a few ms).
     t0_unix_ms: i64,
+    /// The part this recording adds to an earlier meeting (#1438, Resume recording). `None`
+    /// for a meeting's first recording.
+    resumed_part: Option<i64>,
 }
 
 impl Active {
@@ -290,6 +335,16 @@ impl MeetingController {
             for meeting in meetings.iter().filter(|m| orphans.contains(&m.id)) {
                 let parts = s.meeting_parts(meeting.id).map_err(|e| e.to_string())?;
                 let open_audio = parts.iter().rev().find(|p| p.end_unix_ms.is_none()).and_then(|p| p.audio_path.as_deref());
+                // A resumed part that got no audio is dropped, not completed: the meeting
+                // keeps the end it had.
+                let resumed = parts.iter().rev().find(|p| p.end_unix_ms.is_none()).filter(|p| p.part_index > 1);
+                if let Some(part) = resumed {
+                    if stranded_completion(part.audio_path.as_deref(), &recordings, now).0.is_none() {
+                        s.undo_meeting_reopen(meeting.id, part.part_index).map_err(|e| e.to_string())?;
+                        s.clear_live_segments(meeting.id).map_err(|e| e.to_string())?;
+                        continue;
+                    }
+                }
                 let (audio_path, end) = stranded_completion(open_audio.or(meeting.audio_path.as_deref()), &recordings, now);
                 if let Some(path) = &audio_path {
                     tracing::info!(meeting_id = meeting.id, path, "re-linked a recording a previous run left behind");
@@ -420,7 +475,7 @@ impl MeetingController {
             AudioTarget::Endpoint => None,
         };
         let snapshots = (self.start_snapshots)(SnapshotMeeting { meeting_id, start_unix_ms: started, title: snapshot_title, root_pid });
-        let finished = self.lifecycle.lock().unwrap().finish_start(generation, meeting_id, now, Active { audio, snapshots, clock: PauseClock::new(), spans: PausedSpans::default(), t0_unix_ms: audio_t0 });
+        let finished = self.lifecycle.lock().unwrap().finish_start(generation, meeting_id, now, Active { audio, snapshots, clock: PauseClock::new(), spans: PausedSpans::default(), t0_unix_ms: audio_t0, resumed_part: None });
         if let Err(active) = finished {
             tracing::info!(meeting_id, "a stop arrived while the meeting was starting");
             let stopped = active.stop();
@@ -436,15 +491,90 @@ impl MeetingController {
         Ok(self.status())
     }
 
+    /// "Resume recording" (#1438): records an ended meeting again, as its next part. Its
+    /// title, notes and start stay. Whether its calendar event is still on is the caller's
+    /// check (`commands::schedule`). A start that gets no audio leaves the meeting as it was.
+    pub fn continue_meeting(&self, meeting_id: i64, root_pid: Option<u32>) -> Result<MeetingRecordingView, CommandError> {
+        let generation = self
+            .lifecycle
+            .lock()
+            .unwrap()
+            .begin_start()
+            .ok_or_else(|| CommandError::invalid_input(tr("A meeting is already recording.", &[])))?;
+        if !crate::storage::wait_for_compaction(RECORDING_WAITS_FOR_COMPACTION) {
+            tracing::warn!("a compaction is still running; starting the recording anyway");
+        }
+        let now = now_ms();
+        let stamp = session_stamp(chrono::Utc::now());
+        let expected = self.recordings.join(format!("system-audio-{stamp}.wav"));
+        // The part's row is written before audio starts: the live transcript writes against it,
+        // and without it the new recording would be taken for the first one and replace its lines.
+        let (device_id, recordings, file) = (self.device_id.clone(), self.recordings.clone(), expected.to_string_lossy().into_owned());
+        let begun = self.store.call_blocking(move |s| begin_resumed_part(s, meeting_id, &device_id, now, &recordings, &file));
+        let (meeting, part) = match begun {
+            Ok(Ok(begun)) => begun,
+            Ok(Err(e)) => {
+                self.lifecycle.lock().unwrap().fail_start(generation);
+                return Err(CommandError::invalid_input(e));
+            }
+            Err(e) => {
+                self.lifecycle.lock().unwrap().fail_start(generation);
+                return Err(e);
+            }
+        };
+        self.manual.store(matches!(meeting.trigger, MeetingTrigger::Manual), std::sync::atomic::Ordering::Relaxed);
+
+        let target = root_pid.map_or(AudioTarget::Endpoint, AudioTarget::Process);
+        let audio = (self.start_audio)(target, &stamp, &AudioMeeting { meeting_id, title: meeting.title.clone() });
+        let snapshots = (self.start_snapshots)(SnapshotMeeting { meeting_id, start_unix_ms: meeting.start_unix_ms, title: meeting.title, root_pid });
+        let finished = self.lifecycle.lock().unwrap().finish_start(generation, meeting_id, now, Active { audio, snapshots, clock: PauseClock::new(), spans: PausedSpans::default(), t0_unix_ms: now, resumed_part: Some(part) });
+        if let Err(active) = finished {
+            tracing::info!(meeting_id, "a stop arrived while the meeting was starting");
+            let stopped = active.stop();
+            if stopped.files.audio_path().is_none() {
+                self.undo_resume(meeting_id, part);
+            } else {
+                self.complete(meeting_id, stopped.files, stopped.transcribed);
+            }
+        } else {
+            tracing::info!(meeting_id, part, ?target, "meeting recording again");
+        }
+        Ok(self.status())
+    }
+
+    /// Removes a resumed part that got no audio and puts the meeting back to finished. Never
+    /// deletes the meeting.
+    fn undo_resume(&self, meeting_id: i64, part: i64) {
+        let undone = self.store.call_blocking(move |s| -> Result<(), String> {
+            s.undo_meeting_reopen(meeting_id, part).map_err(|e| e.to_string())?;
+            s.clear_live_segments(meeting_id).map_err(|e| e.to_string())?;
+            Ok(())
+        });
+        if let Err(e) = undone.map_err(|e| e.to_string()).and_then(|r| r) {
+            tracing::error!(meeting_id, error = %e, "could not undo a resume that recorded nothing");
+            return;
+        }
+        tracing::info!(meeting_id, part, "nothing was recorded; the meeting is as it was");
+        // An earlier part's transcript may have landed while this one held the meeting open,
+        // which skips the summary.
+        self.pipeline.drop_edit_replacement(meeting_id);
+        self.pipeline.summarize_if_missing(meeting_id);
+    }
+
     /// Stops the recording meeting, if any, and completes its row.
     pub fn stop(&self) -> Result<MeetingRecordingView, CommandError> {
         let stopped = self.lifecycle.lock().unwrap().begin_stop();
         if let Some((meeting_id, started, active)) = stopped {
             super::still_here::reset();
             self.manual.store(false, std::sync::atomic::Ordering::Relaxed);
+            let resumed_part = active.resumed_part;
             let Stopped { files, transcribed } = active.stop();
             tracing::info!(meeting_id, seconds = (now_ms() - started) / 1000, degraded = ?files.degraded, "meeting recording stopped");
-            self.complete(meeting_id, files, transcribed);
+            match resumed_part {
+                // A resume that recorded nothing leaves the meeting as it was.
+                Some(part) if files.audio_path().is_none() => self.undo_resume(meeting_id, part),
+                _ => self.complete(meeting_id, files, transcribed),
+            }
         }
         Ok(self.status())
     }
@@ -890,6 +1020,197 @@ mod tests {
         let c = Arc::new(c);
         let _ = cell.set(c.clone());
         (c, store, ids)
+    }
+
+    // ---- Resume recording (#1438) ----
+
+    /// A recorder whose first recording is `system-audio-A.wav` and each later one what the
+    /// test queued, in order.
+    fn queued(files: Vec<RecordingFiles>) -> (MeetingController, StoreHandle) {
+        let queue = Arc::new(Mutex::new(std::collections::VecDeque::from(files)));
+        let start: StartAudio = Arc::new(move |_target, _stamp, _meeting| Box::new(FakeAudio { files: queue.lock().unwrap().pop_front().unwrap_or_default() }));
+        controller_with_start(start, PathBuf::from(r"C:\rec"))
+    }
+
+    fn audio(name: &str) -> RecordingFiles {
+        RecordingFiles { system: Some(PathBuf::from(format!(r"C:\rec\system-audio-{name}.wav"))), ..Default::default() }
+    }
+
+    fn row(store: &StoreHandle, id: i64) -> Meeting {
+        store.call_blocking(move |s| s.get_meeting(id).unwrap().unwrap()).unwrap()
+    }
+
+    fn recorded_once(c: &MeetingController) -> i64 {
+        let id = c.start_manual().unwrap().meeting_id.unwrap();
+        c.stop().unwrap();
+        id
+    }
+
+    #[test]
+    fn resuming_adds_a_second_part_and_keeps_the_first() {
+        let (c, store) = queued(vec![audio("A"), audio("B")]);
+        let id = recorded_once(&c);
+        let before = row(&store, id);
+
+        let view = c.continue_meeting(id, None).unwrap();
+        assert_eq!(view.meeting_id, Some(id));
+        assert_eq!(row(&store, id).status, MeetingStatus::Recording);
+        let parts = parts_of(&store, id);
+        assert_eq!(view.started_unix_ms, Some(parts[1].start_unix_ms), "the timer and the marks count from the new part");
+        c.stop().unwrap();
+
+        let after = row(&store, id);
+        assert_eq!(after.status, MeetingStatus::Completed);
+        assert_eq!((after.title, after.start_unix_ms, after.audio_path), (before.title, before.start_unix_ms, before.audio_path));
+        let files: Vec<Option<String>> = parts_of(&store, id).into_iter().map(|p| p.audio_path).collect();
+        assert_eq!(files, [Some(r"C:\rec\system-audio-A.wav".to_string()), Some(r"C:\rec\system-audio-B.wav".to_string())]);
+    }
+
+    #[test]
+    fn a_resume_that_records_nothing_leaves_the_meeting_as_it_was() {
+        let (c, store) = queued(vec![audio("A"), RecordingFiles::default()]);
+        let id = recorded_once(&c);
+        let before = row(&store, id);
+
+        c.continue_meeting(id, None).unwrap();
+        c.stop().unwrap();
+
+        let after = row(&store, id);
+        assert_eq!((after.status, after.end_unix_ms, after.audio_path), (MeetingStatus::Completed, before.end_unix_ms, before.audio_path));
+        assert_eq!(parts_of(&store, id).len(), 1, "the new part is gone");
+    }
+
+    #[test]
+    fn a_meeting_from_an_older_version_is_resumed_as_its_second_part() {
+        let (c, store) = queued(vec![audio("B")]);
+        let id = store
+            .call_blocking(|s| {
+                s.insert_meeting(&NewMeeting {
+                    device_id: "this-pc".into(),
+                    start_unix_ms: 1_000_000,
+                    end_unix_ms: Some(1_060_000),
+                    title: "Acme sync".into(),
+                    attendees: Vec::new(),
+                    trigger: MeetingTrigger::Calendar,
+                    audio_path: Some(r"C:\rec\system-audio-old.wav".into()),
+                    status: MeetingStatus::Completed,
+                })
+                .unwrap()
+            })
+            .unwrap();
+
+        c.continue_meeting(id, None).unwrap();
+        c.stop().unwrap();
+
+        let files: Vec<Option<String>> = parts_of(&store, id).into_iter().map(|p| p.audio_path).collect();
+        assert_eq!(files, [Some(r"C:\rec\system-audio-old.wav".to_string()), Some(r"C:\rec\system-audio-B.wav".to_string())]);
+    }
+
+    #[test]
+    fn only_a_finished_recording_of_this_pc_is_resumed() {
+        let (c, store) = queued(vec![audio("A"), audio("B")]);
+        let id = recorded_once(&c);
+        let other = store
+            .call_blocking(move |s| {
+                let mut theirs = s.get_meeting(id).unwrap().unwrap();
+                theirs.device_id = "their-mac".into();
+                s.insert_meeting(&NewMeeting { device_id: theirs.device_id, start_unix_ms: 1, end_unix_ms: Some(2), title: theirs.title, attendees: Vec::new(), trigger: theirs.trigger, audio_path: theirs.audio_path, status: MeetingStatus::Completed }).unwrap()
+            })
+            .unwrap();
+
+        let trimmed = store
+            .call_blocking(|s| {
+                s.set_own_device_id("this-pc");
+                let id = s
+                    .insert_meeting(&NewMeeting { device_id: "this-pc".into(), start_unix_ms: 1_000_000, end_unix_ms: Some(1_120_000), title: "Cut short".into(), attendees: Vec::new(), trigger: MeetingTrigger::Manual, audio_path: Some(r"C:\rec\system-audio-T.wav".into()), status: MeetingStatus::Completed })
+                    .unwrap();
+                assert!(s.trim_meeting(id, 60_000).unwrap().is_some());
+                id
+            })
+            .unwrap();
+
+        assert!(c.continue_meeting(trimmed, None).is_err());
+        assert!(c.continue_meeting(other, None).is_err());
+        assert!(c.continue_meeting(9_999, None).is_err());
+        assert!(matches!(c.status().state, RecordingState::Idle), "a refused resume leaves nothing starting");
+        c.continue_meeting(id, None).unwrap();
+        assert!(c.continue_meeting(id, None).is_err(), "not while it records");
+    }
+
+    #[test]
+    fn a_crash_before_the_resumed_part_had_audio_drops_only_that_part() {
+        let (c, store) = queued(vec![audio("A"), audio("B")]);
+        let id = recorded_once(&c);
+        let end = row(&store, id).end_unix_ms;
+        c.continue_meeting(id, None).unwrap();
+
+        // The app dies here; the next launch repairs.
+        c.reconcile_at_launch();
+
+        let after = row(&store, id);
+        assert_eq!((after.status, after.end_unix_ms), (MeetingStatus::Completed, end));
+        assert_eq!(parts_of(&store, id).len(), 1);
+    }
+
+    #[test]
+    fn a_crash_during_a_resumed_part_keeps_both_and_queues_the_second() {
+        let dir = scratch("resume-crash");
+        let first = dir.join("system-audio-A.wav");
+        wav(&first, 32_000);
+        let queue = Arc::new(Mutex::new(std::collections::VecDeque::from([RecordingFiles { system: Some(first.clone()), ..Default::default() }])));
+        let recordings = dir.clone();
+        let start: StartAudio = Arc::new(move |_target, stamp, _meeting| {
+            let files = queue.lock().unwrap().pop_front();
+            if files.is_none() {
+                wav(&recordings.join(format!("system-audio-{stamp}.wav")), 32_000);
+            }
+            Box::new(FakeAudio { files: files.unwrap_or_default() })
+        });
+        let (c, store) = controller_with_start(start, dir.clone());
+        store.call_blocking(|s| s.set_own_device_id("this-pc")).unwrap();
+        let id = recorded_once(&c);
+        c.continue_meeting(id, None).unwrap();
+
+        c.reconcile_at_launch();
+
+        assert_eq!(row(&store, id).status, MeetingStatus::Completed);
+        let parts = parts_of(&store, id);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].audio_path.as_deref(), Some(first.to_string_lossy().as_ref()));
+        let second = parts[1].audio_path.clone().expect("the second recording keeps its file");
+        let due = store
+            .call_blocking(|s| crate::meetings::pipeline::later_parts_needing_pipeline(s, &s.recent_meetings(10).unwrap(), "this-pc"))
+            .unwrap();
+        assert_eq!(due, [(id, second)]);
+        // Stop started the pipeline for the first recording: with no model it writes its error file here, maybe right now.
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stop_during_a_resumed_start_keeps_or_undoes_the_part() {
+        for (files, parts) in [(RecordingFiles::default(), 1), (audio("B"), 2)] {
+            let cell: Arc<std::sync::OnceLock<Arc<MeetingController>>> = Arc::default();
+            let queue = Arc::new(Mutex::new(std::collections::VecDeque::from([audio("A"), files])));
+            let held = cell.clone();
+            let start: StartAudio = Arc::new(move |_target, _stamp, _meeting| {
+                let mut queue = queue.lock().unwrap();
+                let files = queue.pop_front().unwrap_or_default();
+                if queue.is_empty() {
+                    held.get().expect("set before the first start").stop().unwrap();
+                }
+                Box::new(FakeAudio { files })
+            });
+            let (c, store) = controller_with_start(start, PathBuf::from(r"C:\rec"));
+            let c = Arc::new(c);
+            let _ = cell.set(c.clone());
+            let id = recorded_once(&c);
+
+            let view = c.continue_meeting(id, None).unwrap();
+
+            assert_eq!(view.state, RecordingState::Idle);
+            assert_eq!(row(&store, id).status, MeetingStatus::Completed);
+            assert_eq!(parts_of(&store, id).len(), parts);
+        }
     }
 
     #[test]

@@ -47,11 +47,14 @@ final class RestoredLibraryBannerModel: ObservableObject {
     var canRestart: () -> Bool
     /// The old computer identity is dropped from the Keychain once the way back is closed (Keep, or day 30 read).
     private let forgetOldIdentity: () -> Void
+    /// Keep was confirmed: the id this Mac had before the restore goes on core's list, before sync starts (#1409).
+    private let listOldId: () -> Void
 
     init(engine: RestoreSwapEngine, root: URL, keys: DbKeyStore = DbKeyStore(), now: @escaping () -> Date = Date.init, canRestart: @escaping () -> Bool = { true },
-         forgetOldIdentity: @escaping () -> Void = {}, restart: @escaping () -> Void) {
+         forgetOldIdentity: @escaping () -> Void = {}, listOldId: @escaping () -> Void = {}, restart: @escaping () -> Void) {
         self.canRestart = canRestart
         self.forgetOldIdentity = forgetOldIdentity
+        self.listOldId = listOldId
         self.engine = engine
         self.root = root
         self.keys = keys
@@ -73,10 +76,13 @@ final class RestoredLibraryBannerModel: ObservableObject {
     }
 
     /// "Keep this library" was confirmed: sync may start, and the restored library's key becomes `db-key` (the old key is
-    /// copied aside first). Nothing is deleted.
-    func keep() {
+    /// copied aside first). Nothing is deleted. `startedFresh`: Start fresh closes the banner this way too, and then the
+    /// old id is never listed (nobody knows how far its numbers went).
+    func keep(startedFresh: Bool = false) {
         confirmingKeep = false
         _ = engine.act(root: root, now: now(), .keep)
+        // Only once the marker says kept, and before anything else runs on the main actor, where sync rounds start.
+        if !startedFresh, RestoreSwapAfterLaunch.keptOverOwnLibrary(engine.status(root: root)) { listOldId() }
         forgetOldIdentity()
         let engine = engine, root = root, keys = keys
         Task.detached { RestoreSwapLaunch.promoteIfKept(root: root, engine: engine, keys: keys) }

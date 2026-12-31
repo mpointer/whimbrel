@@ -32,7 +32,26 @@ val LocalThemePalette = staticCompositionLocalOf {
     ExtraColors(Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified)
 }
 
-private fun ThemePalette.color(t: ThemeToken) = Color(0xFF000000.toInt() or getValue(t))
+private fun opaque(rgb: Int) = Color(0xFF000000.toInt() or rgb)
+
+private fun ThemePalette.color(t: ThemeToken) = opaque(getValue(t))
+
+/** A status color for its word and for its shape. */
+data class StatusInk(val word: Color, val mark: Color)
+
+/** By token; empty under high contrast, where all four are the text color. */
+val LocalStatusInks = staticCompositionLocalOf { emptyMap<ThemeToken, StatusInk>() }
+
+/** Under the High Contrast theme or the system's contrast setting the four are the text color. */
+internal fun statusInks(palette: ThemePalette, themeId: String, highContrast: Boolean): Map<ThemeToken, StatusInk> =
+    if (highContrast || themeId == "high-contrast") emptyMap() else palette.statusInks()
+
+private fun ThemePalette.statusInks() = listOf(ThemeToken.danger, ThemeToken.warning, ThemeToken.waiting, ThemeToken.success).associateWith {
+    StatusInk(
+        word = opaque(ThemeContrast.statusColor(this, it, ThemeContrast.minimum)),
+        mark = opaque(ThemeContrast.statusColor(this, it, ThemeContrast.markMinimum)),
+    )
+}
 
 internal fun ThemePalette.toColorScheme(dark: Boolean): ColorScheme {
     fun c(t: ThemeToken) = color(t)
@@ -89,7 +108,10 @@ fun WhimbrelTheme(store: ThemeStore, content: @Composable () -> Unit) {
         loading = stringResource(R.string.w_loading), tryAgain = stringResource(R.string.w_try_again), offline = stringResource(R.string.w_offline),
         whimbrelWrote = { whimbrelWrote.format(it) }, sourceNumber = { sourceNumber.format(it) },
     )
-    CompositionLocalProvider(LocalThemePalette provides extras, LocalWAppearance provides WAppearance(dark, highContrast), LocalWStrings provides words) {
+    CompositionLocalProvider(
+        LocalThemePalette provides extras, LocalWAppearance provides WAppearance(dark, highContrast), LocalWStrings provides words,
+        LocalStatusInks provides statusInks(palette, theme.id, highContrast),
+    ) {
         MaterialTheme(colorScheme = palette.toColorScheme(dark), content = content)
     }
 }

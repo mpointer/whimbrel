@@ -1,4 +1,5 @@
 import { t } from "../l10n";
+import { customOnThisPc, customSetUp } from "./customServer";
 import type { KeyCheckView, PromptSurface, Provider, ProviderInfoView, ProviderKey, RoutingSettings, UsageRowView, UsageView } from "../generated/types";
 
 /** The provider picker's choices, labelled in the current language. */
@@ -9,6 +10,7 @@ export const providers = (): { id: Provider; label: string }[] => [
   { id: "google", label: "Google" },
   { id: "openrouter", label: "OpenRouter" },
   { id: "whimbrel", label: "Whimbrel AI" },
+  { id: "custom", label: t("Custom server") },
 ];
 
 export const providerLabel = (p: Provider) => providers().find((x) => x.id === p)!.label;
@@ -23,7 +25,7 @@ export const surfaces = (): { id: PromptSurface; label: string }[] => [
   { id: "threadSummary", label: t("Thread summaries") },
 ];
 
-type ModelField = "ollamaModel" | "anthropicModel" | "openaiModel" | "googleModel" | "openrouterModel" | "whimbrelModel";
+type ModelField = "ollamaModel" | "anthropicModel" | "openaiModel" | "googleModel" | "openrouterModel" | "whimbrelModel" | "customModel";
 
 /** The `RoutingSettings` field holding `provider`'s default model. */
 export const modelField = (provider: Provider): ModelField => `${provider}Model`;
@@ -69,9 +71,13 @@ export const formatCents = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** Why hosted providers won't be used right now, if they won't. `whimbrelSignedIn`: sync is ready,
  * which Whimbrel AI needs in place of a key. */
-export function hostedNotice(routing: RoutingSettings, keys: ProviderKey[], whimbrelSignedIn = false): string | null {
+export function hostedNotice(routing: RoutingSettings, keys: ProviderKey[], whimbrelSignedIn = false, onNetwork = false): string | null {
+  const custom = routing.preferredProvider === "custom";
+  if (routing.localOnly && custom && customOnThisPc(routing)) return t("Local-only mode is on: AI requests go to your custom server on this PC.");
+  if (routing.localOnly && custom && onNetwork) return t("Local-only mode is on: AI requests go to your custom server on your network.");
   if (routing.localOnly) return t("Local-only mode is on: every AI request goes to Ollama on this PC.");
   if (routing.preferredProvider === "ollama") return null;
+  if (custom) return customSetUp(routing) ? null : t("Your custom server needs an address and a model, so requests go to Ollama for now. Set it up under Providers.");
   if (routing.preferredProvider === "whimbrel") return whimbrelSignedIn ? null : t("Sign in to sync to use Whimbrel AI");
   const key = keys.find((k) => k.provider === routing.preferredProvider);
   if (!key?.masked) return t("{provider} has no API key, so requests fall back to Ollama.", { provider: providerLabel(routing.preferredProvider) });
@@ -176,10 +182,10 @@ export function groupUsageByDay(rows: UsageRowView[], locale: string): { day: st
 
 /**
  * Whether a hosted provider can answer: a key is saved, or Whimbrel AI is the preferred provider and
- * sync is signed in (the Mac's `hasAnyHostedKey`).
+ * sync is signed in (the Mac's `hasAnyHostedKey`), or the user's own server is preferred and set up.
  */
 export const hasHostedProvider = (routing: RoutingSettings, keys: ProviderKey[], whimbrelSignedIn = false): boolean =>
-  keys.some((k) => k.masked) || (routing.preferredProvider === "whimbrel" && whimbrelSignedIn);
+  keys.some((k) => k.masked) || (routing.preferredProvider === "whimbrel" && whimbrelSignedIn) || (routing.preferredProvider === "custom" && customSetUp(routing));
 
 /**
  * Whether the on-ramp card shows: no hosted provider can answer and Ollama did not answer (or

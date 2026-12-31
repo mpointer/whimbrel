@@ -47,6 +47,8 @@ impl Store {
         for key in BACKFILL_KEYS {
             tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])?;
         }
+        // Every note, link and purge goes again, once the gate is open (`notes::sync`).
+        self.reset_notes_sync()?;
         // Topic page snapshots are built and sent by the app's own publisher, which sends a page only
         // when it is due. With no own hash or publish time every page is due on its next run.
         tx.execute("UPDATE topic_page_snapshot SET own_hash = NULL, own_published_at_unix_ms = NULL", [])?;
@@ -60,7 +62,7 @@ impl Store {
     pub fn reset_sync_pull_cursors(&self) -> rusqlite::Result<()> {
         self.conn
             .execute("UPDATE sync_cursor SET last_pulled_seq = 0, gap_lo = NULL, gap_hi = NULL", [])?;
-        Ok(())
+        self.reset_notes_sync()
     }
 
     /// Whether a Start fresh re-push is still running (the scan offers every author's rows).
@@ -295,6 +297,7 @@ impl Store {
             } else if matches!(
                 crate::client_forget::ClientItemKind::parse(&kind),
                 Some(k) if k != crate::client_forget::ClientItemKind::McpItem
+                    && k != crate::client_forget::ClientItemKind::Note
                     && k != crate::client_forget::ClientItemKind::Conversation
             ) {
                 let payload = crate::client_forget::ClientItemForgotten {

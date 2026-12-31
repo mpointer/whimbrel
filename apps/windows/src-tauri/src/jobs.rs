@@ -42,9 +42,10 @@ use crate::store_actor::StoreHandle;
 pub const BUSY_DELAY: Duration = Duration::from_millis(100);
 pub const IDLE_DELAY: Duration = Duration::from_secs(30);
 /// Whether a background model request could go to the local model, which serves one request at a time (the
-/// Mac's `localModelMayRun`): Ollama is the preferred provider, or local-only mode is on.
+/// Mac's `localModelMayRun`): Ollama is the preferred provider, the user's own server is and counts as local, or
+/// local-only mode is on.
 pub fn local_model_may_run(routing: &crate::settings::RoutingSettings) -> bool {
-    routing.preferred_provider == crate::settings::Provider::Ollama || routing.local_only
+    routing.preferred_provider == crate::settings::Provider::Ollama || routing.custom_provider() == Some(llm::Provider::CustomLocal) || routing.local_only
 }
 
 /// The Mac's `PowerIdleGate` idle threshold for the heavy loop.
@@ -292,9 +293,13 @@ pub fn start_profile_suggestions(
                 continue;
             }
             // The local model serves one request at a time: wait while the user has one in flight (PR 874).
-            if crate::user_model_gate::busy() && local_model_may_run(&settings.lock().unwrap().routing()) {
-                delay = crate::user_model_gate::RETRY;
-                continue;
+            if crate::user_model_gate::busy() {
+                // Read before asking: placing the person's own server can look its name up.
+                let routing = settings.lock().unwrap().routing();
+                if local_model_may_run(&routing) {
+                    delay = crate::user_model_gate::RETRY;
+                    continue;
+                }
             }
             // Skipped while a client delete runs (`api::client_controls`); held for the whole turn.
             let Some(_ticket) = api::client_controls::job_ticket() else { continue };

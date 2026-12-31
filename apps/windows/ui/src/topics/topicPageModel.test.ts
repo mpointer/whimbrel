@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TopicListItemView } from "../generated/types";
-import { attendeeLine, chooseTopic, dueText, groupOf, listHint, parseDay, summaryLine, todayIso } from "./topicPageModel";
+import type { TopicListItemView, TopicStepView } from "../generated/types";
+import { attendeeLine, chooseTopic, dueText, groupOf, isCheckDate, listHint, openSteps, parseDay, summaryLine, todayIso } from "./topicPageModel";
 
 const L = "en-US";
 const at = (y: number, m: number, d: number, h = 10) => new Date(y, m - 1, d, h, 0).getTime();
@@ -53,6 +53,37 @@ describe("listHint", () => {
     expect(listHint(entry(1, at(2026, 11, 10), 2), L, now)).toBe("call Tue · 2 steps");
     expect(listHint(entry(1, at(2026, 11, 30), 0), L, now)).toBeNull();
     expect(listHint(entry(1, null, 1), L, now)).toBe("1 step");
+  });
+});
+
+const step = (key: string, counted: boolean, extra: Partial<TopicStepView> = {}): TopicStepView =>
+  ({ key, text: key, counted, dueState: "none", dueDate: null, confirmed: false, status: "open", ...extra }) as TopicStepView;
+const keys = (o: ReturnType<typeof openSteps>) => [o.youOwe, o.owedToYou, o.toReview].map((l) => l.map((s) => s.key));
+
+describe("openSteps", () => {
+  const page = {
+    youOwe: [step("send plan", true), step("maybe call dana", false), step("book room", true)],
+    owedToYou: [step("review the draft", false), step("review draft", true)],
+  };
+
+  it("is today's page with the switch off", () => {
+    expect(keys(openSteps(page, false))).toEqual([["send plan", "maybe call dana", "book room"], ["review the draft", "review draft"], []]);
+  });
+
+  it("keeps the counted steps in their lists and puts the rest under To review, yours first", () => {
+    expect(keys(openSteps(page, true))).toEqual([["send plan", "book room"], ["review draft"], ["maybe call dana", "review the draft"]]);
+  });
+
+  it("moves a step up once core counts it, and drops one that is done or dismissed", () => {
+    // Confirm and a new date make core send `counted`; done and dismissed steps leave the open lists.
+    expect(keys(openSteps({ youOwe: [step("call", true, { confirmed: true })], owedToYou: [] }, true))).toEqual([["call"], [], []]);
+    expect(keys(openSteps({ youOwe: [], owedToYou: [] }, true))).toEqual([[], [], []]);
+  });
+
+  it("asks to check a date read from the screen, only with the switch on", () => {
+    const read = step("book room", true, { dueState: "check", dueDate: "2026-11-10" });
+    expect([isCheckDate(read, true), isCheckDate(read, false)]).toEqual([true, false]);
+    expect(isCheckDate({ ...read, dueState: "overdue" }, true)).toBe(false);
   });
 });
 

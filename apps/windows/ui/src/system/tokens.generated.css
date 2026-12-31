@@ -179,7 +179,7 @@
   --w-color-app-amber: #ffd08a;
 }
 
-/* The Thread palette on the 15 skinnable tokens. Opt in with class="w-thread" until Thread is the default. */
+/* The Thread palette on the 17 skinnable tokens. Opt in with class="w-thread" until Thread is the default. */
 .w-thread, .w-thread.w-mode-light {
   --color-background-page: #f3f5f8;
   --color-background-card: #ffffff;
@@ -192,6 +192,8 @@
   --color-error: #b3261e;
   --color-warning: #8a5300;
   --color-success: #2a7a45;
+  --color-danger: #b3261e;
+  --color-waiting: #2b59b0;
   --color-link: #0b63b8;
   --color-selection: #d9ecee;
   --color-highlight: #e2f1ee;
@@ -228,6 +230,8 @@
     --color-error: #f2877e;
     --color-warning: #e0a04a;
     --color-success: #7cc47c;
+    --color-danger: #f2877e;
+    --color-waiting: #8db4f7;
     --color-link: #8fb4dc;
     --color-selection: #1e3438;
     --color-highlight: #21403f;
@@ -248,6 +252,8 @@
   --color-error: #f2877e;
   --color-warning: #e0a04a;
   --color-success: #7cc47c;
+  --color-danger: #f2877e;
+  --color-waiting: #8db4f7;
   --color-link: #8fb4dc;
   --color-selection: #1e3438;
   --color-highlight: #21403f;
@@ -268,6 +274,8 @@
     --color-error: #8c0e08;
     --color-warning: #5e3600;
     --color-success: #0e5a26;
+    --color-danger: #8c0e08;
+    --color-waiting: #003e8a;
     --color-link: #003e8a;
     --color-selection: #bfe3e6;
     --color-highlight: #ffe08a;
@@ -288,6 +296,8 @@
     --color-error: #ffb3ad;
     --color-warning: #ffd08a;
     --color-success: #a6f0a6;
+    --color-danger: #ffb3ad;
+    --color-waiting: #b6d4ff;
     --color-link: #b6d4ff;
     --color-selection: #0e4a50;
     --color-highlight: #5c4a00;
@@ -307,6 +317,8 @@
   --color-error: #8c0e08;
   --color-warning: #5e3600;
   --color-success: #0e5a26;
+  --color-danger: #8c0e08;
+  --color-waiting: #003e8a;
   --color-link: #003e8a;
   --color-selection: #bfe3e6;
   --color-highlight: #ffe08a;
@@ -326,6 +338,8 @@
   --color-error: #ffb3ad;
   --color-warning: #ffd08a;
   --color-success: #a6f0a6;
+  --color-danger: #ffb3ad;
+  --color-waiting: #b6d4ff;
   --color-link: #b6d4ff;
   --color-selection: #0e4a50;
   --color-highlight: #5c4a00;

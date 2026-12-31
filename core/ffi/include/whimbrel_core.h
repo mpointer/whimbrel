@@ -458,6 +458,14 @@ char *whimbrel_topics_page_json(StoreHandle *handle, int64_t topic_id);
  * {"action":"edit","text":..,"due_date":..}. 0 ok, 1 unknown key, -1 failure
  * (bad JSON or another dismiss reason). */
 int32_t whimbrel_topics_step_action(StoreHandle *handle, const char *key, const char *action_json);
+/* Home's client threads (issue 1403). 1 when switched on, else 0. */
+int32_t whimbrel_client_threads_enabled(void);
+/* {"named_topics","rows":[..]} from start (local midnight seven days ago) to end (local end of
+ * the day seven days ahead), snake_case; NULL on failure. */
+char *whimbrel_client_threads_json(StoreHandle *handle, int64_t start_unix_ms, int64_t end_unix_ms);
+/* {"row","you_owe","owed_to_you"} for one client; the JSON text "null" when topic_id is not a
+ * named topic; NULL on failure. */
+char *whimbrel_client_thread_detail_json(StoreHandle *handle, int64_t topic_id);
 /* Sets the role text of seed topic topic_key. 0 ok, -1 failure. */
 int32_t whimbrel_topics_role_set(StoreHandle *handle, const char *topic_key, const char *text);
 /* {"names":[..],"suggested":[..]}: "Names I go by". */
@@ -474,6 +482,56 @@ char *whimbrel_topics_named_in_json(StoreHandle *handle, const char *text);
 int64_t whimbrel_topics_publish_snapshots(StoreHandle *handle, const char *built_by);
 /* JSON array of the stored, not-deleted topic page snapshots; NULL on failure. */
 char *whimbrel_topic_snapshots_json(StoreHandle *handle);
+/* Notes (issue 1402). JSON results are freed with whimbrel_core_free_string and use snake_case keys. The outcomes a
+ * person can cause come back as {"status":..}; NULL means only a null handle, an unreadable argument, an empty device
+ * id or a database error.
+ * Note: {"id","body","created_ms","edited_ms","author_device_id","conflict_of"}.
+ * NoteSummary: {"id","title","preview","created_ms","edited_ms","conflict_of","topic_keys":[..]}. */
+/* Whether the apps show notes. False in every release until notes are finished everywhere. */
+bool whimbrel_notes_enabled(void);
+/* {"status":"ok","note":Note}, {"status":"empty"} or {"status":"full","limit":100000}. */
+char *whimbrel_note_create_json(StoreHandle *handle, const char *body, const char *device_id);
+/* Saves what an editor holds; loaded is the text it loaded or last saved. ok, unchanged (both with note), newer (note:
+ * nothing typed since loaded and the stored text changed, show it), conflict (note holds what was typed, copy the other
+ * text), empty, full, missing (deleted while open: keep the text as a new note) or purged (deleted for good with its
+ * client: do not keep the text). */
+char *whimbrel_note_save_json(StoreHandle *handle, const char *id, const char *loaded, const char *body, const char *device_id);
+/* {"status":"ok","note":Note} or {"status":"missing"}. */
+char *whimbrel_note_get_json(StoreHandle *handle, const char *id);
+/* [NoteSummary], newest edit first. query NULL or empty: every note. */
+char *whimbrel_note_list_json(StoreHandle *handle, const char *query);
+/* Deletes a note whose text is still seen: {"status":"deleted"}, {"status":"changed","note":Note} (nothing was
+ * deleted) or {"status":"missing"}. */
+char *whimbrel_note_delete_json(StoreHandle *handle, const char *id, const char *seen, const char *device_id);
+/* The editor closed: the waiting save is sent now instead of after ten seconds. 0 ok, -1 failure. */
+int32_t whimbrel_note_editor_closed(StoreHandle *handle, const char *id);
+/* {"note_id":"..."|null}: the note behind items row item_id (what a citation holds). */
+char *whimbrel_note_for_item_json(StoreHandle *handle, int64_t item_id);
+/* ["device id",..]: the devices holding notes sync back until they update. Empty: notes sync. */
+char *whimbrel_notes_waiting_devices_json(StoreHandle *handle);
+/* ["note id",..]: notes that rows from other computers changed or removed since the last call. Call after each sync
+ * round, from one place: a call empties the list for the whole process. */
+char *whimbrel_notes_take_changed_json(void);
+/* [{"topic_id","key","name"}]: the note's live topics, following merges. */
+char *whimbrel_note_topics_json(StoreHandle *handle, const char *id);
+/* ok (with note), missing or unknown_topic. */
+char *whimbrel_note_file_json(StoreHandle *handle, const char *id, const char *topic_key);
+char *whimbrel_note_unfile_json(StoreHandle *handle, const char *id, const char *topic_key);
+/* {"topic":{"topic_id","key","name"}|null}. null: under 20 words, already filed, "Leave unfiled" chosen, or nothing
+ * close enough. No hosted model call. */
+char *whimbrel_note_suggest_topic_json(StoreHandle *handle, const char *id);
+/* Remembers "Leave unfiled". ok (with note) or missing. */
+char *whimbrel_note_leave_unfiled_json(StoreHandle *handle, const char *id);
+/* One transaction: {"status":"filed","note":Note,"topic":{..},"existed":bool} (existed: a topic of that name was
+ * already there and the note is filed under it), missing or empty_name. */
+char *whimbrel_note_create_topic_and_file_json(StoreHandle *handle, const char *id, const char *name);
+/* {"notes":[NoteSummary],"total":N}: a topic's notes, newest edit first. */
+char *whimbrel_topic_notes_json(StoreHandle *handle, int64_t topic_id, uint32_t limit);
+/* The phones' Clients list, worked out now from the stored snapshots; NULL on failure. In order:
+ * {"rows":[{topic_key,name,kind,status,overdue,due_date,quiet_days,quiet_here_only,you_owe,owed_to_you,excluded,
+ * next_meeting:{title,start_unix_ms}}]}. status null: that computer sends no summary yet, show only the name;
+ * those rows are last. Show the list only when some row has a status. */
+char *whimbrel_client_threads_phone_json(StoreHandle *handle);
 /* One snapshot as JSON; the JSON text "null" when absent or deleted; NULL on failure. */
 char *whimbrel_topic_snapshot_json(StoreHandle *handle, const char *topic_key);
 /* Refreshes the vault at root: {"ok":true,"report":{written,unchanged,archived,deleted,skipped}} or {"ok":false,"error":".."}. */
@@ -555,9 +613,10 @@ char *whimbrel_memory_recent(StoreHandle *handle, size_t limit);
  * optional bool fields, both false when absent, null or not a bool:
  *   "google_ai_billing_confirmed" — the Google AI Studio key is on a paid,
  *       billing-enabled project, so the Google (Gemini) link may receive it.
- *   "remote_ollama_google_data" — an Ollama that is not on loopback (localhost,
- *       127.0.0.1, ::1), or an Ollama cloud model (name ending ":cloud" or "-cloud"),
- *       may receive it.
+ *   "remote_ollama_google_data" — an Ollama or custom server at a public address, or an
+ *       Ollama cloud model (name ending ":cloud" or "-cloud"), may receive it. One on
+ *       loopback, a private network address or a Tailscale address (100.64.0.0/10)
+ *       receives it without this.
  * Two more optional keys are read per call by whimbrel_llm_prepare_ask and
  * whimbrel_llm_prepare_window_ask: "streamed_ollama_model" (string), the Ollama model the
  * shell will stream THIS prompt against, and "streamed_ollama_base_url" (string, default
@@ -2507,6 +2566,28 @@ char *whimbrel_installed_ollama_choice(const char *configured, bool user_chose, 
  * "params":{"provider"}. NULL only on a NULL or unknown provider ("anthropic", "openai", "google", "ollama", "openrouter"). */
 char *whimbrel_key_check(const char *provider, const char *api_key, const char *base_url_override);
 
+/* Asks the user's own OpenAI-compatible server for its models, for its settings card. api_key may be NULL.
+ * {"scope":"this_computer"|"private_network"|"public"|null,"models":[...],"problem":null|"invalid"|
+ * "has_credentials"|"needs_https"|"not_found"|"became_public"|"refused"|"unreachable"|"no_model_list"}. The key is
+ * never in the answer. NULL only on a NULL address. Blocking (up to 30 s): never on the main thread or the store
+ * queue. */
+char *whimbrel_custom_server_check(const char *address, const char *api_key);
+
+/* Whether a model server on the user's private network or Tailscale counts as local. On until set. Call at launch
+ * and whenever the user changes it. */
+void whimbrel_set_lan_server_is_local(bool on);
+
+/* What the address of the user's own server says, with no request to it:
+ * {"usable":bool,"this_computer":bool,"local":bool,"https":bool,"pending":bool,"problem":null|"invalid"|
+ * "has_credentials"|"needs_https"}. usable: it parsed, so with a model the server is set up. local: on this computer,
+ * or (unless whimbrel_set_lan_server_is_local turned it off) on a private network or Tailscale, and model is not one
+ * of Ollama's cloud models; this is what Local-only mode and excluded clients allow. Never blocks: for a name that has
+ * to be looked up, local is false and pending true. NULL only on a NULL address. */
+char *whimbrel_custom_server_place(const char *address, const char *model);
+
+/* whimbrel_custom_server_place with a name looked up. Blocking: never on the main thread. */
+char *whimbrel_custom_server_place_looked_up(const char *address, const char *model);
+
 /* The provider table: a JSON array of {"id","name","key_page_url","policy_url",
  * "key_prefix","data_terms":{"note_id","text","checked"}|null,"cheap_model"}. */
 char *whimbrel_providers(void);
@@ -2821,6 +2902,14 @@ char *whimbrel_sync_enrollment_step(const char *state_json, const char *event_js
  * "wait_for_handoff" (an Nth device whose 5-minute handoff TTL expired: never mint a
  * divergent key). Returned as a JSON string. */
 char *whimbrel_sync_group_key_decision(bool wrapped_key_present, bool local_key_held, bool another_approved_device_exists);
+
+/* Whether the open library needs a new device identity (#1510): {"decision":
+ * "unchanged"|"record"|"replace","library":"<epoch>"}. `recorded` is the record the app keeps
+ * beside the device key, {"device_id":...,"library":...}, NULL when there is none (do not call
+ * when reading it failed). restore_unsettled: a restore is under way or not yet chosen about.
+ * Call once per launch, after the database opens and before anything is stamped with a device
+ * id. NULL for a null store or device id, or when the library cannot be read. */
+char *whimbrel_sync_library_identity(StoreHandle *store, const char *recorded, const char *device_id, bool restore_unsettled);
 
 /* For a Worker {"error": ...} object: whether polling should stop (401/403 are
  * permanent for this device/account), and the user-facing message. */
@@ -3157,9 +3246,22 @@ char *whimbrel_backup_recovery_probe(const char *request_json);
 /* Proves the recovery key, enrols this computer (every earlier one is signed out) and opens the group key. request_json
  * adds an optional "platform" ("mac"). Give words_json (24 words) OR file_text and passphrase (NULL for what is not used).
  * Tried once, never retried. A SECRET answer, free with whimbrel_core_free_secret_string: {"ok":true,"account_id",
- * "turso_token","turso_database_url","group_key_base64","recovery_version"}. Codes: "wrong_key", "recovery_paused"
+ * "turso_token","turso_database_url","group_key_base64","recovery_version","recovery_blob"}. Codes: "wrong_key", "recovery_paused"
  * (retry_after_s), "wrong_passphrase", "device_unavailable", "no_recovery_key". */
 char *whimbrel_backup_recover_enrol(const char *request_json, const char *words_json, const char *file_text, const char *passphrase);
+
+/* Confirms the key that just enrolled this computer: the server's own blob is stored again with a proof, so it stops
+ * asking. request_json adds "recovery_blob" and "recovery_version" from the enrolment. The key is given as for
+ * whimbrel_backup_recover_enrol. {"ok":true} or a code. */
+char *whimbrel_backup_recovery_confirm_enrolled(
+    const char *request_json, const char *words_json, const char *file_text, const char *passphrase);
+
+/* Proves the key given is the one on file and stores new_words_json in its place; NULL stores the same key, which
+ * confirms it. request_json adds "account_id". The proof is sent once. {"ok":true}, or "wrong_key" (counts toward the
+ * pause), "recovery_paused" (retry_after_s), "wrong_passphrase" (nothing sent) or another server code. */
+char *whimbrel_backup_recovery_replace(
+    const char *request_json, const char *words_json, const char *file_text, const char *passphrase,
+    const char *new_words_json, const uint8_t *group_key, size_t group_key_len);
 
 /* The picker. request_json adds "app_version". {"ok":true,"snapshots":[{"id","series","kind","created_at","bytes",
  * "device_name"|null,"state":"openable"|"newer"|"unreadable"}]}, newest first; empty is not an error. A plan with no
@@ -3195,6 +3297,19 @@ char *whimbrel_backup_swap_stage(const char *request_json, const uint8_t *librar
 char *whimbrel_backup_swap_resume(const char *request_json, const uint8_t *library_key, size_t library_key_len);
 char *whimbrel_backup_swap_status(const char *root);
 char *whimbrel_backup_swap_act(const char *request_json);
+
+/* A backup restored over this computer's own library, then kept: puts the id the library had before the restore on the
+ * list of ids this computer sends for, so edits to meetings recorded before the restore reach the other computers.
+ * root is the data folder; its swap marker must say a "go_back" restore that was "kept", or nothing is listed (on a
+ * new computer the old computer can come back with that id, and rows would be lost). Core refuses after a Start
+ * fresh. Call before sync starts, at Keep and at every launch; safe to call again. {"ok":true,"listed":bool}.
+ * NULL for a null store. */
+char *whimbrel_backup_list_kept_former_device(StoreHandle *store, const char *root);
+
+/* What the library knows about the computer device_id: {"ok":true,"former":bool,"restored_from":bool}. former: an id
+ * this computer had before, whose meetings it still sends whole. restored_from: the computer the library was restored
+ * from, whose meetings' titles and summaries go up as edits under this computer's id. NULL for a null store. */
+char *whimbrel_backup_device_standing(StoreHandle *store, const char *device_id);
 
 /* ---- MCP relay (macOS and Windows builds only) ----
  * What the app calls so a cloud MCP client can reach this computer at https://<label>.mcp.whimbrelapp.com:

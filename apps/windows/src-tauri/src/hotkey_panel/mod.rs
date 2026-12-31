@@ -208,6 +208,15 @@ fn toggle(app: &AppHandle) {
     open_for(app, crate::capture::window::foreground());
 }
 
+/// Home's "Ask about this window" button: as the tray's entry. The window watched is never one of
+/// Whimbrel's, so it is the one used before the click. Async, and the work handed to the main
+/// thread: a window made from a synchronous command can hang on Windows.
+#[tauri::command]
+pub async fn hotkey_panel_ask(app: AppHandle) -> Result<(), String> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || open_from_tray(&handle)).map_err(|e| e.to_string())
+}
+
 /// The tray's "Ask about this window…": the tray click has already taken the foreground,
 /// so the window is the last one in front before Whimbrel or the taskbar
 /// (`foreground_watch`).
@@ -291,9 +300,6 @@ fn read_current(app: &AppHandle) -> Result<HotkeyPanelRead, CommandError> {
         let s = state.settings.lock().unwrap();
         (s.routing(), s.instructions(PromptSurface::Ask), s.excluded_bundle_ids(), s.excluded_domains())
     };
-    // The destination depends on the mode and the preferred provider, not on keys.
-    let destination = api::window_ask::destination(&settings.routing_config(&ApiKeys::default(), &instructions));
-
     // Whether the destination can answer (Credential Manager, then Ollama), worked out
     // while the window is read, within the same deadline.
     let route_check = {
@@ -326,6 +332,9 @@ fn read_current(app: &AppHandle) -> Result<HotkeyPanelRead, CommandError> {
             (false, None)
         }
     };
+    // The destination depends on the mode and the preferred provider, not on keys. Worked out after the window is read:
+    // placing the person's own server can look its name up, and a slow lookup must not use up the read's deadline.
+    let destination = api::window_ask::destination(&settings.routing_config(&ApiKeys::default(), &instructions));
     // Core's line for what was read (`destination_for`, as the Mac asks on open): local only when the window
     // carries a client excluded from hosted models. If the store can't answer, the settings' line stands;
     // `window_ask` asks core again before anything is sent.

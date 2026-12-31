@@ -39,8 +39,18 @@ pub fn gather_day_ask_context(
     let hidden = store.list_hidden_episodes("")?;
     day.retain(|i| !matches!(i, ContextItem::Episode(e) if hidden.contains(&e.id)));
     let bounds = FindFilter { start_unix_ms: Some(start_unix_ms), end_unix_ms: Some(end_unix_ms), ..Default::default() };
-    let mut matches =
-        crate::scoped::gather_and_assemble_context_scoped(store, query, now_unix_ms, context_limit, true, true, filter, &store.scope_ctx(&bounds)?)?;
+    // The matches are cut to a third of the budget below, so they are packed at the smallest Ask budget, as before.
+    let mut matches = crate::scoped::gather_and_assemble_context_scoped(
+        store,
+        query,
+        now_unix_ms,
+        context_limit,
+        true,
+        true,
+        filter,
+        &store.scope_ctx(&bounds)?,
+        crate::ASK_BUDGET_MIN_TOKENS,
+    )?;
     // What local MCP clients added that day, matching or not, as Ask's day questions have always read.
     matches.extend(filter.retain(store.mcp_items_in_window(start_unix_ms, end_unix_ms, context_limit)?.into_iter().map(ContextItem::McpItem).collect()));
 

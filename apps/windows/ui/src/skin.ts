@@ -13,7 +13,7 @@
 
 import { skinsList, skinsRevision } from "./api";
 import { APPEARANCE_KEY, cssVariable, parseAppearance, resolveMode, type Appearance, type Mode, type ThemeWindow } from "./theme";
-import { THEMES, TOKENS, type Palette } from "./themes";
+import { DEFAULT_THEME, THEMES, TOKENS, contrastRatio, type Palette } from "./themes";
 
 // --- what `skins_list` returns ----------------------------------------------------------------
 
@@ -319,10 +319,39 @@ export function paletteMode(palette: SkinPalette, appearance: Appearance, system
   return palette.light ? "light" : "dark";
 }
 
+const STATUSES = ["danger", "warning", "waiting", "success"] as const;
+/** What a status color needs on the page and on a card: as words, and as a mark. */
+const WORD_CONTRAST = 4.5;
+const MARK_CONTRAST = 3;
+
+export const STATUS_VARIABLES: readonly string[] = STATUSES.flatMap((status) => [`--status-${status}`, `--status-${status}-mark`]);
+
+/** The status colors of one variant: `--status-danger` for words and `--status-danger-mark` for marks, and so on.
+ *  One that would not read on the page and the card is the text color, alone; the palette's own `--color-*` are
+ *  not touched, so a person's skin looks as it did. The same rule as core/skins `StatusColour`. */
+export function statusColors(variant: Palette, mode: Mode): Record<string, string> {
+  const source = {
+    danger: variant.danger ?? variant.error,
+    warning: variant.warning,
+    waiting: variant.waiting ?? DEFAULT_THEME[mode].waiting ?? variant.textPrimary,
+    success: variant.success,
+  };
+  const readable = (color: string, minimum: number) =>
+    [variant.backgroundPage, variant.backgroundCard].every((under) => contrastRatio(color, under) >= minimum) ? color : variant.textPrimary;
+  return Object.fromEntries(
+    STATUSES.flatMap((status) => [
+      [`--status-${status}`, readable(source[status], WORD_CONTRAST)],
+      [`--status-${status}-mark`, readable(source[status], MARK_CONTRAST)],
+    ]),
+  );
+}
+
 /** Custom property to colour for one variant of a palette. */
 export function paletteColors(palette: SkinPalette, mode: Mode): Record<string, string> {
-  const variant = palette[mode] ?? palette.light ?? palette.dark;
-  return variant ? Object.fromEntries(TOKENS.map((token) => [cssVariable(token), variant[token]])) : {};
+  const shown: Mode = palette[mode] ? mode : palette.light ? "light" : "dark";
+  const variant = palette[shown];
+  if (!variant) return {};
+  return { ...Object.fromEntries(TOKENS.map((token) => [cssVariable(token), variant[token]])), ...statusColors(variant, shown) };
 }
 
 // --- Whimbrel, always present ------------------------------------------------------------------
@@ -547,6 +576,7 @@ export function applySkin(
   applyTexture(root, contrastMore ? "none" : skinTexture(dto.skin), (palette[textureMode] ?? palette.light ?? palette.dark)?.backgroundPage);
   if (dto.skin.id === WHIMBREL_ID && palette.id === "default" && appearance === "system") {
     for (const token of TOKENS) root.style.removeProperty(cssVariable(token));
+    for (const name of STATUS_VARIABLES) root.style.removeProperty(name);
     root.removeAttribute("data-theme");
     root.removeAttribute("data-palette");
     root.style.colorScheme = "";

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::backup_ffi::{db_key, error_json, invalid, run, str_field};
 use crate::backup_hosted_ffi::parse;
-use crate::cstr_to_string;
+use crate::{cstr_to_string, StoreHandle};
 
 /// Opens `path` with `key` (plain when none) and runs the full `integrity_check`.
 fn check_library(path: &Path, key: Option<&memory::DbKey>) -> Result<(), BackupError> {
@@ -119,5 +119,50 @@ pub extern "C" fn whimbrel_backup_swap_act(request_json: *const c_char) -> *mut 
                 Ok(json!({ "ok": true, "state": state_json(&swap::status(&root).map_err(|e| error_json(&e))?) }))
             }
         }
+    })
+}
+
+/// A backup restored over this computer's own library, then kept: puts the id the library had before the restore on the
+/// list of ids this computer sends for (`Store::list_kept_former_device`), so edits to meetings recorded before the
+/// restore reach the other computers. `root` is the data folder; the swap marker there must say a `go_back` restore that
+/// was `kept`. Anything else lists nothing: on a new computer the old computer can come back with that id, and rows
+/// would be lost. Core refuses after a Start fresh. Call before sync starts, at Keep and at every launch; safe to call
+/// again. `{"ok":true,"listed":true}` when the id was added now. NULL for a null store.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_list_kept_former_device(store: *mut StoreHandle, root: *const c_char) -> *mut c_char {
+    if store.is_null() {
+        return std::ptr::null_mut();
+    }
+    let s = unsafe { &(*store).0 };
+    run(|| {
+        let root = cstr_to_string(root).ok_or_else(|| invalid("no folder"))?;
+        let kept_over_own = matches!(
+            swap::status(Path::new(&root)).map_err(|e| error_json(&e))?,
+            Some(m) if m.kind == Kind::GoBack && m.phase == swap::Phase::Kept
+        );
+        if !kept_over_own {
+            return Ok(json!({ "ok": true, "listed": false }));
+        }
+        let listed = s.list_kept_former_device().map_err(|e| error_json(&BackupError::from(e)))?;
+        Ok(json!({ "ok": true, "listed": listed }))
+    })
+}
+
+/// What this library knows about the computer `device_id`, for deciding whether a change to one of its meetings
+/// reaches the other devices: `{"ok":true,"former":bool,"restored_from":bool}`. `former`: an id this computer had
+/// before, whose meetings it still sends whole. `restored_from`: the computer the library was restored from, whose
+/// meetings' titles and summaries go up as edits under this computer's id (`memory::meeting_edit`). NULL for a null
+/// store.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_backup_device_standing(store: *mut StoreHandle, device_id: *const c_char) -> *mut c_char {
+    if store.is_null() {
+        return std::ptr::null_mut();
+    }
+    let s = unsafe { &(*store).0 };
+    run(|| {
+        let id = cstr_to_string(device_id).ok_or_else(|| invalid("no device id"))?;
+        let former = s.is_former_device(&id).map_err(|e| error_json(&BackupError::from(e)))?;
+        let restored_from = s.restored_from_device_id().map_err(|e| error_json(&BackupError::from(e)))?.is_some_and(|from| from == id);
+        Ok(json!({ "ok": true, "former": former, "restored_from": restored_from }))
     })
 }

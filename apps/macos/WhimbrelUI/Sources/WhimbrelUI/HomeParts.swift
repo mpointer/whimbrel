@@ -76,6 +76,48 @@ struct WAction: View {
 }
 
 /// A label over a part of Home: plain (the skin's own case), bracketed with a rule, or small caps.
+/// A section's header that collapses it: a chevron and the label, then, while closed, how many it holds and what is
+/// overdue in it (in the danger color, so something late is seen without opening).
+public struct WCollapsingHeader<Label: View>: View {
+    @Environment(\.wTheme) private var theme
+    @Environment(\.wTextScale) private var k
+    @Environment(\.wStrings) private var strings
+    let spoken: String
+    let isClosed: Bool
+    let count: String?
+    let overdue: String?
+    let toggle: () -> Void
+    let label: Label
+
+    public init(spoken: String, isClosed: Bool, count: String? = nil, overdue: String? = nil, toggle: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.spoken = spoken
+        self.isClosed = isClosed
+        self.count = count
+        self.overdue = overdue
+        self.toggle = toggle
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(action: toggle) {
+            HStack(alignment: .firstTextBaseline, spacing: theme.space(8)) {
+                WGlyph(name: isClosed ? "chevron.right" : "chevron.down", size: 11, weight: .semibold)
+                    .foregroundStyle(theme.textSecondary).frame(width: 14 * k).accessibilityHidden(true)
+                label
+                if isClosed, let count { Text(count).wFont(.secondary).foregroundStyle(theme.textSecondary) }
+                if isClosed, let overdue { Text(overdue).wFont(.bodyStrong).foregroundStyle(theme.statusColor(.danger)) }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: WTokens.Size.target * k)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.joinDetails([spoken] + (isClosed ? [count, overdue].compactMap { $0 } : [])))
+        .accessibilityValue(isClosed ? strings.home.collapsed : strings.home.expanded)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 public struct WSectionLabel: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k

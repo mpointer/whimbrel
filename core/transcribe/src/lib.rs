@@ -176,6 +176,9 @@ impl Transcriber {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
+        // Don't prime each 30 s window with the text of the ones before. Whisper's default does, and on long
+        // recordings one line could then repeat dozens of times, or whole stretches go missing.
+        params.set_n_max_text_ctx(0);
         if let Some(n) = threads.filter(|&n| n > 0) {
             params.set_n_threads(n);
         }

@@ -159,7 +159,9 @@ public struct WMemoryPrivacySettingsView: View {
             WSettingsList(
                 label: l.appsLabel, description: l.appsHelp,
                 items: shown.map { app in
-                    WSettingsListItem(id: app.id, title: app.name, caption: app.id, toggle: (isOn: app.excluded, onChange: { actions.setAppExcluded(app.id, $0) }))
+                    WSettingsListItem(
+                        id: app.id, title: app.name, caption: app.id, note: app.always ? l.alwaysExcluded : nil,
+                        toggle: (isOn: app.excluded, onChange: { actions.setAppExcluded(app.id, $0) }), toggleLocked: app.always)
                 },
                 emptyText: emptyText, search: $appSearch, searchPlaceholder: l.appsSearchPlaceholder, highlighted: on(a.excludeApps)
             )

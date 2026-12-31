@@ -13,7 +13,12 @@ import com.mpointer.whimbrel.mobile.R
 /** Posts a reminder when its alarm fires. Tapping it opens the app on Today (Android has no routes). */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: return
+        val planned = intent.getStringExtra(EXTRA_TITLE) ?: return
+        // An alarm set by an older build carries no meeting and keeps its planned title.
+        val meeting = intent.getStringExtra(EXTRA_MEETING_TITLE)?.let {
+            ReminderMeeting(it, intent.getLongExtra(EXTRA_START_MS, 0), intent.getStringExtra(EXTRA_TOPIC))
+        }
+        val title = deliveredTitle(planned, meeting, System.currentTimeMillis(), ResourceReminderText(context))
         val body = intent.getStringExtra(EXTRA_BODY)
         ensureChannel(context)
         val open = PendingIntent.getActivity(
@@ -38,6 +43,9 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION = "com.mpointer.whimbrel.mobile.REMINDER"
         const val EXTRA_TITLE = "title"
         const val EXTRA_BODY = "body"
+        const val EXTRA_MEETING_TITLE = "meetingTitle"
+        const val EXTRA_START_MS = "startMs"
+        const val EXTRA_TOPIC = "topic"
         const val CHANNEL_ID = "reminders"
 
         /** Default importance; created at app start and again here, so a reminder never posts without it. */

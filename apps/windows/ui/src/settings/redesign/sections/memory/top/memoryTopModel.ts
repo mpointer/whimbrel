@@ -137,8 +137,8 @@ export function redesignDeleteLines(p: DeleteEverythingPreview, alsoDeleteSyncAc
   const signInStays = p.syncSignedIn && !accountGoes;
   lines.push(
     signInStays
-      ? t("These stay: your settings (settings.json), downloaded models, and everything else Whimbrel keeps in Credential Manager, such as your API keys, your own Google client ID and secret, this PC's sync identity and its sync sign-in.")
-      : t("These stay: your settings (settings.json), downloaded models, and everything else Whimbrel keeps in Credential Manager, such as your API keys, your own Google client ID and secret, and this PC's sync identity."),
+      ? t("These stay: your settings (settings.json), downloaded models, and everything else Whimbrel keeps in Credential Manager, such as your API keys, your own Google client ID and secret, and your sync sign-in.")
+      : t("These stay: your settings (settings.json), downloaded models, and everything else Whimbrel keeps in Credential Manager, such as your API keys and your own Google client ID and secret."),
   );
   return lines;
 }

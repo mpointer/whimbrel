@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { BUILT_IN, installBridge, type SkinDto } from "../fakeBridge";
 import { SETTINGS_SEARCH_ENTRIES } from "../../src/settings/settingsSearch";
-import { answers, askScript, convPatch, dynamic, findPatch, helpers, livePatch, notePatch, recordingPatch, type AskScript, type ConvKind, type FindKind, type LiveKind, type NoteKind } from "./fixtures";
+import { answers, askScript, convPatch, dynamic, findPatch, helpers, livePatch, notePatch, notesPatch, recordingPatch, threadsPatch, type AskScript, type ConvKind, type FindKind, type LiveKind, type NoteKind } from "./fixtures";
 
 // The before set is frozen: its pictures are in docs/ui-redesign/screenshots/before/ and are never redrawn, because the
 // old screens cannot be reached any more (the redesign switch is on for everyone, docs/ui-redesign/screens/switch-removal.md).
@@ -1825,6 +1825,68 @@ for (const mode of ["light", "dark"] as const) {
       });
     };
 
+    // --- Notes (issue 1402): the list by topic with a note open, the first note, a topic's notes, every skin ---------------
+    const openFirstNote = async (page: Page) => {
+      await tab(page, "notes");
+      await settle(page, 600);
+      await page.locator(".notes .topic-row").first().click();
+      await settle(page, 500);
+    };
+    for (const size of SIZES)
+      test(`notes ${mode} ${size.name}`, async ({ page }) => {
+        await openAt(page, notesPatch(NOW), size);
+        await openFirstNote(page);
+        await sound(page, `notes ${size.name}`);
+        expect((await page.locator(".note-text").boundingBox())!.height).toBeGreaterThan(size.height * 0.4);
+        await shot(page, `notes-${mode}-${size.name}`);
+      });
+    test(`notes choose and delete ${mode}`, async ({ page }) => {
+      await openAt(page, notesPatch(NOW));
+      await openFirstNote(page);
+      await page.getByRole("button", { name: "Choose..." }).click();
+      await settle(page, 300);
+      await shot(page, `notes-choose-${mode}-large`);
+      await page.getByRole("button", { name: "Delete note" }).click();
+      await settle(page, 300);
+      await shot(page, `notes-delete-${mode}-large`);
+      await page.getByRole("alertdialog").getByRole("button", { name: "Delete note" }).click();
+      await settle(page, 300);
+      await expect(page.getByText("Note deleted")).toBeVisible();
+      await shot(page, `notes-undo-${mode}-large`);
+    });
+    test(`notes empty ${mode}`, async ({ page }) => {
+      await openAt(page, { ...notesPatch(NOW), note_list: [], notes_waiting_devices: [] });
+      await tab(page, "notes");
+      await settle(page);
+      await shot(page, `notes-empty-${mode}-large`);
+    });
+    test(`notes on a topic page ${mode}`, async ({ page }) => {
+      await openAt(page, notesPatch(NOW));
+      await tab(page, "topics");
+      await settle(page, 900);
+      await shot(page, `notes-topic-${mode}-large`);
+    });
+    test(`notes by keyboard ${mode}`, async ({ page }) => {
+      await openAt(page, notesPatch(NOW));
+      await page.keyboard.press("Control+9");
+      await settle(page, 500);
+      await expect(page.locator("#tab-notes")).toHaveAttribute("aria-current", /.+/);
+      await page.keyboard.press("Control+Shift+N");
+      await settle(page, 500);
+      await expect(page.getByRole("textbox", { name: "Note", exact: true })).toBeFocused();
+      await page.keyboard.type("Typed with the keyboard only");
+      await shot(page, `notes-keyboard-${mode}-large`);
+    });
+    for (const dto of BUILT_IN)
+      test(`notes in ${dto.skin.id} ${mode}`, async ({ page }) => {
+        await page.setViewportSize(LARGE);
+        await open(page, mode, "main", notesPatch(NOW), 1100, { id: dto.skin.id, palette: dto.palettes[0]?.id ?? null });
+        await openFirstNote(page);
+        await sound(page, `notes in ${dto.skin.id}`);
+        await shot(page, `notes-skin-${dto.skin.id}-${mode}`);
+      });
+    shapes("notes", openFirstNote, notesPatch(NOW));
+
     // --- Topics: the list and a topic page, an empty list, an error, another topic chosen ---------------------------------
     for (const size of SIZES)
       test(`topics restyle ${mode} ${size.name}`, async ({ page }) => {
@@ -1833,6 +1895,24 @@ for (const mode of ["light", "dark"] as const) {
         await settle(page, 900);
         await shot(page, `topics-${mode}-${size.name}`, size === LARGE);
       });
+    // --- "To review" on a topic page (issue 1403), with client threads on ---
+    const toReview = async (page: Page) => {
+      await tab(page, "topics");
+      await settle(page, 900);
+      await page.getByRole("heading", { name: "To review 2" }).scrollIntoViewIfNeeded();
+      await settle(page, 200);
+    };
+    test(`topic to review ${mode}`, async ({ page }) => {
+      await openAt(page, threadsPatch(NOW), { ...LARGE, height: 1500 });
+      await toReview(page);
+      await sound(page, "topic to review");
+      await expect(page.locator(".topic-overdue")).toHaveCount(1);
+      await shot(page, `topic-to-review-${mode}`);
+      await page.getByRole("button", { name: "Change date" }).click();
+      await expect(page.getByLabel("Due date")).toBeFocused();
+      await shot(page, `topic-to-review-change-date-${mode}`);
+    });
+    shapes("topic-to-review", toReview, threadsPatch(NOW));
     test(`topics empty restyle ${mode}`, async ({ page }) => {
       await openAt(page, { topics_page_list: [] });
       await tab(page, "topics");

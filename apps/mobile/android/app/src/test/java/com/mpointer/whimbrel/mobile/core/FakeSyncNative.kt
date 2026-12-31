@@ -100,6 +100,7 @@ internal open class FakeSyncNative(var reply: String? = null) : CoreNative {
     override fun meetingPrepGet(handle: Long, eventId: String): String? = prepReply
     override fun memoryUpcomingCalendarEvents(handle: Long, fromUnixMs: Long, untilUnixMs: Long, limit: Long): String? = upcomingReply
     var topicSnapshotsReply: String? = null
+    var clientThreadsReply: String? = null
     /** The routing JSON each `llmPrepareAsk` got. */
     val prepareRoutings = mutableListOf<String>()
     override fun llmPrepareAsk(handle: Long, query: String, contextLimit: Long, historyJson: String, routingJson: String): String? {
@@ -107,4 +108,5 @@ internal open class FakeSyncNative(var reply: String? = null) : CoreNative {
         return null
     }
     override fun topicSnapshotsJson(handle: Long): String? = topicSnapshotsReply
+    override fun clientThreadsPhoneJson(handle: Long): String? = clientThreadsReply
 }

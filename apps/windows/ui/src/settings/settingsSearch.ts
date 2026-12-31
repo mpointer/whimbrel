@@ -57,6 +57,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   e("ai.provider", "Preferred provider", "ai", ["default provider", "model", "routing", "which ai", "llm", "openrouter model"]),
   e("ai.whimbrelAI", "Whimbrel AI", "ai", ["allowance", "credit", "balance", "plus", "prepaid", "top up"]),
   e("ai.ollama", "Ollama", "ai", ["local model", "small local model", "ollama", "remote ollama"]),
+  e("ai.customServer", "Custom server", "ai", ["openai compatible", "own server", "lm studio", "llama.cpp", "vllm", "server address", "tailscale", "lan"]),
   e("ai.keys", "API keys", "ai", ["api key", "anthropic", "claude", "openai", "gpt", "google", "gemini", "openrouter", "key", "budget", "monthly budget", "image search", "brave search"]),
   e("ai.instructions", "Instructions", "ai", ["prompts", "custom", "tune", "reset"]),
   e("ai.usage", "Model usage", "ai", ["cost", "tokens", "spending", "spend today", "daily cap", "budget"]),

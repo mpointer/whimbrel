@@ -15,6 +15,8 @@
 //! Every call here must run on a thread that may block: UIA has no per-call timeout. The
 //! caller runs it as `api::window_read::spawn_pending` work waited on with the read's deadline. Window text is never logged.
 
+use std::cell::Cell;
+
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
@@ -101,6 +103,8 @@ pub struct UiaSource {
     hwnd: HWND,
     minimized: bool,
     uia: Option<uia::Uia>,
+    /// Set by `document_text`: no picture of a window that has, or may have, a password field (#1546).
+    picture_allowed: Cell<bool>,
 }
 
 impl UiaSource {
@@ -112,7 +116,7 @@ impl UiaSource {
                 None
             }
         };
-        UiaSource { info: target.info.clone(), hwnd: target.hwnd(), minimized: target.minimized, uia }
+        UiaSource { info: target.info.clone(), hwnd: target.hwnd(), minimized: target.minimized, uia, picture_allowed: Cell::new(true) }
     }
 
     fn selection_text(&self, u: &uia::Uia) -> windows::core::Result<Option<String>> {
@@ -166,7 +170,9 @@ impl ForegroundSource for UiaSource {
         if self.minimized {
             return None;
         }
-        self.selection_text(u).ok().flatten()
+        // A page's selection can be inside its shown password field: with one in the window, the window's text without that
+        // field is used instead.
+        self.selection_text(u).ok().flatten().filter(|_| !u.has_password_field(self.hwnd))
     }
 
     fn document_text(&self) -> Option<String> {
@@ -174,8 +180,9 @@ impl ForegroundSource for UiaSource {
         if self.minimized {
             return None;
         }
-        let pattern = u.text_pattern_skipping_passwords(self.hwnd).ok();
-        let walk = u.cached_walk_skipping_passwords(self.hwnd).ok();
+        let read = u.read_skipping_passwords(self.hwnd);
+        self.picture_allowed.set(read.picture_allowed);
+        let (pattern, walk) = (read.pattern.ok(), read.walk.ok());
         let document_found = pattern.as_ref().is_some_and(|e| e.document_found) || walk.as_ref().is_some_and(|e| e.document_found);
         // What is on screen first; everything UIA has when that is (almost) nothing.
         let mut text = union_of(pattern.as_ref(), walk.as_ref(), true);
@@ -190,11 +197,11 @@ impl ForegroundSource for UiaSource {
             uia_chars: uia::count_chars(&text),
             document_found,
         });
-        (!wrong).then_some(text)
+        (!wrong || !read.picture_allowed).then_some(text)
     }
 
     fn ocr(&self) -> Option<String> {
-        if self.minimized {
+        if self.minimized || !self.picture_allowed.get() {
             return None;
         }
         match ocr::Ocr::new().and_then(|o| o.recognize_window(self.hwnd)) {

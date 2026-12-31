@@ -44,6 +44,15 @@ class ThemeLoaderTest {
         assertEquals(ThemeToken.entries.size, t.light.size)
     }
 
+    @Test fun dangerIsTheThemesOwnRedUnlessSet() {
+        fun parse(light: String) = ThemeLoader.parse("""{"id":"mine","name":"Mine","light":{$light}}""")!!.light
+        assertEquals(0x8A0F5C, parse(""" "error":"#8A0F5C" """)[ThemeToken.danger])
+        assertEquals(0x8A0F5C, parse(""" "error":"#8A0F5C","danger":"red" """)[ThemeToken.danger])
+        val set = parse(""" "danger":"#8C0E08","waiting":"#123456" """)
+        assertEquals(0x8C0E08, set[ThemeToken.danger])
+        assertEquals(0x123456, set[ThemeToken.waiting])
+    }
+
     @Test fun idRule() {
         assertTrue(ThemeLoader.isValidId("a-b-9"))
         for (bad in listOf("", "A", "a_b", "a b", "../x")) assertFalse(bad, ThemeLoader.isValidId(bad))

@@ -910,7 +910,19 @@ struct WHomeSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.space(8)) {
-            WSectionLabel(section.title)
+            if section.collapses {
+                WCollapsingHeader(spoken: section.title, isClosed: section.isClosed, count: section.closedCount, toggle: { actions.toggleSection(section.id) }) {
+                    WSectionLabel(section.title)
+                }
+            } else {
+                WSectionLabel(section.title)
+            }
+            if !section.isClosed { card }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var card: some View {
             VStack(alignment: .leading, spacing: theme.space(10)) {
                 if let summary = section.summary {
                     Button { isOpen.toggle() } label: {
@@ -935,8 +947,6 @@ struct WHomeSectionView: View {
             .padding(theme.space(14))
             .frame(maxWidth: .infinity, alignment: .leading)
             .wCard()
-        }
-        .accessibilityElement(children: .contain)
     }
 
     private var rows: some View {

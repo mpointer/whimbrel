@@ -191,7 +191,7 @@ describe("when nothing is running", () => {
     const c = makeBackupCard(view(), f)!;
     expect([c.statusText, c.tone]).toEqual(["Up to date", "good"]);
     expect(c.line).toBe("Last backup today at 03:12. 0.4 GB stored.");
-    expect(ids(c)).toEqual(["backUpNow", "restore"]);
+    expect(ids(c)).toEqual(["backUpNow", "restore", "replaceKey"]);
   });
   it("healthy yesterday", () => {
     expect(makeBackupCard(view({ lastVerifiedMs: TODAY_0312 - DAY }), f)!.line).toBe("Last backup yesterday at 03:12. 0.4 GB stored.");

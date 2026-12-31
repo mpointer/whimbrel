@@ -168,9 +168,12 @@ public struct WExcludedApp: Identifiable, Equatable, Sendable {
     public let id: String
     public var name: String
     public var excluded: Bool
-    public init(id: String, name: String, excluded: Bool = false) {
+    /// Excluded whatever the user chooses (a password manager), so its switch is locked.
+    public var always: Bool
+    public init(id: String, name: String, excluded: Bool = false, always: Bool = false) {
         self.id = id
         self.name = name
-        self.excluded = excluded
+        self.excluded = excluded || always
+        self.always = always
     }
 }

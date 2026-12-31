@@ -12,15 +12,39 @@ struct PhoneTopicChip: Equatable {
 }
 
 /// The Topics tab: the topic pages the computer built, the next meeting soonest first, then by name.
+/// Once a computer sends summaries, the tab lists clients with their status instead (issue 1403).
 @MainActor
 final class TopicsModel: ObservableObject {
     @Published private(set) var topics: [PhoneTopicSnapshot] = []
+    /// The Clients list, in the core's order. Empty until some row has a status: the tab then shows `topics`.
+    @Published private(set) var clients: [PhoneClientThread] = []
+    /// With the Clients list showing: the topics it does not list, in `topics`' order, under "Older".
+    @Published private(set) var older: [PhoneTopicSnapshot] = []
+    /// Notes filed under no topic, newest edit first. Empty while notes are off.
+    @Published private(set) var unfiled: [PhoneNoteSummary] = []
+    /// The Clients list's heading, for the word the person chose.
+    @Published private(set) var heading = ""
     /// False until the first read finished, so the view can tell "loading" from "nothing".
     @Published private(set) var loaded = false
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     func reload(sync: SyncModel) async {
-        topics = Self.sorted(await sync.read { $0.topicSnapshots() } ?? [], now: Date())
+        let read = await sync.read { ($0.topicSnapshots(), $0.clientThreads(), $0.shownNotes().filter { $0.topicKeys.isEmpty }) }
+        unfiled = read?.2 ?? []
+        topics = Self.sorted(read?.0 ?? [], now: Date())
+        clients = read?.1?.shown ?? []
+        older = Self.older(topics, besides: clients)
+        heading = PhoneWorkWord(defaults: defaults).heading
         loaded = true
+    }
+
+    /// The topics the Clients list leaves out, in the order given. None while the Clients list is not showing.
+    nonisolated static func older(_ topics: [PhoneTopicSnapshot], besides clients: [PhoneClientThread]) -> [PhoneTopicSnapshot] {
+        guard !clients.isEmpty else { return [] }
+        let listed = Set(clients.map(\.topicKey))
+        return topics.filter { !listed.contains($0.topicKey) }
     }
 
     /// The store's order (next meeting soonest, then name), with a next meeting that has
@@ -60,6 +84,8 @@ final class TopicPageModel: ObservableObject {
     let key: String
     @Published private(set) var snapshot: PhoneTopicSnapshot?
     @Published private(set) var meetingIds: [PhoneMeetingRef: Int64] = [:]
+    /// This topic's notes, newest edit first. Empty while notes are off.
+    @Published private(set) var notes: [PhoneNoteSummary] = []
     @Published private(set) var loaded = false
 
     init(key: String) { self.key = key }
@@ -67,12 +93,14 @@ final class TopicPageModel: ObservableObject {
     func reload(sync: SyncModel) async {
         let key = key
         // No store open (not yet synced, or wiped) reads as a missing page, not as loading.
-        let result = await sync.read { store -> (PhoneTopicSnapshot?, [PhoneMeetingRef: Int64]) in
-            guard let snap = store.topicSnapshot(key: key) else { return (nil, [:]) }
-            return (snap, Self.resolve(snap, in: store))
+        let result = await sync.read { store -> (PhoneTopicSnapshot?, [PhoneMeetingRef: Int64], [PhoneNoteSummary]) in
+            guard let snap = store.topicSnapshot(key: key) else { return (nil, [:], []) }
+            // From the notes themselves: the page as the computer built it does not carry them.
+            return (snap, Self.resolve(snap, in: store), store.shownNotes().filter { $0.topicKeys.contains(key) })
         }
         snapshot = result?.0
         meetingIds = result?.1 ?? [:]
+        notes = result?.2 ?? []
         loaded = true
     }
 
@@ -83,6 +111,100 @@ final class TopicPageModel: ObservableObject {
             if let id = store.meetingId(deviceId: ref.deviceId, sourceMeetingId: ref.sourceMeetingId) { ids[ref] = id }
         }
         return ids
+    }
+}
+
+/// One open note, read again after every pull that changed something.
+@MainActor
+final class NoteModel: ObservableObject {
+    let id: String
+    @Published private(set) var note: PhoneNote?
+    /// Deleted, or gone with its client, or notes are off: the screen closes.
+    @Published private(set) var gone = false
+
+    init(id: String) { self.id = id }
+
+    func reload(sync: SyncModel) async {
+        let id = id
+        // No store (wiped) is a note that is gone too.
+        switch await sync.read({ $0.notesEnabled() ? $0.note(id: id) : .missing }) ?? .missing {
+        case .note(let read): note = read
+        case .missing:
+            note = nil
+            gone = true
+        case .failed: break
+        }
+    }
+}
+
+/// The words and the shape for a row of the Clients list. A color never stands alone: each status has a word and a shape.
+enum ClientThreadText {
+    /// "2 overdue", "Due Thu", "Waiting on them", "On track", "Quiet 14 days" or "Quiet on your computer".
+    static func status(_ row: PhoneClientThread, status: PhoneClientThread.Status, calendar: Calendar = .current) -> String {
+        switch status {
+        case .overdue: return String(localized: "\(max(1, row.overdue)) overdue")
+        case .dueSoon:
+            guard let due = row.dueDate.flatMap({ weekday($0, calendar: calendar) }) else { return String(localized: "Due") }
+            return String(localized: "Due \(due)")
+        case .waiting: return String(localized: "Waiting on them")
+        case .onTrack: return String(localized: "On track")
+        case .quiet:
+            if row.quietHereOnly { return String(localized: "Quiet on your computer") }
+            // The core calls a client quiet after ten days.
+            return String(localized: "Quiet \(row.quietDays ?? 10) days")
+        }
+    }
+
+    /// "Thu" for a "YYYY-MM-DD" day; nil when it is not a date.
+    static func weekday(_ iso: String, calendar: Calendar = .current) -> String? {
+        let parts = iso.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return nil }
+        var style = Date.FormatStyle().weekday(.abbreviated)
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        if let locale = calendar.locale { style.locale = locale }
+        return day.formatted(style)
+    }
+
+    /// "You owe 2, Owed to you 1". Both numbers always show, also when they are 0.
+    static func counts(_ row: PhoneClientThread) -> String {
+        [String(localized: "You owe \(row.youOwe)"), String(localized: "Owed to you \(row.owedToYou)")].joined(separator: ", ")
+    }
+
+    /// "Next: Acme weekly".
+    static func next(_ meeting: PhoneClientThread.Meeting) -> String { String(localized: "Next: \(meeting.title)") }
+
+    /// The row as one sentence for VoiceOver: "Acme Co. 2 overdue. You owe 3, owed to you 1. Next meeting Tue, Jan 12, 10:00."
+    /// A row with no status is its name.
+    static func spoken(_ row: PhoneClientThread, calendar: Calendar = .current, dayTime: (Int64) -> String = TopicText.dayTime(ms:)) -> String {
+        guard let status = row.status else { return row.name }
+        let sentence = String(localized: "\(row.name). \(Self.status(row, status: status, calendar: calendar)). You owe \(row.youOwe), owed to you \(row.owedToYou).")
+        guard let next = row.nextMeeting else { return sentence }
+        return sentence + " " + String(localized: "Next meeting \(dayTime(next.startUnixMs)).")
+    }
+
+    /// The SF Symbol drawn beside the status word.
+    static func symbol(_ status: PhoneClientThread.Status) -> String {
+        switch status {
+        case .overdue: "exclamationmark.triangle.fill"
+        case .dueSoon: "clock.fill"
+        case .waiting: "hourglass"
+        case .onTrack: "checkmark.circle.fill"
+        case .quiet: "moon.fill"
+        }
+    }
+
+    /// The status color. Quiet is the secondary text color. `plain` is the High Contrast theme or the system's Increase
+    /// Contrast: the other four are then the text color, and the shape and the word carry the meaning.
+    static func color(_ status: PhoneClientThread.Status, plain: Bool = false) -> ThemeToken {
+        if plain { return status == .quiet ? .textSecondary : .textPrimary }
+        switch status {
+        case .overdue: return .danger
+        case .dueSoon: return .warning
+        case .waiting: return .waiting
+        case .onTrack: return .success
+        case .quiet: return .textSecondary
+        }
     }
 }
 

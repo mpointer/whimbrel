@@ -15,6 +15,8 @@ import { MeetingsView } from "./meetings/MeetingsView";
 import { TodayView } from "./today/TodayView";
 import { DEFAULT_TAB, shownTab, tabs, type TabId } from "./tabs";
 import { t } from "./l10n";
+import { NotesView } from "./notes/NotesView";
+import { newNote, startNotes, useNotesOn, useNotesRequest } from "./notes/notes";
 import { TopicsView } from "./topics/TopicsView";
 import { OPEN_TOPIC_EVENT } from "./topics/TopicChip";
 import { useNoStore } from "./launch/noStore";
@@ -27,6 +29,8 @@ import { ConversationsView } from "./conversations/ConversationsView";
 import { IntegrationsView } from "./integrations/IntegrationsView";
 import { useConversationNav } from "./conversations/nav";
 import "./decoration.css";
+
+const newNoteHere = () => newNote();
 
 export function App() {
   const [active, setActive] = useState<TabId>(DEFAULT_TAB);
@@ -122,7 +126,15 @@ export function App() {
   useEffect(() => {
     if (conversationRequest > 0) setActive("conversations");
   }, [conversationRequest]);
-  const allTabs = tabs();
+  // Notes (issue 1402): off until they are finished on every system. A citation, New note or a note that could not be saved while the
+  // window was closing asks for the page.
+  useEffect(startNotes, []);
+  const notesOn = useNotesOn();
+  const notesRequest = useNotesRequest();
+  useEffect(() => {
+    if (notesRequest > 0) setActive("notes");
+  }, [notesRequest]);
+  const allTabs = tabs(notesOn);
   const tab = shownTab(allTabs, active);
 
   const content = (
@@ -158,6 +170,8 @@ export function App() {
         />
       ) : tab.id === "meetings" ? (
         <MeetingsView open={openMeeting} onOpenSettings={(anchor) => openSettings("ai", anchor)} />
+      ) : tab.id === "notes" ? (
+        <NotesView />
       ) : tab.id === "library" ? (
         <FindLibrary />
       ) : tab.id === "topics" ? (
@@ -185,6 +199,7 @@ export function App() {
       onWhatIsCaptured={() => openSettings("capture")}
       onOpenStatus={() => openSettings("status")}
       onFind={() => setActive("library")}
+      onNewNote={notesOn ? newNoteHere : undefined}
     >
       {content}
     </RedesignedShell>

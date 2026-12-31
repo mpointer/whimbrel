@@ -53,19 +53,38 @@ class AlarmReminderScheduler(private val prefs: SharedPreferences, private val a
 /** How a reminder alarm is set: at the exact time, or inside a window that ends at it. */
 enum class AlarmMode { Exact, Window }
 
-/** How early a window alarm may fire. It ends at the fire time, so a reminder is never late; at worst it is this early. */
+/**
+ * How early a window alarm may fire. It ends at the fire time, because the other inexact alarms can come up to an
+ * hour late, after the meeting. [ReminderReceiver] words the title when it arrives, so an early one is still true.
+ */
 const val ALARM_WINDOW_MS = 10 * 60_000L
-
-fun windowStart(fireAtMs: Long): Long = fireAtMs - ALARM_WINDOW_MS
 
 /** Below API 31 exact alarms need no permission; from 31 they need SCHEDULE_EXACT_ALARM, which the user can turn off. */
 fun alarmMode(sdk: Int, canScheduleExact: Boolean): AlarmMode =
     if (sdk < Build.VERSION_CODES.S || canScheduleExact) AlarmMode.Exact else AlarmMode.Window
 
+/** The AlarmManager calls one reminder can be set with, faked in tests. */
+interface AlarmCalls {
+    fun exact(atMs: Long)
+    fun window(startMs: Long, lengthMs: Long)
+}
+
+/** Sets one alarm to fire for [fireAtMs], the way [alarmMode] says. */
+fun setAlarm(sdk: Int, canScheduleExact: Boolean, fireAtMs: Long, calls: AlarmCalls) {
+    if (alarmMode(sdk, canScheduleExact) == AlarmMode.Exact) {
+        try {
+            calls.exact(fireAtMs)
+            return
+        } catch (_: SecurityException) {
+            // The permission was revoked between the check and the call: fall back to the window.
+        }
+    }
+    calls.window(fireAtMs - ALARM_WINDOW_MS, ALARM_WINDOW_MS)
+}
+
 /**
- * The real alarms. Exact (and Doze-proof) when the system allows it, because an inexact alarm set hours ahead
- * can be deferred by up to an hour on Android 12+, which would put a reminder after its meeting. Otherwise a
- * window that ends at the fire time. The app never asks the user for the exact-alarm permission.
+ * The real alarms. Exact (and Doze-proof) when the system allows it, otherwise a window that ends at the
+ * fire time. A phone in Doze can still hold a window alarm back. The app never asks the user for the exact-alarm permission.
  */
 class SystemAlarmBackend(private val context: Context) : AlarmBackend {
     private val manager get() = context.getSystemService(AlarmManager::class.java)
@@ -74,17 +93,17 @@ class SystemAlarmBackend(private val context: Context) : AlarmBackend {
         val intent = intentFor(context, reminder.id)
             .putExtra(ReminderReceiver.EXTRA_TITLE, reminder.title)
             .putExtra(ReminderReceiver.EXTRA_BODY, reminder.body)
+        reminder.meeting?.let {
+            intent.putExtra(ReminderReceiver.EXTRA_MEETING_TITLE, it.title)
+                .putExtra(ReminderReceiver.EXTRA_START_MS, it.startMs)
+                .putExtra(ReminderReceiver.EXTRA_TOPIC, it.topic)
+        }
         val pending = pending(context, reminder.id, intent)
         val canExact = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.canScheduleExactAlarms()
-        if (alarmMode(Build.VERSION.SDK_INT, canExact) == AlarmMode.Exact) {
-            try {
-                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.fireAtMs, pending)
-                return
-            } catch (_: SecurityException) {
-                // The permission was revoked between the check and the call: fall back to the window.
-            }
-        }
-        manager.setWindow(AlarmManager.RTC_WAKEUP, windowStart(reminder.fireAtMs), ALARM_WINDOW_MS, pending)
+        setAlarm(Build.VERSION.SDK_INT, canExact, reminder.fireAtMs, object : AlarmCalls {
+            override fun exact(atMs: Long) = manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending)
+            override fun window(startMs: Long, lengthMs: Long) = manager.setWindow(AlarmManager.RTC_WAKEUP, startMs, lengthMs, pending)
+        })
     }
 
     override fun cancel(id: String) {

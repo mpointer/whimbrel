@@ -23,11 +23,29 @@ data class ReminderSettings(
     val digestMinuteOfDay: Int = 480,
 )
 
+/** What a meeting reminder is about, so its title can be worded when it is delivered. */
+data class ReminderMeeting(val title: String, val startMs: Long, val topic: String?)
+
+/**
+ * A meeting reminder's title as of [nowMs]: the minutes left, to the nearest minute. The copy has no words for
+ * one minute or for a meeting that has started, so then it names the meeting with no time.
+ */
+fun meetingTitle(meeting: ReminderMeeting, nowMs: Long, text: ReminderText): String {
+    val minutes = ((meeting.startMs - nowMs + 30_000) / 60_000).toInt()
+    val line = if (minutes >= 2) text.meetingIn(meeting.title, minutes) else meeting.title
+    return meeting.topic?.let { text.withTopic(line, it) } ?: line
+}
+
+/** The title to post at [nowMs]: [planned] was worded when the alarm was set, so a meeting's is worded again. */
+fun deliveredTitle(planned: String, meeting: ReminderMeeting?, nowMs: Long, text: ReminderText): String =
+    if (meeting == null) planned else meetingTitle(meeting, nowMs, text)
+
 data class PlannedReminder(
     val id: String,
     val fireAtMs: Long,
     val title: String,
     val body: String?,
+    val meeting: ReminderMeeting? = null,
 )
 
 /** The copy, so the app reads it from strings.xml and tests use plain English. */
@@ -88,9 +106,9 @@ object ReminderPlanner {
             val topic = snapshots.firstOrNull {
                 it.nextMeeting?.title == event.title && it.nextMeeting.startUnixMs == event.startUnixMs
             }
-            var title = text.meetingIn(event.title, settings.leadMinutes)
-            if (topic != null) title = text.withTopic(title, topic.name)
-            PlannedReminder(id = "meeting:${event.externalId}", fireAtMs = fireAt, title = title, body = null)
+            val meeting = ReminderMeeting(event.title, event.startUnixMs, topic?.name)
+            val title = meetingTitle(meeting, fireAt, text)
+            PlannedReminder(id = "meeting:${event.externalId}", fireAtMs = fireAt, title = title, body = null, meeting = meeting)
         }
         return reminders.sortedBy { it.fireAtMs }.take(MAX_MEETING_REMINDERS)
     }

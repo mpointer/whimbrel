@@ -9,6 +9,10 @@ enum ThemeToken: String, CaseIterable {
     case accentPrimary, accentSecondary, accentHighlight
     case error, warning, success, link
     case selection, highlight, textOnAccent
+    /// Status colors a theme file may leave out: `danger` is then its own `error`, and `waiting` Default's.
+    case danger, waiting
+
+    var isOptional: Bool { self == .danger || self == .waiting }
 }
 
 typealias ThemePalette = [ThemeToken: UInt32]
@@ -21,7 +25,7 @@ struct Theme: Equatable, Identifiable {
     let id: String
     let name: String
     let author: String
-    /// Both palettes always hold all 15 tokens (missing ones were filled from Default).
+    /// Both palettes always hold all 17 tokens (missing ones were filled from Default, `danger` from `error`).
     let light: ThemePalette
     let dark: ThemePalette
     var variants: ThemeVariants = .both
@@ -78,15 +82,26 @@ enum ThemeLoader {
         return UInt32(s.dropFirst(), radix: 16)
     }
 
-    /// nil when any known token's value is not `#rrggbb`; unknown keys are ignored. Not contrast-checked.
+    /// nil when any known token's value is not `#rrggbb`, except that a bad `danger` or `waiting` is only dropped;
+    /// unknown keys are ignored. Not contrast-checked.
     static func variant(_ raw: [String: Any]) -> ThemePalette? {
         var palette: ThemePalette = [:]
         for token in ThemeToken.allCases {
             guard let value = raw[token.rawValue] else { continue }
-            guard let color = hex(value) else { return nil }
+            guard let color = hex(value) else {
+                if token.isOptional { continue }
+                return nil
+            }
             palette[token] = color
         }
         return palette
+    }
+
+    /// `parsed` over `base`. A theme that sets no `danger` uses its own `error`, never `base`'s.
+    private static func filled(_ base: ThemePalette, _ parsed: ThemePalette) -> ThemePalette {
+        var out = base.merging(parsed) { _, new in new }
+        if parsed[.danger] == nil { out[.danger] = out[.error] }
+        return out
     }
 
     /// A theme file → a complete `Theme`, or nil (logged) when the file is unusable. A variant
@@ -111,14 +126,14 @@ enum ThemeLoader {
                 log.error("theme \(id, privacy: .public) skipped: a light color is not #rrggbb")
                 return nil
             }
-            light = fallback.light.merging(parsed) { _, new in new }
+            light = filled(fallback.light, parsed)
         }
         if let darkRaw {
             guard let parsed = variant(darkRaw) else {
                 log.error("theme \(id, privacy: .public) skipped: a dark color is not #rrggbb")
                 return nil
             }
-            dark = fallback.dark.merging(parsed) { _, new in new }
+            dark = filled(fallback.dark, parsed)
         }
         // A theme that ships one variant serves both appearances.
         var lightPalette = light ?? dark

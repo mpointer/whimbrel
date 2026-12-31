@@ -301,10 +301,11 @@ impl AppState {
         crate::syncing::billing::plus_flag::load(&self.paths.root);
         let controller = SyncController::new(SyncConfig::embedded(), self.secrets.clone(), identity, self.device_names.clone());
         if let Some(store) = self.io_lane() {
-            // A deleted sync account: a later account gets everything again (Mac: `resetPushCursor`).
+            // A deleted sync account: a later account gets everything again (Mac: `resetPushCursor`). Not
+            // `set_sync_push_cursor(0)`: that leaves out every meeting the outbox has already sent.
             let store = store.clone();
             controller.set_cursor_reset(Box::new(move || {
-                matches!(store.call_blocking(|s| s.set_sync_push_cursor(0).map_err(|e| e.to_string())), Ok(Ok(())))
+                matches!(store.call_blocking(|s| s.reset_sync_push_cursor().map_err(|e| e.to_string())), Ok(Ok(())))
             }));
         }
         if let Some(store) = self.io_lane() {
@@ -316,6 +317,22 @@ impl AppState {
                     s.begin_start_fresh_repush().and_then(|()| s.republish_own_rows()).and_then(|_| s.reset_sync_pull_cursors()).map_err(|e| e.to_string())
                 });
                 matches!(done, Ok(Ok(())))
+            }));
+        }
+        if let Some(store) = self.io_lane() {
+            // A library begun again (#1510): the id it replaced is kept for the relay, and the controller knows
+            // which library is open.
+            match store.call_blocking(|s| s.sync_entity_epoch().map_err(|e| e.to_string())) {
+                Ok(Ok(library)) => controller.set_library(library),
+                other => tracing::warn!(?other, "the library's epoch could not be read"),
+            }
+            let store = store.clone();
+            controller.set_record_replaced(Box::new(move |old| {
+                let done = crate::syncing::new_library::record_replaced(&store, old);
+                if let Err(e) = &done {
+                    tracing::warn!(error = %e, "could not record the replaced device id");
+                }
+                done.is_ok()
             }));
         }
         controller.start();

@@ -2,10 +2,12 @@ import { Fragment, useCallback, useEffect, useState, type FormEvent } from "reac
 import { acceptTopicSuggestion, dismissTopicSuggestion, mergeTopicSeeds, saveTopicSeed, topicNamingStatus, topicSeeds, topicSuggestions } from "../../../../api";
 import type { TopicSeedView, TopicSuggestionView } from "../../../../generated/types";
 import { t } from "../../../../l10n";
+import { useWorkWord } from "../../../../useWorkWord";
 import { WButton, WSettingsCard, WSettingsList, WSettingsListRow } from "../../../../system";
 import { itemCount, kindLabel, parseAliases, seedDetail, TOPIC_KINDS, TOPICS_REFRESH_MS } from "../../../topicsModel";
 import "../meetings/meetops.css";
 import { topicNameProblem } from "./topicsRedesignModel";
+import { WorkWordRows } from "./WorkWordRows";
 
 /** What the editor is editing: a new topic, or an existing one. */
 type Editing = { seed: TopicSeedView | null };
@@ -87,6 +89,8 @@ export function TopicsListCard() {
   /** A suggestion whose name another topic already has is refused in words, as Add and Edit do. */
   const [problems, setProblems] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
+  // The kind of a topic is written with the chosen word.
+  useWorkWord();
 
   const reload = useCallback(() => {
     topicSeeds().then(setSeeds, () => {});
@@ -121,6 +125,7 @@ export function TopicsListCard() {
       error={error}
       actions={<WButton onClick={() => setEditing({ seed: null })}>{t("Add topic")}</WButton>}
     >
+      <WorkWordRows />
       {editing && !editing.seed ? (
         <TopicEditor
           seed={null}

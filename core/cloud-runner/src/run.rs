@@ -933,6 +933,15 @@ mod tests {
         (report, store)
     }
 
+    /// Notes are not in any routine's grant, so a run never pulls them (issue 1402). What a pull limited to a
+    /// grant does with them is tested in `sync_engine`.
+    #[test]
+    fn no_routine_pulls_notes() {
+        use memory::RoutineTemplate::{DailyBrief, EodRecap, FocusTime, WeeklyDigest};
+        let allow = pull_options(&[DailyBrief, FocusTime, EodRecap, WeeklyDigest]).row_type_allowlist.expect("a run is limited");
+        assert!(!allow.is_empty() && allow.iter().all(|row| !row.starts_with("note")), "{allow:?}");
+    }
+
     #[test]
     fn the_pull_lines_are_counts_and_fixed_names_and_the_totals_line_is_unchanged() {
         let mut by_type = [sync_engine::PullTypeCounts::default(); sync_engine::PULL_TYPE_NAMES.len()];

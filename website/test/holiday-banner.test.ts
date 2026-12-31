@@ -1,4 +1,4 @@
-/** The December 2026 holiday banner: on each home page until the year is over, then gone without a deploy. */
+/** The New Year 2027 banner: on each home page through 3 January, then gone without a deploy. */
 import { describe, expect, it } from "vitest";
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { handle, type Env } from "../src/app";
@@ -15,10 +15,10 @@ async function page(path: string): Promise<string> {
 describe("holiday banner", () => {
   it("greets on every home page and nowhere else", async () => {
     const greetings: Record<string, string> = {
-      "/": "Happy holidays from Whimbrel",
-      "/es/": "Felices fiestas de parte de Whimbrel",
-      "/fr/": "Joyeuses Fêtes de la part de Whimbrel",
-      "/de/": "Frohe Feiertage wünscht Whimbrel",
+      "/": "Happy New Year from Whimbrel",
+      "/es/": "Feliz Año Nuevo de parte de Whimbrel",
+      "/fr/": "Bonne année de la part de Whimbrel",
+      "/de/": "Ein frohes neues Jahr wünscht Whimbrel",
     };
     for (const [path, greeting] of Object.entries(greetings)) {
       if (!holidayBannerOn()) break;
@@ -29,8 +29,8 @@ describe("holiday banner", () => {
     }
   });
 
-  it("shows through 31 December in California and then removes itself", async () => {
-    expect(holidayBannerOn(Date.parse("2026-12-31T23:59:00-08:00"))).toBe(true);
+  it("shows through 3 January Eastern and then removes itself", async () => {
+    expect(holidayBannerOn(Date.parse("2027-01-03T23:59:00-05:00"))).toBe(true);
     expect(holidayBannerOn(Date.parse(HOLIDAY_BANNER_ENDS))).toBe(false);
     const html = '<main><aside class="holiday-banner" data-holiday-banner><p>Happy holidays</p></aside><section class="hero">Hi</section></main>';
     const out = await withoutHolidayBanner(new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } })).text();

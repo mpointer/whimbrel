@@ -51,6 +51,7 @@ pub mod live_alert;
 pub mod meeting_marker;
 pub mod meeting_edit;
 pub mod meeting_parts;
+pub mod password_field;
 pub mod prep;
 pub mod priority;
 pub mod profile;
@@ -73,6 +74,7 @@ pub mod client_forget;
 pub mod client_delete;
 pub mod client_export;
 pub mod mcp_items;
+pub mod notes;
 pub use mcp_items::{ITEM_KINDS, MCP_ITEM_KIND};
 pub use find::AddedItemHit;
 mod forget;
@@ -91,11 +93,17 @@ pub(crate) mod test_store;
 mod capture_twin_tests;
 pub mod skin_sync;
 mod sync_backfill;
+pub mod catch_up;
 pub mod capture_item_drop;
 pub use capture_item_drop::{DropOutcome, DropRefusal, DropReport};
 mod sync_outbox;
 pub use client_forget::{is_unsent_ops, ClientItemForgotten, ClientItemKind, Reach, TombstoneOutcome};
 pub use forget::MeetingForgotten;
+
+/// Whether environment variables can turn on unfinished screens: debug builds, and optimized
+/// builds with the `dev-switches` feature (the Mac app's Debug configuration). Never a product build.
+pub const DEV_SWITCHES: bool = cfg!(any(debug_assertions, feature = "dev-switches"));
+
 /// Outbox `row_type`/`connector` values. `row_type` must equal the `sync_row.row_type`
 /// the dispatcher writes, which is also `sync-engine::content`'s constant of the same
 /// name — the outbox `UNIQUE(device_id, local_seq, row_type)` mirrors that table's key.
@@ -1476,8 +1484,8 @@ pub struct Thread {
     pub summarize_status: String,
 }
 
-/// One email thread found by [`Store::search_email_thread_keyword`], with the message
-/// that matched.
+/// One email thread found by [`Store::search_email_thread_keyword`] or
+/// [`Store::search_email_thread_semantic`], with the message that matched.
 #[derive(Debug, Clone)]
 pub struct EmailThreadHit {
     pub thread: Thread,
@@ -2828,6 +2836,7 @@ impl Store {
         forget::ensure_forget_tables(conn)?;
         client_forget::ensure_client_forget_tables(conn)?;
         mcp_items::ensure_mcp_item_tables(conn)?;
+        notes::ensure_note_tables(conn)?;
         sync_backfill::ensure_sync_backfill_schema(conn)?;
         provider_budget::ensure_provider_budget_tables(conn)?;
         meeting_parts::ensure_meeting_part_schema(conn)?;
@@ -3712,6 +3721,11 @@ impl Store {
         Ok(())
     }
 
+    /// The `local_seq` the next row stamped here gets, without taking it.
+    pub fn peek_local_seq(&self) -> rusqlite::Result<i64> {
+        self.conn.query_row("SELECT next_seq FROM sync_local_seq_counter WHERE id = 1", [], |r| r.get(0))
+    }
+
     /// Makes the next `routine_run` id at least `floor`; never lowers it. A synced run's identity on peers is
     /// (origin device, run id), so a store that starts empty under a device id that has sent runs before (the
     /// cloud runner's per-run store) would otherwise reuse id 1 and overwrite an earlier run on every peer.
@@ -4267,6 +4281,10 @@ impl Store {
         // kind is refused here too, whichever sync path calls (review M11).
         if item.kind == mcp_items::MCP_ITEM_KIND {
             return Err(rusqlite::Error::InvalidParameterName("a peer's mcp_item row is never applied".into()));
+        }
+        // A note's row is a copy that only `notes` writes, from the note itself.
+        if item.kind == notes::NOTE_KIND {
+            return Err(rusqlite::Error::InvalidParameterName("a peer's note row is never applied".into()));
         }
         let id = if item.kind == "calendar_event" {
             let updated: Option<i64> = self
@@ -5799,7 +5817,9 @@ impl Store {
     }
 
     /// FR-CHAT-1 follow-on (semantic half): nearest-neighbor search over transcript
-    /// segments' real embedding. Mirrors `search_semantic`'s exact shape.
+    /// segments' real embedding. Mirrors `search_semantic`'s exact shape. Deliberately not
+    /// cut at the meaning floor that Ask's `search_transcript_semantic_with_meeting_ts` applies:
+    /// the Windows citation list (`fetch_context`) relies on it holding every row Ask could cite.
     pub fn search_transcript_semantic(
         &self,
         query_text: &str,
@@ -5888,7 +5908,7 @@ impl Store {
     }
 
     /// Semantic-search counterpart to `search_transcript_keyword_with_meeting_ts` -- see its
-    /// doc comment.
+    /// doc comment. Drops rows below [`find::meaning_floor_for`], as `search_semantic` does.
     pub fn search_transcript_semantic_with_meeting_ts(
         &self,
         query_text: &str,
@@ -5911,10 +5931,8 @@ impl Store {
             params![embedding_to_blob(&embedding), k, limit as i64],
             Self::row_to_transcript_segment_with_ts,
         )?;
-        self.drop_copy_hits(
-            rows.collect::<rusqlite::Result<_>>()?,
-            |(h, _): &(MeetingTranscriptSegment, i64)| h.meeting_id,
-        )
+        let rows = self.keep_near(rows.collect::<rusqlite::Result<_>>()?, |(h, _): &(MeetingTranscriptSegment, i64)| h.id, &embedding, query_text)?;
+        self.drop_copy_hits(rows, |(h, _): &(MeetingTranscriptSegment, i64)| h.meeting_id)
     }
 
     fn row_to_transcript_segment_with_ts(
@@ -5961,7 +5979,8 @@ impl Store {
         )
     }
 
-    /// Semantic counterpart to `search_snapshot_keyword_with_meeting_ts`.
+    /// Semantic counterpart to `search_snapshot_keyword_with_meeting_ts`. Drops rows below
+    /// [`find::meaning_floor_for`], as `search_semantic` does.
     pub fn search_snapshot_semantic_with_meeting_ts(
         &self,
         query_text: &str,
@@ -5985,10 +6004,8 @@ impl Store {
             params![embedding_to_blob(&embedding), k, limit as i64],
             Self::row_to_snapshot_hit,
         )?;
-        self.drop_copy_hits(
-            rows.collect::<rusqlite::Result<_>>()?,
-            |(h, _): &(MeetingSnapshotHit, i64)| h.meeting_id,
-        )
+        let rows = self.keep_near(rows.collect::<rusqlite::Result<_>>()?, |(h, _): &(MeetingSnapshotHit, i64)| h.id, &embedding, query_text)?;
+        self.drop_copy_hits(rows, |(h, _): &(MeetingSnapshotHit, i64)| h.meeting_id)
     }
 
     /// One slide by its `items` id, in full, as a prompt would carry it. `None` when the slide or its meeting is gone.
@@ -6019,7 +6036,8 @@ impl Store {
     }
 
     /// FR-MEM-2 (semantic half): nearest-neighbor search over the real embedding via
-    /// sqlite-vec's vec0 KNN query.
+    /// sqlite-vec's vec0 KNN query. Rows less like the query than [`find::meaning_floor_for`]
+    /// are dropped, so a question nothing is near finds nothing.
     pub fn search_semantic(
         &self,
         query_text: &str,
@@ -6041,7 +6059,7 @@ impl Store {
             params![embedding_to_blob(&embedding), k, limit as i64],
             Self::row_to_item,
         )?;
-        rows.collect()
+        self.keep_near(rows.collect::<rusqlite::Result<_>>()?, |c: &CaptureItem| c.id, &embedding, query_text)
     }
 
     /// Embeds up to `max_rows` `items` rows that have no `items_vec` entry, in ascending `id`
@@ -7824,6 +7842,57 @@ impl Store {
         Ok(out)
     }
 
+    /// Email threads whose messages are near `query_text` in meaning, nearest first, one entry per thread (its nearest
+    /// message). The rows are [`Self::search_email_thread_keyword`]'s, email items with a thread, so a fact said in other
+    /// words than the question's is found too. Messages less like the query than [`find::meaning_floor_for`] are dropped.
+    pub fn search_email_thread_semantic(&self, query_text: &str, limit: usize) -> rusqlite::Result<Vec<EmailThreadHit>> {
+        // No question is near nothing; the keyword search finds nothing for one either.
+        if query_text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let Ok(embedding) = self.embed_query(query_text) else {
+            return Ok(Vec::new());
+        };
+        let k = items_vec_k(&self.conn)?.min(ITEMS_VEC_MAX_K);
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.source, t.external_thread_id, t.account_email, t.subject, t.message_count, \
+                    t.last_activity_ts_unix_ms, t.last_message_from, t.summary, t.status, t.summarize_status, \
+                    COALESCE(json_extract(i.actors, '$[0]'), ''), i.ts_unix_ms, COALESCE(i.body_text, ''), i.id \
+             FROM items_vec v \
+             JOIN items i ON i.id = v.rowid \
+             JOIN threads t ON t.source = i.source \
+                 AND t.external_thread_id = json_extract(i.refs, '$.gmail_thread_id') \
+                 AND t.account_email = json_extract(i.refs, '$.account_email') \
+             WHERE v.embedding MATCH ?1 AND k = ?2 AND v.rowid IN (SELECT id FROM items WHERE kind = 'email') AND i.kind = 'email' \
+             ORDER BY v.distance \
+             LIMIT ?3",
+        )?;
+        // Several messages of one thread can be near; fetch extra rows so `limit` threads remain.
+        let rows = stmt.query_map(params![embedding_to_blob(&embedding), k, (limit * 4) as i64], |row| {
+            Ok((
+                row.get::<_, i64>(14)?,
+                EmailThreadHit {
+                    thread: Self::row_to_thread(row)?,
+                    from: row.get(11)?,
+                    ts_unix_ms: row.get(12)?,
+                    body: row.get(13)?,
+                },
+            ))
+        })?;
+        let near = self.keep_near(rows.collect::<rusqlite::Result<Vec<_>>>()?, |(message, _)| *message, &embedding, query_text)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (_, hit) in near {
+            if seen.insert(hit.thread.id) {
+                out.push(hit);
+                if out.len() == limit {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// FR-MEM-2 (keyword half): FTS5 full-text search over captured text and window titles.
     pub fn search_keyword(&self, query: &str, limit: usize) -> rusqlite::Result<Vec<CaptureItem>> {
         let mut stmt = self.conn.prepare(
@@ -8416,11 +8485,12 @@ impl Store {
         let Some(device_id) = device_id else {
             return Ok(None);
         };
+        let ocr_text = redact::redact_secrets(&s.ocr_text);
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO meeting_snapshot (meeting_id, captured_unix_ms, file_path, width, height, ocr_text) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![s.meeting_id, s.captured_unix_ms, s.file_path, s.width, s.height, s.ocr_text],
+            params![s.meeting_id, s.captured_unix_ms, s.file_path, s.width, s.height, ocr_text],
         )?;
         let id = tx.last_insert_rowid();
         self.write_snapshot_item(
@@ -8428,7 +8498,7 @@ impl Store {
             s.meeting_id,
             id,
             s.captured_unix_ms,
-            &s.ocr_text,
+            &ocr_text,
         )?;
         tx.commit()?;
         Ok(Some(id))
@@ -8456,6 +8526,7 @@ impl Store {
         let Some((meeting_id, captured_unix_ms, device_id)) = row else {
             return Ok(false);
         };
+        let ocr_text = &*redact::redact_secrets(ocr_text);
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "UPDATE meeting_snapshot SET file_path = ?2, width = ?3, height = ?4, ocr_text = ?5 WHERE id = ?1",
@@ -9201,6 +9272,10 @@ impl Store {
         // each reads the kept material as it stands when it deletes (`delete_captures_batched`,
         // `delete_expired_meetings`).
         self.client_kept_material()?;
+        // The sync catch-up skips rows this sweep would delete (`retention_cutoffs`).
+        if let Ok(json) = serde_json::to_string(policy) {
+            self.set_meta(catch_up::LAST_RETENTION_KEY, &json)?;
+        }
         let capture_items_deleted = match policy.capture_item_days {
             Some(days) => {
                 // Word fingerprints of window text and questions age out with the screen text
@@ -9629,8 +9704,8 @@ impl Store {
     }
 
     /// One batch of the one-time pass that redacts credentials already stored in captures
-    /// items and episodes (`redact::redact_secrets`), from before capture-time redaction
-    /// existed. Walks `capture_item`, `items`, then `episodes` by id from a `kv_meta` cursor, `max_rows` per
+    /// items, episodes and meeting slides (`redact::redact_secrets`), from before each was
+    /// redacted on the way in. Walks `capture_item`, `items`, `episodes`, then `meeting_snapshot` by id from a `kv_meta` cursor, `max_rows` per
     /// call in one short transaction, so it never blocks other writers for long. Driven by
     /// the `secrets_redact` job; returns whether more rows remain. `capture_item_fts` has no
     /// update trigger, so its entries are rewritten here; `items` keeps its FTS and
@@ -9704,6 +9779,27 @@ impl Store {
                 Some((id, ..)) if rows.len() == max_rows => Some(format!("items:{id}")),
                 _ => Some("episodes:0".to_string()),
             }
+        } else if table == "meeting_snapshot" {
+            let rows: Vec<(i64, String)> = tx
+                .prepare("SELECT id, ocr_text FROM meeting_snapshot WHERE id > ?1 ORDER BY id LIMIT ?2")?
+                .query_map(params![after, max_rows as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            for (id, text) in &rows {
+                let new_text = redact::redact_secrets(text);
+                if new_text == *text {
+                    continue;
+                }
+                tx.execute("UPDATE meeting_snapshot SET ocr_text = ?1 WHERE id = ?2", params![new_text, id])?;
+                // Its searchable mirror; already clean when the `items` stage just ran.
+                tx.execute(
+                    "UPDATE items SET body_text = ?1 WHERE source_table = 'meeting_snapshot' AND source_id = ?2 AND body_text IS NOT ?1",
+                    params![new_text, id],
+                )?;
+            }
+            match rows.last() {
+                Some((id, _)) if rows.len() == max_rows => Some(format!("meeting_snapshot:{id}")),
+                _ => None,
+            }
         } else {
             let rows: Vec<(i64, Option<String>, Option<String>, Option<String>)> = tx
                 .prepare("SELECT id, window_title, summary, refs FROM episodes WHERE id > ?1 ORDER BY id LIMIT ?2")?
@@ -9721,13 +9817,13 @@ impl Store {
             }
             match rows.last() {
                 Some((id, ..)) if rows.len() == max_rows => Some(format!("episodes:{id}")),
-                _ => None,
+                _ => Some("meeting_snapshot:0".to_string()),
             }
         };
         let more = next_cursor.is_some();
         let (key, value) = match next_cursor {
             Some(c) => ("secrets_redact_cursor", c),
-            None => ("secrets_redacted_v2", "1".to_string()),
+            None => ("secrets_redacted_v3", "1".to_string()),
         };
         tx.execute(
             "INSERT INTO kv_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -9739,8 +9835,8 @@ impl Store {
 
     /// Seeds the one `secrets_redact` job until the pass finishes, reviving it if a quit
     /// left it `running` (or it failed) mid-pass. Once done it's never seeded again: new
-    /// captures are redacted at ingest. A database that finished the v1 pass (captures
-    /// and items only) resumes at episodes.
+    /// text is redacted on the way in. A database that finished the v2 pass (all but meeting
+    /// slides) resumes at slides; one that finished only v1 (captures and items) at episodes.
     fn ensure_secrets_redact_job_seeded(conn: &Connection) -> rusqlite::Result<()> {
         let flag = |key: &str| -> rusqlite::Result<bool> {
             Ok(conn
@@ -9750,27 +9846,37 @@ impl Store {
                 .optional()?
                 .is_some())
         };
-        if flag("secrets_redacted_v2")? {
+        if flag("secrets_redacted_v3")? {
             return Ok(());
         }
         let has_rows: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM items) OR EXISTS (SELECT 1 FROM episodes)",
+            "SELECT EXISTS (SELECT 1 FROM items) OR EXISTS (SELECT 1 FROM episodes) \
+             OR EXISTS (SELECT 1 FROM meeting_snapshot)",
             [],
             |r| r.get(0),
         )?;
         if !has_rows {
             // A new database has nothing stored from before ingest-time redaction.
             conn.execute(
-                "INSERT INTO kv_meta (key, value) VALUES ('secrets_redacted_v2', '1') ON CONFLICT(key) DO NOTHING",
+                "INSERT INTO kv_meta (key, value) VALUES ('secrets_redacted_v3', '1') ON CONFLICT(key) DO NOTHING",
                 [],
             )?;
             return Ok(());
         }
-        if flag("secrets_redacted_v1")? {
+        // Skips the stages an earlier version finished, without rewinding a cursor already past them.
+        let resume_at = if flag("secrets_redacted_v2")? {
+            Some(("meeting_snapshot:0", "meeting_snapshot:%"))
+        } else if flag("secrets_redacted_v1")? {
+            Some(("episodes:0", "episodes:%"))
+        } else {
+            None
+        };
+        if let Some((cursor, at_that_stage)) = resume_at {
             conn.execute(
-                "INSERT INTO kv_meta (key, value) VALUES ('secrets_redact_cursor', 'episodes:0') \
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value NOT LIKE 'episodes:%'",
-                [],
+                "INSERT INTO kv_meta (key, value) VALUES ('secrets_redact_cursor', ?1) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value \
+                 WHERE value NOT LIKE ?2 AND value NOT LIKE 'meeting_snapshot:%'",
+                [cursor, at_that_stage],
             )?;
         }
         conn.execute(
@@ -12307,6 +12413,126 @@ mod tests {
         }
     }
 
+    /// Texts holding "kite" embed to one unit vector and every other text to an orthogonal one, so a test
+    /// can say exactly which rows are near a query. `core/llm/tests/ask_floor.rs` has the same embedder:
+    /// `memory` exposes no test-support module to other crates' tests.
+    struct TwoAxisEmbedder;
+    impl Embedder for TwoAxisEmbedder {
+        fn embed(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
+            let mut v = vec![0.0; EMBEDDING_OUTPUT_DIM];
+            v[usize::from(!text.to_lowercase().contains("kite"))] = 1.0;
+            Ok(v)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    fn store_with_two_axis_embedder() -> Store {
+        Store::open_with_embedder(Path::new(":memory:"), std::sync::Arc::new(TwoAxisEmbedder)).unwrap()
+    }
+
+    fn insert_capture_text(s: &Store, text: &str) -> i64 {
+        let hash = s.conn.query_row("SELECT COUNT(*) FROM capture_item", [], |r| r.get::<_, i64>(0)).unwrap() + 1;
+        s.insert_capture_item(&item("com.apple.Safari", text, hash, 1_000 * hash)).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_meaning_search_returns_nothing_when_nothing_is_near() {
+        let s = store_with_two_axis_embedder();
+        insert_capture_text(&s, "the parking garage closes at nine");
+        assert!(s.search_semantic("kite festival dates", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_meaning_search_still_returns_what_is_near() {
+        let s = store_with_two_axis_embedder();
+        let id = insert_capture_text(&s, "kite festival is on the fourth");
+        assert_eq!(s.search_semantic("kite festival dates", 5).unwrap()[0].id, id);
+    }
+
+    #[test]
+    fn an_empty_query_meaning_search_is_not_floored() {
+        let s = store_with_two_axis_embedder();
+        let id = insert_capture_text(&s, "kite festival is on the fourth");
+        for q in ["", "   "] {
+            assert_eq!(s.search_semantic(q, 5).unwrap().iter().map(|c| c.id).collect::<Vec<_>>(), vec![id], "{q:?}");
+        }
+    }
+
+    #[test]
+    fn transcript_and_slide_meaning_searches_drop_what_is_not_near() {
+        let s = store_with_two_axis_embedder();
+        let m = s
+            .insert_meeting(&NewMeeting {
+                device_id: "d".into(),
+                start_unix_ms: 1_000,
+                end_unix_ms: None,
+                title: "Board".into(),
+                attendees: vec![],
+                trigger: MeetingTrigger::Manual,
+                audio_path: None,
+                status: MeetingStatus::Recording,
+            })
+            .unwrap();
+        s.complete_meeting(m, 2_000, None).unwrap();
+        s.insert_transcript_segments(&[NewTranscriptSegment { meeting_id: m, start_cs: 1, speaker_label: "S".into(), text: "pricing review for the board".into() }]).unwrap();
+        s.insert_meeting_snapshot(&NewMeetingSnapshot { meeting_id: m, captured_unix_ms: 1_500, file_path: "/s/1.png".into(), width: 1, height: 1, ocr_text: "quarterly pricing board".into() }).unwrap();
+        while s.reindex_batch(100).unwrap() > 0 {}
+        assert!(s.search_transcript_semantic_with_meeting_ts("kite festival dates", 5).unwrap().is_empty());
+        assert!(s.search_snapshot_semantic_with_meeting_ts("kite festival dates", 5).unwrap().is_empty());
+        assert_eq!(s.search_transcript_semantic_with_meeting_ts("pricing review", 5).unwrap().len(), 1);
+        assert_eq!(s.search_snapshot_semantic_with_meeting_ts("pricing review", 5).unwrap().len(), 1);
+    }
+
+    /// Emails on the two-axis store, embedded. Each is (gmail thread, body).
+    fn two_axis_store_with_emails(mail: &[(&str, &str)]) -> Store {
+        let s = store_with_two_axis_embedder();
+        let items: Vec<NewEmailItem> = mail
+            .iter()
+            .enumerate()
+            .map(|(i, (thread, body))| NewEmailItem {
+                device_id: "d".into(),
+                external_id: format!("m-{i}"),
+                ts_unix_ms: 1_000 * (i as i64 + 1),
+                from: "priya@x.com".into(),
+                to: "me@x.com".into(),
+                subject: "Weekend".into(),
+                body_text: (*body).into(),
+                gmail_thread_id: (*thread).into(),
+                account_email: "me@x.com".into(),
+                ..Default::default()
+            })
+            .collect();
+        s.upsert_email_items(&items).unwrap();
+        while s.run_thread_state_sync_job(10_000).unwrap() {}
+        while s.reindex_batch(100).unwrap() > 0 {}
+        let vectors: i64 = s.conn.query_row("SELECT COUNT(*) FROM items_vec v JOIN items i ON i.id = v.rowid WHERE i.kind = 'email'", [], |r| r.get(0)).unwrap();
+        assert_eq!(vectors as usize, mail.len(), "every email has a vector");
+        s
+    }
+
+    #[test]
+    fn an_email_is_found_by_meaning_without_sharing_a_word() {
+        // "kitesurf" shares no word with the question, so only its meaning can find it.
+        let s = two_axis_store_with_emails(&[("t-1", "kitesurf lessons on saturday"), ("t-2", "the parking garage closes at nine")]);
+        assert!(s.search_email_thread_keyword("kite", 5).unwrap().is_empty(), "no word in common");
+        let hits = s.search_email_thread_semantic("kite", 5).unwrap();
+        assert_eq!(hits.len(), 1, "the far email is below the floor");
+        assert_eq!(hits[0].thread.external_thread_id, "t-1");
+        assert_eq!(hits[0].body, "kitesurf lessons on saturday");
+        assert_eq!(hits[0].from, "priya@x.com");
+        assert_eq!(hits[0].ts_unix_ms, 1_000);
+        // No question is near nothing: a blank query finds no email, as the keyword search finds none.
+        assert!(s.search_email_thread_semantic("  ", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_matching_messages_in_one_thread_are_one_hit() {
+        let s = two_axis_store_with_emails(&[("t-1", "kitesurf lessons on saturday"), ("t-1", "kitesurf board is in the car")]);
+        assert_eq!(s.search_email_thread_semantic("kite", 5).unwrap().len(), 1);
+    }
+
     /// `local_seq` is sync-push bookkeeping that lives only on the source tables
     /// (`capture_item`/`meeting`/`transcript_segment`) — the `items` read-model has no
     /// such column by design, so the 8 items-backed read functions always report it as
@@ -14573,13 +14799,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(store.search_keyword("zebra", 10).unwrap().len(), 1);
-        assert_eq!(
-            store
-                .search_semantic("unmistakable zebra unicorn text", 10)
-                .unwrap()
-                .len(),
-            2
-        );
+        // The unrelated row is below the meaning floor, so only the zebra row is found.
+        let found = store.search_semantic("unmistakable zebra unicorn text", 10).unwrap();
+        assert_eq!(found.iter().map(|i| i.app_bundle_id.as_str()).collect::<Vec<_>>(), ["com.apple.Safari"]);
 
         let deleted = store.delete_by_app("com.apple.Safari").unwrap();
         assert_eq!(deleted, 1);
@@ -24535,7 +24757,7 @@ mod tests {
         let done: String = store
             .conn
             .query_row(
-                "SELECT value FROM kv_meta WHERE key = 'secrets_redacted_v2'",
+                "SELECT value FROM kv_meta WHERE key = 'secrets_redacted_v3'",
                 [],
                 |r| r.get(0),
             )
@@ -24554,7 +24776,7 @@ mod tests {
         )
         .unwrap();
         c.execute_batch(
-            "DELETE FROM kv_meta WHERE key = 'secrets_redacted_v2'; \
+            "DELETE FROM kv_meta WHERE key = 'secrets_redacted_v3'; \
              INSERT INTO kv_meta (key, value) VALUES ('secrets_redacted_v1', '1'), ('secrets_redact_cursor', 'items:42'); \
              INSERT INTO jobs (job_type, payload_json, priority, not_before, attempts, content_hash, status, created_at_unix_ms, updated_at_unix_ms) \
              VALUES ('secrets_redact', NULL, 0, 0, 0, 'secrets_redact', 'running', 0, 0) \
@@ -26815,6 +27037,76 @@ mod tests {
             .search_snapshot_keyword_with_meeting_ts("zebra", 10)
             .unwrap()
             .is_empty());
+    }
+
+    const SLIDE_TOKEN: &str = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX12";
+
+    /// The slide text as the snapshot row and as its searchable mirror hold it.
+    fn stored_slide_text(store: &Store, snapshot_id: i64) -> [String; 2] {
+        [
+            "SELECT ocr_text FROM meeting_snapshot WHERE id = ?1",
+            "SELECT body_text FROM items WHERE source_table = 'meeting_snapshot' AND source_id = ?1",
+        ]
+        .map(|sql| store.conn.query_row(sql, [snapshot_id], |r| r.get(0)).unwrap())
+    }
+
+    fn assert_redacted(texts: [String; 2]) {
+        for text in texts {
+            assert!(!text.contains(SLIDE_TOKEN) && text.contains("[REDACTED"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_credential_on_a_slide_is_redacted_when_stored_and_when_replaced() {
+        let store = Store::open_in_memory().unwrap();
+        let mid = snap_meeting(&store, 1000);
+        let ocr = format!("export OPENAI_KEY={SLIDE_TOKEN}");
+        let sid = store.insert_meeting_snapshot(&snap(mid, 2000, &ocr)).unwrap().unwrap();
+        assert_redacted(stored_slide_text(&store, sid));
+
+        let other = store.insert_meeting_snapshot(&snap(mid, 3000, "Agenda")).unwrap().unwrap();
+        assert!(store.replace_meeting_snapshot(other, "/tmp/new.png", 10, 10, &ocr).unwrap());
+        assert_redacted(stored_slide_text(&store, other));
+    }
+
+    /// Slides stored before redaction, on a database whose earlier secrets pass had already finished.
+    #[test]
+    fn a_finished_v2_secrets_pass_runs_again_over_stored_slides_once() {
+        let store = Store::open_in_memory().unwrap();
+        let mid = snap_meeting(&store, 1000);
+        let ids: Vec<i64> = (0..3)
+            .map(|n| store.insert_meeting_snapshot(&snap(mid, 2000 + n, "Agenda")).unwrap().unwrap())
+            .collect();
+        let dirty = format!("export OPENAI_KEY={SLIDE_TOKEN}");
+        let c = &store.conn;
+        c.execute("UPDATE meeting_snapshot SET ocr_text = ?1", [&dirty]).unwrap();
+        c.execute("UPDATE items SET body_text = ?1 WHERE source_table = 'meeting_snapshot'", [&dirty]).unwrap();
+        c.execute_batch(
+            "DELETE FROM kv_meta WHERE key LIKE 'secrets_redact%'; DELETE FROM jobs WHERE job_type = 'secrets_redact'; \
+             INSERT INTO kv_meta (key, value) VALUES ('secrets_redacted_v2', '1'), ('secrets_redact_cursor', 'episodes:7'); \
+             INSERT INTO jobs (job_type, payload_json, priority, not_before, attempts, content_hash, status, created_at_unix_ms, updated_at_unix_ms) \
+             VALUES ('secrets_redact', NULL, 0, 0, 0, 'secrets_redact', 'done', 0, 0);",
+        )
+        .unwrap();
+        let pending = || -> i64 {
+            c.query_row("SELECT COUNT(*) FROM jobs WHERE job_type = 'secrets_redact' AND status = 'pending'", [], |r| r.get(0)).unwrap()
+        };
+
+        Store::ensure_secrets_redact_job_seeded(c).unwrap();
+        assert_eq!(pending(), 1);
+        // A restart part-way through carries on where it was.
+        assert!(store.redact_stored_secrets_batch(1).unwrap());
+        Store::ensure_secrets_redact_job_seeded(c).unwrap();
+        let cursor: String = c.query_row("SELECT value FROM kv_meta WHERE key = 'secrets_redact_cursor'", [], |r| r.get(0)).unwrap();
+        assert_eq!(cursor, format!("meeting_snapshot:{}", ids[0]));
+        while store.redact_stored_secrets_batch(1).unwrap() {}
+        for id in &ids {
+            assert_redacted(stored_slide_text(&store, *id));
+        }
+
+        c.execute("UPDATE jobs SET status = 'done' WHERE job_type = 'secrets_redact'", []).unwrap();
+        Store::ensure_secrets_redact_job_seeded(c).unwrap();
+        assert_eq!(pending(), 0, "a finished pass is not seeded again");
     }
 
     #[test]

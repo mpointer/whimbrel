@@ -79,6 +79,62 @@ pub const REQUIRED_PAIRS: [(Token, Token); 7] = [
     (Token::TextOnAccent, Token::AccentPrimary),
 ];
 
+/// What a status mark must reach on the page and the card; words need `MIN_RATIO`.
+pub const MARK_RATIO: f64 = 3.0;
+
+/// The four colours that say how work stands. They are not in `REQUIRED_PAIRS`: one that fails is drawn in
+/// the text colour, alone, and the palette keeps what its author wrote. The apps follow the same rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusColour {
+    Danger,
+    Warning,
+    Waiting,
+    Success,
+}
+
+impl StatusColour {
+    pub const ALL: [StatusColour; 4] = [
+        StatusColour::Danger,
+        StatusColour::Warning,
+        StatusColour::Waiting,
+        StatusColour::Success,
+    ];
+
+    /// The colour the palette means, before the contrast check: without `danger` its own `error`, without
+    /// `waiting` that of `fallback` (Default's variant of the same appearance).
+    pub fn source(self, v: &Variant, fallback: &Variant) -> Rgb {
+        let colour = match self {
+            StatusColour::Danger => v.get(Token::Danger).or_else(|| v.get(Token::Error)),
+            StatusColour::Warning => v.get(Token::Warning),
+            StatusColour::Waiting => v.get(Token::Waiting).or_else(|| fallback.get(Token::Waiting)),
+            StatusColour::Success => v.get(Token::Success),
+        };
+        colour.or_else(|| v.get(Token::TextPrimary)).unwrap_or(0)
+    }
+}
+
+fn status_colour(v: &Variant, fallback: &Variant, status: StatusColour, minimum: f64) -> Rgb {
+    let colour = status.source(v, fallback);
+    let reads = [Token::BackgroundPage, Token::BackgroundCard]
+        .into_iter()
+        .all(|under| v.get(under).is_some_and(|b| ratio(colour, b) >= minimum));
+    if reads {
+        colour
+    } else {
+        v.get(Token::TextPrimary).unwrap_or(colour)
+    }
+}
+
+/// The colour a status word is drawn in.
+pub fn status_word_colour(v: &Variant, fallback: &Variant, status: StatusColour) -> Rgb {
+    status_colour(v, fallback, status, MIN_RATIO)
+}
+
+/// The colour a status mark is drawn in.
+pub fn status_mark_colour(v: &Variant, fallback: &Variant, status: StatusColour) -> Rgb {
+    status_colour(v, fallback, status, MARK_RATIO)
+}
+
 /// The required pairs a variant fails, in order.
 pub fn failures(v: &Variant) -> Vec<(Token, Token)> {
     REQUIRED_PAIRS

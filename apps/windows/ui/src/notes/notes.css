@@ -1,0 +1,70 @@
+/* The Notes page. The two columns, the rows and the section labels are the Topics page's (app.css, system/restyle.css). */
+.notes-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--w-space-sm);
+  margin-bottom: var(--w-space-md);
+}
+.notes-undo,
+.notes-waiting-device,
+.note-topic-line,
+.note-topic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--w-space-sm);
+}
+.notes-undo,
+.notes-waiting {
+  margin-bottom: var(--w-space-md);
+}
+.notes-waiting p {
+  margin: 0 0 var(--w-space-xs);
+}
+.note-row-line {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-row-copy {
+  margin-inline-start: var(--w-space-sm);
+  font-weight: 600;
+}
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--w-space-md);
+}
+/* One class more than the restyled field rule (system/restyle.css), whose min-height is one line. */
+.w-shell .rt .input.note-text {
+  width: 100%;
+  min-height: 45vh;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.5;
+}
+.note-choose {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--w-space-sm);
+  margin-top: var(--w-space-sm);
+}
+.note-choices,
+.topic-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.note-choices {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.note-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--w-space-sm);
+  min-height: var(--w-target);
+}

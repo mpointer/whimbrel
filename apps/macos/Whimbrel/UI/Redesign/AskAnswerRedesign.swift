@@ -29,16 +29,19 @@ enum AskConversationStore {
             case .routineRun:
                 if runs == nil { runs = store.recentRoutineRuns(limit: 200) ?? [] }
                 if let run = runs?.first(where: { $0.id == ref.id }) { return .routineRun(run) }
-            case .snapshot, .mcpItem: break
+            case .snapshot, .mcpItem, .note: break
             }
             let label: String
             switch ref.kind {
             case .routineRun: label = String(localized: "A routine result")
             case .snapshot: label = String(localized: "A meeting slide")
             case .mcpItem: label = String(localized: "An added item")
+            case .note: label = String(localized: "Note")
             default: label = ""
             }
-            return .saved(SavedCitation(item: ref, label: label, text: "", open: nil))
+            // A note opens on the Notes page, while notes are switched on (issue 1402).
+            let open = ref.kind == .note && NotesSwitch.enabled ? SavedCitation.Open(kind: SavedCitation.noteKind, id: ref.id) : nil
+            return .saved(SavedCitation(item: ref, label: label, text: "", open: open))
         }
     }
 
@@ -151,7 +154,7 @@ struct AskSourceCardModel {
         case .transcript: return .transcriptMoment
         case .thread: return .email
         case .routineRun: return .routineRun
-        case .capture, .episode, .snapshot, .mcpItem: return .seenOnScreen
+        case .capture, .episode, .snapshot, .mcpItem, .note: return .seenOnScreen
         }
     }
 
@@ -298,6 +301,8 @@ struct AskAnswerParts: View {
             appState.openMeeting(id: segment.meetingId, at: segment.startCs)
         case .routineRun:
             appState.selectedTab = .automations
+        case .saved(let citation) where citation.open?.kind == SavedCitation.noteKind:
+            if let id = citation.open?.id { appState.openNote(forItem: id) }
         default:
             if let id = item.detailWindowId, let value = item.detailWindowValue { openWindow(id: id, value: value) }
         }

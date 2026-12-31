@@ -23,6 +23,22 @@ final class FakeRecoveryKeyEngine: RecoveryKeyEngine, @unchecked Sendable {
         lock.lock(); _puts.append((accountId, words, groupKey)); lock.unlock()
         return putResult
     }
+    var diagnosis: WordsCheck = .ok
+    /// Answers for `replace`, in order; success once they run out.
+    var replaceResults: [Result<Void, BackupFailure>] = []
+    private var _replaces: [(current: [String], new: [String]?)] = []
+    var replaces: [(current: [String], new: [String]?)] { lock.lock(); defer { lock.unlock() }; return _replaces }
+
+    func diagnose(words: [String]) -> WordsCheck { diagnosis }
+    func replace(
+        _ credentials: BackupCredentials, accountId: String, current: RecoveryKeyInput, newWords: [String]?, groupKey: Data
+    ) -> Result<Void, BackupFailure> {
+        lock.lock(); defer { lock.unlock() }
+        var given: [String] = []
+        if case let .words(w) = current { given = w }
+        _replaces.append((given, newWords))
+        return replaceResults.isEmpty ? .success(()) : replaceResults.removeFirst()
+    }
 }
 
 @MainActor
@@ -66,6 +82,80 @@ final class RecoveryKeyModelTests: XCTestCase {
 
     private func typeBack(_ model: RecoveryKeyModel, wrongAt: Int? = nil) {
         model.typed = engine.positions.enumerated().map { i, p in i == wrongAt ? "zzzz" : engine.words[p - 1].uppercased() + " " }
+    }
+
+    private let oldWords = (1...24).map { "old\($0)" }
+
+    private func proving(replace: Bool) async -> RecoveryKeyModel {
+        status = .fixture(keyExists: true)
+        let model = makeModel()
+        model.startProving(replace: replace)
+        model.currentWordsText = oldWords.joined(separator: " ")
+        await model.submitCurrent()
+        return model
+    }
+
+    func testConfirmSavesTheSameKeyAgainAndCloses() async {
+        let model = await proving(replace: false)
+        XCTAssertEqual(engine.replaces.count, 1)
+        XCTAssertEqual(engine.replaces.first?.current, oldWords)
+        XCTAssertNil(engine.replaces.first?.new)
+        XCTAssertEqual(confirmedCount, 1)
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(model.currentWordsText, "")
+    }
+
+    func testABadWordIsNeverSent() async {
+        engine.diagnosis = .badWord(3)
+        let model = await proving(replace: false)
+        XCTAssertTrue(engine.replaces.isEmpty)
+        XCTAssertEqual(model.failure, LibraryRestoreCopy.badWord(3))
+    }
+
+    func testAWrongKeyIsSaidAndNothingIsConfirmed() async {
+        engine.replaceResults = [.failure(BackupFailure(code: "wrong_key", message: ""))]
+        let model = await proving(replace: true)
+        XCTAssertEqual(model.failure, LibraryRestoreCopy.wrongKey)
+        XCTAssertEqual(model.step, .enterKey)
+        XCTAssertEqual(confirmedCount, 0)
+    }
+
+    func testReplaceShowsNewWordsThenStoresThemSignedByTheOld() async {
+        let model = await proving(replace: true)
+        XCTAssertEqual(model.step, .words)
+        XCTAssertEqual(model.words, engine.words)
+        model.goToCheck()
+        typeBack(model)
+        await model.check()
+        XCTAssertEqual(engine.replaces.count, 2)
+        XCTAssertEqual(engine.replaces.last?.current, oldWords)
+        XCTAssertEqual(engine.replaces.last?.new, engine.words)
+        XCTAssertTrue(engine.puts.isEmpty)
+        XCTAssertEqual(closed, 1)
+        XCTAssertTrue(model.words.isEmpty)
+    }
+
+    func testAWrongKeyAfterALostAnswerAsksWithTheNewKey() async {
+        let model = await proving(replace: true)
+        engine.replaceResults = [.failure(BackupFailure(code: "wrong_key", message: ""))]
+        model.goToCheck()
+        typeBack(model)
+        await model.check()
+        XCTAssertEqual(engine.replaces.count, 3)
+        XCTAssertEqual(engine.replaces.last?.current, engine.words)
+        XCTAssertNil(engine.replaces.last?.new)
+        XCTAssertEqual(model.step, .done)
+    }
+
+    func testAnUnreachableServerKeepsTheNewWordsForAnotherTry() async {
+        let model = await proving(replace: true)
+        engine.replaceResults = [.failure(BackupFailure(code: "offline", message: ""))]
+        model.goToCheck()
+        typeBack(model)
+        await model.check()
+        XCTAssertEqual(model.failure, RecoveryKeyCopy.replaceUnreachable)
+        XCTAssertEqual(model.step, .check)
+        XCTAssertEqual(model.words, engine.words)
     }
 
     func testStartShowsTwentyFourWordsAndNothingIsStored() {
@@ -252,7 +342,8 @@ final class RecoveryKeyModelTests: XCTestCase {
         let phrase = engine.words.joined(separator: " ")
         XCTAssertFalse(after.contains(phrase))
         XCTAssertEqual(before.contains(phrase), false)
-        XCTAssertFalse((model.failure ?? "").contains(engine.words[3]))
+        // The fixed sentence and nothing else. A random word ("key", "over") can be part of it by chance.
+        XCTAssertEqual(model.failure, RecoveryKeyCopy.notSaved)
         XCTAssertFalse(BackupsCardActions.details(failure: BackupFailure(code: "server_error", message: "boom"), appVersion: "1").contains(phrase))
     }
 
@@ -357,6 +448,28 @@ final class RecoveryKeyBridgeTests: XCTestCase {
         case .success: XCTFail("no server is listening")
         case .failure(let f): XCTAssertEqual(f.code, "offline")
         }
+    }
+
+    func testConfirmAndReplaceReachCoreWithEachArgumentInItsPlace() {
+        let engine = LiveRecoveryKeyEngine()
+        let words = engine.generateWords()!
+        let new = engine.generateWords()!
+        let creds = BackupCredentials(baseURL: "http://127.0.0.1:1", idToken: "t", devicePublicKey: "d")
+        let file = engine.sealedFile(words: words, passphrase: "a long enough passphrase")!
+        func code(_ r: Result<Void, BackupFailure>) -> String {
+            if case let .failure(f) = r { return f.code }
+            return "ok"
+        }
+        func replace(_ current: RecoveryKeyInput, _ newWords: [String]?) -> String {
+            code(engine.replace(creds, accountId: "acct", current: current, newWords: newWords, groupKey: Data(count: 32)))
+        }
+        XCTAssertEqual(replace(.words(words), nil), "offline")
+        XCTAssertEqual(replace(.words(words), new), "offline")
+        XCTAssertEqual(replace(.file(text: file, passphrase: "a long enough passphrase"), nil), "offline")
+        XCTAssertEqual(replace(.file(text: file, passphrase: "not the passphrase at all"), nil), "wrong_passphrase")
+        let enrolled = RecoveredEnrollment(
+            accountId: "acct", tursoToken: "t", tursoDatabaseUrl: "u", groupKey: Data(count: 32), recoveryBlob: "AQ==", recoveryVersion: 1)
+        XCTAssertEqual(code(LiveRestoreEngine().confirmEnrolled(creds, key: .words(words), enrollment: enrolled)), "offline")
     }
 
     @MainActor

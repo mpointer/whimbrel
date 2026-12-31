@@ -329,7 +329,7 @@ enum HomeRedesignAdapter {
         if !content.followups.isEmpty {
             m.sections.append(WHomeSection(kind: .followups, title: String(localized: "Follow-ups"), rows: content.followups.map {
                 WHomeRow(id: String($0.id), title: $0.text, actionTitle: String(localized: "Done"),
-                         actionName: String(localized: "Done, \($0.text)", comment: "Spoken name of the Done button on a follow-up. The placeholder is the follow-up."))
+                         actionName: ClientThreadsAdapter.followupDoneName($0.text))
             }))
         }
         if !content.attentionThreads.isEmpty {
@@ -437,6 +437,7 @@ struct TodayHomeRedesignView: View {
     @Environment(\.homeBridge) private var bridge
     @Environment(\.homeScroll) private var scroll
     @Environment(\.findBridge) private var findBridge
+    @Environment(\.openWindow) private var openWindow
     let content: TodayContent
     let actions: TodayActions
     let live: AnyView?
@@ -447,6 +448,20 @@ struct TodayHomeRedesignView: View {
     /// The 30 s clock's anchor, kept so the schedule is the same value between draws.
     @State private var tickAnchor = Date()
 
+    // Client threads (issue 1403). All of it is behind `ClientThreadsSwitch.enabled`, on since 0.9.103.
+    /// The tab Home is on. Kept on this Mac.
+    @State private var tab = ClientThreadsAdapter.lastTab()
+    /// The rows, the open row, the filter and the clients' follow-ups. What was read last stays on screen while a newer
+    /// read loads.
+    @StateObject private var clients = ClientThreadsController()
+    /// Counts changes to the profile, so the tab is drawn again with the word the person chose.
+    @State private var wordStamp = 0
+    @State private var pinned = ClientThreadsAdapter.pinned()
+    /// The sections of both tabs the person closed, kept on this computer.
+    @State private var closedSections = ClientThreadsAdapter.closedSections()
+
+    private var showsClients: Bool { ClientThreadsSwitch.enabled && live == nil && tab == .clients }
+
     /// The end of the memory hold while it is holding (see `WMemoryHold.holdEnds`): Home redraws then, not at the next tick.
     private var memoryHoldEnd: Date? {
         guard appState.activityCaptureEnabled else { return nil }
@@ -454,34 +469,211 @@ struct TodayHomeRedesignView: View {
     }
 
     var body: some View {
+        // Read so that a change of the chosen word draws the tab again.
+        let _ = wordStamp
         // The clock ticks so the now marker moves and a finished meeting goes behind it.
         SwiftUI.TimelineView(WRedrawSchedule(anchor: tickAnchor, interval: 30, extra: memoryHoldEnd)) { context in
             let skin = SkinStore.shared.selected
-            let model = HomeRedesignAdapter.model(
+            let content = todayContent
+            let data = todayData
+            let built = HomeRedesignAdapter.model(
                 content: content, data: data,
                 memory: HomeRedesignAdapter.memoryState(enabled: appState.activityCaptureEnabled, resumeAt: appState.captureResumeAt, now: context.date, capturing: appState.screenText.isRunning, since: appState.memoryOnSince),
                 elapsedSeconds: appState.activeMeetingStartedAt.map { max(0, Int(context.date.timeIntervalSince($0))) },
                 now: context.date, voice: skin.voice, elements: WHomeElements.resolve(options: skin.archetypeOptions, archetype: skin.archetype.rawValue),
                 awaySkip: appState.awaySkipResolver(now: context.date))
+            // With client threads, every section below the line collapses, and stays as the person left it.
+            let model = ClientThreadsSwitch.enabled ? ClientThreadsAdapter.collapsing(built, closed: closedSections) : built
             let thread = model.thread(todayTitle: String(localized: "Today"), nowTime: MeetingRowText.time(context.date))
             // While a meeting records, the live meeting screen takes Home's place.
             VStack(spacing: 0) {
                 // The skin's header image and badge (not while a meeting records: the live screen takes Home's place).
                 if live == nil { SkinHomeImagesView() }
                 // Ask on Today is the shell's one Ask bar, pinned at the foot of every main screen.
-                if let live { live } else { WHomeView(model: model, actions: wiring(), scroll: scroll) { EmptyView() } }
+                if let live {
+                    live
+                } else if ClientThreadsSwitch.enabled {
+                    WHomeTopBar(model: ClientThreadsAdapter.topBar(selection: tab, notesOn: NotesSwitch.enabled), actions: threadActions())
+                    if tab == .clients {
+                        WClientThreadsView(model: threadsModel(), actions: threadActions())
+                    } else {
+                        // "Show only this client" filters Today too; its chip shows everyone again.
+                        if let name = onlyRow?.topic.name {
+                            WThreadFilterChip(title: ClientThreadsAdapter.filterChip(name: name)) { clients.clearFilter() }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 28)
+                                .padding(.bottom, 6)
+                        }
+                        WHomeView(model: model, actions: wiring(), scroll: scroll) { EmptyView() }
+                    }
+                } else {
+                    WHomeView(model: model, actions: wiring(), scroll: scroll) { EmptyView() }
+                }
             }
                 .redesignThemed()
                 .onAppear {
-                    bridge?.setThread(thread)
+                    // The sidebar's Thread list belongs to the Today tab: the Clients tab has no time line to scroll.
+                    bridge?.setThread(showsClients ? [] : thread)
                     bridge?.setPeople(HomeRedesignAdapter.people(content: content))
+                    clients.attach(appState.coreStore, notesOn: NotesSwitch.enabled)
+                    loadThreads()
                 }
-                .onChange(of: thread) { _, new in bridge?.setThread(new) }
+                .onChange(of: thread) { _, new in bridge?.setThread(showsClients ? [] : new) }
+                .onChange(of: showsClients) { _, clients in
+                    bridge?.setThread(clients ? [] : thread)
+                    if clients { loadThreads() }
+                }
+                // The Clients tab reads again when Today does: a meeting was added, changed or deleted, a sync round
+                // ended, or the day changed at midnight (the two weeks shown move with it).
+                .onReceive(NotificationCenter.default.publisher(for: MeetingLifecycle.meetingsDidChange)) { _ in loadThreads() }
+                .onChange(of: appState.contentSyncCoordinator.lastSyncedAt) { _, _ in loadThreads() }
+                .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in loadThreads() }
+                // The word for the work the person tracks changed, here or on another device: the tab's words follow.
+                .onReceive(appState.profile.objectWillChange.receive(on: DispatchQueue.main)) { _ in wordStamp += 1 }
+                // A note was saved, filed, unfiled or deleted: its mark and Recent notes follow.
+                .onReceive(NotificationCenter.default.publisher(for: NotesSwitch.notesDidChange)) { _ in loadThreads() }
+                // An entry of the Thread list chosen while Clients is showing goes to Today, where the line is.
+                .onChange(of: scroll) { _, request in
+                    if request != nil, ClientThreadsSwitch.enabled, tab != .today { selectTab(.today) }
+                }
         }
+    }
+
+    // MARK: Client threads
+
+    private func selectTab(_ new: WHomeTab) {
+        tab = new
+        UserDefaults.standard.set(new.rawValue, forKey: ClientThreadsAdapter.lastTabKey)
+    }
+
+    /// Reads the rows again on the store's queue, never the main thread. What was read last stays until this lands.
+    private func loadThreads() {
+        guard ClientThreadsSwitch.enabled else { return }
+        Task { await clients.reload() }
+    }
+
+    /// The client both tabs are filtered to, when "Show only this client" is on.
+    private var onlyRow: CoreThreadRow? {
+        guard ClientThreadsSwitch.enabled, let key = clients.only else { return nil }
+        return clients.threads?.threads.rows.first { $0.topic.key == key }
+    }
+
+    /// What Today draws. With the switch on, a follow-up whose meeting belongs to a client in the list shows under
+    /// that client and leaves Today, and "Show only this client" keeps that client's meetings.
+    private var todayContent: TodayContent {
+        guard ClientThreadsSwitch.enabled, let read = clients.threads else { return content }
+        var c = content
+        let moved = ClientThreadsAdapter.followupsUnderClients(clients.followups, rows: read.threads.rows)
+        c.followups = content.followups.filter { !moved.contains($0.id) }
+        if let row = onlyRow { c = ClientThreadsAdapter.today(c, only: row.topic.key) }
+        return c
+    }
+
+    private var todayData: HomeRedesignData {
+        guard let row = onlyRow, let read = clients.threads else { return data }
+        var d = data
+        d.blocks = ClientThreadsAdapter.blocks(data.blocks, row: row, now: read.now)
+        return d
+    }
+
+    private func threadsModel() -> WClientThreadsModel {
+        var detail: WThreadDetail?
+        if let read = clients.threads, let key = clients.openKey, let row = read.threads.rows.first(where: { $0.topic.key == key }) {
+            let next = clients.detail?.row.nextMeeting ?? row.nextMeeting
+            let hasBrief = next.flatMap { meeting in
+                meeting.eventId.flatMap { content.prep(eventId: $0, start: Date(timeIntervalSince1970: Double(meeting.startUnixMs) / 1000)) }
+            } != nil
+            detail = ClientThreadsAdapter.detail(
+                key: key, row: row, read: clients.detail, failed: clients.detailFailed, actionFailed: clients.actionFailed,
+                followups: clients.followups, hasBrief: hasBrief, now: read.now)
+        }
+        var model = ClientThreadsAdapter.model(
+            read: clients.threads, failed: clients.failed, pinned: pinned, next: nextLine(), only: clients.only, detail: detail,
+            notes: clients.notes, notesOn: NotesSwitch.enabled, closed: closedSections)
+        // Before there are named topics: today's work and some topics to name.
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+        let meetings = content.events.filter { $0.startDate >= today && $0.startDate <= now }.map(\.title)
+        model.firstUse = ClientThreadsAdapter.firstUse(
+            read: clients.threads, suggestions: clients.suggestions,
+            todayWork: ClientThreadsAdapter.todayWork(meetings: meetings, blocks: data.blocks), failed: clients.suggestionFailed)
+        return model
+    }
+
+    /// The next meeting's line on the Clients tab: the meeting Today shows as next, with its client's counts when the
+    /// read knows which client it belongs to. Nil when no meeting is left today.
+    private func nextLine() -> WThreadsNext? {
+        guard case .upcoming = content.hero, let row = TodayRows.upNext(content) else { return nil }
+        let source = content.events.first { $0.id == row.event.id }
+        var hasBrief = false
+        if case .ready = row.prep { hasBrief = true }
+        return ClientThreadsAdapter.next(
+            id: HomeRedesignAdapter.eventId(row.event.id), title: row.title, timeText: row.timeText, relative: row.relative,
+            attendees: source?.attendees ?? [],
+            startTitle: row.showsStart ? String(localized: "Start") : nil,
+            briefTitle: hasBrief ? String(localized: "Open brief") : nil,
+            eventRow: clients.threads?.threads.rows.first { $0.nextMeeting?.eventId == row.event.id })
+    }
+
+    private func threadActions() -> WClientThreadsActions {
+        var a = WClientThreadsActions()
+        let home = wiring()
+        a.selectTab = { selectTab($0) }
+        a.startRecording = actions.startNote
+        a.askAboutWindow = { appState.openHotkeyPanelFromHome() }
+        a.newNote = { appState.newNote() }
+        a.openNote = { appState.openNote(id: $0) }
+        a.startMeeting = home.startMeeting
+        a.openBrief = home.openBrief
+        a.openMark = { rowId, markId in
+            guard let read = clients.threads else { return }
+            // A note mark has no window of its own: it opens on the Notes page, by the note's id.
+            if let note = ClientThreadsAdapter.noteToOpen(rowId: rowId, markId: markId, in: read.threads) {
+                appState.openNote(id: note)
+                return
+            }
+            guard let target = ClientThreadsAdapter.openTarget(rowId: rowId, markId: markId, in: read.threads) else { return }
+            openWindow(id: target.window, value: target.id)
+        }
+        a.togglePin = { pinned = ClientThreadsAdapter.togglePin($0) }
+        a.toggleSection = { closedSections = ClientThreadsAdapter.toggleSection($0) }
+        a.retry = { loadThreads() }
+        a.nameSuggestion = { id in if let topicId = Int64(id) { Task { await clients.nameSuggestion(topicId) } } }
+        a.dismissSuggestion = { id in if let topicId = Int64(id) { Task { await clients.dismissSuggestion(topicId) } } }
+        a.toggleOpen = { key in Task { await clients.toggleOpen(key) } }
+        a.itemDone = { key in Task { await clients.act(itemKey: key, .done) } }
+        a.itemDismiss = { key, reason in Task { await clients.act(itemKey: key, .dismiss(reason: reason)) } }
+        a.itemConfirm = { key in Task { await clients.act(itemKey: key, .confirm) } }
+        a.itemChangeDate = { key, date in
+            guard let action = ClientThreadsAdapter.changeDate(itemKey: key, to: date, in: clients.detail) else { return }
+            Task { await clients.act(itemKey: key, action) }
+        }
+        a.openItemSource = { key in
+            guard let target = ClientThreadsAdapter.itemOpenTarget(itemKey: key, in: clients.detail) else { return }
+            openWindow(id: target.window, value: target.id)
+        }
+        a.followupDone = { id in
+            guard let id = Int64(id) else { return }
+            Task { await clients.completeFollowup(id) }
+        }
+        a.openRowBrief = { key in
+            let row = clients.detail?.row ?? clients.threads?.threads.rows.first { $0.topic.key == key }
+            guard let meeting = row?.nextMeeting, let eventId = meeting.eventId,
+                  let prep = content.prep(eventId: eventId, start: Date(timeIntervalSince1970: Double(meeting.startUnixMs) / 1000)) else { return }
+            actions.showPrepBrief(prep.eventId)
+        }
+        a.openPage = { key in
+            guard let id = clients.threads?.threads.rows.first(where: { $0.topic.key == key })?.topic.topicId else { return }
+            appState.openTopic(id)
+        }
+        a.showOnly = { clients.showOnly($0) }
+        a.clearFilter = { clients.clearFilter() }
+        return a
     }
 
     private func wiring() -> WHomeActions {
         var a = WHomeActions()
+        a.toggleSection = { closedSections = ClientThreadsAdapter.toggleSection($0) }
         a.startMeeting = { id in
             if let held = HomeRedesignAdapter.parseHeld(id) { actions.resumeMeeting(held) }
             if let eventId = HomeRedesignAdapter.parseEvent(id), let event = content.upcoming.first(where: { $0.id == eventId }) { actions.startMeeting(event) }

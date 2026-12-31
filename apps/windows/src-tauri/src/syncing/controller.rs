@@ -13,6 +13,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[path = "controller_handover.rs"]
+mod handover;
+
 use api::oauth::{self, OAuthError, StoredTokens};
 use api::sync_ops::enrollment::{self as en, DeviceRecord, EnrollmentEvent, SyncStatus, WorkerError};
 use schemars::JsonSchema;
@@ -365,6 +368,10 @@ pub struct SyncController {
     cursor_reset: Mutex<Option<CursorReset>>,
     /// See [`SyncController::set_rejoin`].
     rejoin: Mutex<Option<CursorReset>>,
+    /// See [`SyncController::set_record_replaced`].
+    record_replaced: Mutex<Option<RecordReplaced>>,
+    /// The open library's epoch (see [`SyncController::set_library`]). It does not change while the app runs.
+    library: Mutex<Option<String>>,
     /// The Mac's `deleteInFlight`: set by [`SyncController::delete_account`] for the length of
     /// its call and cleared only by it. While set, no auth path probes or authenticates: a probe
     /// that read "exists" before the delete landed would clear the pending flag, and an
@@ -384,8 +391,15 @@ impl Drop for DeleteInFlight<'_> {
     }
 }
 
+/// Kept in place of the sync database's address once its account is deleted. No address equals it, so the next account's
+/// database is a new one for this library.
+const ACCOUNT_DELETED: &str = "account-deleted";
+
 /// See [`SyncController::set_cursor_reset`].
 pub type CursorReset = Box<dyn Fn() -> bool + Send + Sync>;
+
+/// Puts a replaced device id on record in the library; false means try again later.
+pub type RecordReplaced = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// A version 4 UUID from 16 random bytes (the server takes no other shape for a request id).
 fn uuid_v4(mut b: [u8; 16]) -> String {
@@ -469,6 +483,8 @@ impl SyncController {
             ai_poll: AtomicU64::new(0),
             cursor_reset: Mutex::new(None),
             rejoin: Mutex::new(None),
+            record_replaced: Mutex::new(None),
+            library: Mutex::new(None),
             delete_in_flight: AtomicBool::new(false),
             delete_wait: Duration::from_secs(60),
         }
@@ -478,6 +494,30 @@ impl SyncController {
     /// when the store is open).
     pub fn set_cursor_reset(&self, reset: CursorReset) {
         *self.cursor_reset.lock().unwrap() = Some(reset);
+    }
+
+    /// How a replaced identity's id is kept for the relay (the app sets it when the store is open).
+    pub fn set_record_replaced(&self, record: RecordReplaced) {
+        *self.record_replaced.lock().unwrap() = Some(record);
+    }
+
+    /// The open library's epoch, for the record kept beside the device key (#1510).
+    pub fn set_library(&self, library: String) {
+        *self.library.lock().unwrap() = Some(library);
+    }
+
+    /// A restore is over with the open library staying: it is the key's library from here.
+    fn record_open_library(&self) {
+        let Some(library) = self.library.lock().unwrap().clone() else { return };
+        if let Err(e) = crate::syncing::new_library::write_record(&*self.secrets, &self.identity().device_id, &library) {
+            tracing::warn!(error = %e, "could not record the open library");
+        }
+    }
+
+    fn forget_library_record(&self) {
+        if let Err(e) = self.secrets.delete(crate::secrets::SYNC_SERVICE, accounts::LIBRARY_RECORD) {
+            tracing::warn!(error = %e, "could not forget the library record");
+        }
     }
 
     fn delete_pending(&self) -> bool {
@@ -510,7 +550,7 @@ impl SyncController {
     /// A restore learned the account's database from the enrolment. Kept only when nothing is recorded, so a
     /// "Start fresh" elsewhere is still noticed even if this computer never signed in to the old copy with this code.
     pub fn note_sync_database_if_unknown(&self, url: &str) {
-        if self.stored(accounts::SYNC_DATABASE_URL).is_none() {
+        if self.stored(accounts::SYNC_DATABASE_URL).is_none_or(|last| last == ACCOUNT_DELETED) {
             if let Err(e) = self.record_sync_database(url) {
                 tracing::warn!(error = %e, "could not record the sync database");
             }
@@ -595,6 +635,7 @@ impl SyncController {
     /// Call just before the enrolment is sent. Sets the unsaved-key marker, then stops any sign-in loop (a later
     /// one is refused while the marker is set). Fails, and the enrolment must not be sent, if the marker cannot be kept.
     pub fn begin_recovery_enrol(&self) -> Result<(), String> {
+        self.forget_library_record();
         self.set_flag(accounts::SYNC_RECOVERY_ENROL_PENDING, true)?;
         self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -607,6 +648,10 @@ impl SyncController {
             if let Err(e) = self.set_flag(accounts::SYNC_RECOVERY_ENROL_PENDING, false) {
                 tracing::warn!(error = %e, "could not clear the recovery enrolment marker");
             }
+            // Nothing was restored: the open library is still the key's.
+            if !self.recovery_hold() {
+                self.record_open_library();
+            }
         }
     }
 
@@ -615,6 +660,9 @@ impl SyncController {
     /// stays and the key may or may not be kept.
     pub fn save_recovered_key(&self, key: &sync::GroupKey) -> Result<(), String> {
         keys::save_group_key(&*self.secrets, key).map_err(|e| e.to_string())?;
+        // The enrolment signed out every earlier identity, a replaced one included.
+        self.forget_library_record();
+        self.secrets.delete(crate::secrets::SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_REPLACED).map_err(|e| e.to_string())?;
         self.set_flag(accounts::SYNC_RECOVERY_HOLD, true)?;
         self.set_flag(accounts::SYNC_RECOVERY_ENROL_PENDING, false)
     }
@@ -627,6 +675,7 @@ impl SyncController {
             tracing::warn!(error = %e, "could not clear the restore hold");
             return;
         }
+        self.record_open_library();
         let me = self.clone();
         std::thread::spawn(move || me.auth_loop(me.generation.load(Ordering::SeqCst)));
     }
@@ -656,7 +705,8 @@ impl SyncController {
     /// yet): the caller must not go on as if it were. A lost reply is settled at once by asking
     /// the Worker whether the account still exists.
     pub fn delete_account(&self) -> Result<(), String> {
-        if self.ready_credentials().is_none() {
+        let owed = crate::syncing::new_library::handover_owed(&*self.secrets);
+        if !owed && self.ready_credentials().is_none() {
             return Err(tr("Sync isn't on, so there is no sync account to delete from this PC.", &[]));
         }
         if self.delete_in_flight.swap(true, Ordering::SeqCst) {
@@ -677,6 +727,10 @@ impl SyncController {
         }
         let generation = self.generation.load(Ordering::SeqCst);
         let worker = self.worker()?;
+        if owed {
+            let handed = self.fresh_id_token_step().and_then(|token| self.hand_over(worker, &token, false));
+            handed.map_err(|e| self.step_message(e))?;
+        }
         let id_token = self.fresh_id_token()?;
         // Set before the call: if the app dies with it in flight, the next authentication probes
         // first instead of making a new account on the old key.
@@ -724,7 +778,13 @@ impl SyncController {
             Err(StepError::Token(_)) => return unknown(tr("Sign in to sync again so Whimbrel can check whether your sync account was deleted.", &[])),
             Err(_) => return unknown(unsure()),
         };
-        match worker.list_devices(&id_token, &self.identity().device_id) {
+        // With a handover owed, the account knows the replaced key, not this one (#1510).
+        let replaced = match crate::identity::replaced_device_id(&*self.secrets) {
+            Ok(replaced) => replaced,
+            Err(_) => return unknown(unsure()),
+        };
+        let key = replaced.unwrap_or_else(|| self.identity().device_id.clone());
+        match worker.list_devices(&id_token, &key) {
             Ok(_) => {
                 let _ = self.set_delete_pending(false);
                 PendingDelete::Exists
@@ -746,10 +806,15 @@ impl SyncController {
     fn clear_after_deletion(&self, keep_sign_in: bool) {
         self.clear_recovery_markers();
         self.forget_start_fresh_request();
-        if let Err(e) = self.secrets.delete(crate::secrets::SYNC_SERVICE, accounts::SYNC_DATABASE_URL) {
-            tracing::warn!(error = %e, "could not forget the sync database after the account delete");
+        // Not just forgotten: the first sign-in to a later account must send the whole library (`rejoin_if_new_database`).
+        if let Err(e) = self.record_sync_database(ACCOUNT_DELETED) {
+            tracing::warn!(error = %e, "could not record that the sync account was deleted");
         }
         self.clear_removed();
+        // No account, so no old entry to remove.
+        if let Err(e) = self.secrets.delete(crate::secrets::SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_REPLACED) {
+            tracing::warn!(error = %e, "could not forget the replaced device identity after the account delete");
+        }
         // The account is gone, so is any earlier identity a restore over a library kept.
         if let Err(e) = crate::identity::forget_previous(&*self.secrets) {
             tracing::warn!(error = %e, "could not forget the earlier device identity after the account delete");
@@ -856,6 +921,7 @@ impl SyncController {
     pub fn rollback_identity_for_restore(&self) -> Result<(), String> {
         if let Some(old) = crate::identity::rollback(&*self.secrets).map_err(|e| e.to_string())? {
             *self.identity.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(old);
+            self.record_open_library();
         }
         Ok(())
     }
@@ -919,10 +985,18 @@ impl SyncController {
 
     /// An unexpired Google ID token, refreshing the stored tokens if needed.
     fn fresh_id_token(&self) -> Result<String, String> {
-        self.fresh_id_token_step().map_err(|e| match e {
+        // Until a replaced identity is handed over, this PC's new key is sent nowhere (#1510).
+        if crate::syncing::new_library::handover_owed(&*self.secrets) {
+            return Err(tr("Sync is busy. Try again in a moment.", &[]));
+        }
+        self.fresh_id_token_step().map_err(|e| self.step_message(e))
+    }
+
+    fn step_message(&self, e: StepError) -> String {
+        match e {
             StepError::Token(m) | StepError::TokenTransient(m) => m,
             StepError::Worker(e) => en::user_message_in(&e, &crate::l10n::ui_language()),
-        })
+        }
     }
 
     /// [`Self::fresh_id_token`], keeping whether a failed refresh is worth retrying.
@@ -943,6 +1017,8 @@ impl SyncController {
     fn auth_once(&self, ask: Ask) -> Result<EnrollmentEvent, StepError> {
         let id_token = self.fresh_id_token_step()?;
         let worker = self.worker().map_err(StepError::Token)?;
+        // A library begun again: its old identity is handed over before the new one signs in (#1510).
+        self.hand_over(worker, &id_token, ask == Ask::JoinAgain)?;
         enrollment::authenticate(worker, &id_token, &self.identity(), &*self.secrets, ask).map_err(StepError::Worker)
     }
 
@@ -1857,6 +1933,30 @@ mod tests {
         c.delete_account().unwrap();
         assert_eq!(*worker.delete_calls.lock().unwrap(), 1);
         gone_cleanly(&c, &secrets, &resets);
+    }
+
+    #[test]
+    fn the_first_sign_in_to_an_account_made_after_a_delete_sends_the_library_again() {
+        let worker = FakeWorker::new(approved(), vec![]);
+        let (c, secrets, _resets) = ready_to_delete(worker);
+        c.record_sync_database("libsql://old").unwrap();
+        let calls = counting_rejoin(&c, true);
+        c.delete_account().unwrap();
+        assert_eq!(*calls.lock().unwrap(), 0, "there is no account to send to yet");
+        assert!(c.rejoin_if_new_database("libsql://new"));
+        assert!(c.rejoin_if_new_database("libsql://new"));
+        assert_eq!(*calls.lock().unwrap(), 1);
+        assert_eq!(secrets.get_string(crate::secrets::SYNC_SERVICE, accounts::SYNC_DATABASE_URL).unwrap().as_deref(), Some("libsql://new"));
+    }
+
+    #[test]
+    fn a_restore_after_a_deleted_account_records_its_own_database_and_does_not_rejoin() {
+        let (c, _secrets, _resets) = ready_to_delete(FakeWorker::new(approved(), vec![]));
+        let calls = counting_rejoin(&c, true);
+        c.delete_account().unwrap();
+        c.note_sync_database_if_unknown("libsql://restored");
+        assert!(c.rejoin_if_new_database("libsql://restored"));
+        assert_eq!(*calls.lock().unwrap(), 0);
     }
 
     #[test]

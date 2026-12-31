@@ -10,6 +10,7 @@ object ThemeDefaults {
         accentPrimary to 0xA8502E, accentSecondary to 0x55606E, accentHighlight to 0xD9A441,
         error to 0xB3261E, warning to 0x9A5B00, success to 0x3B7A3B, link to 0x2E5A87,
         selection to 0xEAE1CD, highlight to 0xF6E8D0, textOnAccent to 0xFFFFFF,
+        danger to 0xB3261E, waiting to 0x2B59B0,
     )
 
     val dark: ThemePalette = mapOf(
@@ -20,6 +21,7 @@ object ThemeDefaults {
         selection to 0x312A24, highlight to 0x57462D,
         // White is 3.26:1 on the accent, below the 4.5:1 guard; near-black is 5.46:1.
         textOnAccent to 0x1C1712,
+        danger to 0xF2877E, waiting to 0x8DB4F7,
     )
 
     val theme = Theme(id = "default", name = "Default", author = "Whimbrel", light = light, dark = dark)

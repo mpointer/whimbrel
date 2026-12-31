@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEME,
+  STATUS_TOKENS,
   THEMES,
   TOKENS,
   contrastFailures,
@@ -116,7 +117,7 @@ describe("parsing details", () => {
   it("ignores unknown keys, in the file and in a variant", () => {
     const t = theme({ id: "x", name: "X", font: "Comic Sans", light: { ...light, accentPurple: "#ff00ff" } });
     expect(t?.light.accentPrimary).toBe("#336699");
-    expect(Object.keys(t?.light ?? {}).sort()).toEqual([...TOKENS].sort());
+    expect(Object.keys(t?.light ?? {}).sort()).toEqual([...TOKENS, ...STATUS_TOKENS].sort());
   });
 
   it("lowercases colors and defaults a missing author to empty", () => {
@@ -179,10 +180,10 @@ describe("the bundled themes", () => {
     expect(rest).toEqual([...rest].sort());
   });
 
-  it("all hold the 15 tokens as #rrggbb in both appearances", () => {
+  it("all hold the 17 tokens as #rrggbb in both appearances", () => {
     for (const theme of THEMES) {
       for (const palette of [theme.light, theme.dark]) {
-        expect(Object.keys(palette).sort(), theme.id).toEqual([...TOKENS].sort());
+        expect(Object.keys(palette).sort(), theme.id).toEqual([...TOKENS, ...STATUS_TOKENS].sort());
         for (const token of TOKENS) expect(palette[token], `${theme.id} ${token}`).toMatch(HEX);
       }
     }

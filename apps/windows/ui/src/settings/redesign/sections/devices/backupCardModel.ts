@@ -314,7 +314,8 @@ export function makeBackupCard(i: BackupCardView, f: BackupFormat = defaultForma
     return card(t("Behind"), "warning", t("Last backup {when}. This computer was asleep or offline.", { when: whenText }), { buttons: [backUpNow()] });
   }
   return card(t("Up to date"), "good", t("Last backup {when}. {size} stored.", { when: whenText, size: bytesLabel(s.bytesStored, f) }), {
-    buttons: [backUpNow(), button("restore", t("Restore"))],
+    // Replace key: for someone whose words another person has seen.
+    buttons: [backUpNow(), button("restore", t("Restore")), button("replaceKey", t("Replace key"))],
   });
 }
 

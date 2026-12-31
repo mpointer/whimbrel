@@ -16,6 +16,8 @@ enum KeychainService {
         case typesafe = "typesafe-api-key"
         /// The web image search key (Skins Release 2), local to this Mac.
         case imageSearch = "image-search-api-key"
+        /// The key of the user's own model server (issue 1480), local to this Mac. Never synced.
+        case customServer = "custom-server-api-key"
     }
 
     private static let service = Bundle.main.bundleIdentifier ?? "com.mpointer.kestrel"

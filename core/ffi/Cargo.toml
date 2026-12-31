@@ -22,6 +22,8 @@ crate-type = ["staticlib", "lib"]
 default = ["diarize"]
 diarize = ["dep:diarize"]
 sqlcipher = ["memory/sqlcipher", "api/sqlcipher", "backup/sqlcipher"]
+# See core/memory/Cargo.toml. The Mac app's Debug configuration turns it on.
+dev-switches = ["memory/dev-switches"]
 
 [dependencies]
 # Typed orchestration layer this crate is a C-ABI adapter over (M3.0,

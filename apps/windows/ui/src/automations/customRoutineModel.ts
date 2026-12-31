@@ -1,4 +1,5 @@
 import { t } from "../l10n";
+import { customOnThisPc, customSetUp } from "../settings/customServer";
 import { skipReasonText } from "./automationsModel";
 import type {
   ActionView,
@@ -204,7 +205,8 @@ export function readLine(sources: readonly CustomSource[], locale: string): stri
   return t("Read: {sources}.", { sources: list(sources.map(sourceInSentence), locale) });
 }
 
-const PROVIDER_NAMES: Record<Provider, string> = {
+// The custom server has its own sentence in `hostedNote`.
+const PROVIDER_NAMES: Record<Exclude<Provider, "custom">, string> = {
   ollama: "Ollama",
   anthropic: "Anthropic",
   openai: "OpenAI",
@@ -218,10 +220,12 @@ const PROVIDER_NAMES: Record<Provider, string> = {
  * when what it reads stays on this PC (Local-only, or Ollama). "Cheapest" can land on any provider with a key, so
  * that note names none.
  */
-export function hostedNote(modelPref: string, routing: Pick<RoutingSettings, "localOnly" | "preferredProvider"> | null): string | null {
+export function hostedNote(modelPref: string, routing: Pick<RoutingSettings, "localOnly" | "preferredProvider" | "customBaseUrl" | "customModel"> | null): string | null {
   if (!routing || routing.localOnly) return null;
   if (modelPref === "cheapest") return t("This routine may send what it reads to a hosted AI provider each time it runs.");
   const provider = (modelPref === "default" || !modelPref.includes("/") ? routing.preferredProvider : modelPref.split("/")[0]) as Provider;
+  // Not set up: Ollama runs it.
+  if (provider === "custom") return !customSetUp(routing) || customOnThisPc(routing) ? null : t("This routine sends what it reads to your custom server each time it runs.");
   if (provider === "ollama" || !(provider in PROVIDER_NAMES)) return null;
   return t("This routine sends what it reads to {provider} each time it runs.", { provider: PROVIDER_NAMES[provider] });
 }

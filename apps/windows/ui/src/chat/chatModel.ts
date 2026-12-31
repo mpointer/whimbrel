@@ -1,3 +1,4 @@
+import { placeOf, type Place } from "../onNetwork";
 import { describeError } from "../errors";
 import { t } from "../l10n";
 import type { ChatEvent, ChatSpend, ContextEntry, ContextItemRef, ConversationRow } from "../generated/types";
@@ -110,14 +111,18 @@ export function spendLine(spend: ChatSpend): string {
     : t("{used}¢ / {cap}¢ today", { used: String(spend.userCents), cap: String(spend.capCents) });
 }
 
-/** The spinner while a model on this PC answers a question that involves an excluded client (PR 874). */
-export const answeringLocallyLine = () => t("Answering on this PC: this question involves a client excluded from hosted models…");
+/** The spinner while a local model answers a question that involves an excluded client (PR 874). */
+export function answeringLocallyLine(place: Place = "pc"): string {
+  if (place === "network") return t("Answering on your server on your network: this question involves a client excluded from hosted models…");
+  if (place === "unknown") return t("Answering with a local model: this question involves a client excluded from hosted models…");
+  return t("Answering on this PC: this question involves a client excluded from hosted models…");
+}
 
 /** Under an answer made on this PC for that reason. Never names the client. */
 export const answeredLocallyLine = () => t("Answered locally: this question involves a client excluded from hosted models.");
 
 /** The small line under an answer that isn't finished yet. */
-export function statusLine(turn: Turn): string | null {
+export function statusLine(turn: Turn, onNetwork: boolean | null = false): string | null {
   const model = turn.model;
   switch (turn.status) {
     case "starting":
@@ -125,7 +130,7 @@ export function statusLine(turn: Turn): string | null {
     case "waiting":
       return t("Waiting for background work…");
     case "blocking":
-      if (turn.routedLocally) return answeringLocallyLine();
+      if (turn.routedLocally) return answeringLocallyLine(placeOf(turn.provider, onNetwork));
       return model ? t("Asking {model}…", { model }) : t("Asking the model…");
     case "streaming":
       if (turn.text || turn.progress) return turn.progress;

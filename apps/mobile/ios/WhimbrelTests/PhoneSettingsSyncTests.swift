@@ -97,6 +97,22 @@ final class PhoneSettingsSyncTests: XCTestCase {
         XCTAssertEqual(prefs.customInstructions, "be brief")
     }
 
+    func test_the_chosen_word_lands_in_defaults() {
+        XCTAssertEqual(PhoneWorkWord(defaults: defaults), PhoneWorkWord(word: "", many: ""))
+        puller.rounds = [[
+            "profile.workWord": field("custom"),
+            "profile.workWordOne": field("Patient"),
+            "profile.workWordMany": field(" Patients "),
+        ]]
+        sync.pullOnce(credentials: creds)
+        XCTAssertEqual(PhoneWorkWord(defaults: defaults), PhoneWorkWord(word: "custom", many: "Patients"))
+        XCTAssertEqual(defaults.string(forKey: p + "profile.workWordOne"), "Patient")
+        XCTAssertEqual(PhoneWorkWord(defaults: defaults).heading, "Patients and topics")
+
+        PhoneSettingsSync.wipeLocal(defaults: defaults, keys: keys)
+        XCTAssertEqual(PhoneWorkWord(defaults: defaults).heading, "Clients and topics")
+    }
+
     func test_never_pushes() throws {
         sync.pullOnce(credentials: creds)
         let json = try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(puller.localJSONs.first).utf8)) as? [String: Any]

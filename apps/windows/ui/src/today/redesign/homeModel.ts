@@ -112,6 +112,8 @@ export interface MeetingStop {
   /** "in 9 min" for what is ahead; null once over. */
   soon: string | null;
   action: "open" | "start" | null;
+  /** The recorded meeting can be recorded again while its event is on. */
+  resumable?: boolean;
   meetingId: number | null;
   eventId: string | null;
   /** "10:31 AM, Northwind security review, in 9 minutes": the stop's name for assistive technology. */
@@ -173,6 +175,7 @@ export function buildTimeline(input: TimelineInput): Stop[] {
       attendees: e.attendees.slice(0, 3),
       soon,
       action: e.recordedMeetingId != null ? "open" : over || schedule?.recording ? null : "start",
+      resumable: !over && !schedule?.recording && e.resumable,
       meetingId: e.recordedMeetingId ?? null,
       eventId: e.eventId,
       name: stopName(timeText, e.title, soon),

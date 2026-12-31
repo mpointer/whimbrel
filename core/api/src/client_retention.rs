@@ -485,7 +485,9 @@ fn expire_items_until(
             | ItemKind::VaultNote
             | ItemKind::ExportFolder
             // Added items are kept until the user deletes them (bridge spec 14.6).
-            | ItemKind::McpItem => continue,
+            | ItemKind::McpItem
+            // So are notes: a client's retention period never removes one (Mike, 2026-12-26).
+            | ItemKind::Note => continue,
         };
         if tally.outcome(item.kind, done) {
             gone.push(item);
@@ -847,6 +849,21 @@ mod tests {
     }
 
     /// Vault sync off: an expired meeting's vault note stays, even when a vault path comes along; on, it goes.
+    #[test]
+    fn retention_never_expires_a_note() {
+        let e = env();
+        let w = world(&e);
+        let n = e.store.create_note("old thoughts", "dev-a", ago(30)).unwrap();
+        e.store.file_note(&n.id, &w.a.key, ago(30)).unwrap();
+        while memory::topics::run_topic_batch(&e.store, 50).unwrap() {}
+        assert!(due_of(&e, &w.a.key, NOW).iter().all(|(k, _)| *k != ItemKind::Note));
+        let row: i64 = e.c.query_row("SELECT id FROM items WHERE external_id = ?1", [&n.id], |r| r.get(0)).unwrap();
+        let forged = ClientItem { kind: ItemKind::Note, id: row.to_string(), also_client: None, date_unix_ms: ago(30), removed: false, label: None, excerpt: None, app: None };
+        let sel = ExpirySelection { key: w.a.key.clone(), items: vec![forged], vault: None, vault_off: true };
+        expire_items(&e.store, &sel, &[], NOW, false, LONG).unwrap();
+        assert!(e.store.get_note(&n.id).unwrap().is_some());
+    }
+
     #[test]
     fn retention_never_expires_an_added_item() {
         let e = env();

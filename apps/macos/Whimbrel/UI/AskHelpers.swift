@@ -163,6 +163,7 @@ enum ContextDisplayItem: Identifiable {
             case .thread: return "envelope"
             case .snapshot: return "photo"
             case .mcpItem: return "tray.and.arrow.down"
+            case .note: return "note.text"
             }
         }
     }
@@ -252,6 +253,8 @@ struct SavedCitation: Codable, Equatable {
     let label: String
     let text: String
     let open: Open?
+    /// `Open.kind` for a note the person wrote: it opens on the Notes page, not in a window.
+    static let noteKind = "note"
 }
 
 /// Text and constants the Ask and Library code share.

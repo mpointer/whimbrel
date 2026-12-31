@@ -38,6 +38,8 @@ pub struct ScheduleEvent {
     pub has_summary: bool,
     /// The recorded meeting's summary action items; 0 when there is no recording.
     pub action_item_count: u32,
+    /// The recorded meeting can be recorded again while this event is on (#1438).
+    pub resumable: bool,
 }
 
 
@@ -97,6 +99,7 @@ pub fn build_schedule(
                 prep_key: None,
                 has_summary: recorded.is_some_and(has_summary),
                 action_item_count: recorded.map_or(0, |m| m.summary_action_items.len() as u32),
+                resumable: false,
             }
         })
         .collect();
@@ -106,6 +109,31 @@ pub fn build_schedule(
         .collect();
     earlier.sort_by_key(|m| std::cmp::Reverse(m.start_unix_ms));
     ScheduleView { events, earlier_today: earlier.into_iter().map(|m| meeting_row(m, labeler)).collect(), recording }
+}
+
+/// Whether `meeting` can be recorded again as far as the meeting itself goes: this PC's own,
+/// finished, not trimmed, with something recorded.
+fn continuable(s: &memory::Store, meeting: &memory::Meeting, own_device_id: &str) -> bool {
+    meeting.device_id == own_device_id
+        && meeting.status == memory::MeetingStatus::Completed
+        && matches!(s.is_trimmed(meeting.id), Ok(false))
+        && (meeting.audio_path.is_some() || meeting.transcript_path.is_some() || s.get_transcript_segments_page(meeting.id, 0, 0).is_ok_and(|(_, lines)| lines > 0))
+}
+
+/// The event "Resume recording" on `meeting_id` records for (#1438): one not over yet whose
+/// recording it is (the newest of that event's, as Home's card shows it). `None` when the
+/// meeting can't be recorded again.
+pub(crate) fn resume_event<'a>(
+    s: &memory::Store,
+    calendar: &'a [QualifyingMeeting],
+    meetings: &[memory::Meeting],
+    meeting_id: i64,
+    own_device_id: &str,
+    now_unix_ms: i64,
+) -> Option<&'a QualifyingMeeting> {
+    let meeting = meetings.iter().find(|m| m.id == meeting_id)?;
+    let event = calendar.iter().find(|e| e.end_unix_ms > now_unix_ms && recorded_meeting_id(e, meetings) == Some(meeting_id))?;
+    continuable(s, meeting, own_device_id).then_some(event)
 }
 
 /// Fills in each event's Prep chip key, which `build_schedule` leaves empty: its brief by occurrence.
@@ -168,6 +196,7 @@ pub fn build_upcoming(calendar: &[QualifyingMeeting], days: &[(String, i64, i64)
                     prep_key: None,
                     has_summary: false,
                     action_item_count: 0,
+                    resumable: false,
                 })
                 .collect();
             Some(UpcomingDay { date: date.clone(), tomorrow: i == 0, events })
@@ -203,6 +232,9 @@ pub async fn today_schedule(state: State<'_, AppState>) -> Result<ScheduleView, 
     let (_, day_start, day_end) = day_bounds(&chrono::Local::now());
     let service = state.calendar.clone();
     let recording = state.meetings.as_ref().is_some_and(|m| m.status().meeting_id.is_some());
+    // Starting counts too: nothing else can be recorded then.
+    let idle = state.meetings.as_ref().is_some_and(|m| !m.is_starting_or_recording());
+    let own_device_id = state.identity.as_ref().map(|i| i.device_id.clone()).unwrap_or_default();
     let (calendar, meetings) = state
         .store()?
         .call(move |s| {
@@ -214,7 +246,12 @@ pub async fn today_schedule(state: State<'_, AppState>) -> Result<ScheduleView, 
     let mut view = build_schedule(&calendar, &meetings, now, day_start, day_end, recording, &labeler);
     state
         .store()?
-        .call(move |s| add_prep_keys(s, &mut view).map(|()| view))
+        .call(move |s| {
+            for e in view.events.iter_mut().filter(|_| idle) {
+                e.resumable = e.recorded_meeting_id.is_some_and(|id| resume_event(s, &calendar, &meetings, id, &own_device_id, now).is_some());
+            }
+            add_prep_keys(s, &mut view).map(|()| view)
+        })
         .await?
         .map_err(CommandError::store)
 }
@@ -255,6 +292,44 @@ pub async fn meeting_record_start_event(app: AppHandle, event_id: String) -> Res
                 started
             }
         };
+        crate::tray::refresh(&app);
+        started
+    })
+    .await
+    .map_err(|e| CommandError::store(tr("The meeting command failed: {error}", &[("error", &e.to_string())])))?
+}
+
+/// "Resume recording" (#1438): records `meeting_id` again as its next part, while its calendar
+/// event is still on. `replace_edits` takes the new summary over the user's edits to the old one.
+#[tauri::command]
+pub async fn meeting_record_continue(app: AppHandle, meeting_id: i64, replace_edits: bool) -> Result<MeetingRecordingView, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let now = chrono::Utc::now().timestamp_millis();
+        let service = state.calendar.clone();
+        let own_device_id = state.identity.as_ref().map(|i| i.device_id.clone()).unwrap_or_default();
+        let event = state
+            .store()?
+            .call_blocking(move |s| {
+                let calendar = shown_meetings(service.as_deref(), s, now);
+                let meetings = s.recent_meetings(RECONCILE_WINDOW).map_err(|e| e.to_string())?;
+                Ok::<_, String>(resume_event(s, &calendar, &meetings, meeting_id, &own_device_id, now).cloned())
+            })?
+            .map_err(CommandError::store)?
+            .ok_or_else(|| CommandError::invalid_input(tr("This meeting can't be recorded again.", &[])))?;
+        // Set before the start: a resume that records nothing drops it again.
+        if let (true, Some(pipeline)) = (replace_edits, state.pipeline.as_ref()) {
+            pipeline.replace_edits_after_summary(meeting_id);
+        }
+        let started = state.meetings()?.continue_meeting(meeting_id, state.detected.candidate_pid());
+        match &started {
+            Ok(_) => crate::away_presence::note_recording(&state, &event.title, event.start_unix_ms, Some(event.end_unix_ms)),
+            Err(_) => {
+                if let Some(pipeline) = state.pipeline.as_ref() {
+                    pipeline.drop_edit_replacement(meeting_id);
+                }
+            }
+        }
         crate::tray::refresh(&app);
         started
     })
@@ -314,6 +389,42 @@ mod tests {
             app_bundle_id: None,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn resume_is_offered_on_this_pcs_recording_while_its_event_is_on() {
+        let s = memory::Store::open_in_memory().unwrap();
+        let start = DAY_START + 9 * 60 * MIN;
+        let calendar = vec![event("e", "Acme sync", start, 60)];
+        let store = |device: &str, audio: Option<&str>| {
+            s.insert_meeting(&memory::NewMeeting {
+                device_id: device.into(),
+                // Accepted two minutes early: the row starts at the press.
+                start_unix_ms: start - 2 * MIN,
+                end_unix_ms: Some(start + 5 * MIN),
+                title: "Acme sync".into(),
+                attendees: Vec::new(),
+                trigger: memory::MeetingTrigger::Calendar,
+                audio_path: audio.map(String::from),
+                status: memory::MeetingStatus::Completed,
+            })
+            .unwrap()
+        };
+        let offered = |id: i64, now: i64| {
+            let meetings = vec![s.get_meeting(id).unwrap().unwrap()];
+            resume_event(&s, &calendar, &meetings, id, "this-pc", now).map(|e| e.id.clone())
+        };
+
+        let mine = store("this-pc", Some("a.wav"));
+        assert_eq!(offered(mine, start + 10 * MIN), Some("e".into()));
+        assert_eq!(offered(mine, start + 60 * MIN), None, "the event is over");
+        assert_eq!(offered(store("their-mac", Some("a.wav")), start + 10 * MIN), None);
+        assert_eq!(offered(store("this-pc", None), start + 10 * MIN), None, "nothing was recorded");
+
+        let trimmed = store("this-pc", Some("a.wav"));
+        s.set_own_device_id("this-pc");
+        assert!(s.trim_meeting(trimmed, 60_000).unwrap().is_some());
+        assert_eq!(offered(trimmed, start + 10 * MIN), None, "trimmed");
     }
 
     /// Stores a meeting and reads it back, so the fixture has every field a real one does.

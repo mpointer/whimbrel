@@ -173,7 +173,7 @@ export function useNoteData(meetingId: number, onChanged: () => void) {
   }, [meetingId, phase, stage]);
 
   const saveNotes = useCallback((value: string) => meetingSaveNotes(meetingId, value), [meetingId]);
-  useAutosave(notes, saveNotes, setError, loadedNotes);
+  const saveNotesInTurn = useAutosave(notes, saveNotes, setError, loadedNotes);
   // Core keeps an override until it is reset, so "same as generated" means clear it rather than store a copy.
   const generated = view?.summaryIsEdited ? null : (view?.summary ?? null);
   const saveSummary = useCallback(
@@ -183,7 +183,7 @@ export function useNoteData(meetingId: number, onChanged: () => void) {
     },
     [meetingId, generated],
   );
-  useAutosave(summary, saveSummary, setError, loadedSummary);
+  const saveSummaryInTurn = useAutosave(summary, saveSummary, setError, loadedSummary);
 
   // Leaving the meeting (another one is picked, or the page closes) saves what was typed in the last moments instead of dropping it.
   const pending = useRef({ notes, summary, saveNotes, saveSummary });
@@ -191,8 +191,9 @@ export function useNoteData(meetingId: number, onChanged: () => void) {
   useEffect(
     () => () => {
       const p = pending.current;
-      if (p.notes != null && p.notes !== loadedNotes.current) void p.saveNotes(p.notes).catch(() => {});
-      if (p.summary != null && p.summary !== loadedSummary.current) void p.saveSummary(p.summary).catch(() => {});
+      const { notes, summary } = p;
+      if (notes != null && notes !== loadedNotes.current) void saveNotesInTurn(() => p.saveNotes(notes)).catch(() => {});
+      if (summary != null && summary !== loadedSummary.current) void saveSummaryInTurn(() => p.saveSummary(summary)).catch(() => {});
     },
     [meetingId], // eslint-disable-line react-hooks/exhaustive-deps
   );

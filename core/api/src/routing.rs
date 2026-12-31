@@ -65,6 +65,15 @@ pub struct RoutingConfig {
     /// when the shell sends none (the Ask is then exactly what it was). Read from the `calendar`
     /// object of this call's routing JSON; see [`llm::calendar_ask::CalendarSnapshot`]. Never logged.
     pub calendar: Option<llm::calendar_ask::CalendarSnapshot>,
+    /// The user's own OpenAI-compatible server (`preferred_provider` `"custom"`): its address,
+    /// the model it runs and its key, if it wants one. All three stay on this device. They make
+    /// a link only while `"custom"` is preferred, never a silent fallback.
+    pub custom_base_url: String,
+    pub custom_model: String,
+    pub custom_api_key: Option<String>,
+    /// The custom server's context window in tokens, as the user set it: sizes an Ask only when the server
+    /// reports none itself (`hosted_models::custom_context_window`). `None` when unset, zero or not a number.
+    pub custom_context_tokens: Option<usize>,
 }
 
 /// Prints `Some("<redacted>")` for a set secret, so a log still shows which are set.
@@ -98,6 +107,11 @@ impl std::fmt::Debug for RoutingConfig {
             .field("whimbrel_id_token", &redacted(&self.whimbrel_id_token))
             .field("whimbrel_device_key", &redacted(&self.whimbrel_device_key))
             .field("calendar", &self.calendar.as_ref().map(|c| (c.connected, c.events.len())))
+            // A mistyped address can hold a password, so only an address that parsed is shown.
+            .field("custom_base_url", &llm::CustomServer::parse(&self.custom_base_url).ok().map(|s| s.base_url().to_string()))
+            .field("custom_model", &self.custom_model)
+            .field("custom_api_key", &redacted(&self.custom_api_key))
+            .field("custom_context_tokens", &self.custom_context_tokens)
             .finish()
     }
 }
@@ -130,6 +144,10 @@ impl Default for RoutingConfig {
             whimbrel_id_token: None,
             whimbrel_device_key: None,
             calendar: None,
+            custom_base_url: String::new(),
+            custom_model: String::new(),
+            custom_api_key: None,
+            custom_context_tokens: None,
         }
     }
 }
@@ -275,7 +293,61 @@ impl RoutingConfig {
                 .filter(|k| !k.is_empty())
                 .map(String::from),
             calendar: v.get("calendar").and_then(parse_calendar),
+            custom_base_url: v.get("custom_base_url").and_then(|x| x.as_str()).map(str::trim).map(String::from).unwrap_or_default(),
+            custom_model: v.get("custom_model").and_then(|x| x.as_str()).map(str::trim).map(String::from).unwrap_or_default(),
+            custom_api_key: v
+                .get("custom_api_key")
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .map(String::from),
+            custom_context_tokens: v
+                .get("custom_context_tokens")
+                .and_then(|x| x.as_u64())
+                .filter(|&n| n > 0)
+                .and_then(|n| usize::try_from(n).ok()),
         }
+    }
+
+    /// The user's own server and the model it runs, when it is the preferred provider and both
+    /// are set.
+    fn custom_server(&self) -> Option<(llm::CustomServer, &str)> {
+        if self.preferred_provider != "custom" {
+            return None;
+        }
+        let model = [self.preferred_model.trim(), self.custom_model.trim()].into_iter().find(|m| !m.is_empty())?;
+        Some((llm::CustomServer::parse(&self.custom_base_url).ok()?, model))
+    }
+
+    /// [`llm::Provider::CustomLocal`] or [`llm::Provider::Custom`] when the user's own server is
+    /// the preferred provider and set up; `None` otherwise, and the default order applies.
+    pub fn custom_provider(&self) -> Option<llm::Provider> {
+        self.custom_server().map(|(server, model)| server.provider_for(model))
+    }
+
+    /// The user's own server's context window for sizing an Ask: what the server reports for its model, else the
+    /// user's [`RoutingConfig::custom_context_tokens`]. `None` when it isn't preferred or set up. Asks the server (blocking,
+    /// a few seconds at most, kept for a while: `hosted_models::custom_context_window`).
+    pub(crate) fn custom_context_window(&self) -> Option<usize> {
+        let (server, model) = self.custom_server()?;
+        crate::hosted_models::custom_context_window(&server, model, self.custom_api_key.as_deref()).or(self.custom_context_tokens)
+    }
+
+    /// The model the user's own server runs, empty when it isn't preferred or set up.
+    pub(crate) fn custom_server_model(&self) -> &str {
+        self.custom_server().map(|(_, model)| model).unwrap_or_default()
+    }
+
+    /// [`streamed_may_receive_google_data`], and for the user's own server the rule for its
+    /// address and model. Looks a server's name up (blocking).
+    pub fn streamed_may_receive_google_data(&self, provider: llm::Provider, call: Option<&LimitedUseSettings>) -> bool {
+        if !matches!(provider, llm::Provider::Custom | llm::Provider::CustomLocal) {
+            return streamed_may_receive_google_data(provider, call);
+        }
+        let policy = call.map_or_else(|| self.google_data_policy(), |c| c.policy);
+        self.custom_server().is_some_and(|(server, model)| {
+            llm::limited_use::provider_may_receive_google_data(provider, model, Some(server.base_url()), policy)
+        })
     }
 
     /// The user's Limited Use switches (see [`set_limited_use_settings`]), for
@@ -287,7 +359,7 @@ impl RoutingConfig {
     /// [`streamed_may_receive_google_data`] with no settings of this call: the
     /// process-wide ones decide (Windows, through [`set_limited_use_settings`]).
     pub fn streamed_provider_may_receive_google_data(&self, provider: llm::Provider) -> bool {
-        streamed_may_receive_google_data(provider, None)
+        self.streamed_may_receive_google_data(provider, None)
     }
 
     pub fn spend_cap_config(&self) -> llm::SpendCapConfig {
@@ -377,7 +449,8 @@ impl LimitedUseSettings {
 /// For Ollama, fails closed (unless `remote_ollama_google_data` is on) when the model is
 /// unknown, or when this call's model and the process-wide one are both known and differ:
 /// the process-wide value is shared by every call, so another call could have changed it
-/// between prepare and stream.
+/// between prepare and stream. The user's own server is refused here, where its address isn't
+/// known: ask [`RoutingConfig::streamed_may_receive_google_data`].
 pub fn streamed_may_receive_google_data(provider: llm::Provider, call: Option<&LimitedUseSettings>) -> bool {
     let global = limited_use_settings();
     let policy = call.map_or(global.policy, |c| c.policy);
@@ -481,7 +554,7 @@ pub fn build_chain(ollama_model: &str, routing: &RoutingConfig, gate: &Arc<dyn H
     let ollama_link = || ollama_link(ollama_model, gate);
     if routing.sensitive {
         // Local-only mode: an Ollama cloud model is not local, so it is no link here.
-        let mut chain: Vec<llm::ChainLink> = on_device_ollama_link(ollama_model).into_iter().collect();
+        let mut chain: Vec<llm::ChainLink> = on_device_custom_link(routing).into_iter().chain(on_device_ollama_link(ollama_model)).collect();
         push_local_link(&mut chain);
         return chain;
     }
@@ -528,6 +601,8 @@ pub fn build_chain(ollama_model: &str, routing: &RoutingConfig, gate: &Arc<dyn H
 
     let mut chain = Vec::with_capacity(6);
     match routing.preferred_provider.as_str() {
+        // First, or not at all (see `RoutingConfig::custom_base_url`).
+        "custom" => chain.extend(custom_link(routing, gate)),
         "whimbrel" => {
             if let Some(link) = whimbrel_slot.take() {
                 chain.push(link);
@@ -620,7 +695,11 @@ const HOSTED_PROVIDERS: [llm::Provider; 4] =
 pub fn cheap_model_for(provider: llm::Provider) -> String {
     match provider {
         llm::Provider::Whimbrel => CHEAP_WHIMBREL_MODEL.to_string(),
-        llm::Provider::Ollama | llm::Provider::OpenRouter | llm::Provider::Local => String::new(),
+        llm::Provider::Ollama
+        | llm::Provider::OpenRouter
+        | llm::Provider::Local
+        | llm::Provider::Custom
+        | llm::Provider::CustomLocal => String::new(),
         p => crate::model_defaults::cached().model(p).to_string(),
     }
 }
@@ -658,9 +737,37 @@ fn on_device_ollama_link(ollama_model: &str) -> Option<llm::ChainLink> {
     })
 }
 
+/// The link to the user's own server, when it is preferred and set up. A server that doesn't
+/// count as local ([`llm::CustomServer::provider_for`]) is hosted and behind `gate`.
+fn custom_link(routing: &RoutingConfig, gate: &Arc<dyn HostedGate>) -> Option<llm::ChainLink> {
+    let (server, model) = routing.custom_server()?;
+    let provider = server.provider_for(model);
+    let client = Box::new(llm::OpenAIClient::custom(server, routing.custom_api_key.clone(), model));
+    let link = llm::ChainLink { provider, model: model.to_string(), client: link_client(provider, model, client) };
+    Some(if llm::is_hosted(provider, model) { llm::guard_hosted(link, gate.clone()) } else { link })
+}
+
+/// [`custom_link`] when the server counts as local; `None` otherwise.
+fn on_device_custom_link(routing: &RoutingConfig) -> Option<llm::ChainLink> {
+    let on_device = routing.custom_provider() == Some(llm::Provider::CustomLocal);
+    // Never used: an on-device link has no gate.
+    let gate: Arc<dyn HostedGate> = Arc::new(llm::guard::RefuseAllHosted);
+    on_device.then(|| custom_link(routing, &gate)).flatten()
+}
+
 /// The bundled model, once it's installed. Always last: anything the user set up comes first.
 fn push_local_link(chain: &mut Vec<llm::ChainLink>) {
-    push_local_link_if(crate::local_model::is_configured(), chain)
+    let installed = crate::local_model::is_configured();
+    #[cfg(test)]
+    let installed = installed || TEST_LOCAL_INSTALLED.with(|f| f.get());
+    push_local_link_if(installed, chain)
+}
+
+// This crate's tests only: the bundled model reads as installed on this thread, without
+// `local_model::configure`, which every test in the process would see.
+#[cfg(test)]
+thread_local! {
+    static TEST_LOCAL_INSTALLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn push_local_link_if(installed: bool, chain: &mut Vec<llm::ChainLink>) {
@@ -700,14 +807,17 @@ fn hosted_link(
             routing.whimbrel_device_key.clone()?,
             model,
         )),
-        llm::Provider::Ollama | llm::Provider::Local => return None,
+        // Not made from a key and a model alone: see `ollama_link`, `custom_link`.
+        llm::Provider::Ollama | llm::Provider::Local | llm::Provider::Custom | llm::Provider::CustomLocal => return None,
     };
     let client = link_client(provider, model, client);
     Some(llm::guard_hosted(llm::ChainLink { provider, model: model.to_string(), client }, gate.clone()))
 }
 
-/// The light chain: the local model first (when enabled), then every hosted provider
-/// the user holds a key for at its cheap model, cheapest first by `llm::price_rank`.
+/// The light chain: the user's own server first when it is preferred (a small task there costs
+/// nothing, and asking Ollama instead could load a second large model on the same computer), the
+/// local model (when enabled), then every hosted provider the user holds a key for at its cheap
+/// model, cheapest first by `llm::price_rank`.
 fn build_light_chain(ollama_model: &str, routing: &RoutingConfig, gate: &Arc<dyn HostedGate>) -> Vec<llm::ChainLink> {
     let whimbrel = (routing.preferred_provider == "whimbrel").then_some(llm::Provider::Whimbrel);
     let mut hosted: Vec<llm::ChainLink> = HOSTED_PROVIDERS
@@ -717,7 +827,8 @@ fn build_light_chain(ollama_model: &str, routing: &RoutingConfig, gate: &Arc<dyn
         .filter_map(|p| hosted_link(routing, p, &light_model(routing, p), gate))
         .collect();
     hosted.sort_by(|a, b| llm::price_rank(a.provider, &a.model).total_cmp(&llm::price_rank(b.provider, &b.model)));
-    let mut chain = Vec::with_capacity(hosted.len() + 1);
+    let mut chain = Vec::with_capacity(hosted.len() + 2);
+    chain.extend(custom_link(routing, gate));
     if routing.use_local_model {
         chain.push(ollama_link(ollama_model, gate));
     }
@@ -743,12 +854,12 @@ pub fn build_chain_for(
     }
 }
 
-/// On-device links only: Ollama when enabled (and its model is not an Ollama cloud model), then
+/// On-device links only: the user's own server when it is preferred and is this computer, Ollama when enabled (and its model is not an Ollama cloud model), then
 /// the bundled model when installed. Never a hosted link, whatever keys are set, so never behind
 /// the exclusion gate: where a request that carries an excluded client goes.
 pub fn build_local_chain(ollama_model: &str, routing: &RoutingConfig) -> Vec<llm::ChainLink> {
-    let mut chain: Vec<llm::ChainLink> =
-        routing.use_local_model.then(|| on_device_ollama_link(ollama_model)).flatten().into_iter().collect();
+    let ollama = routing.use_local_model.then(|| on_device_ollama_link(ollama_model)).flatten();
+    let mut chain: Vec<llm::ChainLink> = on_device_custom_link(routing).into_iter().chain(ollama).collect();
     push_local_link(&mut chain);
     chain
 }
@@ -807,9 +918,8 @@ pub fn build_chain_for_routine(
     routing: &RoutingConfig,
     gate: &Arc<dyn HostedGate>,
 ) -> Vec<llm::ChainLink> {
-    if routing.sensitive {
-        return on_device_ollama_link(ollama_model).into_iter().collect();
-    }
+    // Local-only mode: the same on-device links every other task gets, whatever the routine prefers.
+    let pref = if routing.sensitive { &RoutineModelPref::Default } else { pref };
     match pref {
         RoutineModelPref::Default => build_chain(ollama_model, routing, gate),
         RoutineModelPref::Cheapest if routing.cheap_first => build_light_chain(ollama_model, routing, gate),
@@ -890,6 +1000,8 @@ mod tests {
             openrouter_key: Some("sk-or-secret-openrouter".into()),
             whimbrel_id_token: Some("eyJ-secret-id-token".into()),
             whimbrel_device_key: Some("secret-device-key".into()),
+            custom_base_url: "http://me:secret-in-address@10.0.0.5".into(),
+            custom_api_key: Some("secret-custom".into()),
             preferred_provider: "whimbrel".into(),
             ..RoutingConfig::default()
         };
@@ -902,6 +1014,8 @@ mod tests {
             "sk-or-secret-openrouter",
             "eyJ-secret-id-token",
             "secret-device-key",
+            "secret-in-address",
+            "secret-custom",
         ] {
             assert!(!out.contains(secret), "Debug leaked {secret}: {out}");
         }
@@ -1039,10 +1153,114 @@ mod tests {
         assert!(!streamed_may_receive_google_data(ollama, Some(&settings(Some("gemma4:12b"), false))));
         assert!(!streamed_may_receive_google_data(ollama, None));
 
-        // The call's host: a remote Ollama is closed without the switch.
+        // The call's host: Ollama at a public address is closed without the switch, one on the
+        // user's network or Tailscale isn't.
         set_limited_use_settings(LimitedUseSettings::default());
-        let remote = LimitedUseSettings { streamed_ollama_base_url: Some("http://192.168.1.9:11434".into()), ..settings(Some("gemma4:12b"), false) };
-        assert!(!streamed_may_receive_google_data(ollama, Some(&remote)));
+        let at = |url: &str| LimitedUseSettings { streamed_ollama_base_url: Some(url.into()), ..settings(Some("gemma4:12b"), false) };
+        assert!(!streamed_may_receive_google_data(ollama, Some(&at("https://8.8.8.8"))));
+        assert!(streamed_may_receive_google_data(ollama, Some(&at("http://192.168.1.9:11434"))));
+        assert!(streamed_may_receive_google_data(ollama, Some(&at("http://100.100.1.2:11434"))));
+    }
+
+    /// The user's own server at `address`, preferred, with every hosted key set too.
+    fn custom_at(address: &str) -> RoutingConfig {
+        RoutingConfig { preferred_provider: "custom".into(), custom_base_url: address.into(), custom_model: "my-model".into(), ..all_keys() }
+    }
+
+    const HERE: &str = "http://localhost:8080/v1";
+    const LAN: &str = "http://192.168.1.9:8080";
+    const PUBLIC: &str = "https://8.8.8.8";
+
+    #[test]
+    fn from_json_reads_the_custom_server() {
+        let r = RoutingConfig::from_json(Some(
+            r#"{"preferred_provider":"custom","custom_base_url":" http://localhost:8080 ","custom_model":" m ","custom_api_key":" k "}"#,
+        ));
+        assert_eq!((r.custom_base_url.as_str(), r.custom_model.as_str(), r.custom_api_key.as_deref()), ("http://localhost:8080", "m", Some("k")));
+        assert_eq!(r.custom_provider(), Some(Provider::CustomLocal));
+        let r = RoutingConfig::from_json(Some(r#"{"custom_base_url":1,"custom_model":null,"custom_api_key":"  "}"#));
+        assert_eq!((r.custom_base_url.as_str(), r.custom_model.as_str(), r.custom_api_key), ("", "", None));
+    }
+
+    #[test]
+    fn from_json_reads_the_custom_servers_context_window() {
+        let window = |json: &str| RoutingConfig::from_json(Some(json)).custom_context_tokens;
+        assert_eq!(window(r#"{"custom_context_tokens":131072}"#), Some(131_072));
+        for unset in [r#"{}"#, r#"{"custom_context_tokens":0}"#, r#"{"custom_context_tokens":-5}"#, r#"{"custom_context_tokens":""}"#, r#"{"custom_context_tokens":"131072"}"#, r#"{"custom_context_tokens":null}"#, r#"{"custom_context_tokens":1.5}"#] {
+            assert_eq!(window(unset), None, "{unset}");
+        }
+        assert_eq!(RoutingConfig::default().custom_context_tokens, None);
+        let cfg = RoutingConfig { custom_context_tokens: Some(32_768), ..RoutingConfig::default() };
+        assert!(format!("{cfg:?}").contains("custom_context_tokens: Some(32768)"));
+    }
+
+    #[test]
+    fn a_preferred_custom_server_goes_first_for_every_task() {
+        for (address, provider) in [(HERE, Provider::CustomLocal), (LAN, Provider::CustomLocal), (PUBLIC, Provider::Custom)] {
+            let routing = custom_at(address);
+            let rest = [Provider::Ollama, Provider::Anthropic, Provider::OpenAI, Provider::Google];
+            for task in [TaskKind::Chat, TaskKind::ConversationTitle] {
+                let chain = build_chain_for(task, "gemma4:12b", &routing, &open());
+                assert_eq!(chain[0].model, "my-model");
+                assert_eq!(providers(&chain), [&[provider], &rest[..]].concat(), "{address} {task:?}");
+            }
+            for pref in [RoutineModelPref::Default, RoutineModelPref::Cheapest] {
+                assert_eq!(build_chain_for_routine(&pref, "gemma4:12b", &routing, &open())[0].provider, provider);
+            }
+        }
+        let picked = RoutingConfig { preferred_model: "picked".into(), ..custom_at(HERE) };
+        assert_eq!(build_chain("gemma4:12b", &picked, &open())[0].model, "picked");
+    }
+
+    #[test]
+    fn a_custom_server_is_no_link_unless_it_is_preferred_and_set_up() {
+        for routing in [
+            RoutingConfig { preferred_provider: "anthropic".into(), ..custom_at(HERE) },
+            RoutingConfig { custom_model: String::new(), ..custom_at(HERE) },
+            custom_at(""),
+            custom_at("http://8.8.8.8"),
+        ] {
+            assert_eq!(routing.custom_provider(), None);
+            for task in [TaskKind::Chat, TaskKind::ConversationTitle] {
+                let chain = build_chain_for(task, "gemma4:12b", &routing, &open());
+                assert!(chain.iter().all(|l| l.model != "my-model"), "{task:?}");
+                assert_eq!(chain.len(), 4, "{task:?}: the rest still answer");
+            }
+        }
+    }
+
+    /// Local-only mode, and a request that carries an excluded client: this computer and the
+    /// user's own network.
+    #[test]
+    fn only_a_custom_server_at_home_joins_a_local_chain() {
+        let sensitive = |address: &str| RoutingConfig { sensitive: true, ..custom_at(address) };
+        let on = [Provider::CustomLocal, Provider::Ollama];
+        for (address, model, want) in [(HERE, "my-model", &on[..]), (LAN, "my-model", &on[..]), (LAN, "gpt-oss:120b-cloud", &on[1..]), (PUBLIC, "my-model", &on[1..]), (HERE, "gpt-oss:120b-cloud", &on[1..])] {
+            let routing = RoutingConfig { custom_model: model.into(), ..sensitive(address) };
+            assert_eq!(providers(&build_chain("gemma4:12b", &routing, &open())), want, "{address} {model}");
+            assert_eq!(providers(&build_chain_for_routine(&RoutineModelPref::Default, "gemma4:12b", &routing, &open())), want);
+            assert_eq!(providers(&build_local_chain("gemma4:12b", &routing)), want);
+        }
+        // "Use local model" is about Ollama.
+        let routing = RoutingConfig { use_local_model: false, ..custom_at(HERE) };
+        assert_eq!(providers(&build_local_chain("gemma4:12b", &routing)), [Provider::CustomLocal]);
+    }
+
+    #[test]
+    fn a_streamed_custom_prompt_holds_google_data_by_where_the_server_is() {
+        set_limited_use_settings(LimitedUseSettings::default());
+        let allowed = |r: &RoutingConfig, call: Option<&LimitedUseSettings>| r.streamed_may_receive_google_data(r.custom_provider().unwrap(), call);
+        for address in [HERE, LAN, "http://100.100.1.2:8080", "http://[fd7a:115c:a1e0::5]:8080"] {
+            assert!(allowed(&custom_at(address), None), "{address}");
+        }
+        let cloud = RoutingConfig { custom_model: "gpt-oss:120b-cloud".into(), ..custom_at(HERE) };
+        for routing in [custom_at(PUBLIC), cloud] {
+            assert!(!allowed(&routing, None));
+            assert!(allowed(&routing, Some(&settings(None, true))), "the switch allows it");
+        }
+        // Where only the provider is known, closed.
+        assert!(!streamed_may_receive_google_data(Provider::Custom, None));
+        assert!(!streamed_may_receive_google_data(Provider::CustomLocal, None));
     }
 
     #[test]
@@ -1190,6 +1408,26 @@ mod tests {
         assert_eq!(chain[0].provider, Provider::Ollama);
         assert_eq!(chain[0].model, "llama3:8b");
         assert_eq!(chain.iter().filter(|l| l.provider == Provider::Ollama).count(), 1);
+    }
+
+    #[test]
+    fn a_local_only_routine_uses_the_downloaded_model_and_nothing_off_this_computer() {
+        let routing = RoutingConfig { sensitive: true, ..with_whimbrel() };
+        TEST_LOCAL_INSTALLED.with(|f| f.set(true));
+        for pref in [
+            RoutineModelPref::Default,
+            RoutineModelPref::Cheapest,
+            RoutineModelPref::Pinned { provider: Provider::OpenAI, model: "gpt-4.1".into() },
+            RoutineModelPref::Pinned { provider: Provider::Ollama, model: "qwen3:480b-cloud".into() },
+        ] {
+            let chain = build_chain_for_routine(&pref, "gemma4:12b", &routing, &open());
+            assert_eq!(providers(&chain), vec![Provider::Ollama, Provider::Local], "{pref:?}");
+            assert_eq!(chain[0].model, "gemma4:12b", "{pref:?}");
+            // With an Ollama cloud model set, only the downloaded model is left.
+            let chain = build_chain_for_routine(&pref, "qwen3:480b-cloud", &routing, &open());
+            assert_eq!(providers(&chain), vec![Provider::Local], "{pref:?}");
+        }
+        TEST_LOCAL_INSTALLED.with(|f| f.set(false));
     }
 
     #[test]
@@ -1369,6 +1607,10 @@ mod tests {
             whimbrel_id_token: None,
             whimbrel_device_key: None,
             calendar: None,
+            custom_base_url: String::new(),
+            custom_model: String::new(),
+            custom_api_key: None,
+            custom_context_tokens: None,
         }
     }
 
@@ -1658,9 +1900,15 @@ mod tests {
         let gate = excluding_acme();
         let pinned = |provider: Provider| RoutineModelPref::Pinned { provider, model: "pinned-model".into() };
         let mut chains: Vec<(String, Vec<llm::ChainLink>)> = Vec::new();
-        for preferred in ["ollama", "anthropic", "openai", "google", "openrouter", "whimbrel"] {
+        for preferred in ["ollama", "anthropic", "openai", "google", "openrouter", "whimbrel", "custom"] {
             for cheap_first in [true, false] {
-                let routing = RoutingConfig { preferred_provider: preferred.into(), cheap_first, ..every_key() };
+                let routing = RoutingConfig {
+                    preferred_provider: preferred.into(),
+                    cheap_first,
+                    custom_base_url: PUBLIC.into(),
+                    custom_model: "my-model".into(),
+                    ..every_key()
+                };
                 let label = |f: &str| format!("{f}, preferred {preferred}, cheap_first {cheap_first}");
                 chains.push((label("build_chain"), build_chain("gemma4:12b", &routing, &gate)));
                 for task in [TaskKind::Chat, TaskKind::ConversationTitle] {
@@ -1685,21 +1933,23 @@ mod tests {
                 );
             }
         }
-        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["anthropic", "google", "openai", "openrouter", "whimbrel"], "every hosted provider was built");
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["anthropic", "custom", "google", "openai", "openrouter", "whimbrel"], "every hosted provider was built");
     }
 
     /// The raw hosted constructors, the no-op gate, and gate implementations, by name.
     /// TypeSafeClient is not here: its constructors take a gate, so the compiler enforces it.
-    const RAW_HOSTED: [&str; 14] = [
+    const RAW_HOSTED: [&str; 16] = [
         "AnthropicClient::new(",
         "AnthropicClient::whimbrel(",
         "OpenAIClient::new(",
         "OpenAIClient::openrouter(",
+        "OpenAIClient::custom(",
         "GoogleClient::new(",
         "AnthropicStreamingClient::new(",
         "AnthropicStreamingClient::whimbrel(",
         "OpenAIStreamingClient::new(",
         "OpenAIStreamingClient::openrouter(",
+        "OpenAIStreamingClient::custom(",
         "GoogleStreamingClient::new(",
         "images::generate_image(",
         "images::search_images(",
@@ -1709,19 +1959,23 @@ mod tests {
 
     /// Every place outside tests that may call one, how many times, and why it's safe.
     /// A new call anywhere, an allowed file included, fails until it's guarded and listed.
-    const ALLOWED: [(&str, &str, usize); 28] = [
+    const ALLOWED: [(&str, &str, usize); 31] = [
         // hosted_link: the result goes through guard_hosted.
         ("core/api/src/routing.rs", "AnthropicClient::new(", 1),
         ("core/api/src/routing.rs", "AnthropicClient::whimbrel(", 1),
         ("core/api/src/routing.rs", "OpenAIClient::new(", 1),
         ("core/api/src/routing.rs", "OpenAIClient::openrouter(", 1),
         ("core/api/src/routing.rs", "GoogleClient::new(", 1),
+        // custom_link: guarded unless the server is this computer.
+        ("core/api/src/routing.rs", "OpenAIClient::custom(", 1),
         // start / start_whimbrel: hosted clients go through `guarded`; the `local` arm's
         // OpenAIStreamingClient talks to the on-device model.
         ("core/api/src/inference.rs", "AnthropicStreamingClient::new(", 1),
         ("core/api/src/inference.rs", "AnthropicStreamingClient::whimbrel(", 1),
         ("core/api/src/inference.rs", "OpenAIStreamingClient::new(", 2),
         ("core/api/src/inference.rs", "OpenAIStreamingClient::openrouter(", 1),
+        // Guarded unless the server is this computer (`llm::is_hosted`).
+        ("core/api/src/inference.rs", "OpenAIStreamingClient::custom(", 1),
         ("core/api/src/inference.rs", "GoogleStreamingClient::new(", 1),
         // The on-device model's OpenAI-compatible endpoint.
         ("core/api/src/local_model.rs", "OpenAIClient::new(", 1),
@@ -1748,6 +2002,7 @@ mod tests {
         ("apps/windows/src-tauri/src/commands/skins.rs", "OpenAIClient::new(", 1),
         ("apps/windows/src-tauri/src/commands/skins.rs", "OpenAIClient::openrouter(", 1),
         ("apps/windows/src-tauri/src/commands/skins.rs", "GoogleClient::new(", 1),
+        ("apps/windows/src-tauri/src/commands/skins.rs", "OpenAIClient::custom(", 1),
         ("apps/windows/src-tauri/src/commands/skins.rs", "images::search_images(", 1),
         ("apps/windows/src-tauri/src/commands/skins.rs", "images::generate_image(", 1),
     ];

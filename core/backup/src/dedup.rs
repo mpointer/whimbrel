@@ -32,8 +32,8 @@ pub const KV_TOPIC_VEC_REBUILD: &str = "topic_vec_rebuild_after";
 /// snapshot came from; ones after it are this library's own edits (made while syncing is paused) and must be sent.
 pub const KV_OUTBOX_CUTOFF: &str = "restore_outbox_cutoff_ms";
 
-/// Columns that name files which are not part of a backup (audio, snapshots): cleared on restore so
-/// nothing points at a file that is not there. `(table, column, value to write)`.
+/// Columns that name files which are not part of a backup (audio, snapshots): cleared on restore where the
+/// file is not on this computer. `(table, column, value to write)`.
 pub const PATH_COLUMNS: &[(&str, &str, Option<&str>)] = &[
     ("meeting", "audio_path", None),
     ("meeting_part", "audio_path", None),
@@ -60,6 +60,22 @@ fn column_exists(conn: &Connection, t: &str, c: &str) -> Result<bool> {
         .iter()
         .any(|n| n == c);
     Ok(found)
+}
+
+/// `path` if its file is here. A recording's path names one of two tracks (`system-audio-` and `mic-audio-`), so either
+/// track counts, and one compressed since the backup is found under its new extension.
+fn path_on_this_computer(path: &str) -> Option<String> {
+    let p = std::path::Path::new(path);
+    if p.is_file() {
+        return Some(path.to_string());
+    }
+    let stem = p.file_stem()?.to_str()?;
+    let stamp = stem.strip_prefix("system-audio-").or_else(|| stem.strip_prefix("mic-audio-"))?;
+    let own = p.extension().and_then(|e| e.to_str()).unwrap_or("caf");
+    [own, "m4a", "wav", "caf"]
+        .into_iter()
+        .find(|ext| ["system-audio-", "mic-audio-"].iter().any(|t| p.with_file_name(format!("{t}{stamp}.{ext}")).is_file()))
+        .and_then(|ext| p.with_extension(ext).to_str().map(str::to_string))
 }
 
 fn kv_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
@@ -171,16 +187,22 @@ pub fn prepare_restored_library(
     // A snapshot taken while an earlier restore's flush was still owed carries that flush's number.
     conn.execute("DELETE FROM kv_meta WHERE key = ?1", [KV_FLUSH_TOP])?;
 
-    // Audio and snapshot files are not backed up.
+    // Audio and snapshot files are not backed up. Going back on a computer in use finds them where they were,
+    // so a path is cleared only when its file is gone: a recording no path names looks abandoned (#1557).
     for (table, column, value) in PATH_COLUMNS {
         if table_exists(conn, table)? && column_exists(conn, table, column)? {
-            let sql = format!(
-                "UPDATE {} SET {} = {}",
-                quote_ident(table),
-                quote_ident(column),
-                if value.is_some() { "''" } else { "NULL" }
-            );
-            conn.execute(&sql, [])?;
+            let (t, c) = (quote_ident(table), quote_ident(column));
+            let named: Vec<(i64, String)> = conn
+                .prepare(&format!("SELECT rowid, {c} FROM {t} WHERE {c} IS NOT NULL AND {c} <> ''"))?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut update = conn.prepare(&format!("UPDATE {t} SET {c} = ?1 WHERE rowid = ?2"))?;
+            for (rowid, path) in named {
+                let here = path_on_this_computer(&path);
+                if here.as_deref() != Some(path.as_str()) {
+                    update.execute(params![here.as_deref().or(*value), rowid])?;
+                }
+            }
         }
     }
     // An outbox row that was leased when the snapshot was taken was never confirmed delivered.

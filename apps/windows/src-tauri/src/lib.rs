@@ -20,6 +20,7 @@ pub mod diagnostics;
 pub mod error;
 pub mod feedback;
 pub mod note_feedback;
+pub mod notes_closing;
 pub mod gpu;
 pub mod hotkey_panel;
 pub mod identity;

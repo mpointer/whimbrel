@@ -53,6 +53,9 @@ const PENDING_DEVICE_IDS_KEY: &str = "client_controls_pending_device_ids";
 /// kv: how many devices on the relay had not announced the topics marker at the last outbox pass (they hold back
 /// every seed row, and with it the exclusion setting).
 const TOPIC_HELD_DEVICES_KEY: &str = "client_controls_topic_held_devices";
+/// The ids this computer replaced, a JSON array the app writes once the server has removed the old entry. Under
+/// `backup:` so it goes through the apps' existing key-value calls.
+pub const REPLACED_DEVICE_IDS_KEY: &str = "backup:replaced_device_ids";
 /// kv: devices the user removed from the count (JSON array), until a desktop sync round publishes the removal.
 const RETIRE_QUEUE_KEY: &str = "client_controls_retire_queue";
 
@@ -83,6 +86,9 @@ pub enum ClientItemKind {
     /// `items` row of kind `mcp_item` (local id: `items.id`): an item a local MCP client added. Never
     /// synced: no tombstone. Forgotten here under a keyed hash (`mcp_items::mcp_forget_id`).
     McpItem,
+    /// `items` row of kind `note` (local id: `items.id`): the copy of a note the person wrote. Forgotten under the
+    /// note's own random id. Its tombstone is the `note_purged` row (`notes::sync`).
+    Note,
 }
 
 impl ClientItemKind {
@@ -97,6 +103,7 @@ impl ClientItemKind {
             Self::Step => "step",
             Self::Extraction => "extraction",
             Self::McpItem => "mcp_item",
+            Self::Note => "note",
         }
     }
 
@@ -111,6 +118,7 @@ impl ClientItemKind {
             "step" => Self::Step,
             "extraction" => Self::Extraction,
             "mcp_item" => Self::McpItem,
+            "note" => Self::Note,
             _ => return None,
         })
     }
@@ -338,6 +346,10 @@ pub(crate) fn identity(conn: &Connection, kind: ClientItemKind, local_id: &str) 
             )?;
             Ok(None)
         }
+        ClientItemKind::Note => match crate::notes::note_id_of_item(conn, row_id(local_id)?)? {
+            Some(_) => Ok(None),
+            None => Err(rusqlite::Error::QueryReturnedNoRows),
+        },
         ClientItemKind::Step => conn
             .query_row("SELECT key FROM topic_step WHERE key = ?1", [local_id], |r| r.get::<_, String>(0))
             .map(|k| Some(topic_opaque(&k))),
@@ -400,7 +412,7 @@ pub fn pulled_capture_identity(origin_device_id: &str, local_seq: i64) -> (&'sta
     ("capture", capture_id(origin_device_id, local_seq))
 }
 
-fn record_forgotten(conn: &Connection, kind: &str, opaque_id: &str, at: i64) -> rusqlite::Result<()> {
+pub(crate) fn record_forgotten(conn: &Connection, kind: &str, opaque_id: &str, at: i64) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO forgotten_client_item (kind, opaque_id, forgotten_at_unix_ms) VALUES (?1, ?2, ?3)",
         params![kind, opaque_id, at],
@@ -611,7 +623,7 @@ fn delete_local(
             ids.len()
         }
         // Never synced: no peer names one.
-        ClientItemKind::Conversation | ClientItemKind::McpItem => 0,
+        ClientItemKind::Conversation | ClientItemKind::McpItem | ClientItemKind::Note => 0,
         ClientItemKind::Step => {
             let mut removed = 0;
             for key in local_topic_keys(conn, "topic_step", "key", opaque_id)? {
@@ -863,9 +875,16 @@ pub(crate) fn purge_seed_tx(conn: &Connection, key: &str, at: i64) -> rusqlite::
         chain_terms.extend(seed_terms(conn, k)?);
     }
     clear_model_error_notes(conn)?;
+    // A note already deleted has no text and no copy left to list, but Undo, or a copy of it on another
+    // computer, could still bring it back: one filed only here goes for good.
+    for id in crate::notes::deleted_notes_only_under(conn, &keys)? {
+        crate::notes::purge_note(conn, &id, at)?;
+    }
     for k in &keys {
         // No trace of the client's names stays in kept word fingerprints (X6 fix round 5, N1).
         let terms = seed_terms(conn, k)?;
+        // A note kept because it is filed elsewhere too is no longer filed here.
+        conn.execute("DELETE FROM note_topic WHERE topic_key = ?1", [k])?;
         crate::topics::exclusion::purge_input_words_naming_tx(conn, &terms)?;
         // Nor of its calendar ranges kept for exclusion (Task 8's `excluded_event_span`).
         crate::topics::exclusion::purge_event_spans_of_tx(conn, k)?;
@@ -1098,6 +1117,18 @@ impl Store {
             let opaque_id = crate::mcp_items::mcp_forget_id(tx, label, &ext)?;
             record_forgotten(tx, kind.as_str(), &opaque_id, now_unix_ms())?;
             return Ok(TombstoneOutcome::LocalOnly);
+        }
+        if kind == ClientItemKind::Note {
+            // The note, its conflict copies and their links go here and, with no wait for the gate, everywhere.
+            let id = crate::notes::note_id_of_item(tx, row_id(local_id)?)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            let now = now_unix_ms();
+            for id in crate::notes::purge_note(tx, &id, now)? {
+                self.queue_note_purge(tx, &id, now)?;
+            }
+            return Ok(match self.own_device_id() {
+                Some(_) => TombstoneOutcome::Queued,
+                None => TombstoneOutcome::LocalOnly,
+            });
         }
         let Some(opaque_id) = identity(tx, kind, local_id)? else {
             return Ok(TombstoneOutcome::LocalOnly);
@@ -1375,6 +1406,7 @@ impl Store {
                 seed(Some(op.aggregate_id.clone()))?
             }
             OUTBOX_ROW_TYPE_MEETING_PREP => self.is_meeting_prep_forgotten(&op.aggregate_id)?,
+            crate::notes::OUTBOX_ROW_TYPE_NOTE | crate::notes::OUTBOX_ROW_TYPE_NOTE_TOPIC => self.note_op_forgotten(op)?,
             _ => false,
         })
     }
@@ -1416,6 +1448,9 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         let now = now_unix_ms();
         let mut outcome = TombstoneOutcome::Queued;
+        for id in crate::notes::deleted_notes_only_under(&tx, &merge_chain(&tx, key)?)? {
+            self.queue_note_purge(&tx, &id, now)?;
+        }
         for k in purge_seed_tx(&tx, key, now)? {
             let payload = TopicSeedPayload::purged(&k, now);
             outcome = self.enqueue_tombstone_tx(&tx, OUTBOX_ROW_TYPE_TOPIC_SEED_PURGED, k, &payload)?;
@@ -1558,10 +1593,13 @@ impl Store {
         if id.is_empty() || self.own_device_id().as_deref() == Some(id) {
             return Ok(false);
         }
-        let Some(mut pending) = self.pending_tombstone_device_ids()? else { return Ok(false) };
-        if !pending.iter().any(|p| p == id) {
+        // Listed as needing an update for client deletes, or as holding notes back.
+        let known = self.pending_tombstone_device_ids()?;
+        let holds_notes = self.notes_waiting_device_ids()?.iter().any(|d| d == id);
+        if !holds_notes && !known.as_ref().is_some_and(|p| p.iter().any(|p| p == id)) {
             return Ok(false);
         }
+        let mut pending = known.unwrap_or_default();
         pending.retain(|p| p != id);
         let mut queue = self.retired_device_queue()?;
         if !queue.iter().any(|q| q == id) {
@@ -1570,9 +1608,33 @@ impl Store {
         let queued = serde_json::to_string(&queue).map_err(|_| crate::topics::seeds::invalid("retire queue"))?;
         let tx = self.conn.unchecked_transaction()?;
         self.write_pending_device_ids(&pending)?;
+        self.drop_notes_waiting_device(id)?;
         self.set_meta(RETIRE_QUEUE_KEY, &queued)?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Ids this computer replaced (a library begun again gets a new one, #1510) whose removal is not on the relay yet.
+    pub fn replaced_device_ids(&self) -> rusqlite::Result<Vec<String>> {
+        Ok(self.get_meta(REPLACED_DEVICE_IDS_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    }
+
+    /// Takes `done` off [`Self::replaced_device_ids`].
+    pub fn clear_replaced_device_ids(&self, done: &[String]) -> rusqlite::Result<()> {
+        let mut ids = self.replaced_device_ids()?;
+        ids.retain(|id| !done.contains(id));
+        let json = serde_json::to_string(&ids).map_err(|_| crate::topics::seeds::invalid("replaced ids"))?;
+        self.set_meta(REPLACED_DEVICE_IDS_KEY, &json)
+    }
+
+    /// Whether anything here is stamped with `device_id`.
+    pub fn has_rows_of(&self, device_id: &str) -> rusqlite::Result<bool> {
+        self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM meeting WHERE device_id = ?1) OR EXISTS (SELECT 1 FROM items WHERE device_id = ?1) \
+             OR EXISTS (SELECT 1 FROM capture_item WHERE device_id = ?1)",
+            [device_id],
+            |r| r.get(0),
+        )
     }
 
     /// Devices removed here whose removal is not on the relay yet.

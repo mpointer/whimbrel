@@ -1,6 +1,6 @@
 //! `eval`: the harness CLI.
 //!
-//!   eval retrieval [--seed N] [--profile quick|full] [--real-model DIR] [--json OUT] [--baseline FILE] [--strict]
+//!   eval retrieval [--seed N] [--profile quick|full] [--real-model DIR] [--budget TOKENS] [--json OUT] [--baseline FILE] [--strict]
 //!   eval baseline  [--seed N] [--profile quick|full] [--real-model DIR] --out FILE
 //!   eval answers   [--seed N] [--profile quick|full] [--routing-json FILE] [--ollama-model NAME] [--json OUT]
 //!   eval graded    (as answers) --grader-routing-json FILE
@@ -72,6 +72,7 @@ fn git_sha() -> Option<String> {
 
 fn seeded(
     flags: &HashMap<String, String>,
+    now: i64,
 ) -> Result<
     (
         memory::Store,
@@ -90,16 +91,24 @@ fn seeded(
         .ok_or("profile must be quick or full")?;
     let choice = embedder_choice(flags);
     let (store, dir) = open_store(&choice).map_err(|e| e.to_string())?;
-    let now = corpus::default_now_unix_ms();
     let corpus = corpus::generate(&store, seed, &profile, now).map_err(|e| e.to_string())?;
     let questions = sets::derive(&corpus);
     Ok((store, dir, corpus, questions, choice))
 }
 
 fn retrieval_report(flags: &HashMap<String, String>) -> Result<RetrievalReport, String> {
-    let (store, _dir, corpus, questions, choice) = seeded(flags)?;
-    let (natural, _) = retrieval::run(&store, &questions, corpus.now_unix_ms, Phrasing::Natural);
-    let (terse, _) = retrieval::run(&store, &questions, corpus.now_unix_ms, Phrasing::Terse);
+    // A fixed hour, so the table does not depend on when the run starts.
+    // As a hosted Ask with no chain named (the largest budget) unless a smaller model's budget is asked for.
+    let budget = match flags.get("budget") {
+        Some(b) => b.parse::<usize>().map_err(|_| format!("--budget must be a number of tokens, got {b:?}"))?,
+        None => llm::ask_budget_tokens([]),
+    };
+    if flags.contains_key("budget") {
+        eprintln!("general-path budget: {budget} tokens");
+    }
+    let (store, _dir, corpus, questions, choice) = seeded(flags, corpus::gated_now_unix_ms())?;
+    let (natural, _) = retrieval::run(&store, &questions, corpus.now_unix_ms, Phrasing::Natural, budget);
+    let (terse, _) = retrieval::run(&store, &questions, corpus.now_unix_ms, Phrasing::Terse, budget);
     Ok(RetrievalReport {
         run: RunInfo {
             seed: corpus.seed,
@@ -159,7 +168,8 @@ fn run(cmd: &str, flags: &HashMap<String, String>, positional: &[String]) -> Res
             Ok(0)
         }
         "answers" | "graded" => {
-            let (store, _dir, _corpus, questions, _) = seeded(flags)?;
+            // The real hour: api::ask reads the clock itself for "today".
+            let (store, _dir, _corpus, questions, _) = seeded(flags, corpus::default_now_unix_ms())?;
             let routing_json = flags
                 .get("routing-json")
                 .map(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()))

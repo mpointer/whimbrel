@@ -105,6 +105,23 @@ pub fn detect_conference_link(text: &str) -> Option<ConferenceLink> {
     None
 }
 
+/// Whether `url` is, as a whole, a conferencing link a shell may hand to the browser. Stricter than
+/// [`detect_conference_link`], which finds a link inside other text and whose Zoom and Webex patterns
+/// also match look-alike hosts.
+pub fn is_conference_link(url: &str) -> bool {
+    let Some(link) = detect_conference_link(url).filter(|l| l.url == url) else {
+        return false;
+    };
+    let host = url.split("://").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or_default();
+    let within = |domain: &str| host == domain || host.strip_suffix(domain).is_some_and(|sub| sub.ends_with('.'));
+    match link.provider {
+        MeetingProvider::Zoom => within("zoom.us"),
+        MeetingProvider::Webex => within("webex.com"),
+        // Their patterns name the whole host.
+        MeetingProvider::GoogleMeet | MeetingProvider::Teams => true,
+    }
+}
+
 /// Location first, then notes, then the event's own URL (organizers most often put
 /// the join link in Location).
 pub fn detect_link(location: Option<&str>, notes: Option<&str>, url: Option<&str>) -> Option<ConferenceLink> {
@@ -670,6 +687,37 @@ mod tests {
 
     fn one(json: &str) -> QualifyingMeeting {
         qualifying_meetings_from_list_events(json).remove(0)
+    }
+
+    #[test]
+    fn only_a_whole_conference_link_may_be_opened() {
+        for url in [
+            "https://acme.zoom.us/j/123456789?pwd=abc",
+            "https://zoom.us/j/123",
+            "https://meet.google.com/abc-defg-hij",
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting",
+            "https://teams.live.com/meet/9876",
+            "https://acme.webex.com/meet/pat",
+        ] {
+            assert!(is_conference_link(url), "{url}");
+            // What the detector lifts out of a note passes as it is.
+            let found = detect_conference_link(&format!("Join ({url}).")).map(|l| l.url);
+            assert_eq!(found.as_deref(), Some(url));
+        }
+        for url in [
+            "",
+            "https://example.com",
+            // A link that only carries a conference link inside it.
+            "https://evil.example/?next=https://meet.google.com/abc",
+            "javascript:alert(1)//https://meet.google.com/abc",
+            "https://meet.google.com/abc and more",
+            "https://meet.google.com/abc.",
+            // The detector's Zoom and Webex patterns also match look-alike hosts.
+            "https://evilzoom.us/j/123",
+            "https://notwebex.com/meet/pat",
+        ] {
+            assert!(!is_conference_link(url), "{url}");
+        }
     }
 
     #[test]

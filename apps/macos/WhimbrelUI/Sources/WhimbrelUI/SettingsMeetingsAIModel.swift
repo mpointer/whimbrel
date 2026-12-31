@@ -308,11 +308,15 @@ public struct WAIAnchors: Equatable, Sendable {
     public var prompts: String
     /// The image search key's row (issue 1055).
     public var imageSearch: String
+    /// The user's own server's card (issue 1480).
+    public var customServer: String
 
     public init(
         localOnly: String, whimbrelAI: String, anthropicKey: String, openaiKey: String, googleKey: String, openrouterKey: String, ollama: String,
-        provider: String, model: String, dailyCap: String, spend: String, usage: String, typesafe: String, prompts: String, imageSearch: String
+        provider: String, model: String, dailyCap: String, spend: String, usage: String, typesafe: String, prompts: String, imageSearch: String,
+        customServer: String
     ) {
+        self.customServer = customServer
         self.localOnly = localOnly
         self.whimbrelAI = whimbrelAI
         self.anthropicKey = anthropicKey
@@ -332,7 +336,7 @@ public struct WAIAnchors: Equatable, Sendable {
 
     public var all: [String] {
         [localOnly, whimbrelAI, anthropicKey, openaiKey, googleKey, openrouterKey, ollama, provider, model, dailyCap, spend, usage, typesafe, prompts,
-         imageSearch]
+         imageSearch, customServer]
     }
 }
 
@@ -469,6 +473,48 @@ public struct WOllamaModel: Equatable, Sendable {
     }
 }
 
+/// The user's own OpenAI-compatible server (issue 1480). The app decides everything shown here with core's rules; the
+/// view never sees the key.
+public struct WCustomServerModel: Equatable, Sendable {
+    public var address: String
+    /// The address is http to another computer.
+    public var sendsUnencrypted: Bool
+    public var key: WKeyRowModel
+    public var isChecking: Bool
+    /// What the last check found: where the server is and how many models it lists.
+    public var checkLine: String?
+    public var checkProblem: String?
+    /// The model: chosen from the checked server's list, typed when there is none.
+    public var model: WDefaultModelControl
+    /// The context window as text; empty for none.
+    public var contextTokens: String
+    public var remoteGoogleData: Bool
+    public var lanIsLocal: Bool
+    /// An address and a model are there.
+    public var isSetUp: Bool
+    /// This server is the preferred provider.
+    public var inUse: Bool
+
+    public init(
+        address: String = "", sendsUnencrypted: Bool = false, key: WKeyRowModel = WKeyRowModel(title: "", isSaved: false),
+        isChecking: Bool = false, checkLine: String? = nil, checkProblem: String? = nil, model: WDefaultModelControl = .text(value: ""),
+        contextTokens: String = "", remoteGoogleData: Bool = false, lanIsLocal: Bool = true, isSetUp: Bool = false, inUse: Bool = false
+    ) {
+        self.address = address
+        self.sendsUnencrypted = sendsUnencrypted
+        self.key = key
+        self.isChecking = isChecking
+        self.checkLine = checkLine
+        self.checkProblem = checkProblem
+        self.model = model
+        self.contextTokens = contextTokens
+        self.remoteGoogleData = remoteGoogleData
+        self.lanIsLocal = lanIsLocal
+        self.isSetUp = isSetUp
+        self.inUse = inUse
+    }
+}
+
 public struct WTypeSafeModel: Equatable, Sendable {
     public var key: WKeyRowModel
     public var hasKey: Bool
@@ -502,13 +548,16 @@ public struct WRoutingModel: Equatable, Sendable {
     public var provider: String
     public var model: WDefaultModelControl
     public var unavailableNotes: [String]
+    /// A line under the default model about the chosen provider (the custom server not set up yet, for example).
+    public var providerNote: String?
     public var userCapCents: Int?
     public var globalCapCents: Int?
     public var spendText: String
     public init(
-        providers: [WChoice], provider: String, model: WDefaultModelControl, unavailableNotes: [String] = [], userCapCents: Int?,
+        providers: [WChoice], provider: String, model: WDefaultModelControl, unavailableNotes: [String] = [], providerNote: String? = nil, userCapCents: Int?,
         globalCapCents: Int?, spendText: String
     ) {
+        self.providerNote = providerNote
         self.providers = providers
         self.provider = provider
         self.model = model
@@ -553,6 +602,7 @@ public struct WAIModel {
     /// "Includes your other computers." once the usage figures are there.
     public var includesOtherComputers: Bool
     public var ollama: WOllamaModel
+    public var customServer: WCustomServerModel
     public var openRouterModel: WDefaultModelControl
     public var cheapFirst: Bool
     public var imageSearchKey: WKeyRowModel
@@ -566,8 +616,10 @@ public struct WAIModel {
     public init(
         labels: WAILabels = WAILabels(), localOnly: Bool, onRamp: WOnRampModel? = nil, localModel: WLocalModelCard = .notInstalled, whimbrel: WWhimbrelAIModel,
         providers: [WProviderModel], includesOtherComputers: Bool, openRouterModel: WDefaultModelControl = .none, ollama: WOllamaModel, cheapFirst: Bool, imageSearchKey: WKeyRowModel,
-        typeSafe: WTypeSafeModel, routing: WRoutingModel, usage: WUsageModel, prompts: WPromptsModel, maxBudgetCents: Int = 100_000_000, anchors: WAIAnchors
+        typeSafe: WTypeSafeModel, routing: WRoutingModel, usage: WUsageModel, prompts: WPromptsModel, maxBudgetCents: Int = 100_000_000, anchors: WAIAnchors,
+        customServer: WCustomServerModel = WCustomServerModel()
     ) {
+        self.customServer = customServer
         self.labels = labels
         self.localOnly = localOnly
         self.onRamp = onRamp
@@ -608,6 +660,7 @@ public struct WAIActions {
     public var buyCredit: (_ packID: String) -> Void
     public var setUseLocalModel: (Bool) -> Void
     public var setRemoteGoogleData: (Bool) -> Void
+    public var setLanServerIsLocal: (Bool) -> Void = { _ in }
     public var setCheapFirst: (Bool) -> Void
     public var setRankEmail: (Bool) -> Void
     public var setSortTopics: (Bool) -> Void
@@ -624,6 +677,13 @@ public struct WAIActions {
     public var selectPrompt: (String) -> Void
     public var setPromptText: (String) -> Void
     public var resetPrompt: () -> Void
+    // The user's own server (issue 1480). Its key goes through `saveKey` and `removeKey` with the id "customServer".
+    public var setCustomAddress: (String) -> Void = { _ in }
+    public var setCustomModel: (String) -> Void = { _ in }
+    /// What was typed in the context window box. Answers a line to show when it is not a whole number.
+    public var setCustomContext: (String) -> String? = { _ in nil }
+    public var checkCustomServer: () -> Void = {}
+    public var useCustomServer: () -> Void = {}
 
     public init(
         setLocalOnly: @escaping (Bool) -> Void = { _ in }, removeLocalModel: @escaping () -> Void = {}, openURL: @escaping (String) -> Void = { _ in },
@@ -717,8 +777,38 @@ public struct WTopicSuggestionModel: Identifiable, Equatable, Sendable {
     }
 }
 
+/// "What do you call the work you track?": the listed words, then a word of the person's own with its two fields.
+public struct WWorkWordModel: Equatable, Sendable {
+    public var label: String
+    /// The listed words and, last, "A word of your own".
+    public var options: [WChoice]
+    public var selection: String
+    /// The id of the option that asks for the two words.
+    public var ownOptionId: String
+    /// "One" and "Many", over the fields for the person's own word.
+    public var oneLabel: String
+    public var manyLabel: String
+    public var one: String
+    public var many: String
+
+    public init(
+        label: String, options: [WChoice], selection: String, ownOptionId: String, oneLabel: String, manyLabel: String, one: String = "", many: String = ""
+    ) {
+        self.label = label
+        self.options = options
+        self.selection = selection
+        self.ownOptionId = ownOptionId
+        self.oneLabel = oneLabel
+        self.manyLabel = manyLabel
+        self.one = one
+        self.many = many
+    }
+}
+
 public struct WTopicsModel {
     public var labels: WTopicsLabels
+    /// The word for the work the person tracks. Nil draws nothing.
+    public var word: WWorkWordModel?
     public var error: String?
     public var seeds: [WTopicSeedModel]
     public var kindChoices: [WChoice]
@@ -752,6 +842,11 @@ public struct WTopicsModel {
 }
 
 public struct WTopicsActions {
+    /// The word for the work the person tracks was chosen: the option's id.
+    public var setWord: (String) -> Void = { _ in }
+    /// The person's own word, for one and for many.
+    public var setWordOne: (String) -> Void = { _ in }
+    public var setWordMany: (String) -> Void = { _ in }
     /// Saves the editor: the topic's key (nil when adding), name, aliases and kind.
     public var saveTopic: (_ key: String?, _ name: String, _ aliases: [String], _ kind: String?) -> Void
     public var merge: (_ keep: String, _ absorb: String) -> Void

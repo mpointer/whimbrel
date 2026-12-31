@@ -110,6 +110,7 @@ export function TodayView({
             onOpenPrep={setPrepKey}
             prep={prepKey ? <PrepBriefPanel prepKey={prepKey} onClose={() => setPrepKey(null)} onOpenMeeting={(id) => setSelected({ kind: "meeting", id })} /> : null}
             onOpenSection={(target) => onOpenSection?.(target)}
+            onOpenTarget={setSelected}
           />
         }
       />

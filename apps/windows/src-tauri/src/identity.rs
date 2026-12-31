@@ -70,7 +70,7 @@ impl DeviceIdentity {
         Ok((Self::from_secret(secret), true))
     }
 
-    fn from_secret(secret: [u8; 32]) -> Self {
+    pub(crate) fn from_secret(secret: [u8; 32]) -> Self {
         let keypair = sync::DeviceKeypair::from_bytes(secret);
         DeviceIdentity { secret, device_id: STANDARD.encode(keypair.public_key_bytes()) }
     }
@@ -116,6 +116,12 @@ pub fn rollback(secrets: &dyn SecretStore) -> Result<Option<DeviceIdentity>, Ide
     secrets.set_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY, previous.trim())?;
     secrets.delete(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_PREVIOUS)?;
     Ok(Some(DeviceIdentity::from_secret(secret)))
+}
+
+/// The device id a library begun again replaced (#1510), while it is still to be handed over.
+pub fn replaced_device_id(secrets: &dyn SecretStore) -> Result<Option<String>, IdentityError> {
+    let Some(replaced) = secrets.get_string(SYNC_SERVICE, accounts::DEVICE_SECRET_KEY_REPLACED)? else { return Ok(None) };
+    Ok(Some(DeviceIdentity::from_secret(decode(&replaced)?).device_id))
 }
 
 /// The device id this PC had before a restore over its library, while its secret is still kept.

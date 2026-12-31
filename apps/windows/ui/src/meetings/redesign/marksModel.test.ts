@@ -34,3 +34,16 @@ describe("the list", () => {
     expect(markClockMs(1_000_000, 85_000)).toBe(1_000_000 + 850_000);
   });
 });
+
+describe("clock times while a meeting is recorded again", () => {
+  // Ten minutes recorded, a half-hour break, then recording again.
+  const later = { startedUnixMs: 2_400_000, offsetCs: 60_000 };
+  it("puts the new recording's points when they happened, and earlier ones where they were", () => {
+    expect(markClockMs(0, 6_000, later)).toBe(60_000);
+    expect(markClockMs(0, 60_000, later)).toBe(2_400_000);
+    expect(markClockMs(0, 66_000, later)).toBe(2_460_000);
+  });
+  it("counts from the meeting's start when it was recorded once", () => {
+    expect(markClockMs(1_000, 6_000, { startedUnixMs: 5_000, offsetCs: 0 })).toBe(61_000);
+  });
+});

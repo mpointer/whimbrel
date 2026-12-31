@@ -473,3 +473,9 @@
     forced-color-adjust: none;
   }
 }
+
+/* Help at the foot of the sidebar (issue 1403). The menu opens in place, above its button, so nothing can clip it. */
+.w-help-menu { display: flex; flex-direction: column; margin-bottom: var(--w-space-xs); padding: var(--w-space-xxs); border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-background-card); }
+.w-help-menu button { min-height: var(--w-target); padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.w-help-menu button:hover { background: var(--color-selection); }
+.w-help p { padding: 0 var(--w-space-md); overflow-wrap: anywhere; }

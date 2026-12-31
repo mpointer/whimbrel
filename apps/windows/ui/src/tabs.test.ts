@@ -7,6 +7,11 @@ describe("tabs", () => {
     expect(tabs().map((tab) => tab.label)).toEqual(["Today", "Meetings", "Library", "Topics", "Conversations", "Automations", "Integrations", "Settings"]);
   });
 
+  it("puts Notes after Meetings when notes are on, and has no word of them when they are off", () => {
+    expect(tabs(true).map((tab) => tab.id)).toEqual(["today", "meetings", "notes", "library", "topics", "conversations", "automations", "integrations", "settings"]);
+    expect(tabs(false).some((tab) => tab.id === "notes")).toBe(false);
+  });
+
   it("shows the default tab when the active one is not in the list", () => {
     expect(shownTab([{ id: "today", label: "Today" }], "conversations").id).toBe("today");
     expect(shownTab(tabs(), "conversations").id).toBe("conversations");

@@ -24,6 +24,19 @@ enum SyncKeychain {
     static func loadPreviousDeviceSecretKey() throws -> String? { try load(account: previousDeviceSecretKeyAccount) }
     static func deletePreviousDeviceSecretKey() throws { try delete(account: previousDeviceSecretKeyAccount) }
 
+    /// The identity a library begun again replaced (#1510), until the sync server has removed its entry. Not the slot
+    /// a restore uses: that one's id becomes a former id of the library, and this one's must not.
+    private static let replacedDeviceSecretKeyAccount = "device-secret-key-replaced"
+    /// The library last opened under the device key, `{"device_id":…,"library":…}` (core `library_identity`).
+    private static let libraryRecordAccount = "library-record"
+
+    static func saveReplacedDeviceSecretKey(_ base64: String) throws { try save(base64, account: replacedDeviceSecretKeyAccount) }
+    static func loadReplacedDeviceSecretKey() throws -> String? { try load(account: replacedDeviceSecretKeyAccount) }
+    static func deleteReplacedDeviceSecretKey() throws { try delete(account: replacedDeviceSecretKeyAccount) }
+    static func saveLibraryRecord(_ record: String) throws { try save(record, account: libraryRecordAccount) }
+    static func loadLibraryRecord() throws -> String? { try load(account: libraryRecordAccount) }
+    static func deleteLibraryRecord() throws { try delete(account: libraryRecordAccount) }
+
     static func saveDeviceSecretKey(_ base64: String) throws {
         try save(base64, account: deviceSecretKeyAccount)
     }

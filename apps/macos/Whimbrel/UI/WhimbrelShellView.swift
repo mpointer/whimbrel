@@ -13,6 +13,8 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
     case automations = "Automations"
     case integrations = "Integrations"
     case settings = "Settings"
+    /// Notes without a recording (issue 1402). Listed only while `NotesSwitch.enabled`.
+    case notes = "Notes"
 
     var id: String { rawValue }
 
@@ -26,6 +28,7 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
         case .automations: String(localized: "Automations")
         case .integrations: String(localized: "Integrations")
         case .settings: String(localized: "Settings")
+        case .notes: String(localized: "Notes")
         }
     }
 
@@ -40,11 +43,19 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
         case .automations: "6"
         case .integrations: "7"
         case .settings: "8"
+        // After Meetings in the sidebar, but on 9, so the eight numbers people know stay as they are.
+        case .notes: "9"
         }
     }
 
     /// The sections the sidebar and the Go menu list, in order.
-    static let visibleTabs: [WhimbrelTab] = [.today, .meetings, .library, .topics, .conversations, .automations, .integrations, .settings]
+    static var visibleTabs: [WhimbrelTab] { tabs(notes: NotesSwitch.enabled) }
+
+    /// The sections in order. Notes sits after Meetings, and only while notes are switched on.
+    static func tabs(notes: Bool) -> [WhimbrelTab] {
+        let base: [WhimbrelTab] = [.today, .meetings, .library, .topics, .conversations, .automations, .integrations, .settings]
+        return notes ? [.today, .meetings, .notes] + base.dropFirst(2) : base
+    }
 
     /// What the one Ask bar, pinned at the foot of every main screen, asks about. Every question starts a new conversation.
     enum PinnedAsk: Equatable {
@@ -71,7 +82,7 @@ enum WhimbrelTab: String, CaseIterable, Identifiable {
         case .conversations: return conversationOpen ? nil : .everything
         case .topics: return topicId.map(PinnedAsk.topic) ?? .everything
         case .settings: return nil
-        case .meetings, .library, .automations, .integrations: return .everything
+        case .meetings, .library, .automations, .integrations, .notes: return .everything
         }
     }
 }
@@ -151,7 +162,10 @@ struct WhimbrelShellView: View {
                 .environmentObject(appState)
         }
         .sheet(isPresented: $showFirstRun) {
-            FirstRunRedesignView {
+            FirstRunRedesignView(
+                profile: ClientThreadsSwitch.enabled ? appState.profile : nil,
+                askHotkey: ClientThreadsSwitch.enabled ? appState.hotkeyService.shortcut.displayString : nil
+            ) {
                 FirstRun.markDone(.standard)
                 showFirstRun = false
                 // The screen showed the switch: count from now, with a check at once so a person
@@ -175,6 +189,12 @@ struct WhimbrelShellView: View {
         case .automations: banded(.automations) { AutomationsView() }
         case .integrations: banded(.integrations) { IntegrationsScreen() }
         case .settings: StatusOverviewView()
+        case .notes:
+            banded(.topics) {
+                NotesView(store: appState.coreStore, slowStore: appState.slowStore, unsaved: appState.unsavedNote, deviceId: appState.deviceId, retireDevice: appState.clientControlsBridge().map { bridge in
+                    { id in if case .success = await bridge.retireDevice(id) { return true } else { return false } }
+                })
+            }
         }
     }
 
@@ -192,6 +212,7 @@ struct WhimbrelShellView: View {
         case .automations: return icons[.routines]
         case .integrations: return "puzzlepiece.extension"
         case .settings: return icons[.settings]
+        case .notes: return "note.text"
         }
     }
 
@@ -276,6 +297,8 @@ struct WhimbrelShellView: View {
                     appState.startConversation(scope: scope.scope, question: query, filter: chips)
                 }
             )
+            // While a meeting records, the bar also brings back the small in-meeting window (with client threads).
+            .showsMeetingWindow(ClientThreadsSwitch.enabled && appState.activeMeetingId != nil ? { appState.meetingBar.showFromMenu() } : nil)
             .redesignThemed()
             .onAppear { loadHomeApps() }
         }
@@ -314,6 +337,29 @@ struct WhimbrelShellView: View {
 
     /// This Mac's name and whether sync is running, under a hairline.
     private var sidebarFooter: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            // Help is its own element: the status lines below are read as one.
+            if ClientThreadsSwitch.enabled { helpMenu }
+            statusFooter
+        }
+    }
+
+    /// Help, at the foot of the sidebar: what the menu bar menu also offers.
+    private var helpMenu: some View {
+        Menu {
+            Button("Send Feedback…") { NSWorkspace.shared.open(WhimbrelApp.feedbackMailURL()) }
+            Button("Join the Whimbrel Discord…") { NSWorkspace.shared.open(WhimbrelApp.discordURL) }
+            Button(String(localized: "Tell a friend", comment: "Settings: heading of the card that copies a message about Whimbrel. Also the name of the row in the menu bar menu.")) { TellAFriend.copy() }
+        } label: {
+            Label(String(localized: "Help", comment: "Sidebar, at its foot: opens a menu with Send Feedback, Join the Whimbrel Discord and Tell a friend."), systemImage: "questionmark.circle")
+                .font(.whimbrelBody(.callout))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .padding(.horizontal, Spacing.md)
+    }
+
+    private var statusFooter: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Divider().overlay(Color.whimbrelBorder)
             ModelStatusLine(bootstrap: appState.modelBootstrap)
@@ -482,8 +528,8 @@ struct StatusOverviewView: View {
 
     private var aiLines: [String] {
         let routing = appState.routing
-        var lines = [String(localized: "Summaries use \(routing.preferredProvider.displayName), \(routing.preferredModel).")]
-        if routing.preferredProvider == .ollama, let missing = routing.ollamaMissingChoice {
+        var lines = [String(localized: "Summaries use \(routing.effectiveProvider.displayName), \(routing.preferredModel).")]
+        if routing.effectiveProvider == .ollama, let missing = routing.ollamaMissingChoice {
             lines.append(String(localized: "\(missing.chosen) isn't installed; using \(missing.using)."))
         }
         if let totals = usageTotals {

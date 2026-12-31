@@ -60,6 +60,16 @@ struct TopicPageView: View {
         if !snap.done.isEmpty {
             section("Done recently") { steps(snap.done, empty: nil, done: true) }
         }
+        if !model.notes.isEmpty {
+            section("Notes") {
+                VStack(alignment: .leading, spacing: WTokens.Space.md) {
+                    ForEach(model.notes) { note in
+                        NavigationLink(value: PhoneNoteRoute(id: note.id)) { NoteRow(note: note).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
         section("Recent") { recent(snap) }
         if snap.truncated {
             Text("Showing the latest items. See the rest on your computer.")
@@ -236,5 +246,97 @@ struct TopicPageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(WTokens.Space.lg)
         .wCard()
+    }
+}
+
+/// A note in a list: its first line, what follows it and when it was last edited. Read by a screen reader as one.
+struct NoteRow: View {
+    let note: PhoneNoteSummary
+
+    var body: some View {
+        HStack(alignment: .center, spacing: WTokens.Space.sm) {
+            VStack(alignment: .leading, spacing: WTokens.Space.xxs) {
+                Text(note.title.isEmpty ? String(localized: "Note") : note.title)
+                    .wType(WTokens.TypeScale.body)
+                    .foregroundStyle(Color.theme(.textPrimary))
+                    .lineLimit(3)
+                if !note.preview.isEmpty {
+                    Text(note.preview)
+                        .wType(WTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.theme(.textSecondary))
+                        .lineLimit(2)
+                }
+                NoteDetails(editedMs: note.editedMs, conflictCopy: note.conflictOf != nil)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.theme(.textSecondary)).accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: WTokens.Size.target, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// When the note was last edited, with the year (a note can be old), and whether it is a conflict copy.
+private struct NoteDetails: View {
+    let editedMs: Int64
+    let conflictCopy: Bool
+
+    var body: some View {
+        Text(TopicText.date(ms: editedMs).formatted(date: .abbreviated, time: .shortened))
+            .wType(WTokens.TypeScale.caption)
+            .foregroundStyle(Color.theme(.textSecondary))
+        if conflictCopy {
+            Label("Conflict copy", systemImage: "doc.on.doc")
+                .wType(WTokens.TypeScale.caption)
+                .foregroundStyle(Color.theme(.textPrimary))
+        }
+    }
+}
+
+/// One note as plain text, read-only. It closes when the note is deleted or goes with its client.
+struct NoteView: View {
+    @ObservedObject var sync: SyncModel
+    @StateObject private var model: NoteModel
+    @Environment(\.dismiss) private var dismiss
+
+    init(id: String, sync: SyncModel) {
+        _sync = ObservedObject(wrappedValue: sync)
+        _model = StateObject(wrappedValue: NoteModel(id: id))
+    }
+
+    var body: some View {
+        ScrollView {
+            // A line each, lazily: one Text for a very long note can fail to draw.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let note = model.note {
+                    NoteDetails(editedMs: note.editedMs, conflictCopy: note.conflictOf != nil)
+                        .padding(.bottom, WTokens.Space.sm)
+                    ForEach(Array(note.body.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                        Text(verbatim: line.isEmpty ? " " : line)
+                            .wType(WTokens.TypeScale.body)
+                            .foregroundStyle(Color.theme(.textPrimary))
+                            .accessibilityHidden(line.isEmpty)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text("Write and edit notes on your computer.")
+                        .wType(WTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.theme(.textSecondary))
+                        .padding(.top, WTokens.Space.lg)
+                }
+            }
+            .padding(.horizontal, WTokens.Space.lg)
+            .padding(.vertical, WTokens.Space.md)
+            .frame(maxWidth: WTokens.Size.contentMax, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .themed()
+        .background(Color.theme(.backgroundPage).ignoresSafeArea())
+        .navigationTitle("Note")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: sync.readRevision) { await model.reload(sync: sync) }
+        .refreshable { await sync.syncNow(manual: true) }
+        .onChange(of: model.gone) { _, gone in if gone { dismiss() } }
     }
 }

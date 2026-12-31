@@ -33,7 +33,8 @@ export function describeError(err: CommandError): string {
 
 /** Why every provider failed, the Mac's sentences (core #575); `null` keeps the general line. */
 export function providerFailureReason(reason: ProviderFailureReason): string | null {
-  const name = (p: string) => providers().find((x) => x.id === p)?.label ?? p;
+  const name = (p: string) => providers().find((x) => x.id === (p === "custom_local" ? "custom" : p))?.label ?? p;
+  const custom = "provider" in reason && (reason.provider === "custom" || reason.provider === "custom_local");
   switch (reason.kind) {
     case "ollama_model_missing":
       return t("Ollama doesn't have the model {model}. Pick one you have in Settings → AI, or run: ollama pull {model}", {
@@ -78,6 +79,7 @@ export function providerFailureReason(reason: ProviderFailureReason): string | n
       return t("{model} ran out of room before it finished. Choose another model in Settings → AI.", { model: reason.model });
     // Ollama answered and then didn't finish (stalled or timed out): too much for a slower computer.
     case "network":
+      if (custom) return t("Whimbrel couldn't reach your custom server. Check that it is running, and its address in Settings → AI.");
       return reason.provider === "ollama" ? localModelDidNotFinish() : null;
     case "other":
       return reason.provider === "ollama" && reason.status == null ? localModelDidNotFinish() : null;

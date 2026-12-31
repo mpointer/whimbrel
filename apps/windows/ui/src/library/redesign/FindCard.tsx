@@ -97,7 +97,7 @@ export const FindCardView = memo(function FindCardView({ card, number, selected,
               <WButton icon="open" aria-label={openName(card, locale)} data-open-key={`${card.kind}-${card.id}`} onClick={() => onOpen(open)}>
                 {t("Open")}
               </WButton>
-              <span className="th-find-hint">{openHint(card)}</span>
+              {openHint(card) ? <span className="th-find-hint">{openHint(card)}</span> : null}
             </div>
           ) : null}
         </>

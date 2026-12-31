@@ -25,6 +25,7 @@ pub(crate) fn kind_and_id(r: &llm::ContextItemRef) -> (&'static str, i64) {
         R::Thread { id } => ("thread", id),
         R::Snapshot { id } => ("snapshot", id),
         R::McpItem { id } => ("mcp_item", id),
+        R::Note { id } => ("note", id),
     }
 }
 
@@ -189,7 +190,7 @@ pub fn exchange_touches_excluded_client(
     answer: &str,
     cited: &[(String, i64)],
 ) -> bool {
-    let filter = crate::exclusion::context_filter(s);
+    let filter = crate::exclusion::ask_filter(s);
     if !filter.is_active() {
         return false;
     }
@@ -230,6 +231,7 @@ fn cited_row_touches(s: &memory::Store, filter: &llm::ContextFilter, kind: &str,
         "episode" => s.get_episode(id).map(|r| r.map(C::Episode)),
         "thread" => s.get_thread(id).map(|r| r.map(C::Thread)),
         "mcp_item" => s.added_item_hit(id).map(|r| r.map(C::McpItem)),
+        "note" => s.note_hit(id).map(|r| r.map(C::Note)),
         _ => return true,
     };
     let Ok(Some(item)) = item else { return true };

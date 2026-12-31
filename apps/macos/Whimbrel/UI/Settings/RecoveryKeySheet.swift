@@ -9,8 +9,10 @@ struct RecoveryKeySheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(RecoveryKeyCopy.title).font(.title2.bold())
+            Text(title).font(.title2.bold())
             switch model.step {
+            case .enterKey:
+                enterKeyStep
             case .alreadySaved:
                 Text(RecoveryKeyCopy.alreadySaved).fixedSize(horizontal: false, vertical: true)
                 HStack { Spacer(); Button(RecoveryKeyCopy.cancel) { model.cancel() }.keyboardShortcut(.cancelAction) }
@@ -31,16 +33,64 @@ struct RecoveryKeySheet: View {
         }
     }
 
+    private var title: String {
+        switch model.purpose {
+        case .save: return RecoveryKeyCopy.title
+        case .confirm: return RecoveryKeyCopy.confirmKey
+        case .replace: return RecoveryKeyCopy.replaceKey
+        }
+    }
+
+    private var enterKeyStep: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.purpose == .replace ? RecoveryKeyCopy.replaceIntro : RecoveryKeyCopy.confirmIntro)
+                .fixedSize(horizontal: false, vertical: true)
+            if let name = model.currentFileName {
+                Text(name).foregroundStyle(.secondary)
+                SecureField(RecoveryKeyCopy.filePassphrase, text: $model.currentPassphrase)
+                    .onSubmit { Task { await model.submitCurrent() } }
+                    .disabled(model.proving)
+            } else {
+                TextEditor(text: $model.currentWordsText)
+                    .font(.body.monospaced())
+                    .autocorrectionDisabled()
+                    .frame(height: 90)
+                    .border(.separator)
+                    .accessibilityLabel(RecoveryKeyCopy.currentWords)
+                    .disabled(model.proving)
+            }
+            if let failure = model.failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                if model.currentFileName != nil {
+                    Button(LibraryRestoreCopy.typeWords) { model.typeCurrentWords() }.disabled(model.proving)
+                } else {
+                    Button(LibraryRestoreCopy.openFile) { model.chooseCurrentFile() }.disabled(model.proving)
+                }
+                if model.proving { ProgressView().controlSize(.small) }
+                Spacer()
+                Button(RecoveryKeyCopy.cancel) { model.cancel() }.keyboardShortcut(.cancelAction)
+                Button(model.purpose == .replace ? LibraryRestoreCopy.continue : RecoveryKeyCopy.confirmKey) {
+                    Task { await model.submitCurrent() }
+                }
+                .disabled(!model.canSubmitCurrent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
     private var wordsStep: some View {
         VStack(alignment: .leading, spacing: 12) {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(RecoveryKeyCopy.libraryKeyTitle).font(.headline)
-                        Text(RecoveryKeyCopy.libraryKeyHelp).foregroundStyle(.secondary)
-                        Button(RecoveryKeyCopy.openLibraryKey) { model.openLibraryKey() }.buttonStyle(.link)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                // Not while replacing: that is only about the account key, and the words need the room.
+                if model.purpose != .replace {
+                    GroupBox {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(RecoveryKeyCopy.libraryKeyTitle).font(.headline)
+                            Text(RecoveryKeyCopy.libraryKeyHelp).foregroundStyle(.secondary)
+                            Button(RecoveryKeyCopy.openLibraryKey) { model.openLibraryKey() }.buttonStyle(.link)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
@@ -52,22 +102,28 @@ struct RecoveryKeySheet: View {
                             Image(nsImage: qr).interpolation(.none).resizable().frame(width: 140, height: 140)
                                 .accessibilityLabel(RecoveryKeyCopy.qrLabel)
                         }
-                        HStack {
-                            Button(RecoveryKeyCopy.copyWords) { model.copyWords() }
-                            Button(RecoveryKeyCopy.printQR) { model.printWords() }
-                            if model.copiedAt != nil {
-                                Text(RecoveryKeyCopy.copied).foregroundStyle(.secondary)
-                                    .accessibilityAddTraits(.updatesFrequently)
-                            }
-                        }
-                        fileSection
                     }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if model.purpose == .replace {
+                    Text(RecoveryKeyCopy.replaceWarning).bold().fixedSize(horizontal: false, vertical: true)
                 }
                 Text(RecoveryKeyCopy.warning).fixedSize(horizontal: false, vertical: true)
                 if let failure = model.failure { Text(failure).foregroundStyle(.red) }
             }
         }
-        .frame(maxHeight: 520)
+        .frame(maxHeight: 380)
+            // Outside the scrolling area, so the ways to keep the key are always on screen.
+            Divider()
+            HStack {
+                Button(RecoveryKeyCopy.copyWords) { model.copyWords() }
+                Button(RecoveryKeyCopy.printQR) { model.printWords() }
+                if model.copiedAt != nil {
+                    Text(RecoveryKeyCopy.copied).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            fileSection
+            Divider()
             HStack {
                 Spacer()
                 Button(RecoveryKeyCopy.cancel) { model.cancel() }.keyboardShortcut(.cancelAction)
@@ -79,8 +135,10 @@ struct RecoveryKeySheet: View {
     private var fileSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(RecoveryKeyCopy.saveAsFile).font(.subheadline.bold())
-            SecureField(RecoveryKeyCopy.filePassphrase, text: $model.filePassphrase)
-            SecureField(EncryptionCopy.confirmField, text: $model.fileConfirmation)
+            HStack {
+                SecureField(RecoveryKeyCopy.filePassphrase, text: $model.filePassphrase)
+                SecureField(EncryptionCopy.confirmField, text: $model.fileConfirmation)
+            }
             Text(RecoveryKeyCopy.fileNote).font(.footnote).foregroundStyle(.secondary)
             if !model.fileConfirmation.isEmpty && model.fileConfirmation != model.filePassphrase {
                 Text(EncryptionCopy.passphrasesDiffer).font(.footnote).foregroundStyle(.red)

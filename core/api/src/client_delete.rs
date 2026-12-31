@@ -170,6 +170,7 @@ pub fn delete_client(
             ItemKind::Conversation => store.client_item_exists(Some(ClientItemKind::Conversation), &item.id),
             ItemKind::Step => store.client_item_exists(Some(ClientItemKind::Step), &item.id),
             ItemKind::McpItem => store.client_item_exists(Some(ClientItemKind::McpItem), &item.id),
+            ItemKind::Note => store.client_item_exists(Some(ClientItemKind::Note), &item.id),
         };
         if !matches!(still_here, Ok(false)) {
             tally.fail(item.kind);
@@ -210,6 +211,7 @@ pub fn delete_client(
                 row_id.and_then(|_| store.delete_client_item(ClientItemKind::Conversation, &item.id))
             }
             ItemKind::McpItem => row_id.and_then(|_| store.delete_client_item(ClientItemKind::McpItem, &item.id)),
+            ItemKind::Note => row_id.and_then(|_| store.delete_client_item(ClientItemKind::Note, &item.id)),
         };
         match done {
             Ok(Some(outcome)) => tally.deleted(item.kind, outcome),
@@ -1187,6 +1189,75 @@ mod tests {
             }
         }
         hits
+    }
+
+    #[test]
+    fn deleting_a_client_takes_its_notes_and_keeps_one_filed_elsewhere_too() {
+        let e = env(Some("dev-a"));
+        let a = e.store.create_seed_topic(NAME, &[], None).unwrap();
+        let b = e.store.create_seed_topic("Globex", &[], None).unwrap();
+        let link = |id: &str, key: &str| {
+            e.c.execute("INSERT INTO note_topic (note_id, topic_key, present, updated_ms) VALUES (?1, ?2, 1, 1)", rusqlite::params![id, key]).unwrap();
+        };
+        let own = e.store.create_note("Pricing thoughts", "dev-a", 5).unwrap();
+        link(&own.id, &a.key);
+        let shared = e.store.create_note("Joint plan", "dev-a", 5).unwrap();
+        link(&shared.id, &a.key);
+        link(&shared.id, &b.key);
+        let r = run(&e, &DeleteSelection { key: a.key.clone(), ..Default::default() }, &[]).unwrap();
+        assert!(r.complete(), "{r:?}");
+        assert_eq!(r.counts.iter().find(|(k, _)| *k == ItemKind::Note).map(|x| x.1), Some(1), "{r:?}");
+        assert!(e.store.get_note(&own.id).unwrap().is_none());
+        assert_eq!(count(&e, &format!("SELECT COUNT(*) FROM note WHERE id = '{}'", own.id)), 0, "no row is left to bring it back from");
+        assert_eq!(e.store.get_note(&shared.id).unwrap().unwrap().body, "Joint plan");
+        assert_eq!(count(&e, &format!("SELECT COUNT(*) FROM note_topic WHERE topic_key = '{}'", a.key)), 0);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM note_topic"), 1);
+    }
+
+    /// A conflict copy is listed beside its note, and goes with it without counting as a failure.
+    #[test]
+    fn deleting_a_client_takes_a_note_and_its_conflict_copy() {
+        let e = env(Some("dev-a"));
+        let a = e.store.create_seed_topic(NAME, &[], None).unwrap();
+        let id = e.store.create_note("Pricing thoughts", "dev-a", 5).unwrap().id;
+        e.store.file_note(&id, &a.key, 6).unwrap();
+        // Saved from a text that is no longer stored: the stored one becomes a copy.
+        e.store.save_note_from(&id, "an earlier draft", "Pricing, again", "dev-a", 7).unwrap();
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM note"), 2);
+        let r = run(&e, &DeleteSelection { key: a.key.clone(), ..Default::default() }, &[]).unwrap();
+        assert!(r.complete(), "{r:?}");
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM note"), 0);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM items WHERE kind = 'note'"), 0);
+    }
+
+    /// Filed through the store's own calls and indexed, so the note has a topic source and memberships.
+    /// A link it was taken out of, and "Leave unfiled", do not count as another client.
+    #[test]
+    fn deleting_a_client_clears_the_index_rows_of_its_notes() {
+        let e = env(Some("dev-a"));
+        let a = e.store.create_seed_topic(NAME, &[], None).unwrap();
+        let b = e.store.create_seed_topic("Globex", &[], None).unwrap();
+        let note = |text: &str| e.store.create_note(text, "dev-a", 5).unwrap().id;
+        let own = note("Pricing thoughts");
+        e.store.leave_note_unfiled(&own, 6).unwrap();
+        e.store.file_note(&own, &b.key, 7).unwrap();
+        e.store.unfile_note(&own, &b.key, 8).unwrap();
+        e.store.file_note(&own, &a.key, 9).unwrap();
+        let shared = note("Joint plan");
+        e.store.file_note(&shared, &a.key, 6).unwrap();
+        e.store.file_note(&shared, &b.key, 6).unwrap();
+        while memory::topics::run_topic_batch(&e.store, 50).unwrap() {}
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM topic_source WHERE kind = 'note'"), 2);
+        let r = run(&e, &DeleteSelection { key: a.key.clone(), ..Default::default() }, &[]).unwrap();
+        assert!(r.complete(), "{r:?}");
+        while memory::topics::run_topic_batch(&e.store, 50).unwrap() {}
+        assert!(e.store.get_note(&own).unwrap().is_none());
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM topic_source WHERE kind = 'note'"), 1);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM topic_source_text WHERE text LIKE '%Pricing%'"), 0);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM topic_source_vec WHERE rowid NOT IN (SELECT id FROM topic_source)"), 0);
+        assert_eq!(e.store.note_topics(&shared).unwrap().iter().map(|t| t.topic_id).collect::<Vec<_>>(), [b.topic_id]);
+        assert_eq!(e.store.topic_notes(b.topic_id, 5).unwrap().1, 1);
+        assert_eq!(count(&e, &format!("SELECT COUNT(*) FROM topic_member WHERE topic_id = {}", b.topic_id)), 1);
     }
 
     #[test]

@@ -208,6 +208,9 @@ final class AskRunner: ObservableObject {
         switch provider {
         case "local": return true
         case "ollama": return !isOllamaCloudModel(model ?? "")
+        // Core names the user's own server this way when it counts as local: on this computer, or on the person's
+        // own network while that switch is on. `answered_locally` means a local model, not this computer alone.
+        case "custom_local": return true
         default: return false
         }
     }
@@ -221,7 +224,7 @@ final class AskRunner: ObservableObject {
     /// A stream route that runs on this computer: the bundled model, or an Ollama model that is not a cloud one.
     nonisolated static func streamIsOnDevice(_ route: AskStreamRoute?, model: String) -> Bool {
         switch route?.provider {
-        case .local: return true
+        case .local, .customLocal: return true
         case .ollama: return !isOllamaCloudModel(model)
         default: return false
         }

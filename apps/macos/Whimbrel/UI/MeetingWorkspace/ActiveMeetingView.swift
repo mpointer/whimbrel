@@ -8,7 +8,7 @@ enum NoteSaveState: Equatable {
     case error
 }
 
-/// Debounced autosave for the During-state note field, backed by the new
+/// Debounced autosave for the During-state note field (Today's and Library's), backed by the
 /// `meeting_note_draft.personal_notes` column (Task 2) — NOT `AppState.meetingNotes`,
 /// which is in-memory-only and cleared on `endMeeting()`, so it can't survive a crash
 /// or app restart mid-meeting. `onSave` is injected so this is testable without a real
@@ -24,10 +24,17 @@ final class ActiveNoteAutosaveController: ObservableObject {
     private let onSave: (String, Int64) -> Bool
     private var saveTask: Task<Void, Never>?
     private var seeding = false
+    private var flushSubscription: AnyCancellable?
+
+    /// Posted on the main thread before something reads or ends a recording's draft, so that a pending edit is
+    /// queued for the store ahead of it (quitting waits only for what is queued).
+    static let flushRequest = Notification.Name("com.mpointer.kestrel.flushLiveNotes")
 
     init(debounceSeconds: TimeInterval = 1.5, onSave: @escaping (String, Int64) -> Bool) {
         self.debounceSeconds = debounceSeconds
         self.onSave = onSave
+        flushSubscription = NotificationCenter.default.publisher(for: Self.flushRequest)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.flush() } }
     }
 
     /// Sets the text from a loaded draft without scheduling a save, so it is never written back.
@@ -37,7 +44,7 @@ final class ActiveNoteAutosaveController: ObservableObject {
         seeding = false
     }
 
-    /// Writes a pending edit now (the view is going away); no-op when nothing is pending.
+    /// Writes a pending edit now (the view is going away, or the recording is ending); no-op when nothing is pending.
     func flush() {
         guard saveState == .saving else { return }
         saveTask?.cancel()

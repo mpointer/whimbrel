@@ -470,6 +470,7 @@ pub fn run_topic_index_job(store: &Store, batch: usize) -> rusqlite::Result<bool
     }
     more |= index_meetings(&mut cx, batch)?;
     more |= index_episodes(&mut cx, batch)?;
+    more |= index_notes(&mut cx, batch)?;
     let pending = std::mem::take(&mut cx.pending);
     tx.commit()?;
     // Embedding can be slow; do it outside the write transaction.
@@ -811,6 +812,23 @@ fn set_head_len(conn: &Connection, sid: i64, head_len: Option<usize>) -> rusqlit
         params![sid, head_len.map(|h| h as i64)],
     )?;
     Ok(())
+}
+
+/// Notes written or edited since indexing (`topic_dirty`, set by triggers), filed or not. A note
+/// gets text and a vector and nothing else: no mentions, and it is never grouped or judged.
+fn index_notes(cx: &mut Ctx, batch: usize) -> rusqlite::Result<bool> {
+    let ids: Vec<i64> = cx
+        .conn
+        .prepare_cached("SELECT ref_id FROM topic_dirty WHERE kind = 'note' ORDER BY ref_id LIMIT ?1")?
+        .query_map([batch as i64], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for &id in &ids {
+        if let Some((sid, Some(text))) = crate::notes::sync_note_source(cx.conn, id)? {
+            cx.pending.push((sid, text));
+        }
+        cx.conn.execute("DELETE FROM topic_dirty WHERE kind = 'note' AND ref_id = ?1", [id])?;
+    }
+    Ok(ids.len() == batch)
 }
 
 fn index_episodes(cx: &mut Ctx, batch: usize) -> rusqlite::Result<bool> {

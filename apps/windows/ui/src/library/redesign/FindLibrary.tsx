@@ -10,6 +10,7 @@ import { EpisodesView, DigestPanel, RecentView } from "./LibraryLists";
 import { FindPage } from "./FindPage";
 import type { FindOpen } from "./findModel";
 import { useHeader } from "./findStore";
+import { openNote } from "../../notes/notes";
 
 type View = "find" | "recent" | "episodes" | "digest";
 
@@ -32,6 +33,7 @@ export function FindLibrary() {
   }, [seq]);
 
   const open = (target: FindOpen) => {
+    if (target.kind === "note") return openNote(target.noteId);
     opener.current = document.activeElement?.getAttribute("data-open-key") ?? null;
     setSelected({ kind: target.kind, id: target.id, line: target.line, from: opener.current });
     // The button that was pressed is hidden now: focus moves to the detail, which is read from its start.

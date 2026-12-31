@@ -159,6 +159,76 @@ final class RestoreSwapTests: XCTestCase {
         XCTAssertNil(syncKeys.previousDeviceSecretKey, "only the public id stays in the library")
     }
 
+    /// #1409: the id this Mac had before a restore over its own library is listed once the library is kept, at launch.
+    /// Never for a new computer: the old computer can come back with that id, and rows would be lost.
+    @MainActor
+    func testTheOldIdIsListedAtLaunchOnlyForALibraryKeptOverThisMacsOwn() async {
+        var asked = 0
+        for state in [
+            nil, RestoreSwapState.make(.newComputer, .kept), .make(.newComputer, .active), .make(.goBack, .ready), .make(.goBack, .active),
+            .make(.goBack, .goingBack), .make(.goBack, .wentBack), .make(.goBack, .failed),
+        ] {
+            await RestoreSwapAfterLaunch.listKeptFormerDevice(root: root, engine: FakeSwapEngine(state)) { asked += 1; return true }
+            XCTAssertEqual(asked, 0, "\(String(describing: state))")
+        }
+        // Kept by the person, or at day 30 (promoted or not): asked at every launch, and core answers once.
+        await RestoreSwapAfterLaunch.listKeptFormerDevice(root: root, engine: FakeSwapEngine(.make(.goBack, .kept))) { asked += 1; return true }
+        await RestoreSwapAfterLaunch.listKeptFormerDevice(root: root, engine: FakeSwapEngine(.make(.goBack, .kept, promoted: true))) { asked += 1; return nil }
+        XCTAssertEqual(asked, 2)
+    }
+
+    /// #1409: "Keep this library" lists the old id before the old identity is dropped. Start fresh closes the banner
+    /// the same way and never lists it.
+    @MainActor
+    func testKeepListsTheOldIdOnceAndStartFreshNeverDoes() {
+        var order: [String] = []
+        let engine = FakeSwapEngine(.make(.goBack, .active))
+        let banner = RestoredLibraryBannerModel(
+            engine: engine, root: root, keys: keys(), forgetOldIdentity: { order.append("forget") }, listOldId: { order.append("list") }, restart: {})
+        banner.keep()
+        XCTAssertEqual(order, ["list", "forget"], "listed once the marker says kept, before anything else")
+        XCTAssertEqual(engine.calls.first, "keep")
+
+        order = []
+        let fresh = RestoredLibraryBannerModel(
+            engine: FakeSwapEngine(.make(.goBack, .active)), root: root, keys: keys(), forgetOldIdentity: { order.append("forget") },
+            listOldId: { order.append("list") }, restart: {})
+        fresh.keep(startedFresh: true)
+        XCTAssertEqual(order, ["forget"], "after Start fresh nobody knows how far the old id's numbers went")
+
+        // A new computer has no banner; were Keep ever reached there, the old id is still not listed.
+        order = []
+        let newComputer = RestoredLibraryBannerModel(
+            engine: FakeSwapEngine(.make(.newComputer, .active)), root: root, keys: keys(), listOldId: { order.append("list") }, restart: {})
+        newComputer.keep()
+        XCTAssertEqual(order, [])
+    }
+
+    /// #1445 and #1420: Regenerate is offered only where the new summary reaches the other devices.
+    func testASummaryIsOfferedOnlyWhereItSyncs() {
+        let none = DeviceStanding(former: false, restoredFrom: false)
+        XCTAssertTrue(MeetingSummaryReach.syncs(author: "mac", own: "mac", standing: nil), "recorded here")
+        XCTAssertFalse(MeetingSummaryReach.syncs(author: "phone", own: "mac", standing: none), "another device's meeting: the summary would stay here")
+        XCTAssertFalse(MeetingSummaryReach.syncs(author: "phone", own: "mac", standing: nil), "not known yet: not offered")
+        XCTAssertTrue(MeetingSummaryReach.syncs(author: "old-mac", own: "mac", standing: DeviceStanding(former: true, restoredFrom: false)), "an id this Mac had before")
+        XCTAssertTrue(
+            MeetingSummaryReach.syncs(author: "old-mac", own: "mac", standing: DeviceStanding(former: false, restoredFrom: true)),
+            "the computer the backup came from: sent as an edit under this Mac's id")
+        // No identity of its own: nothing syncs and nothing is locked, as before.
+        XCTAssertTrue(MeetingSummaryReach.syncs(author: "phone", own: "spike-device", standing: none))
+        XCTAssertTrue(MeetingSummaryReach.syncs(author: "phone", own: "", standing: nil))
+    }
+
+    func testDecodesWhatCoreSaysAboutAnotherComputer() {
+        XCTAssertEqual(DeviceStanding.decode(#"{"ok":true,"former":false,"restored_from":true}"#), DeviceStanding(former: false, restoredFrom: true))
+        XCTAssertEqual(DeviceStanding.decode(#"{"ok":true,"former":true,"restored_from":false}"#), DeviceStanding(former: true, restoredFrom: false))
+        XCTAssertNil(DeviceStanding.decode(#"{"ok":false,"code":"invalid","message":"no device id"}"#))
+        XCTAssertNil(DeviceStanding.decode("not json"))
+        XCTAssertEqual(DeviceStanding.listed(#"{"ok":true,"listed":true}"#), true)
+        XCTAssertEqual(DeviceStanding.listed(#"{"ok":true,"listed":false}"#), false)
+        XCTAssertNil(DeviceStanding.listed(#"{"ok":false,"code":"io","message":"x"}"#))
+    }
+
     @MainActor
     func testANewComputerKeepsTheRestoredLibraryAndReleasesSyncOnlyAfterTheSwitch() async throws {
         let recorder = SyncAccountActionsTests.Recorder()

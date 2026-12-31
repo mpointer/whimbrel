@@ -378,6 +378,25 @@ async fn a_remote_client_can_search_memory_with_read_scope() {
     assert!(out.to_string().contains("not authorized for scope"), "{out}");
 }
 
+/// The relay serves the local door's tools: the note ones exist only while the switch is on (run with
+/// `WHIMBREL_NOTES=1` for that side), under the `read` scope.
+#[tokio::test]
+async fn a_remote_client_reads_notes_only_while_the_switch_is_on() {
+    let d = door();
+    d.store.lock().unwrap().create_note("Walrus list\nwalrus pricing ideas", "d", 1_000).unwrap();
+    let bearer = live_client(&d.store, &["read"]);
+    let sid = session(&d.router, &bearer).await;
+    let listed = call_tool(&d.router, &bearer, &sid, "list_notes", serde_json::json!({})).await;
+    let found = call_tool(&d.router, &bearer, &sid, "search_memory", serde_json::json!({"query": "walrus"})).await;
+    if memory::notes::notes_enabled() {
+        assert!(result_text(&listed).contains("Walrus list"), "{listed}");
+        assert!(result_text(&found).contains("walrus pricing ideas"), "{found}");
+    } else {
+        assert!(listed.get("error").is_some(), "{listed}");
+        assert!(!found.to_string().contains("walrus pricing ideas"), "{found}");
+    }
+}
+
 #[tokio::test]
 async fn an_excluded_client_is_excluded_remotely_too() {
     let d = door();

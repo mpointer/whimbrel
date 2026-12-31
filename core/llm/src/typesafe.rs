@@ -314,6 +314,9 @@ pub struct StepJudgment {
     /// P(done) per open step.
     pub closes: Vec<f64>,
     pub model: String,
+    /// The chain link that answered, for the usage log. `None` for TypeSafe, which is metered
+    /// on its own.
+    pub provider: Option<crate::Provider>,
     pub usage: Option<TokenUsage>,
 }
 
@@ -403,6 +406,7 @@ pub fn parse_step_response(
         lines,
         closes,
         model: body["model"].as_str().unwrap_or_default().to_string(),
+        provider: None,
         usage: parse_usage(body),
     })
 }

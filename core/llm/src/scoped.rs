@@ -1,6 +1,6 @@
 //! Ask retrieval bounded by date, app and person (screen 5, memory search and Ask).
 //!
-//! With no bound these call [`crate::gather_and_assemble_context`] and
+//! With no bound these call [`crate::gather_and_assemble_context_with_budget`] and
 //! [`crate::gather_and_assemble_context_for_window`] themselves, so a question with no filter
 //! retrieves exactly what it did before, in the same order, into the same prompt. With a bound,
 //! every retrieval source is bounded in its own query, before its limit (`memory::find` has the per-kind
@@ -18,9 +18,9 @@
 
 use memory::find::{ReadError, ScopeCtx};
 
-use crate::{assemble_filtered, thread_with_matching_email, unscoped, ContextFilter, ContextItem};
+use crate::{assemble_filtered, email_legs, unscoped, ContextFilter, ContextItem, Leg, CONTEXT_BUDGET_TOKENS};
 
-/// [`crate::gather_and_assemble_context`] bounded by `scope`.
+/// [`crate::gather_and_assemble_context_with_budget`] bounded by `scope`.
 ///
 /// A read that fails is an error, never a thinner prompt: a transient database error on one source would
 /// otherwise answer "nothing was found" from the rest. With no bound this is the unbounded call itself and
@@ -35,52 +35,91 @@ pub fn gather_and_assemble_context_scoped(
     include_email: bool,
     filter: &ContextFilter,
     scope: &ScopeCtx<'_>,
+    budget_tokens: usize,
 ) -> Result<Vec<ContextItem>, ReadError> {
     if scope.is_empty() {
-        return Ok(crate::gather_and_assemble_context(store, query, now_unix_ms, context_limit, include_transcripts, include_email, filter));
+        return Ok(crate::gather_and_assemble_context_with_budget(store, query, now_unix_ms, context_limit, include_transcripts, include_email, filter, budget_tokens));
     }
-    let mut keyword_hits: Vec<(ContextItem, i64)> = Vec::new();
-    keyword_hits.extend(store.scoped_capture_hits(query, false, scope, context_limit)?.into_iter().map(|c| {
-        let ts = c.ts_unix_ms;
-        (ContextItem::Capture(c), ts)
-    }));
+    // Each search is asked for as many candidates as the unbounded retrieval asks for, so a filtered Ask is sized alike.
+    let pool = context_limit.saturating_mul(crate::leg_pool_factor(budget_tokens));
+    // Each search is its own ranked list (`Leg`), as in the unscoped retrieval.
+    let mut legs: Vec<Leg> = Vec::new();
+    legs.push(Leg::words(
+        store
+            .scoped_capture_hits(query, false, scope, pool)?
+            .into_iter()
+            .map(|c| {
+                let ts = c.ts_unix_ms;
+                (ContextItem::Capture(c), ts)
+            })
+            .collect(),
+    ));
     if include_transcripts {
-        keyword_hits.extend(store.scoped_transcript_hits(query, false, scope, context_limit)?.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)));
-        keyword_hits.extend(store.scoped_snapshot_hits(query, false, scope, context_limit)?.into_iter().map(|(h, ts)| (ContextItem::Snapshot(h), ts)));
+        legs.push(Leg::words(store.scoped_transcript_hits(query, false, scope, pool)?.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)).collect()));
+        legs.push(Leg::words(store.scoped_snapshot_hits(query, false, scope, pool)?.into_iter().map(|(h, ts)| (ContextItem::Snapshot(h), ts)).collect()));
     }
-    keyword_hits.extend(store.scoped_mcp_item_hits(query, false, scope, context_limit)?.into_iter().map(|a| {
-        let ts = a.ts_unix_ms;
-        (ContextItem::McpItem(a), ts)
-    }));
+    legs.push(Leg::words(
+        store
+            .scoped_mcp_item_hits(query, false, scope, pool)?
+            .into_iter()
+            .map(|a| {
+                let ts = a.ts_unix_ms;
+                (ContextItem::McpItem(a), ts)
+            })
+            .collect(),
+    ));
+    if filter.reads_notes() {
+        legs.push(Leg::words(crate::note_items(store.scoped_note_hits(query, false, scope, pool)?)));
+    }
     if include_email {
-        keyword_hits.extend(store.scoped_email_hits(query, scope, context_limit)?.into_iter().map(|hit| {
-            let ts = hit.ts_unix_ms;
-            (ContextItem::Thread(thread_with_matching_email(hit)), ts)
-        }));
+        // By words and by meaning, as the unbounded retrieval does.
+        let (words, meaning) = email_legs(store.scoped_email_hits(query, false, scope, pool)?, store.scoped_email_hits(query, true, scope, pool)?);
+        legs.push(Leg::words(words));
+        legs.push(Leg::meaning(meaning));
     }
 
     let bounds = scope.filter();
     if bounds.allows(memory::find::FindKind::Episode) {
         let (start, end) = (bounds.start_unix_ms.unwrap_or(i64::MIN), bounds.end_unix_ms.unwrap_or(i64::MAX));
-        keyword_hits.extend(store.search_episodes(query, start, end, context_limit)?.into_iter().map(|e| {
-            let ts = e.end_ts_unix_ms;
-            (ContextItem::Episode(e), ts)
-        }));
+        legs.push(Leg::words(
+            store
+                .search_episodes(query, start, end, pool)?
+                .into_iter()
+                .map(|e| {
+                    let ts = e.end_ts_unix_ms;
+                    (ContextItem::Episode(e), ts)
+                })
+                .collect(),
+        ));
     }
 
-    let mut semantic_hits: Vec<(ContextItem, i64)> = Vec::new();
-    semantic_hits.extend(store.scoped_capture_hits(query, true, scope, context_limit)?.into_iter().map(|c| {
-        let ts = c.ts_unix_ms;
-        (ContextItem::Capture(c), ts)
-    }));
+    legs.push(Leg::meaning(
+        store
+            .scoped_capture_hits(query, true, scope, pool)?
+            .into_iter()
+            .map(|c| {
+                let ts = c.ts_unix_ms;
+                (ContextItem::Capture(c), ts)
+            })
+            .collect(),
+    ));
     if include_transcripts {
-        semantic_hits.extend(store.scoped_transcript_hits(query, true, scope, context_limit)?.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)));
-        semantic_hits.extend(store.scoped_snapshot_hits(query, true, scope, context_limit)?.into_iter().map(|(h, ts)| (ContextItem::Snapshot(h), ts)));
+        legs.push(Leg::meaning(store.scoped_transcript_hits(query, true, scope, pool)?.into_iter().map(|(t, ts)| (ContextItem::Transcript(t), ts)).collect()));
+        legs.push(Leg::meaning(store.scoped_snapshot_hits(query, true, scope, pool)?.into_iter().map(|(h, ts)| (ContextItem::Snapshot(h), ts)).collect()));
     }
-    semantic_hits.extend(store.scoped_mcp_item_hits(query, true, scope, context_limit)?.into_iter().map(|a| {
-        let ts = a.ts_unix_ms;
-        (ContextItem::McpItem(a), ts)
-    }));
+    legs.push(Leg::meaning(
+        store
+            .scoped_mcp_item_hits(query, true, scope, pool)?
+            .into_iter()
+            .map(|a| {
+                let ts = a.ts_unix_ms;
+                (ContextItem::McpItem(a), ts)
+            })
+            .collect(),
+    ));
+    if filter.reads_notes() {
+        legs.push(Leg::meaning(crate::note_items(store.scoped_note_hits(query, true, scope, pool)?)));
+    }
 
     let routine_runs = store
         .scoped_routine_runs(scope, context_limit)?
@@ -92,7 +131,7 @@ pub fn gather_and_assemble_context_scoped(
         .collect();
     let episodes = crate::without_hidden(store, store.scoped_episodes(scope, 10)?);
     let threads = store.scoped_waiting_threads(scope, 10)?;
-    Ok(assemble_filtered(query, now_unix_ms, keyword_hits, semantic_hits, routine_runs, episodes, threads, filter, &unscoped))
+    Ok(assemble_filtered(query, now_unix_ms, legs, routine_runs, episodes, threads, filter, &unscoped, budget_tokens, &store.screen_chrome()))
 }
 
 /// [`crate::gather_and_assemble_context_for_window`] (with an empty query) for the window
@@ -139,6 +178,9 @@ pub fn gather_and_assemble_context_for_window_scoped(
             (ContextItem::McpItem(a), ts)
         }));
     }
+    if filter.reads_notes() && eff.filter().allows(memory::find::FindKind::Note) {
+        semantic_hits.extend(crate::note_items(store.notes_in_window(start, end, context_limit)?));
+    }
     let routine_runs = store
         .scoped_routine_runs(&eff, context_limit)?
         .into_iter()
@@ -149,5 +191,6 @@ pub fn gather_and_assemble_context_for_window_scoped(
         .collect();
     let episodes = crate::without_hidden(store, store.scoped_episodes(&eff, 10)?);
     let threads = store.scoped_waiting_threads(&eff, 10)?;
-    Ok(assemble_filtered("", now_unix_ms, keyword_hits, semantic_hits, routine_runs, episodes, threads, filter, &unscoped))
+    let legs = vec![Leg::words(keyword_hits), Leg::words(semantic_hits)];
+    Ok(assemble_filtered("", now_unix_ms, legs, routine_runs, episodes, threads, filter, &unscoped, CONTEXT_BUDGET_TOKENS, &memory::topics::ScreenChrome::default()))
 }

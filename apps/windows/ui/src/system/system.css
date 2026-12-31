@@ -2092,7 +2092,8 @@
   line-height: var(--w-text-secondary-line);
   font-weight: 600;
 }
-.w-mark {
+/* The logo (window.tsx) shares its class name with the numbered source mark, a button that must stay inline in the text. */
+svg.w-mark {
   flex: none;
   display: block;
   color: var(--color-accent-primary);

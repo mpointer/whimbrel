@@ -34,7 +34,7 @@ final class SettingsRedesignMeetingsAITests: XCTestCase {
             XCTAssertFalse(SettingsRedesign.hostsClassicPanes(section))
         }
         XCTAssertEqual(SettingsAnchorID.meetings.all.count, 8)
-        XCTAssertEqual(SettingsAnchorID.ai.all.count, 15)
+        XCTAssertEqual(SettingsAnchorID.ai.all.count, 16)  // 15, and the custom server card (issue 1480)
         XCTAssertEqual(SettingsAnchorID.topics.all.count, 3)
     }
 

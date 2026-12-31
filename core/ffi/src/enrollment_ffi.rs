@@ -6,8 +6,9 @@ use std::ffi::c_char;
 use std::ptr;
 
 use api::sync_ops::enrollment::{self, EnrollmentEvent, SyncStatus, WorkerClient, WorkerError};
+use api::sync_ops::library_identity::check_library;
 
-use crate::{cstr_to_string, json_to_c_string};
+use crate::{cstr_to_string, json_to_c_string, StoreHandle};
 
 fn encode<T: ?Sized + serde::Serialize>(value: &T) -> *mut c_char {
     match serde_json::to_string(value) {
@@ -243,6 +244,27 @@ pub extern "C" fn whimbrel_sync_enrollment_step(state_json: *const c_char, event
         return ptr::null_mut();
     };
     encode(&enrollment::next_status(&state, &event))
+}
+
+/// Whether the open library needs a new device identity (#1510): `{"decision":"unchanged"|"record"|"replace",
+/// "library":"<epoch>"}`. `recorded` is the record the app keeps beside the device key, NULL when there is none. NULL
+/// for a null store or device id, or when the library cannot be read.
+#[unsafe(no_mangle)]
+pub extern "C" fn whimbrel_sync_library_identity(
+    store: *mut StoreHandle,
+    recorded: *const c_char,
+    device_id: *const c_char,
+    restore_unsettled: bool,
+) -> *mut c_char {
+    if store.is_null() {
+        return ptr::null_mut();
+    }
+    let Some(device_id) = cstr_to_string(device_id) else { return ptr::null_mut() };
+    let store = unsafe { &(*store).0 };
+    match check_library(store, cstr_to_string(recorded).as_deref(), &device_id, restore_unsettled) {
+        Ok(check) => encode(&check),
+        Err(_) => ptr::null_mut(),
+    }
 }
 
 #[unsafe(no_mangle)]

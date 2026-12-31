@@ -27,6 +27,8 @@ pub trait WorkerApi: Send + Sync {
     fn approve_device(&self, id_token: &str, device_public_key: &str, target_device_id: &str, wrapped_group_key: &str) -> Result<(), WorkerError>;
     fn revoke_device(&self, id_token: &str, device_public_key: &str, target_device_id: &str) -> Result<(), WorkerError>;
     fn set_device_name(&self, id_token: &str, device_public_key: &str, name: &str) -> Result<(), WorkerError>;
+    /// `device_public_key` asks, pending approval, to take `replace_device_id`'s place (#1510).
+    fn swap_device(&self, id_token: &str, device_public_key: &str, replace_device_id: &str) -> Result<(), WorkerError>;
     /// Cloud v1: the account's plan. The device needn't be approved (a PC at the device limit asks too).
     fn account_plan(&self, id_token: &str, device_public_key: &str) -> Result<AccountPlan, WorkerError>;
     /// Stripe Checkout for `interval` (`month` or `year`): the URL to open. `plan` is `Some("plus")`
@@ -77,6 +79,9 @@ impl WorkerApi for en::WorkerClient {
     }
     fn set_device_name(&self, id_token: &str, pk: &str, name: &str) -> Result<(), WorkerError> {
         en::WorkerClient::set_device_name(self, id_token, pk, name)
+    }
+    fn swap_device(&self, id_token: &str, pk: &str, replace: &str) -> Result<(), WorkerError> {
+        en::WorkerClient::swap_device(self, id_token, pk, Some("windows"), replace)
     }
     fn account_plan(&self, id_token: &str, pk: &str) -> Result<AccountPlan, WorkerError> {
         en::WorkerClient::account_plan(self, id_token, pk)
@@ -292,6 +297,9 @@ pub(crate) mod tests {
         }
         fn set_device_name(&self, _: &str, _: &str, name: &str) -> Result<(), WorkerError> {
             self.names.lock().unwrap().push(name.into());
+            Ok(())
+        }
+        fn swap_device(&self, _: &str, _: &str, _: &str) -> Result<(), WorkerError> {
             Ok(())
         }
         fn account_plan(&self, _: &str, _: &str) -> Result<AccountPlan, WorkerError> {

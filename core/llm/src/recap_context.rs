@@ -143,6 +143,8 @@ const CAPTURE_SHARE_PERCENT: usize = 70;
 const MEETING_SUMMARY_CHARS: usize = 2_500;
 /// One episode, thread or routine result is cut here.
 const STRUCTURED_ITEM_CHARS: usize = 600;
+/// Most notes read for one recap.
+const MAX_NOTES: usize = 20;
 /// A capture with fewer non-space characters than this once chrome lines are removed says nothing.
 const MIN_CAPTURE_CHARS: usize = 10;
 /// How much of a capture's start has to match an earlier pick for it to count as a repeat.
@@ -170,8 +172,11 @@ pub fn gather_recap_context(store: &memory::Store, plan: &RecapPlan, filter: &Co
         Vec::new()
     };
 
-    // 3. Episodes, waiting threads, routine results.
+    // 3. Notes (for a reader that gets them), episodes, waiting threads, routine results.
     let mut background: Vec<ContextItem> = Vec::new();
+    if filter.reads_notes() {
+        background.extend(take_within(note_items(store, plan, filter), structured_cap, &mut structured_used));
+    }
     if src.screen {
         background.extend(take_within(episode_items(store, plan, filter), structured_cap, &mut structured_used));
     }
@@ -355,6 +360,20 @@ fn episode_items(store: &memory::Store, plan: &RecapPlan, filter: &ContextFilter
             let summary = e.summary.take().unwrap_or_default();
             e.summary = Some(format!("[{}] {}", stamp(e.start_ts_unix_ms, plan.weekday_labels), clip(summary.trim(), STRUCTURED_ITEM_CHARS)));
             ContextItem::Episode(e)
+        })
+        .collect()
+}
+
+/// Notes last edited in the window, newest first, each cut as a meeting's summary is.
+fn note_items(store: &memory::Store, plan: &RecapPlan, filter: &ContextFilter) -> Vec<ContextItem> {
+    store
+        .notes_in_window(plan.start_unix_ms, plan.end_unix_ms, MAX_NOTES)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|n| filter.keeps(&ContextItem::Note(n.clone())))
+        .map(|mut n| {
+            n.text = format!("[{}] {}", stamp(n.ts_unix_ms, plan.weekday_labels), clip(n.text.trim(), MEETING_SUMMARY_CHARS));
+            ContextItem::Note(n)
         })
         .collect()
 }
@@ -750,6 +769,44 @@ mod tests {
     fn plan(budget_tokens: usize) -> RecapPlan {
         let (s, e) = day();
         RecapPlan::day(s, e, budget_tokens)
+    }
+
+    /// Only a reader that asks for notes gets them, whichever retrieval it uses. Routines, the live draft and Claude do not ask.
+    #[test]
+    fn notes_reach_only_a_reader_that_asks_for_them() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let (start, end) = day();
+        let long = format!("Plover budget\n{} the plover invoice is 412 euros {}", "filler words ".repeat(4_000), "more filler ".repeat(3_000));
+        store.create_note(&long, "pc-1", local_ms(9, 0)).unwrap();
+        let bounds = memory::find::FindFilter { start_unix_ms: Some(start), end_unix_ms: Some(end), ..Default::default() };
+        let q = "plover invoice";
+        let reads = |f: &ContextFilter| {
+            let scope = store.scope_ctx(&bounds).unwrap();
+            [
+                ("recap", gather_recap_context(&store, &plan(4_000), f)),
+                ("ask", crate::gather_and_assemble_context(&store, q, end, 10, true, true, f)),
+                ("window", crate::gather_and_assemble_context_for_window(&store, q, end, start, end, 10, true, f)),
+                ("scoped", crate::scoped::gather_and_assemble_context_scoped(&store, q, end, 10, true, true, f, &scope, crate::CONTEXT_BUDGET_TOKENS).unwrap()),
+                ("scoped window", crate::scoped::gather_and_assemble_context_for_window_scoped(&store, end, start, end, 10, true, f, &scope).unwrap()),
+                ("day", crate::day_ask::gather_day_ask_context(&store, q, end, start, end, 10, 8_000, f).unwrap()),
+            ]
+        };
+        for (name, items) in reads(&ContextFilter::none()) {
+            assert!(items.iter().all(|i| !matches!(i, ContextItem::Note(_))), "{name} did not ask for notes");
+        }
+        for (name, items) in reads(&ContextFilter::none().with_notes()) {
+            let note = items.iter().find(|i| matches!(i, ContextItem::Note(_))).unwrap_or_else(|| panic!("{name} finds the note, long as it is"));
+            assert_eq!(note.display_label(), "note \"Plover budget\"", "{name}");
+            if ["ask", "window", "scoped", "day"].contains(&name) {
+                assert!(note.text().contains("412 euros"), "{name} keeps the part that matches");
+            }
+            assert!(!note.is_google_user_data());
+        }
+        let closed = ContextFilter::closed();
+        let note = ContextItem::Note(store.search_notes(q, false, 1).unwrap().remove(0));
+        assert!(!closed.keeps(&note));
+        assert_eq!(closed.left_out(), 0, "a reader without notes does not count one as a client's");
+        assert!(ContextFilter::noting(ContextFilter::closed().with_notes()).with_notes().keeps(&note));
     }
 
     #[test]

@@ -35,4 +35,9 @@
     <string name="topic_nothing_owed">Personne ne vous doit rien pour le moment.</string>
     <string name="topic_nothing_yet">Rien pour le moment.</string>
     <string name="topic_due">pour le %1$s</string>
+    <string name="notes">Notes</string>
+    <string name="notes_unfiled">Non classées</string>
+    <string name="note">Note</string>
+    <string name="note_conflict_copy">Copie en conflit</string>
+    <string name="note_write_on_computer">Rédigez et modifiez vos notes sur votre ordinateur.</string>
 </resources>

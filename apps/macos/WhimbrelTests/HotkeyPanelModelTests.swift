@@ -393,6 +393,34 @@ final class HotkeyPanelModelTests: XCTestCase {
 
     // MARK: - Asking
 
+    /// The chosen provider is the person's server on their network: the first Return sends, under the line that names it.
+    func testAskingAServerOnTheNetworkSendsOnTheFirstReturn() async {
+        for (sensitive, expected) in [(false, HotkeyPanelModel.networkText), (true, HotkeyPanelModel.keptNetworkText)] {
+            bridge = FakeBridge()
+            routing = Self.routing(provider: "custom_local", sensitive: sensitive)
+            routing.serverOnNetwork = true
+            reader.results = [selection()]
+            let model = makeModel()
+            await model.open(frontmost: mail)
+            XCTAssertEqual(readyLine(model)?.destination, expected)
+            await model.ask("q")
+            XCTAssertEqual(model.state, .answered("The answer."))
+            XCTAssertEqual(model.context?.destination, expected)
+            XCTAssertEqual(bridge.streamCalls.count, 1)
+        }
+    }
+
+    func testCoreAnsweringHostedAfterALocalLineSendsNothing() async {
+        bridge.preparedDestination = .hosted(provider: "anthropic")
+        reader.results = [selection()]
+        let model = makeModel()
+        await model.open(frontmost: mail)
+        await model.ask("q")
+        XCTAssertEqual(readyLine(model)?.destination, "The text above will be sent to Anthropic")
+        XCTAssertTrue(bridge.streamCalls.isEmpty)
+        XCTAssertEqual(bridge.discarded, ["p1"])
+    }
+
     func testAskPreparesStreamsFinalizesAndShowsTheAnswer() async {
         bridge.streamDeltas = ["The ", "The answer"]
         reader.results = [selection()]
@@ -617,6 +645,30 @@ final class FrontmostAppTrackerTests: XCTestCase {
         tracker.record(mail, at: now.addingTimeInterval(-30))
         XCTAssertEqual(tracker.appBeforeMenu(openedAt: now, ownBundleId: own.bundleId)?.bundleId, "com.apple.mail")
     }
+
+    // Home's "Ask about this window" button is in Whimbrel's own window, so Whimbrel is always in front when it is pressed.
+
+    func testHomeButtonGivesTheAppBeforeWhimbrelHoweverLongAgo() {
+        let tracker = FrontmostAppTracker()
+        let now = Date()
+        tracker.record(mail, at: now.addingTimeInterval(-3600))
+        tracker.record(own, at: now.addingTimeInterval(-1800))
+        XCTAssertEqual(tracker.appBeforeOwn(ownBundleId: own.bundleId)?.bundleId, "com.apple.mail")
+    }
+
+    func testHomeButtonWithNoAppBeforeWhimbrelGivesWhimbrelSoThePanelSaysExcluded() {
+        let tracker = FrontmostAppTracker()
+        tracker.record(own, at: Date())
+        XCTAssertEqual(tracker.appBeforeOwn(ownBundleId: own.bundleId)?.bundleId, own.bundleId)
+        XCTAssertNil(FrontmostAppTracker().appBeforeOwn(ownBundleId: own.bundleId))
+    }
+
+    func testHomeButtonWhileAnotherAppIsInFrontGivesThatApp() {
+        let tracker = FrontmostAppTracker()
+        tracker.record(own, at: Date().addingTimeInterval(-60))
+        tracker.record(mail, at: Date())
+        XCTAssertEqual(tracker.appBeforeOwn(ownBundleId: own.bundleId)?.bundleId, "com.apple.mail")
+    }
 }
 
 @MainActor
@@ -644,5 +696,14 @@ final class HotkeyPanelControllerTests: XCTestCase {
         controller.toggle(frontmost: nil)  // the hotkey again
         XCTAssertFalse(controller.isVisible)
         XCTAssertEqual(model.state, .reading)
+    }
+
+    /// An excluded client's question, kept from a hosted provider, goes to the person's server on their network
+    /// when that is the local route, and the line says so.
+    @MainActor func testAKeptQuestionNamesTheServerOnTheNetwork() {
+        let config = RoutingSettings().routingConfig(preferredProvider: .anthropic, preferredModel: "made-up-model", keys: .init(), whimbrelCredentials: false)
+        var route = WindowAskRouting(config: config, stream: nil, localModelAvailable: true)
+        route.local = WindowAskRouting.Local(config: config, stream: AskStreamRoute(provider: .customLocal, apiKey: nil, baseURLOverride: nil), onNetwork: true)
+        XCTAssertEqual(HotkeyPanelModel.plan(route, core: .localOnly), .send(line: HotkeyPanelModel.keptNetworkText, viaLocal: true))
     }
 }

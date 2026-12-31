@@ -13,7 +13,7 @@ final class AudioCaptureService: NSObject, ObservableObject {
     @Published private(set) var systemAudioActive = false
     @Published private(set) var micActive = false
     @Published private(set) var degradedReason: String?
-    /// Set when the microphone stream stops for good mid-recording (see
+    /// Set when the microphone fails to start, or stops for good mid-recording (see
     /// `checkMicHealth`). Separate from `degradedReason`, which is system audio's.
     @Published private(set) var micDegradedReason: String?
     @Published private(set) var systemAudioFileURL: URL?
@@ -554,7 +554,8 @@ final class AudioCaptureService: NSObject, ObservableObject {
     /// `systemAudioFileURL`'s existing reset): if `AVAudioFile(forWriting:)` below
     /// throws, this method returns without ever assigning a new value, and without that
     /// reset a *previous* session's stale URL would otherwise survive into this one.
-    private func startMicrophone(timestamp: String) {
+    /// `installTap` stands in for `installMicTap` in tests.
+    func startMicrophone(timestamp: String, installTap: ((RecordingWriter) throws -> Void)? = nil) {
         let fileURL = SpikePaths.audioFile(name: "mic-audio-\(timestamp).caf")
         do {
             let writer = RecordingWriter(file: try RecordingWriter.makeFile(at: fileURL))
@@ -564,11 +565,12 @@ final class AudioCaptureService: NSObject, ObservableObject {
             micFramesWritten = 0
             lastMicBufferAt = Date()
             micStallRestarts = 0
-            try installMicTap(writer: writer)
+            if let installTap { try installTap(writer) } else { try installMicTap(writer: writer) }
             micActive = true
         } catch {
             log.error("Microphone capture failed to start: \(error.localizedDescription, privacy: .public)")
             micActive = false
+            micDegradedReason = String(localized: "The microphone didn't start. Your voice isn't being recorded.", comment: "Warning during a recording: the microphone could not be started, so only the computer's own audio is recorded.")
             return
         }
         // A device change (AirPods connecting or dropping, a headset unplugged) stops

@@ -17,7 +17,7 @@ pub const MCP_ITEM_KIND: &str = "mcp_item";
 
 /// Every kind an `items` row can have. A path that enumerates kinds is held to this list by the
 /// coverage tests in `core/api/src/mcp_item_coverage.rs`.
-pub const ITEM_KINDS: [&str; 6] = ["capture", "transcript", "email", "calendar_event", "snapshot", "mcp_item"];
+pub const ITEM_KINDS: [&str; 7] = ["capture", "transcript", "email", "calendar_event", "snapshot", "mcp_item", "note"];
 
 /// The `items.source` prefix of every row a token added: `mcp:<token id>:`.
 pub fn mcp_source_prefix(token_id: i64) -> String {
@@ -1469,6 +1469,32 @@ pub(crate) mod tests {
 
     use McpItemStatus::*;
 
+    /// Issue 1485: a client picks an item's time, up to a day ahead. What Ask and Find read back is never later than when
+    /// the item was written, so an added item cannot be the newest thing in the library by its own say-so.
+    #[test]
+    fn an_item_dated_after_it_was_written_reads_back_at_the_time_of_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = open(&dir);
+        let mut ahead = item("outlook-work", "ahead");
+        ahead.ts = "2026-11-22T02:03:00Z".into();
+        let mut past = item("outlook-work", "past");
+        past.ts = "2026-11-20T14:03:00Z".into();
+        let r = add(&s, 3, &[ahead, past]);
+        assert_eq!(r.accepted, 2);
+        let stored: Vec<i64> =
+            s.conn.prepare("SELECT ts_unix_ms FROM items WHERE kind = 'mcp_item' ORDER BY ts_unix_ms").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(stored, [T0 - 86_400_000, T0 + 12 * 3_600_000], "what the client sent is kept as sent");
+        let read: Vec<i64> = s.mcp_items_in_window(i64::MIN, i64::MAX, 10).unwrap().iter().map(|h| h.ts_unix_ms).collect();
+        assert_eq!(read, [T0, T0 - 86_400_000], "the one dated ahead reads at its time of writing; the past one is untouched");
+        for hit in s.search_mcp_items("forecast", false, 10).unwrap() {
+            assert!(hit.ts_unix_ms <= T0, "{hit:?}");
+        }
+        // An item with no time of writing on record keeps its own time.
+        s.conn.execute("UPDATE items SET refs = '{}' WHERE kind = 'mcp_item'", []).unwrap();
+        let bare: Vec<i64> = s.mcp_items_in_window(i64::MIN, i64::MAX, 10).unwrap().iter().map(|h| h.ts_unix_ms).collect();
+        assert_eq!(bare, [T0 + 12 * 3_600_000, T0 - 86_400_000]);
+    }
+
     #[test]
     fn a_new_item_is_created_with_provenance() {
         let dir = tempfile::tempdir().unwrap();
@@ -2190,6 +2216,16 @@ pub(crate) mod tests {
         assert_eq!(s.search_transcript_semantic(q, 5).unwrap().len(), 1, "transcripts");
         assert_eq!(s.search_transcript_semantic_with_meeting_ts(q, 5).unwrap().len(), 1, "transcripts with time");
         assert_eq!(s.search_snapshot_semantic_with_meeting_ts(q, 5).unwrap().len(), 1, "slides");
+    }
+
+    #[test]
+    fn ask_meaning_search_of_added_items_drops_what_is_not_near() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = open(&dir);
+        assert_eq!(s.upsert_mcp_items(&writer(1), &[item("outlook-work", "a")], &Default::default(), clock(T0)).unwrap().accepted, 1);
+        while s.reindex_batch(100).unwrap() > 0 {}
+        assert!(s.search_mcp_items("zebra quantum harmonica", true, 5).unwrap().is_empty());
+        assert_eq!(s.search_mcp_items("numbers for the quarter", true, 5).unwrap().len(), 1);
     }
 
     /// Review I3: more added items naming a client than one full-text page never push the client's

@@ -23,12 +23,25 @@ interface PhoneReadStore {
     /** Topic pages as the computer built them; empty when none have synced. */
     fun topicSnapshots(): List<PhoneTopicSnapshot>
 
+    /** The phones' list as core works it out now, in order; null when it could not be read. */
+    fun clientThreads(): List<PhoneClientRow>? = null
+
     /**
      * This replica's id for the meeting a topic page names (the recording device and its id there); null when
      * that meeting is not on this phone. Local ids differ per device, so a ref is never compared with one.
      */
     fun meetingId(deviceId: String, sourceMeetingId: Long): Long? = null
+
+    /** The core's notes switch: off in every release until notes are finished on every system. */
+    fun notesEnabled(): Boolean = false
+
+    /** Every note, newest edit first. */
+    fun notes(): List<PhoneNoteSummary> = emptyList()
+    fun note(id: String): PhoneNoteRead = PhoneNoteRead.Missing
 }
+
+/** The notes a screen may show: none while the switch is off. */
+fun PhoneReadStore.shownNotes(): List<PhoneNoteSummary> = if (notesEnabled()) notes() else emptyList()
 
 /** A capture's text for a citation. Separate from [PhoneReadStore] so the screens' fakes needn't know about captures. */
 interface PhoneCaptureStore {

@@ -2,6 +2,8 @@
 // words the redesign changed. "capture" still finds the Memory & Privacy section, and "memory" finds it too.
 import { t } from "../../l10n";
 import { fold, SETTINGS_SEARCH_ENTRIES, type SettingsSearchEntry } from "../settingsSearch";
+import { currentWorkWord } from "../../useWorkWord";
+import { searchWords, type WorkWord } from "../../workWord";
 import { redesignSectionTitle } from "./sections";
 
 const RENAMED: Record<string, { title: string; add: string[] }> = {
@@ -49,7 +51,7 @@ const SHORT_QUERY = 3;
 /** Title matches first (the English title or its translation), then keyword matches (English or translated) or the
  *  section's title. Within each, matches at the start of a word come before matches inside one. Case and accent
  *  insensitive; never a regular expression. English words keep working in every language. */
-export function searchRedesign(query: string): SettingsSearchEntry[] {
+export function searchRedesign(query: string, word: WorkWord = currentWorkWord()): SettingsSearchEntry[] {
   const q = fold(query.trim());
   if (!q) return [];
   const least = q.length < SHORT_QUERY ? 2 : 1;
@@ -61,7 +63,9 @@ export function searchRedesign(query: string): SettingsSearchEntry[] {
       tiers[title === 2 ? 0 : 1].push(entry);
       continue;
     }
-    const other = best([...entry.keywords, ...translatedKeywords(entry), redesignSectionTitle(entry.section)]);
+    // Topics is also found by the word the person chose for the work they track.
+    const chosen = entry.id === "topics.topics" ? searchWords(word) : [];
+    const other = best([...entry.keywords, ...chosen, ...translatedKeywords(entry), redesignSectionTitle(entry.section)]);
     if (other >= least) tiers[other === 2 ? 2 : 3].push(entry);
   }
   return tiers.flat();

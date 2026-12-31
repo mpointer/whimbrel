@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecoveryProved } from "../../../../generated/types";
 import { Tree, type } from "../../../../testkit/tree";
 import { ConfirmKeyFlow } from "./ConfirmKeyFlow";
-import { afterConfirm, provedProblem } from "./recoveryKeyModel";
+import { afterConfirm, provedProblem, recoveryCopy } from "./recoveryKeyModel";
 
 vi.mock("react", async (actual) => (await import("../../../../testkit/tree")).withStubbedHooks(await actual<typeof import("react")>()));
 
@@ -85,6 +85,8 @@ describe("Replace key", () => {
     expect(proves()).toEqual([{ given: { kind: "words", words: WORDS }, replace: true }]);
     expect(seen).toEqual({ saved: 0, closed: 0 });
     expect(h.calls.some((c) => c.cmd === "backup_recovery_begin"), "the new words are already made").toBe(false);
+    expect(tree.hasButton(recoveryCopy.copyWords())).toBe(true);
+    expect(tree.hasButton(recoveryCopy.openLibraryKey()), "this PC's library key is not shown while replacing").toBe(false);
   });
 
   it("a lost answer says to keep both sets of words", () => {

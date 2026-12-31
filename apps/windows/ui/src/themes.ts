@@ -22,8 +22,12 @@ export const TOKENS = [
 
 export type ThemeToken = (typeof TOKENS)[number];
 
-/** All 15 colors of one appearance, each `#rrggbb` in lowercase. */
-export type Palette = Record<ThemeToken, string>;
+/** Two colors for status, which a palette may leave out: `danger` is then its own `error`, and `waiting` Default's
+ *  (`statusColors` in skin.ts). A value that is not `#rrggbb` is dropped, never a reason to skip the file. */
+export const STATUS_TOKENS = ["danger", "waiting"] as const;
+
+/** The 15 colors of one appearance, and the two status colors when set, each `#rrggbb` in lowercase. */
+export type Palette = Record<ThemeToken, string> & Partial<Record<(typeof STATUS_TOKENS)[number], string>>;
 
 export interface Theme {
   id: string;
@@ -94,6 +98,17 @@ function overrides(raw: Record<string, unknown>): Partial<Palette> | null {
     if (typeof value !== "string" || !HEX.test(value)) return null;
     out[token] = value.toLowerCase();
   }
+  for (const token of STATUS_TOKENS) {
+    const value = raw[token];
+    if (typeof value === "string" && HEX.test(value)) out[token] = value.toLowerCase();
+  }
+  return out;
+}
+
+/** `set` over `base`. A palette that sets no `danger` uses its own `error`, never `base`'s. */
+function filled(base: Palette, set: Partial<Palette>): Palette {
+  const out = { ...base, ...set };
+  out.danger = set.danger ?? out.error;
   return out;
 }
 
@@ -127,7 +142,7 @@ export function parseTheme(text: string, fallback: Theme, report: Report = conso
       report(`theme ${id} skipped: a light color is not #rrggbb`);
       return null;
     }
-    light = { ...fallback.light, ...set };
+    light = filled(fallback.light, set);
   }
   if (darkRaw) {
     const set = overrides(darkRaw);
@@ -135,7 +150,7 @@ export function parseTheme(text: string, fallback: Theme, report: Report = conso
       report(`theme ${id} skipped: a dark color is not #rrggbb`);
       return null;
     }
-    dark = { ...fallback.dark, ...set };
+    dark = filled(fallback.dark, set);
   }
 
   // A theme that ships one variant serves both appearances.

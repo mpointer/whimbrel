@@ -74,12 +74,15 @@ fn with_base<C: StreamingLlmClient + 'static>(
 /// 0002 §7). `base_url_override` is `None` in production (Ollama defaults to
 /// `http://localhost:11434`, Gemini to Google's API host); tests pass a fake server.
 ///
+/// `"custom"` is the user's own server: `base_url_override` is its address, required, and
+/// `api_key` is optional. `None` when the address or the model is missing or not valid.
+///
 /// Returns immediately — the actual network/model work runs on this module's own Tokio
 /// runtime, never on the caller's thread and never behind the store.
 ///
 /// A hosted provider's stream is behind `gate` (`crate::exclusion`): a refused prompt
-/// ends the run `Failed` with the refusal's message before any request. Ollama and the
-/// local model are never gated.
+/// ends the run `Failed` with the refusal's message before any request. Ollama, the local
+/// model and a custom server on this computer are never gated.
 pub fn start(
     prompt: &str,
     model: &str,
@@ -127,15 +130,20 @@ pub fn start(
             let client = OpenAIStreamingClient::openrouter(hosted_key(api_key)?);
             (Provider::OpenRouter, with_base(client, base_url_override, OpenAIStreamingClient::with_base_url))
         }
+        "custom" | "custom_local" => {
+            let server = llm::CustomServer::parse(base_url_override?).ok()?;
+            if model.trim().is_empty() {
+                return None;
+            }
+            // Where the server is decides, not the name the shell passed.
+            let provider = server.provider_for(model);
+            (provider, Arc::new(OpenAIStreamingClient::custom(server, hosted_key(api_key), model)) as Arc<dyn StreamingLlmClient>)
+        }
         _ => return None,
     };
     // An Ollama cloud model is hosted: behind the gate, and never given a prompt a prepare
     // built from material that must stay on this computer (`exclusion::stream_gate`).
-    let client = match provider {
-        Provider::Ollama if llm::is_ollama_cloud_model(model) => guarded(client, gate),
-        p if p.is_local() => client,
-        _ => guarded(client, gate),
-    };
+    let client = if llm::is_hosted(provider, model) { guarded(client, gate) } else { client };
 
     spawn_run(prompt, model, provider, client)
 }
@@ -322,6 +330,38 @@ mod tests {
         terminal_of(&run);
         release(&run.run_id);
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// The user's own server on this computer is local, whatever the shell calls it; anywhere
+    /// else it is behind the gate. It needs an address and a model, and no key.
+    #[test]
+    fn a_custom_stream_is_gated_by_where_the_server_is() {
+        for name in ["custom", "custom_local"] {
+            let (base_url, hits) = spawn_402_server();
+            let run = start("notes from the ACME call", "m", name, None, Some(&base_url), excluding_acme()).unwrap();
+            terminal_of(&run);
+            release(&run.run_id);
+            assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1, "{name}");
+
+            // An address nothing answers: a refusal comes back before any connection.
+            for (address, model) in [("http://192.0.2.1:9", "m"), ("https://192.0.2.1", "m"), (base_url.as_str(), "gpt-oss:120b-cloud")] {
+                let Some(run) = start("notes from the ACME call", model, name, None, Some(address), excluding_acme()) else {
+                    assert_eq!(address, "http://192.0.2.1:9", "a public address without https never starts");
+                    continue;
+                };
+                match terminal_of(&run) {
+                    InferenceEvent::Terminal { outcome: llm::streaming::TerminalOutcome::Failed { class, .. }, .. } => {
+                        assert_eq!(class, llm::streaming::InferenceFailureClass::ExcludedClient, "{name} {address} {model}");
+                    }
+                    other => panic!("expected a Failed terminal, got {other:?}"),
+                }
+                release(&run.run_id);
+            }
+            assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1, "the cloud model was never asked");
+        }
+        assert!(start("hi", "m", "custom", None, None, open()).is_none(), "no address");
+        assert!(start("hi", "m", "custom", None, Some("ftp://x"), open()).is_none());
+        assert!(start("hi", " ", "custom", None, Some("http://localhost:1"), open()).is_none(), "no model");
     }
 
     /// An Ollama cloud model is hosted: a prompt naming an excluded client, or one a prepare

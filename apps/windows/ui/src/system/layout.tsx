@@ -202,6 +202,11 @@ export function WMeetingCard(p: WMeetingCardProps) {
       ) : null}
       {p.soon ? <span className="w-meeting-tag">{p.soon}</span> : null}
       <span className="w-meeting-spacer" />
+      {p.secondaryLabel ? (
+        <WButton variant="quiet" link={p.links} still={p.still} onClick={p.onSecondary}>
+          {p.secondaryLabel}
+        </WButton>
+      ) : null}
       {p.primaryLabel ? (
         <WButton variant={p.variant === "upcoming" ? "secondary" : "quiet"} link={p.links} still={p.still} onClick={p.onPrimary}>
           {p.primaryLabel}

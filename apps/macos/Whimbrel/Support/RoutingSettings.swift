@@ -16,7 +16,13 @@ final class RoutingSettings: ObservableObject {
         /// Whimbrel AI: Anthropic models through Whimbrel's server, paid from prepaid
         /// credit. Signs in with the sync account, so it has no key of its own.
         case whimbrel
+        /// The user's own OpenAI-compatible server (issue 1480). A choice of this Mac only: it is never synced.
+        case custom
         var id: String { rawValue }
+
+        /// The providers a per-conversation picker and the classic settings offer. The custom server has no model list
+        /// to pick from there; it is chosen in Settings, AI, Providers.
+        static var pickable: [Provider] { allCases.filter { $0 != .custom } }
 
         var displayName: String {
             switch self {
@@ -26,6 +32,7 @@ final class RoutingSettings: ObservableObject {
             case .google: return "Google"
             case .openrouter: return "OpenRouter"
             case .whimbrel: return "Whimbrel AI"
+            case .custom: return String(localized: "Custom server")
             }
         }
 
@@ -38,6 +45,8 @@ final class RoutingSettings: ObservableObject {
             case .google: return .google
             case .openrouter: return .openrouter
             case .whimbrel: return nil
+            // Its key is its own Keychain item, saved from its card.
+            case .custom: return nil
             }
         }
     }
@@ -64,6 +73,7 @@ final class RoutingSettings: ObservableObject {
     private static let useLocalModelKey = "com.mpointer.kestrel.routingUseLocalModel"
     private static let googleAiBillingConfirmedKey = "com.mpointer.kestrel.routingGoogleAiBillingConfirmed"
     private static let remoteOllamaGoogleDataKey = "com.mpointer.kestrel.routingRemoteOllamaGoogleData"
+    private static let lanServerIsLocalKey = "routingLanServerIsLocal"
     private static let customPromptInstructionsKey = "com.mpointer.kestrel.summaryCustomPromptInstructions"
     private static let monthlyBudgetCentsKey = "com.mpointer.kestrel.routingMonthlyBudgetCents"
 
@@ -71,11 +81,123 @@ final class RoutingSettings: ObservableObject {
     nonisolated static let budgetProviders = ["anthropic", "openai", "google", "openrouter"]
     nonisolated static func budgetFieldKey(_ provider: String) -> String { "budget.monthlyCents.\(provider)" }
 
+    /// The provider requests go to first. `.custom` is this Mac's own choice: it is kept in its own switch
+    /// (`routing.customPreferred` on Windows), and the stored, synced provider keeps the one picked before, so the
+    /// other devices keep theirs.
     @Published var preferredProvider: Provider {
         didSet {
+            UserDefaults.standard.set(preferredProvider == .custom, forKey: Self.customPreferredKey)
+            guard preferredProvider != .custom else { return }
             UserDefaults.standard.set(preferredProvider.rawValue, forKey: Self.preferredProviderKey)
             SettingsFieldTimestamps.touch("routing.preferredProvider")
         }
+    }
+
+    /// The provider requests really go to first: Ollama while the custom server is chosen but not set up.
+    var effectiveProvider: Provider { preferredProvider == .custom && !customSetUp ? .ollama : preferredProvider }
+
+    /// Whether a routine that runs now may use the model on this Mac, which serves one request at a time: Ollama is
+    /// what really answers (also while a custom server is chosen but not set up), or Local-only mode is on.
+    var routinesMayUseLocalModel: Bool { effectiveProvider == .ollama || localOnlyMode }
+
+    /// The provider that syncs: the stored one, never `.custom`.
+    var sharedProvider: Provider { Self.storedSharedProvider() }
+
+    nonisolated static func storedSharedProvider(_ defaults: UserDefaults = .standard) -> Provider {
+        defaults.string(forKey: preferredProviderKey).flatMap(Provider.init(rawValue:)).flatMap { $0 == .custom ? nil : $0 } ?? .ollama
+    }
+
+    /// A provider pulled from another device. "custom" from there means nothing here. While this Mac prefers its own
+    /// server, the pulled provider is stored for later and the server stays preferred. False when nothing was taken.
+    @discardableResult
+    func applyShared(provider: Provider) -> Bool {
+        guard provider != .custom else { return false }
+        if preferredProvider == .custom {
+            UserDefaults.standard.set(provider.rawValue, forKey: Self.preferredProviderKey)
+        } else {
+            preferredProvider = provider
+        }
+        return true
+    }
+
+    // MARK: The user's own server (issue 1480). Address, model, context window and key stay on this Mac.
+
+    private static let customPreferredKey = "com.mpointer.kestrel.routingCustomPreferred"
+    private static let customBaseUrlKey = "com.mpointer.kestrel.routingCustomBaseUrl"
+    private static let customModelKey = "com.mpointer.kestrel.routingCustomModel"
+    private static let customContextTokensKey = "com.mpointer.kestrel.routingCustomContextTokens"
+
+    @Published var customBaseUrl: String {
+        didSet { UserDefaults.standard.set(customBaseUrl.isEmpty ? nil : customBaseUrl, forKey: Self.customBaseUrlKey) }
+    }
+    @Published var customModel: String {
+        didSet { UserDefaults.standard.set(customModel.isEmpty ? nil : customModel, forKey: Self.customModelKey) }
+    }
+    /// The context window the user typed, in tokens; nil for none (the server's own figure is used then).
+    @Published var customContextTokens: Int? {
+        didSet { UserDefaults.standard.set(customContextTokens.flatMap { $0 > 0 ? $0 : nil }, forKey: Self.customContextTokensKey) }
+    }
+    /// Counts key saves and removals, so a screen that shows "saved" draws again.
+    @Published private(set) var customServerKeyChanges = 0
+
+    var hasCustomServerKey: Bool { KeychainService.exists(for: .customServer) }
+
+    func saveCustomServerKey(_ key: String) -> Bool {
+        let trimmed = Self.trimmed(key)
+        guard !trimmed.isEmpty, KeychainService.save(trimmed, for: .customServer) else { return false }
+        customServerKeyChanges += 1
+        return true
+    }
+
+    func clearCustomServerKey() {
+        KeychainService.delete(for: .customServer)
+        customServerKeyChanges += 1
+    }
+
+    /// What core says about the address and model as they are now. Never blocks: a name is looked up off the main
+    /// thread, and the views are told when the answer arrives.
+    var customPlace: CoreCustomServerPlace {
+        let (address, model) = (customBaseUrl, customModel)
+        lookUpCustomServer(address: address, model: model)
+        return CoreCustomServerPlace.of(address: address, model: model)
+    }
+    private var customLookup: (key: String, at: Date)?
+    private func lookUpCustomServer(address: String, model: String) {
+        let key = "\(address)\n\(model)\n\(lanServerIsLocal)"
+        if let last = customLookup, last.key == key, Date().timeIntervalSince(last.at) < 60 { return }
+        guard CoreCustomServerPlace.needsLookUp(address: address, model: model) else { return }
+        customLookup = (key, Date())
+        Task.detached { [weak self] in
+            // The field stores each keystroke: look up only the address the person stopped on.
+            try? await Task.sleep(for: .milliseconds(600))
+            guard await self?.customLookup?.key == key else { return }
+            let before = CoreCustomServerPlace.of(address: address, model: model)
+            guard CoreCustomServerPlace.lookUp(address: address, model: model) != before else { return }
+            await MainActor.run { self?.objectWillChange.send() }
+        }
+    }
+    /// An address core accepts and a model: without both, requests go to Ollama.
+    var customSetUp: Bool { !customModel.trimmingCharacters(in: .whitespaces).isEmpty && customPlace.usable }
+    /// Set up and counted as local: what Local-only mode and excluded clients allow.
+    var customIsLocal: Bool { !customModel.trimmingCharacters(in: .whitespaces).isEmpty && customPlace.local }
+    /// Local, and on this Mac itself: what a screen may call "on this Mac".
+    var customOnThisMac: Bool { customIsLocal && customPlace.thisComputer }
+    /// Local, but on another computer on the person's network or Tailscale.
+    var customOnOwnNetwork: Bool { customIsLocal && !customPlace.thisComputer }
+    /// The custom server is the chosen provider, set up, and not on this Mac: text leaves this Mac for it.
+    var customServerElsewhereInUse: Bool { preferredProvider == .custom && customSetUp && !customOnThisMac }
+
+    /// Whether a request goes to the custom server right now: it is the choice, it is set up, and it counts as local
+    /// when Local-only mode is on. Otherwise Ollama answers.
+    var customAnswers: Bool { preferredProvider == .custom && customSetUp && (!localOnlyMode || customIsLocal) }
+
+    /// The context window box: a whole number of tokens is a setting, empty or zero is none (`.some(nil)`), and anything
+    /// else is not stored (`nil`). Core keeps it in a u32.
+    nonisolated static func contextTokens(from text: String) -> Int?? {
+        let v = text.trimmingCharacters(in: .whitespaces)
+        if v.isEmpty || v.allSatisfy({ $0 == "0" }) { return .some(nil) }
+        guard v.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(v), n <= 4_294_967_295 else { return nil }
+        return .some(n)
     }
     /// Each provider gets its own persisted default model — a single shared field would
     /// mean picking a default Anthropic model overwrites the remembered Ollama default
@@ -243,6 +365,8 @@ final class RoutingSettings: ObservableObject {
         case .google: return googleDefaultModel
         case .openrouter: return openrouterDefaultModel
         case .whimbrel: return whimbrelDefaultModel
+        // Not set up: Ollama answers, with its model.
+        case .custom: return customSetUp ? customModel.trimmingCharacters(in: .whitespaces) : ollamaDefaultModel
         }
     }
     /// `nil` means "never set — use the conservative built-in default"
@@ -367,6 +491,14 @@ final class RoutingSettings: ObservableObject {
             UserDefaults.standard.set(remoteOllamaGoogleData, forKey: Self.remoteOllamaGoogleDataKey)
         }
     }
+    /// A model server on the person's own network or Tailscale counts as local, so Local-only mode and excluded
+    /// clients allow it. On until turned off; this Mac only.
+    @Published var lanServerIsLocal: Bool {
+        didSet {
+            UserDefaults.standard.set(lanServerIsLocal, forKey: Self.lanServerIsLocalKey)
+            whimbrel_set_lan_server_is_local(lanServerIsLocal)
+        }
+    }
     /// FR-NOTES-1: a global standing-rules text folded into every chat, daily-digest,
     /// and meeting-summary prompt (core/llm's answer_with_citations,
     /// generate_daily_digest/generate_daily_digest_from_context, and
@@ -448,8 +580,10 @@ final class RoutingSettings: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        let storedProvider = defaults.string(forKey: Self.preferredProviderKey).flatMap(Provider.init(rawValue:))
-        preferredProvider = storedProvider ?? .ollama
+        preferredProvider = defaults.bool(forKey: Self.customPreferredKey) ? .custom : Self.storedSharedProvider(defaults)
+        customBaseUrl = defaults.string(forKey: Self.customBaseUrlKey) ?? ""
+        customModel = defaults.string(forKey: Self.customModelKey) ?? ""
+        customContextTokens = (defaults.object(forKey: Self.customContextTokensKey) as? Int).flatMap { $0 > 0 ? $0 : nil }
         storedOllamaModel = defaults.string(forKey: Self.ollamaDefaultModelKey) ?? Self.builtInOllamaModel
         // Never empty (an empty model is a 400) and never a literal: core resolves the
         // stored value against its defaults (built-in until the store opens; AppState
@@ -470,6 +604,10 @@ final class RoutingSettings: ObservableObject {
         useLocalModel = defaults.object(forKey: Self.useLocalModelKey) as? Bool ?? true
         googleAiBillingConfirmed = defaults.bool(forKey: Self.googleAiBillingConfirmedKey)
         remoteOllamaGoogleData = defaults.bool(forKey: Self.remoteOllamaGoogleDataKey)
+        let lanIsLocal = defaults.object(forKey: Self.lanServerIsLocalKey) as? Bool ?? true
+        lanServerIsLocal = lanIsLocal
+        // Before anything asks core where a server is: `didSet` does not run here.
+        whimbrel_set_lan_server_is_local(lanIsLocal)
         customPromptInstructions = defaults.string(forKey: Self.customPromptInstructionsKey) ?? ""
         anthropicKeySyncEnabled = defaults.bool(forKey: Self.anthropicKeySyncEnabledKey)
         openaiKeySyncEnabled = defaults.bool(forKey: Self.openaiKeySyncEnabledKey)
@@ -487,6 +625,7 @@ final class RoutingSettings: ObservableObject {
     var hasAnyHostedKey: Bool {
         hasAnthropicKey || hasOpenAIKey || hasGoogleKey || hasOpenRouterKey
             || (preferredProvider == .whimbrel && hasKey(for: .whimbrel))
+            || (preferredProvider == .custom && customSetUp)
     }
 
     /// Whether `provider` can be called right now: Ollama always, a hosted provider
@@ -499,6 +638,7 @@ final class RoutingSettings: ObservableObject {
         case .google: return hasGoogleKey
         case .openrouter: return hasOpenRouterKey
         case .whimbrel: return whimbrelCredentialsProvider() != nil
+        case .custom: return customSetUp
         }
     }
 
@@ -598,7 +738,7 @@ final class RoutingSettings: ObservableObject {
                 if !prices.isEmpty {
                     openrouterPrices = Dictionary(uniqueKeysWithValues: prices.map { ($0.id, CoreRoutingConfig.Price(in: $0.inCentsPer1k, out: $0.outCentsPer1k)) })
                 }
-            case .ollama, .whimbrel: break
+            case .ollama, .whimbrel, .custom: break
             }
         }
         return check
@@ -745,6 +885,7 @@ final class RoutingSettings: ObservableObject {
         case .google: hostedModel = googleDefaultModel
         case .openrouter: hostedModel = openrouterDefaultModel
         case .whimbrel: hostedModel = whimbrelDefaultModel
+        case .custom: hostedModel = preferredModel
         case .ollama: hostedModel = ollamaDefaultModel // arbitrary fallback, never actually shown for .ollama
         }
         return (preferredProvider, ollamaDefaultModel, hostedModel)
@@ -763,12 +904,15 @@ final class RoutingSettings: ObservableObject {
         var openai: String?
         var google: String?
         var openrouter: String?
+        /// The key of the user's own server; sent to core only with a call that names that server.
+        var customServer: String?
 
-        /// Four Keychain reads: call off the main thread.
+        /// Five Keychain reads: call off the main thread.
         nonisolated static func load() -> ProviderKeys {
             ProviderKeys(
                 anthropic: KeychainService.load(for: .anthropic), openai: KeychainService.load(for: .openai),
-                google: KeychainService.load(for: .google), openrouter: KeychainService.load(for: .openrouter))
+                google: KeychainService.load(for: .google), openrouter: KeychainService.load(for: .openrouter),
+                customServer: KeychainService.load(for: .customServer))
         }
 
         /// The key for a provider a stream route asks about; none for the ones the Ask call has no use for.
@@ -810,6 +954,11 @@ final class RoutingSettings: ObservableObject {
     ) -> CoreRoutingConfig {
         // A call kept on this computer passes false: the Whimbrel sign-in is not even read.
         let whimbrel = whimbrelCredentials ? whimbrelCredentialsProvider() : nil
+        // The custom server without an address core accepts and a model is not named to core at all: Ollama answers.
+        // (Core would otherwise take this call's model as the server's.)
+        let customReady = preferredProvider == .custom && customSetUp
+        let preferredModel = preferredProvider == .custom && !customReady ? ollamaDefaultModel : preferredModel
+        let preferredProvider = preferredProvider == .custom && !customReady ? Provider.ollama : preferredProvider
         let streamedModel = Self.streamedOllamaModel(
             preferredProvider: preferredProvider, preferredModel: preferredModel, ollamaDefaultModel: ollamaDefaultModel
         )
@@ -841,7 +990,12 @@ final class RoutingSettings: ObservableObject {
             googleAiBillingConfirmed: googleAiBillingConfirmed,
             remoteOllamaGoogleData: remoteOllamaGoogleData,
             streamedOllamaModel: streamedModel,
-            streamedOllamaBaseUrl: Self.streamedOllamaBaseUrl
+            streamedOllamaBaseUrl: Self.streamedOllamaBaseUrl,
+            // Core reads these only while the provider is "custom"; a call for another provider carries none of them.
+            customBaseUrl: preferredProvider == .custom ? customBaseUrl.trimmingCharacters(in: .whitespaces) : "",
+            customModel: preferredProvider == .custom ? customModel.trimmingCharacters(in: .whitespaces) : "",
+            customApiKey: preferredProvider == .custom ? keys.customServer : nil,
+            customContextTokens: preferredProvider == .custom ? customContextTokens.flatMap { $0 > 0 ? $0 : nil } : nil
         )
     }
 

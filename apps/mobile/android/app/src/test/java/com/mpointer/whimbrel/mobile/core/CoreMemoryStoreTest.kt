@@ -50,6 +50,15 @@ class CoreMemoryStoreTest {
     }
 
     @Test
+    fun clientThreadsDecodeAndFailAsNull() {
+        val s = store()
+        native.clientThreadsReply = """{"rows":[{"topic_key":"acme","name":"Acme","status":"waiting"}]}"""
+        assertEquals(listOf("waiting"), s.clientThreads()?.map { it.status })
+        native.clientThreadsReply = null
+        assertNull(s.clientThreads())
+    }
+
+    @Test
     fun topicSnapshotsDecodeAndFailQuietly() {
         val s = store()
         native.topicSnapshotsReply = """[{"topic_key":"acme","name":"Acme","you_owe":[{"text":"Send","due_date":"2026-11-12"}]}]"""

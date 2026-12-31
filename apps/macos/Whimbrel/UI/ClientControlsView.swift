@@ -18,7 +18,7 @@ struct ClientControlsView: View {
         VStack(alignment: .leading, spacing: 0) {
             if model.isClient && model.saved != nil {
                 VStack(alignment: .leading, spacing: Spacing.md) {
-                    Text("Client").restyledFont(.calloutStrong).foregroundStyle(Color.whimbrelTextPrimary)
+                    Text(verbatim: WorkWord.current.oneTitle).restyledFont(.calloutStrong).foregroundStyle(Color.whimbrelTextPrimary)
                     if let error = model.errorText {
                         Text(error).restyledFont(.caption).foregroundStyle(Color.whimbrelError)
                     }
@@ -81,7 +81,7 @@ struct ClientControlsView: View {
                 }
             }
             Group {
-                Text("Material that names or involves this client is left out of what Whimbrel sends to hosted AI models. A request that names the client is answered by a local model on this Mac, or refused when there is none.")
+                Text("Material that names or involves this client is left out of what Whimbrel sends to hosted AI models. A request that names the client is answered by a local model, or refused when there is none.")
                 Text("Whimbrel treats a recording as this client's when it comes from or overlaps one of the client's calendar events, names the client, includes one of the client's contacts, or you file it under the client. A call with none of these looks like any other recording until you file it.")
                 Text("An item shared with another client is left out if either client is excluded. Colleagues who mainly email this client may be left out too. A calendar series once filed under this client stays left out after you unfile it.")
                 Text(verbatim: ClientCopy.matchingLimit)
@@ -112,7 +112,7 @@ struct ClientControlsView: View {
                     .foregroundStyle(Color.whimbrelTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if notice.resummaryStarted {
-                    Text("Summarising them again on this Mac. Without a local model they are not made again.")
+                    Text("Summarising them again with a local model. Without one they are not made again.")
                         .restyledFont(.caption)
                         .foregroundStyle(Color.whimbrelTextSecondary)
                 } else {

@@ -1,12 +1,16 @@
 //! The topic page as one self-contained JSON document a phone can store and render: the Mac
 //! builds it from `topic_page`, with no email bodies and no credentials, and capped in size.
 
+use std::collections::HashMap;
+
+use chrono::{Local, TimeZone};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::entities::parse_addresses;
 use super::page::{NextMeeting, RoleView, StepView, SummaryLead};
 use super::read::{upcoming_events, TopicMember, UpcomingEvent};
+use super::threads::{self, PhoneMeeting, ThreadSummary};
 use crate::redact::redact_secrets;
 use crate::skin_sync::sha256_hex;
 use crate::Store;
@@ -51,6 +55,10 @@ pub struct TopicPageSnapshot {
     pub truncated: bool,
     pub built_at_unix_ms: i64,
     pub built_by: String,
+    /// What the phones' Clients list needs. `None` while client threads are switched off, and
+    /// from a computer that has no such list yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<ThreadSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -214,7 +222,7 @@ impl Store {
         now_ms: i64,
     ) -> rusqlite::Result<Option<TopicPageSnapshot>> {
         let events = upcoming_events(&self.conn, now_ms)?;
-        self.build_topic_page_snapshot_with_events(topic_id, built_by, now_ms, &events)
+        self.build_topic_page_snapshot_with_events(topic_id, built_by, now_ms, &events, None)
     }
 
     /// [`build_topic_page_snapshot`](Self::build_topic_page_snapshot) over coming events already
@@ -225,6 +233,7 @@ impl Store {
         built_by: &str,
         now_ms: i64,
         events: &[UpcomingEvent],
+        threads: Option<ThreadSummary>,
     ) -> rusqlite::Result<Option<TopicPageSnapshot>> {
         let Some(page) = self.topic_page_with_events(topic_id, now_ms, events)? else {
             return Ok(None);
@@ -277,6 +286,13 @@ impl Store {
             truncated: false,
             built_at_unix_ms: now_ms,
             built_by: built_by.to_string(),
+            // Never cut to fit: at most 50 dates and one title.
+            threads: threads.map(|t| ThreadSummary {
+                next_meeting: t
+                    .next_meeting
+                    .map(|m| PhoneMeeting { title: clean(&m.title), ..m }),
+                ..t
+            }),
         };
         Ok(fit_snapshot(snap))
     }
@@ -286,6 +302,17 @@ impl Store {
     /// published and is no longer named (archived, merged away) gets one `deleted` snapshot.
     /// Returns how many were queued. A store with no device id queues, and records, nothing.
     pub fn publish_topic_page_snapshots(&self, built_by: &str, now_ms: i64) -> rusqlite::Result<usize> {
+        self.publish_topic_page_snapshots_in(&Local, built_by, now_ms, threads::enabled())
+    }
+
+    /// `with_threads`: each page carries the summary for the phones' Clients list.
+    pub(super) fn publish_topic_page_snapshots_in<Tz: TimeZone>(
+        &self,
+        tz: &Tz,
+        built_by: &str,
+        now_ms: i64,
+        with_threads: bool,
+    ) -> rusqlite::Result<usize> {
         if self.own_device_id().is_none() {
             return Ok(0);
         }
@@ -294,14 +321,45 @@ impl Store {
         // Every page is rebuilt to compare hashes, so the coming events are read once for all of
         // them, and the topics come from the plain live list, not the Topics list's hints.
         let events = upcoming_events(&self.conn, now_ms)?;
+        let mut summaries = match with_threads {
+            true => self.thread_summaries_in(tz, now_ms)?,
+            false => HashMap::new(),
+        };
         for (topic, _) in self.live_topic_refs()? {
             named.insert(topic.key.clone());
-            let Some(mut snap) =
-                self.build_topic_page_snapshot_with_events(topic.topic_id, built_by, now_ms, &events)?
+            let mut summary = summaries.remove(&topic.key);
+            // The page is sent with the latest activity any computer has seen, so a quieter
+            // computer does not undo a busier one's. Only this computer's own activity makes
+            // the page due, and learning of another computer does not either, or each would
+            // publish its page over the other's in turn.
+            // ponytail: it never goes back, so an item moved off a client keeps it from
+            // turning quiet on the phone for up to ten days.
+            let own_activity = summary.as_ref().and_then(|s| s.last_activity_unix_ms);
+            if let Some(s) = summary.as_mut() {
+                let sent = self
+                    .topic_page_snapshot(&topic.key)?
+                    .and_then(|p| p.threads)
+                    .and_then(|t| t.last_activity_unix_ms);
+                s.last_activity_unix_ms = own_activity.max(sent.map(|t| t.min(now_ms)));
+            }
+            let Some(mut snap) = self.build_topic_page_snapshot_with_events(
+                topic.topic_id,
+                built_by,
+                now_ms,
+                &events,
+                summary,
+            )?
             else {
                 continue;
             };
-            let hash = content_hash(&snap)?;
+            let hash = {
+                let mut own = snap.clone();
+                if let Some(t) = own.threads.as_mut() {
+                    t.last_activity_unix_ms = own_activity;
+                    t.quiet_here_only = false;
+                }
+                content_hash(&own)?
+            };
             // Due is judged on this device's own last publish only; applied rows never count.
             let prev: Option<(Option<String>, Option<i64>, i64)> = self
                 .conn
@@ -356,6 +414,7 @@ impl Store {
             snap.recent.clear();
             snap.recent_total = 0;
             snap.truncated = false;
+            snap.threads = None;
             snap.built_by = built_by.to_string();
             let stored: i64 = self.conn.query_row(
                 "SELECT built_at_unix_ms FROM topic_page_snapshot WHERE topic_key = ?1",
@@ -758,6 +817,9 @@ mod tests {
             let published = s.topic_page_snapshot(key).unwrap().unwrap();
             assert_eq!(published.next_meeting.as_ref().unwrap().title, meeting);
             alone.built_at_unix_ms = published.built_at_unix_ms;
+            // Only the publish pass adds the phones' Clients row.
+            assert!(published.threads.is_some() && alone.threads.is_none());
+            alone.threads = published.threads.clone();
             assert_eq!(published, alone);
         }
     }

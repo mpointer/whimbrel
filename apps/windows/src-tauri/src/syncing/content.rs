@@ -497,6 +497,7 @@ pub fn start(
             // Meetings another device forgot (deletion sync, #584): their rows went in the round,
             // even one that failed later; their files here go now. The list reloads on its own.
             delete_forgotten_files(&recordings);
+            crate::commands::notes::tell_changed();
             if let Err(message) = &result {
                 if is_auth_error(message) {
                     controller.reauth_now();

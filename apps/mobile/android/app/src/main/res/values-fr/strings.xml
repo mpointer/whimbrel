@@ -260,6 +260,32 @@
         <item quantity="many">%d éléments plus anciens non affichés</item>
         <item quantity="other">%d éléments plus anciens non affichés</item>
     </plurals>
+    <!-- The clients list on the Topics tab. -->
+    <string name="clients_overdue">En retard : %1$d</string>
+    <string name="clients_due">Échéance : %1$s</string>
+    <string name="clients_waiting">En attente de leur part</string>
+    <string name="clients_on_track">En bonne voie</string>
+    <string name="clients_quiet_here">Calme sur votre ordinateur</string>
+    <string name="clients_older">Plus anciens</string>
+    <string name="clients_you_owe">Vos engagements : %1$d</string>
+    <string name="clients_owed_to_you">Engagements envers vous : %1$d</string>
+    <string name="clients_next">À venir : %1$s</string>
+    <string name="clients_row_spoken">%1$s. %2$s. Vos engagements : %3$d, engagements envers vous : %4$d.</string>
+    <string name="clients_next_spoken">Prochaine réunion : %1$s.</string>
+    <string name="clients_heading_client">Clients et sujets</string>
+    <string name="clients_heading_customer">Acheteurs et sujets</string>
+    <string name="clients_heading_project">Projets et sujets</string>
+    <string name="clients_heading_engagement">Missions et sujets</string>
+    <string name="clients_heading_product">Produits et sujets</string>
+    <string name="clients_heading_matter">Dossiers et sujets</string>
+    <string name="clients_heading_case">Affaires et sujets</string>
+    <string name="clients_heading_account">Comptes et sujets</string>
+    <string name="clients_heading_custom">%1$s et sujets</string>
+    <plurals name="clients_quiet_days">
+        <item quantity="one">Calme depuis %d jour</item>
+        <item quantity="many">Calme depuis %d jours</item>
+        <item quantity="other">Calme depuis %d jours</item>
+    </plurals>
     <string name="delete_account">Supprimer mon compte de synchro…</string>
     <string name="delete_account_title">Supprimer votre compte de synchro ?</string>
     <string name="delete_account_message">Cette action supprime votre compte de synchro et la copie chiffrée sur le serveur de synchro, et retire vos données synchronisées de ce téléphone. Rien n’est supprimé sur vos ordinateurs. Un ordinateur encore connecté à la synchro peut créer un nouveau compte de synchro. Tout forfait payant est annulé et le crédit IA inutilisé est perdu.</string>
@@ -282,4 +308,9 @@
     <string name="w_offline">Aucune connexion. Voici ce qui est déjà sur ce téléphone.</string>
     <string name="w_whimbrel_wrote">Whimbrel a écrit : %1$s</string>
     <string name="w_source_number">Source %1$d</string>
+    <string name="notes">Notes</string>
+    <string name="notes_unfiled">Non classées</string>
+    <string name="note">Note</string>
+    <string name="note_conflict_copy">Copie en conflit</string>
+    <string name="note_write_on_computer">Rédigez et modifiez vos notes sur votre ordinateur.</string>
 </resources>

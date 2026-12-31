@@ -186,6 +186,15 @@ final class FrontmostAppTracker {
         return current.app
     }
 
+    /// The app the person was in before Whimbrel, for the button on Home: pressing it means Whimbrel is already in front,
+    /// however long ago it came forward, and the question is about the window used before it. With no app before Whimbrel
+    /// it is Whimbrel itself, which the panel reports as excluded.
+    func appBeforeOwn(ownBundleId: String?) -> HotkeyPanelModel.Frontmost? {
+        guard let current else { return nil }
+        if current.app.bundleId == ownBundleId { return previous?.app ?? current.app }
+        return current.app
+    }
+
     nonisolated static func frontmost(_ app: NSRunningApplication) -> HotkeyPanelModel.Frontmost? {
         guard let id = app.bundleIdentifier else { return nil }
         return (id, app.localizedName ?? id, app.processIdentifier)

@@ -55,6 +55,7 @@ struct MeetingsView: View {
         .searchable(text: $model.query, prompt: String(localized: "Search titles"))
         .navigationDestination(for: Int64.self) { MeetingDetailView(meetingId: $0, sync: sync, labels: labels) }
         .navigationDestination(for: TopicRoute.self) { TopicPageView(key: $0.key, sync: sync) }
+        .navigationDestination(for: PhoneNoteRoute.self) { NoteView(id: $0.id, sync: sync) }
         .task(id: sync.readRevision) { await model.reload(sync: sync) }
         .refreshable { await sync.syncNow(manual: true) }
     }

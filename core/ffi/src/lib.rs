@@ -53,6 +53,7 @@ mod launch_ffi;
 pub use launch_ffi::*;
 use store_key_ffi::{key_arg, open_per_call};
 mod models_ffi;
+mod notes_ffi;
 mod prompts_ffi;
 mod oauth_ffi;
 mod sync_ffi;
@@ -781,7 +782,9 @@ pub extern "C" fn whimbrel_memory_recent(handle: *mut StoreHandle, limit: usize)
 /// `routing_config_json` is sub-project 2's Settings-sourced configuration: a JSON
 /// object `{"anthropic_key": ..., "openai_key": ..., "google_key": ..., "user_daily_cap_cents": ...,
 /// "global_daily_cap_cents": ..., "sensitive": ..., "preferred_provider": ...,
-/// "preferred_model": ..., "custom_instructions": ...}` — see `RoutingConfig::parse`'s doc comment for field
+/// "preferred_model": ..., "custom_instructions": ..., "custom_base_url": ..., "custom_model": ...,
+/// "custom_api_key": ...}` (the last three: the user's own OpenAI-compatible server, used only when
+/// `preferred_provider` is `"custom"`) — see `RoutingConfig::parse`'s doc comment for field
 /// semantics. Pass null for the same "Ollama-only, no caps beyond the conservative
 /// built-in default" behavior as an empty object.
 #[unsafe(no_mangle)]

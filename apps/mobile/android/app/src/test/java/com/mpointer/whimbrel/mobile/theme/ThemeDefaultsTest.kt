@@ -16,6 +16,6 @@ class ThemeDefaultsTest {
         assertEquals(palette("dark"), ThemeDefaults.dark)
         assertEquals(root.getValue("id").jsonPrimitive.content, ThemeDefaults.theme.id)
         assertEquals(root.getValue("name").jsonPrimitive.content, ThemeDefaults.theme.name)
-        assertEquals(15, ThemeToken.entries.size)
+        assertEquals(17, ThemeToken.entries.size)
     }
 }

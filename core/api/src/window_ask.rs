@@ -65,6 +65,7 @@ pub fn destination(routing: &RoutingConfig) -> Destination {
     // including one this build doesn't know (or an empty one), is shown as leaving it. An
     // Ollama cloud model leaves it too.
     match routing.preferred_provider.as_str() {
+        "custom" if routing.custom_provider() == Some(llm::Provider::CustomLocal) => Destination::Local,
         "ollama" if crate::exclusion::ollama_is_cloud(routing) => Destination::Hosted { provider: "ollama".to_string() },
         "ollama" | "local" => Destination::Local,
         p => Destination::Hosted { provider: p.to_string() },
@@ -82,7 +83,7 @@ pub fn destination_for(
     history: &[llm::ChatTurn],
     input: &WindowInput,
 ) -> Destination {
-    if request_carries(store, &crate::exclusion::context_filter(store), query, history, input) {
+    if request_carries(store, &crate::exclusion::ask_filter(store), query, history, input) {
         Destination::LocalOnly
     } else {
         destination(routing)
@@ -188,7 +189,7 @@ fn window_prompt_with_history(
          cite the window text. If neither contains the answer, say so plainly.\n\n",
     );
     if !background.is_empty() {
-        prompt.push_str(llm::ITEM_DATES_RULE);
+        llm::push_item_dates_rule(&mut prompt, background);
     }
     if !instructions.is_empty() {
         prompt.push_str(&format!("Additional instructions: {instructions}\n\n"));
@@ -270,19 +271,19 @@ fn prepare_with(
     // A question or window that carries an excluded client goes local-only, or is refused
     // here when the shell would stream it to a hosted model. Otherwise a hosted stream gets
     // background without any excluded client's material.
-    let filter = crate::exclusion::context_filter(store);
+    let filter = crate::exclusion::ask_filter(store);
     let carries = request_carries(store, &filter, query, history, input);
     let hosted = crate::exclusion::streamed_is_hosted(routing);
     if carries && hosted {
         return Err(crate::exclusion::refused().into());
     }
-    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store));
+    let open = llm::ContextFilter::noting(crate::exclusion::context_filter(store)).with_notes();
     let context = llm::gather_and_assemble_context(store, query, now_unix_ms(), 5, true, true, if hosted { &filter } else { &open });
     // Limited Use: Gmail threads only for a streamed provider that may receive them.
-    let may_receive_google = crate::routing::streamed_may_receive_google_data(provider, call);
+    let may_receive_google = routing.streamed_may_receive_google_data(provider, call);
     let context = llm::limited_use::filter_context_in(store, &context, may_receive_google);
     // Earlier answers built from Google data follow the same rule.
-    let (history, history_google) = crate::ask::history_for_link(store, history, may_receive_google);
+    let (history, history_google) = crate::ask::history_for_link(store, history, may_receive_google, crate::ask::history_bound(routing, provider));
     let instructions =
         llm::profile::compose_instructions(&routing.custom_instructions, &routing.profile, &routing.output_language);
     let (prompt, truncated) = window_prompt_with_history(input, query, &context, &instructions, &history, &llm::ItemDates::load(store, &context));
@@ -448,6 +449,21 @@ mod tests {
         assert!(r.prompt.contains(llm::ITEM_DATES_RULE));
         let (bare, _) = window_prompt(&input("text", false), "q?", &[], "");
         assert!(!bare.contains(llm::ITEM_DATES_RULE));
+        assert!(!r.prompt.contains(llm::ADDED_ITEM_DATES_RULE), "no added item, so no rule about one");
+        // Issue 1485: with an added item in the background, the prompt says its date replaces nothing.
+        let added = llm::ContextItem::McpItem(memory::AddedItemHit {
+            id: 5,
+            ts_unix_ms: ts,
+            declared_kind: "email".into(),
+            client: "Claude Code".into(),
+            source_label: "outlook-work".into(),
+            title: None,
+            text: "the zebra budget is open again".into(),
+            url: None,
+        });
+        let (with_added, _) = window_prompt(&input("text", false), "q?", &[added], "");
+        let rule = with_added.find(llm::ITEM_DATES_RULE).expect("the dates rule");
+        assert_eq!(with_added.find(llm::ADDED_ITEM_DATES_RULE), Some(rule + llm::ITEM_DATES_RULE.len()), "{with_added}");
     }
 
     #[test]

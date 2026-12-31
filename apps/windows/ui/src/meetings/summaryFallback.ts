@@ -25,7 +25,7 @@ function cause(reason: string): Cause {
  *  sentence per cause, never composed from pieces, so each translates as a unit. */
 export function fallbackLine(f: SummaryFallbackView): string {
   const model = f.model;
-  const onThisPc = f.used === "ollama" || f.used === "local";
+  const onThisPc = f.used === "ollama" || f.used === "local" || f.used === "custom_local";
   switch (cause(f.reason)) {
     case "signedOut":
       return onThisPc

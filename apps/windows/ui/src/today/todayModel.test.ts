@@ -165,6 +165,7 @@ describe("the Ask composer", () => {
   const routing = (over: Partial<RoutingSettings> = {}): RoutingSettings => ({
     googleAiBillingConfirmed: false,
     remoteOllamaGoogleData: false,
+    lanServerIsLocal: true,
     anthropicModel: "claude-haiku",
     googleModel: "gemini-flash",
     localOnly: false,
@@ -172,6 +173,8 @@ describe("the Ask composer", () => {
     openaiModel: "gpt-mini",
     openrouterModel: "",
     whimbrelModel: "claude-haiku-4-5",
+    customBaseUrl: "",
+    customModel: "",
     preferredProvider: "ollama",
     cheapFirst: true,
     useLocalModel: true,

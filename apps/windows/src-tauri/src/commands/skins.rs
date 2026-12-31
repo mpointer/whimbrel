@@ -300,6 +300,11 @@ fn skin_client(routing: &RoutingSettings, keys: &ApiKeys) -> Result<(llm::Provid
             let c = keys.whimbrel.as_ref().ok_or_else(|| CommandError::not_configured(set_up_line()))?;
             (llm::Provider::Whimbrel, Box::new(llm::AnthropicClient::whimbrel(c.id_token.clone(), c.device_key.clone(), &model)))
         }
+        Provider::Custom => {
+            let set_up = routing.custom_provider().zip(llm::CustomServer::parse(&routing.custom_base_url).ok());
+            let (provider, server) = set_up.ok_or_else(|| CommandError::not_configured(set_up_line()))?;
+            (provider, Box::new(llm::OpenAIClient::custom(server, keys.custom.clone(), &model)))
+        }
     };
     Ok((provider, model, client))
 }
@@ -339,9 +344,9 @@ pub fn skins_revision() -> u64 {
     crate::skin_sync::revision()
 }
 
-/// What the skin chat may use on this device.
+/// What the skin chat may use on this device. Async: placing the person's own server can look its name up.
 #[tauri::command]
-pub fn skin_sources(state: State<'_, AppState>) -> Result<SkinSources, CommandError> {
+pub async fn skin_sources(state: State<'_, AppState>) -> Result<SkinSources, CommandError> {
     Ok(sources(&state)?.0)
 }
 
@@ -683,9 +688,9 @@ mod tests {
         let list = list_skins(&dirs(), &UserSkinStore::new(&root));
         let ids: Vec<&str> = list[0].palettes.iter().map(|p| p["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["default", "slate", "sepia"]);
-        // Both variants, all 15 colours.
-        assert_eq!(list[0].palettes[0]["light"].as_object().unwrap().len(), 15);
-        assert_eq!(list[0].palettes[0]["dark"].as_object().unwrap().len(), 15);
+        // Both variants, all 15 colours and the two status colours.
+        assert_eq!(list[0].palettes[0]["light"].as_object().unwrap().len(), 17);
+        assert_eq!(list[0].palettes[0]["dark"].as_object().unwrap().len(), 17);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -39,6 +39,14 @@ pub const ATTRIBUTES: [&str; 8] = [
     "milestone",
     "forecast",
 ];
+/// What the absent questions ask about. The corpus names every project with every one of [`ATTRIBUTES`], so a question
+/// about one of those always has a planted answer somewhere; none of these appears anywhere in it.
+pub const ABSENT_ATTRIBUTES: [&str; 8] = [
+    "sponsor", "mascot", "warranty", "slogan", "auditor", "insurer", "charter", "penalty",
+];
+/// Mixed into the seed for the absent questions' own draws, so they take nothing from the stream the rest of the corpus is
+/// drawn from.
+const ABSENT_SEED_SALT: u64 = 0xAB5E_17ED;
 pub const APPS: [&str; 12] = [
     "com.apple.Safari",
     "com.google.Chrome",
@@ -181,6 +189,24 @@ pub fn default_now_unix_ms() -> i64 {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     now - now % HOUR_MS
+}
+
+/// The hour (UTC) the compared retrieval run is set at. It is after every planted hour
+/// (9 to 17), so no fact is pulled back to "a minute ago".
+pub const GATED_HOUR: i64 = 20;
+
+/// The `now` for `retrieval` and `baseline`: today at [`GATED_HOUR`]. The real hour moved
+/// the table (before 01:00 today's facts fell into yesterday, before 08:00 one went
+/// missing, and every MRR drifted as the day filled), so a baseline recorded at one hour
+/// did not match a run at another.
+pub fn gated_now_unix_ms() -> i64 {
+    gated_now_for(default_now_unix_ms())
+}
+
+/// [`gated_now_unix_ms`] for the UTC day `real_now_ms` falls on. The days are UTC
+/// days because the binary runs in UTC (main.rs).
+pub fn gated_now_for(real_now_ms: i64) -> i64 {
+    real_now_ms - real_now_ms.rem_euclid(DAY_MS) + GATED_HOUR * HOUR_MS
 }
 
 struct Gen {
@@ -360,6 +386,14 @@ pub fn generate(
         for _ in 0..profile.facts_per_kind {
             plan(&mut g, kind, &mut facts);
         }
+    }
+    // An absent question asks about a project the corpus is full of and an attribute it never mentions, each pair once.
+    let mut absent_pairs: Vec<(&str, &str)> =
+        PROJECTS.iter().flat_map(|p| ABSENT_ATTRIBUTES.iter().map(move |a| (*p, *a))).collect();
+    absent_pairs.shuffle(&mut StdRng::seed_from_u64(seed ^ ABSENT_SEED_SALT));
+    for (f, (project, attribute)) in facts.iter_mut().filter(|f| f.kind == FactKind::Absent).zip(absent_pairs.iter().cycle()) {
+        f.project = project.to_string();
+        f.attribute = attribute.to_string();
     }
 
     // Sentences to plant, keyed by container, with the fact id and which half.
@@ -575,6 +609,15 @@ pub fn generate(
     counts.events = events.len();
     store.upsert_calendar_event_items(&events)?;
 
+    // The app embeds synced email and events in its background reindex sweep; run the same
+    // sweep here, or the meaning legs never see them. A failure stops the run rather than
+    // leaving those legs silently empty.
+    while store
+        .reindex_batch(500)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(format!("reindex: {e:?}").into()))?
+        > 0
+    {}
+
     // Episodes from the captures, the way the app's job runner builds them.
     let _ = store.run_episode_segment_batch(10_000, now_unix_ms);
 
@@ -675,6 +718,27 @@ mod tests {
     }
 
     #[test]
+    fn the_corpus_is_embedded_as_the_apps_reindex_sweep_leaves_it() {
+        let (store, _) = open_store(&EmbedderChoice::Fake).unwrap();
+        let c = generate(&store, DEFAULT_SEED, &CorpusProfile::quick(), 1_800_000_000_000).unwrap();
+        // Nothing is left for the sweep to embed, so every email and event has its vector.
+        assert_eq!(store.reindex_batch(1).unwrap(), 0);
+        let f = c
+            .facts
+            .iter()
+            .find(|f| f.container == Container::Email && f.kind == FactKind::Single)
+            .expect("a single fact in an email");
+        let Some(SourceRef::Email { gmail_thread_id }) = f.sources.first() else {
+            panic!("email fact without an email source: {f:?}");
+        };
+        let hits = store.search_email_thread_semantic(&f.sentences[0], 5).unwrap();
+        assert!(
+            hits.iter().any(|h| &h.thread.external_thread_id == gmail_thread_id),
+            "{gmail_thread_id} not found by meaning: {hits:?}"
+        );
+    }
+
+    #[test]
     fn every_planted_value_is_unique_and_every_non_email_source_resolves() {
         let (store, _) = open_store(&EmbedderChoice::Fake).unwrap();
         let c = generate(
@@ -717,6 +781,26 @@ mod tests {
     }
 
     #[test]
+    fn no_planted_fact_answers_an_absent_question() {
+        let (store, _) = open_store(&EmbedderChoice::Fake).unwrap();
+        let c = generate(&store, DEFAULT_SEED, &CorpusProfile::full(), default_now_unix_ms()).unwrap();
+        let absent: Vec<&PlantedFact> = c.facts.iter().filter(|f| f.kind == FactKind::Absent).collect();
+        assert_eq!(absent.len(), 25);
+        let answered: Vec<&str> = absent
+            .iter()
+            .filter(|a| c.facts.iter().any(|f| f.kind != FactKind::Absent && f.project == a.project && f.attribute == a.attribute))
+            .map(|a| a.id.as_str())
+            .collect();
+        assert!(answered.is_empty(), "{} absent questions have a planted answer: {answered:?}", answered.len());
+        let mut pairs = std::collections::HashSet::new();
+        for a in &absent {
+            // Filler sentences name every project with every planted attribute, so an absent one must be neither.
+            assert!(!ATTRIBUTES.contains(&a.attribute.as_str()), "{} asks about {}, which the corpus mentions", a.id, a.attribute);
+            assert!(pairs.insert((a.project.clone(), a.attribute.clone())), "{} repeats another absent question", a.id);
+        }
+    }
+
+    #[test]
     fn the_full_profile_resolves_every_source() {
         let (store, _) = open_store(&EmbedderChoice::Fake).unwrap();
         let c = generate(
@@ -756,6 +840,30 @@ mod tests {
         for f in c.facts.iter().filter(|f| f.kind == FactKind::Dated) {
             assert!(f.day_offset == 0 || f.day_offset == -1);
             assert!(f.ts_unix_ms < now && f.ts_unix_ms > now - 2 * DAY_MS);
+        }
+    }
+
+    #[test]
+    fn the_gated_now_is_the_same_at_every_hour_of_a_day() {
+        let midnight = 1_800_000_000_000 - 1_800_000_000_000 % DAY_MS;
+        let gated = gated_now_for(midnight);
+        for minute in (0..24 * 60).step_by(17) {
+            assert_eq!(gated_now_for(midnight + minute * 60_000), gated, "minute {minute}");
+        }
+        assert_eq!(gated, midnight + GATED_HOUR * HOUR_MS);
+    }
+
+    #[test]
+    fn at_the_gated_hour_no_dated_fact_is_pulled_back_to_a_minute_ago() {
+        let (store, _) = open_store(&EmbedderChoice::Fake).unwrap();
+        let now = gated_now_for(1_800_000_000_000);
+        let c = generate(&store, DEFAULT_SEED, &CorpusProfile::full(), now).unwrap();
+        let today = now - now % DAY_MS;
+        for f in c.facts.iter().filter(|f| f.kind == FactKind::Dated) {
+            let start = today + f.day_offset * DAY_MS;
+            assert!(f.ts_unix_ms >= start && f.ts_unix_ms < start + DAY_MS, "{} off its day", f.id);
+            // At an earlier hour today's facts were pulled back to a minute before now, and the dated set missed one of them.
+            assert!(f.ts_unix_ms < now - 60_000, "{} clamped", f.id);
         }
     }
 }

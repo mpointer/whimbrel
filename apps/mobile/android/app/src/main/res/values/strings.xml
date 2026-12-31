@@ -261,6 +261,31 @@
         <item quantity="one">%d older item not shown</item>
         <item quantity="other">%d older items not shown</item>
     </plurals>
+    <!-- The clients list on the Topics tab. -->
+    <string name="clients_overdue">%1$d overdue</string>
+    <string name="clients_due">Due %1$s</string>
+    <string name="clients_waiting">Waiting on them</string>
+    <string name="clients_on_track">On track</string>
+    <string name="clients_quiet_here">Quiet on your computer</string>
+    <string name="clients_older">Older</string>
+    <string name="clients_you_owe">You owe %1$d</string>
+    <string name="clients_owed_to_you">Owed to you %1$d</string>
+    <string name="clients_next">Next: %1$s</string>
+    <string name="clients_row_spoken">%1$s. %2$s. You owe %3$d, owed to you %4$d.</string>
+    <string name="clients_next_spoken">Next meeting %1$s.</string>
+    <string name="clients_heading_client">Clients and topics</string>
+    <string name="clients_heading_customer">Customers and topics</string>
+    <string name="clients_heading_project">Projects and topics</string>
+    <string name="clients_heading_engagement">Engagements and topics</string>
+    <string name="clients_heading_product">Products and topics</string>
+    <string name="clients_heading_matter">Matters and topics</string>
+    <string name="clients_heading_case">Cases and topics</string>
+    <string name="clients_heading_account">Accounts and topics</string>
+    <string name="clients_heading_custom">%1$s and topics</string>
+    <plurals name="clients_quiet_days">
+        <item quantity="one">Quiet %d day</item>
+        <item quantity="other">Quiet %d days</item>
+    </plurals>
     <string name="delete_account">Delete my sync account…</string>
     <string name="delete_account_title">Delete your sync account?</string>
     <string name="delete_account_message">This deletes your sync account and the encrypted copy on the sync server, and removes your synced data from this phone. Nothing on your computers is deleted. A computer that is still signed in to sync can start a new sync account. A paid plan is cancelled, and unused AI credit is lost.</string>
@@ -285,4 +310,9 @@
     <string name="w_offline">No connection. Showing what is already on this phone.</string>
     <string name="w_whimbrel_wrote">Whimbrel wrote: %1$s</string>
     <string name="w_source_number">Source %1$d</string>
+    <string name="notes">Notes</string>
+    <string name="notes_unfiled">Unfiled</string>
+    <string name="note">Note</string>
+    <string name="note_conflict_copy">Conflict copy</string>
+    <string name="note_write_on_computer">Write and edit notes on your computer.</string>
 </resources>

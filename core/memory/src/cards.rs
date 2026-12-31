@@ -29,7 +29,7 @@ pub const CARD_TEXT_CHARS: usize = 600;
 
 /// The kinds a card or a saved source can name: the `ContextItemRef` tags, and `meeting` for a
 /// search hit on a meeting row.
-pub const CARD_KINDS: [&str; 8] = ["capture", "transcript", "snapshot", "thread", "episode", "routine_run", "meeting", "mcp_item"];
+pub const CARD_KINDS: [&str; 9] = ["capture", "transcript", "snapshot", "thread", "episode", "routine_run", "meeting", "mcp_item", "note"];
 
 /// What a card shows for one row. Keys that do not apply are absent from the JSON.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -88,6 +88,9 @@ pub struct SourceCard {
     /// An added item: its link (https only).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub url: Option<String>,
+    /// A note: its own id, to open it by (`id` is its search row's).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub note_id: Option<String>,
 }
 
 impl SourceCard {
@@ -264,6 +267,25 @@ impl Store {
         let list = placeholders(ids.len());
         let vals = || params_from_iter(ids.iter().map(|i| Value::Integer(*i)));
         match kind {
+            "note" => {
+                let mut stmt = self.conn.prepare(&format!(
+                    "SELECT id, ts_unix_ms, coalesce(title, ''), body_text, device_id, external_id FROM items WHERE kind = 'note' AND id IN ({list})"
+                ))?;
+                let rows = stmt.query_map(vals(), |r| {
+                    Ok(SourceCard {
+                        kind: "note".into(),
+                        id: r.get(0)?,
+                        found: true,
+                        ts_unix_ms: Some(r.get(1)?),
+                        title: r.get(2)?,
+                        text: Some(cut_text(&r.get::<_, String>(3)?)),
+                        device_id: Some(r.get(4)?),
+                        note_id: r.get(5)?,
+                        ..Default::default()
+                    })
+                })?;
+                rows.collect()
+            }
             "mcp_item" => {
                 let mut stmt = self.conn.prepare(&format!(
                     "SELECT id, ts_unix_ms, coalesce(source, ''), title, body_text, url, coalesce(refs, '{{}}'), device_id \

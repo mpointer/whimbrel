@@ -90,8 +90,12 @@ class CoreMemoryStore(
     override fun readUpcomingEvents(fromUnixMs: Long, untilUnixMs: Long, limit: Int): List<PhoneCalendarEvent>? =
         decode(native.memoryUpcomingCalendarEvents(h, fromUnixMs, untilUnixMs, limit.toLong()))
     override fun topicSnapshots(): List<PhoneTopicSnapshot> = PhoneTopicSnapshot.decodeList(native.topicSnapshotsJson(h)) ?: emptyList()
+    override fun clientThreads(): List<PhoneClientRow>? = PhoneClientRow.decodeList(native.clientThreadsPhoneJson(h))
     override fun meetingId(deviceId: String, sourceMeetingId: Long): Long? =
         native.meetingIdForSource(h, deviceId, sourceMeetingId).takeIf { it >= 0 }
+    override fun notesEnabled(): Boolean = native.notesEnabled()
+    override fun notes(): List<PhoneNoteSummary> = decode(native.noteListJson(h)) ?: emptyList()
+    override fun note(id: String): PhoneNoteRead = PhoneNoteRead.decode(native.noteGetJson(h, id))
     override fun captureItem(id: Long): PhoneCaptureItem? = decode(native.memoryGetCaptureItem(h, id))
 
     // Ask (the iPhone's `CoreMemoryStore: PhoneAskStore`). Store thread only.

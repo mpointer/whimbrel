@@ -76,3 +76,74 @@ fn a_damaged_staged_library_is_refused_before_anything_moves() {
     assert_eq!(out["ok"], false);
     assert_eq!(take(whimbrel_backup_swap_status(CString::new(root.to_str().unwrap()).unwrap().as_ptr()))["state"], Value::Null);
 }
+
+/// The live library after a restore of `kind` was switched to and kept. The restored library says it came from `OLD`.
+fn kept_library(root: &std::path::Path, kind: &str) -> *mut StoreHandle {
+    let models = root.join("models");
+    lib(&root.join("core-memory.sqlite"), &models, "old-dev");
+    std::fs::create_dir_all(root.join("restore-staging")).unwrap();
+    let staged = root.join("restore-staging/core-memory.restored.sqlite");
+    lib(&staged, &models, "new-dev");
+    rusqlite::Connection::open(&staged)
+        .unwrap()
+        .execute_batch("INSERT INTO kv_meta (key, value) VALUES ('restore_former_device_id', 'OLD'); PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
+    let req = json!({ "root": root, "library": "core-memory.sqlite", "staged": "restore-staging/core-memory.restored.sqlite", "kind": kind, "now_unix_ms": 1 });
+    assert_eq!(take(whimbrel_backup_swap_stage(c(&req).as_ptr(), std::ptr::null(), 0))["ok"], true);
+    let resumed = take(whimbrel_backup_swap_resume(c(&json!({ "root": root, "now_unix_ms": 2 })).as_ptr(), std::ptr::null(), 0));
+    assert_eq!(resumed["state"]["phase"], "active", "{resumed}");
+    let path = CString::new(root.join("core-memory.sqlite").to_str().unwrap()).unwrap();
+    let models = CString::new(models.to_str().unwrap()).unwrap();
+    let handle = whimbrel_memory_open(path.as_ptr(), models.as_ptr());
+    assert!(!handle.is_null());
+    handle
+}
+
+fn standing(handle: *mut StoreHandle, id: &str) -> (bool, bool) {
+    let out = take(whimbrel_backup_device_standing(handle, CString::new(id).unwrap().as_ptr()));
+    assert_eq!(out["ok"], true, "{out}");
+    (out["former"].as_bool().unwrap(), out["restored_from"].as_bool().unwrap())
+}
+
+#[test]
+fn a_library_kept_over_this_computers_own_lists_the_old_id_once_it_is_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let folder = CString::new(root.to_str().unwrap()).unwrap();
+    let handle = kept_library(root, "go_back");
+    // Still being chosen about: going back would put the old library, and its id, back in use.
+    assert_eq!(take(whimbrel_backup_list_kept_former_device(handle, folder.as_ptr()))["listed"], false);
+    assert_eq!(standing(handle, "OLD"), (false, true));
+    let kept = take(whimbrel_backup_swap_act(c(&json!({ "root": root, "now_unix_ms": 3, "action": "keep" })).as_ptr()));
+    assert_eq!(kept["state"]["phase"], "kept", "{kept}");
+    assert_eq!(take(whimbrel_backup_list_kept_former_device(handle, folder.as_ptr()))["listed"], true);
+    assert_eq!(take(whimbrel_backup_list_kept_former_device(handle, folder.as_ptr()))["listed"], false, "once");
+    assert_eq!(standing(handle, "OLD"), (true, true));
+    assert_eq!(standing(handle, "SOMEONE-ELSE"), (false, false));
+    whimbrel_memory_close(handle);
+    assert!(whimbrel_backup_list_kept_former_device(std::ptr::null_mut(), folder.as_ptr()).is_null());
+    assert!(whimbrel_backup_device_standing(std::ptr::null_mut(), folder.as_ptr()).is_null());
+}
+
+/// The old computer can come back with its id, so a new computer never sends under it.
+#[test]
+fn a_new_computer_never_lists_the_old_id() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let folder = CString::new(root.to_str().unwrap()).unwrap();
+    let handle = kept_library(root, "new_computer");
+    let kept = take(whimbrel_backup_swap_act(c(&json!({ "root": root, "now_unix_ms": 3, "action": "keep" })).as_ptr()));
+    assert_eq!(kept["state"]["phase"], "kept", "{kept}");
+    let out = take(whimbrel_backup_list_kept_former_device(handle, folder.as_ptr()));
+    assert_eq!((&out["ok"], &out["listed"]), (&json!(true), &json!(false)), "{out}");
+    assert_eq!(standing(handle, "OLD"), (false, true), "its meetings can still be edited, under this computer's id");
+    whimbrel_memory_close(handle);
+}
+
+#[test]
+fn the_header_declares_the_kept_library_functions() {
+    let header = include_str!("../include/whimbrel_core.h");
+    for name in ["whimbrel_backup_list_kept_former_device", "whimbrel_backup_device_standing"] {
+        assert!(header.contains(name), "{name} is not in whimbrel_core.h");
+    }
+}

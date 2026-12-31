@@ -7,7 +7,7 @@
 //! start, the old id is recorded and read back, the hold is lifted, and only then is the old secret dropped: a crash at any
 //! point re-runs safely, and the secret is never dropped while the id is not on record.
 //!
-//! The old secret is kept (and sync stays held) while the restored library is the one in use inside its 30 days, because
+//! The old secret is kept (and content sync stays paused by the swap marker) while the restored library is the one in use inside its 30 days, because
 //! going back puts the old library, which writes under the old id, back in place.
 
 use std::path::Path;

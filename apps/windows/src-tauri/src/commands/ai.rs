@@ -138,11 +138,74 @@ pub struct AiSettings {
     pub budgets: Vec<ProviderBudgetView>,
     /// The Brave Search key the skin maker finds images with, masked; `None` when unset.
     pub image_search_key: Option<String>,
+    /// The key of the user's own server, masked; `None` when unset.
+    pub custom_server_key: Option<String>,
     /// The Ollama model the user chose isn't installed: what stands in meanwhile (Mac #581).
     pub ollama_warning: Option<OllamaWarning>,
     /// Hosted providers whose chosen model they said they don't have, with the default that
     /// answers meanwhile (`api::model_defaults`). The choice itself is kept.
     pub model_warnings: Vec<ModelWarning>,
+}
+
+/// Where the user's own server is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ServerPlace {
+    ThisComputer,
+    /// A private network address or a Tailscale one.
+    PrivateNetwork,
+    Public,
+}
+
+/// Why the user's own server can't be used, or its models can't be listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ServerProblem {
+    /// Not an address of a server.
+    Invalid,
+    /// A user name or password in the address.
+    HasCredentials,
+    /// A public address without https.
+    NeedsHttps,
+    /// The name wasn't found, or it moved from a private address to a public one.
+    NotFound,
+    BecamePublic,
+    /// The server rejected the key, or wants one.
+    Refused,
+    Unreachable,
+    /// It answered, but not with a model list. Some servers have none.
+    NoModelList,
+}
+
+/// What the user's own server said (core/api::hosted_models::check_custom_server).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerCheckView {
+    pub place: Option<ServerPlace>,
+    pub models: Vec<String>,
+    pub problem: Option<ServerProblem>,
+}
+
+fn server_check_view(check: api::hosted_models::CustomServerCheck) -> ServerCheckView {
+    use llm::custom_server::HostScope;
+    ServerCheckView {
+        place: check.scope.map(|s| match s {
+            HostScope::ThisComputer => ServerPlace::ThisComputer,
+            HostScope::PrivateNetwork => ServerPlace::PrivateNetwork,
+            HostScope::Public => ServerPlace::Public,
+        }),
+        models: check.models,
+        problem: check.problem.map(|code| match code {
+            "has_credentials" => ServerProblem::HasCredentials,
+            "needs_https" => ServerProblem::NeedsHttps,
+            "not_found" => ServerProblem::NotFound,
+            "became_public" => ServerProblem::BecamePublic,
+            "refused" => ServerProblem::Refused,
+            "unreachable" => ServerProblem::Unreachable,
+            "no_model_list" => ServerProblem::NoModelList,
+            _ => ServerProblem::Invalid,
+        }),
+    }
 }
 
 /// "{model} isn't available to your {provider} key; using {using} for now."
@@ -229,8 +292,8 @@ pub fn budget_cents(dollars: Option<f64>) -> Option<i64> {
 pub async fn set_provider_budget(app: tauri::AppHandle, state: State<'_, AppState>, provider: Provider, dollars: Option<f64>) -> Result<Vec<ProviderBudgetView>, CommandError> {
     let views = {
         let mut file = state.settings.lock().unwrap();
-        // Ollama is free: it has no budget to set.
-        if provider != Provider::Ollama {
+        // Ollama and the user's own server are free: they have no budget to set.
+        if !matches!(provider, Provider::Ollama | Provider::Custom) {
             crate::syncing::settings::edit(&mut file, |f| f.set_monthly_budget(provider.as_str(), budget_cents(dollars)));
             file.save().map_err(|e| CommandError::invalid_input(tr("Could not save settings: {error}", &[("error", &e.to_string())])))?;
         }
@@ -290,8 +353,9 @@ fn key_account(provider: Provider) -> Option<&'static str> {
         Provider::Openai => Some(accounts::OPENAI_API_KEY),
         Provider::Google => Some(accounts::GOOGLE_API_KEY),
         Provider::Openrouter => Some(accounts::OPENROUTER_API_KEY),
-        // Whimbrel AI signs in with the sync account; it has no key.
-        Provider::Ollama | Provider::Whimbrel => None,
+        // Whimbrel AI signs in with the sync account; it has no key. The user's own server has its
+        // own commands: its key must never go to a hosted provider's check.
+        Provider::Ollama | Provider::Whimbrel | Provider::Custom => None,
     }
 }
 
@@ -306,6 +370,8 @@ fn hosted(provider: Provider) -> api::hosted_models::HostedProvider {
         // Never asked for a key check or a live list (`provider_models` answers from the priced
         // list first); Anthropic is what serves it.
         Provider::Whimbrel => HostedProvider::Anthropic,
+        // Never asked either (`check_custom_server` is); this one takes no key and stays on this PC.
+        Provider::Custom => HostedProvider::Ollama,
     }
 }
 
@@ -365,8 +431,9 @@ pub async fn ai_settings(state: State<'_, AppState>) -> Result<AiSettings, Comma
     };
     let model_warnings = model_warnings(&routing, unavailable);
     let image_search_key = state.secrets.get_string(APP_SERVICE, accounts::IMAGE_SEARCH_API_KEY)?.as_deref().map(mask_key);
+    let custom_server_key = state.secrets.get_string(APP_SERVICE, accounts::CUSTOM_SERVER_API_KEY)?.as_deref().map(mask_key);
     let keys = api_keys(&*state.secrets, &|p| synced.contains(&p))?;
-    Ok(AiSettings { routing, keys, summary_instructions, prompts, spend, providers: provider_infos(), usage, budgets, image_search_key, ollama_warning, model_warnings })
+    Ok(AiSettings { routing, keys, summary_instructions, prompts, spend, providers: provider_infos(), usage, budgets, image_search_key, custom_server_key, ollama_warning, model_warnings })
 }
 
 /// Checks the saved key for `provider` against its model list; for OpenRouter a valid
@@ -407,14 +474,15 @@ pub const DISCORD_URL: &str = "https://discord.gg/fetZZA8Ax";
 pub const PRICING_URL: &str = "https://whimbrelapp.com/pricing";
 
 /// The pages the UI may open: every provider's key and policy page, the Ollama download,
-/// the phone beta sign-up, the Discord invite and the plans page. Anything else is refused, so the UI cannot be made to open
-/// an arbitrary URL.
+/// the phone beta sign-up, the Discord invite and the plans page, plus a meeting's conference link. Anything else is refused,
+/// so the UI cannot be made to open an arbitrary URL.
 pub fn external_url_allowed(url: &str) -> bool {
     url == "https://ollama.com/download"
         || url == super::launch::RESTORE_HELP_URL
         || url == MOBILE_BETA_URL
         || url == DISCORD_URL
         || url == PRICING_URL
+        || api::connectors::calendar::is_conference_link(url)
         || api::providers::PROVIDERS.iter().any(|p| p.key_page_url == Some(url) || p.policy_url == Some(url))
 }
 
@@ -488,15 +556,53 @@ pub fn set_api_key_sync(state: State<'_, AppState>, provider: Provider, enabled:
 /// device and never syncs.
 #[tauri::command]
 pub fn set_image_search_key(state: State<'_, AppState>, key: Option<String>) -> Result<Option<String>, CommandError> {
-    save_image_search_key(&*state.secrets, key.as_deref())
+    save_local_key(&*state.secrets, accounts::IMAGE_SEARCH_API_KEY, key.as_deref())
 }
 
-fn save_image_search_key(secrets: &dyn SecretStore, key: Option<&str>) -> Result<Option<String>, CommandError> {
-    match key.map(str::trim).filter(|k| !k.is_empty()) {
-        Some(k) => secrets.set_string(APP_SERVICE, accounts::IMAGE_SEARCH_API_KEY, k)?,
-        None => secrets.delete(APP_SERVICE, accounts::IMAGE_SEARCH_API_KEY)?,
+/// Saves or (with `None` / blank) removes the key of the user's own server; returns it masked. It
+/// stays on this device and never syncs, like the server's address.
+#[tauri::command]
+pub fn set_custom_server_key(state: State<'_, AppState>, key: Option<String>) -> Result<Option<String>, CommandError> {
+    save_local_key(&*state.secrets, accounts::CUSTOM_SERVER_API_KEY, key.as_deref())
+}
+
+
+/// Whether the user's own server is the choice, counts as local, and is another computer: what a screen
+/// must not call "on this PC". Looks a name up.
+#[tauri::command]
+pub async fn custom_server_on_network(state: State<'_, AppState>) -> Result<bool, CommandError> {
+    let routing = state.settings.lock().unwrap().routing();
+    if routing.preferred_provider != crate::settings::Provider::Custom {
+        return Ok(false);
     }
-    Ok(secrets.get_string(APP_SERVICE, accounts::IMAGE_SEARCH_API_KEY)?.as_deref().map(mask_key))
+    tokio::task::spawn_blocking(move || {
+        llm::set_lan_server_is_local(routing.lan_server_is_local);
+        llm::CustomServer::parse(&routing.custom_base_url).is_ok_and(|s| {
+            !s.is_this_computer() && s.provider_for(routing.custom_model.trim()) == llm::Provider::CustomLocal
+        })
+    })
+    .await
+    .map_err(|e| CommandError::network(e.to_string()))
+}
+
+/// Asks the saved server for its models, with the saved key. The address is read here, never taken
+/// from the page: the key goes only where the settings say.
+#[tauri::command]
+pub async fn custom_server_check(state: State<'_, AppState>) -> Result<ServerCheckView, CommandError> {
+    let address = state.settings.lock().unwrap().routing().custom_base_url;
+    let key = state.secrets.get_string(APP_SERVICE, accounts::CUSTOM_SERVER_API_KEY)?;
+    let check = tokio::task::spawn_blocking(move || api::hosted_models::check_custom_server(&address, key.as_deref()))
+        .await
+        .map_err(|e| CommandError::network(e.to_string()))?;
+    Ok(server_check_view(check))
+}
+
+fn save_local_key(secrets: &dyn SecretStore, account: &str, key: Option<&str>) -> Result<Option<String>, CommandError> {
+    match key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(k) => secrets.set_string(APP_SERVICE, account, k)?,
+        None => secrets.delete(APP_SERVICE, account)?,
+    }
+    Ok(secrets.get_string(APP_SERVICE, account)?.as_deref().map(mask_key))
 }
 
 #[tauri::command]
@@ -519,6 +625,13 @@ pub async fn provider_models(state: State<'_, AppState>, provider: Provider) -> 
             tracing::info!(error = %e, "Whimbrel AI's model list wasn't read; the built-in list stands");
         }
         return Ok(sync.whimbrel_models());
+    }
+    if provider == Provider::Custom {
+        let check = custom_server_check(state).await?;
+        return match check.problem {
+            None => Ok(check.models),
+            Some(_) => Err(CommandError::not_configured(tr("Your custom server didn't send a list of models. Check it in Settings → AI → Providers, or type the model's name.", &[]))),
+        };
     }
     let key = match key_account(provider) {
         Some(account) => state
@@ -579,9 +692,9 @@ mod tests {
     #[test]
     fn the_image_search_key_saves_under_the_macs_account() {
         let secrets = crate::secrets::MemorySecrets::default();
-        assert_eq!(save_image_search_key(&secrets, Some(" BSA-brave-key-1234 ")).unwrap().as_deref(), Some("••••••••1234"));
+        assert_eq!(save_local_key(&secrets, accounts::IMAGE_SEARCH_API_KEY, Some(" BSA-brave-key-1234 ")).unwrap().as_deref(), Some("••••••••1234"));
         assert_eq!(secrets.get_string(APP_SERVICE, "image-search-api-key").unwrap().as_deref(), Some("BSA-brave-key-1234"));
-        assert_eq!(save_image_search_key(&secrets, None).unwrap(), None);
+        assert_eq!(save_local_key(&secrets, accounts::IMAGE_SEARCH_API_KEY, None).unwrap(), None);
         assert_eq!(secrets.get(APP_SERVICE, "image-search-api-key").unwrap(), None);
     }
 
@@ -692,5 +805,7 @@ mod tests {
         assert!(!external_url_allowed("https://example.com"));
         assert!(!external_url_allowed("http://ollama.com/download"));
         assert!(!external_url_allowed("file:///C:/Windows"));
+        assert!(external_url_allowed("https://meet.google.com/abc-defg-hij"));
+        assert!(!external_url_allowed("https://example.com/?next=https://meet.google.com/abc"));
     }
 }

@@ -57,6 +57,16 @@ interface CoreNative {
     fun meetingLastLike(handle: Long, title: String, beforeUnixMs: Long, attendeesJson: String): String? = null
     fun memoryUpcomingCalendarEvents(handle: Long, fromUnixMs: Long, untilUnixMs: Long, limit: Long): String?
     fun topicSnapshotsJson(handle: Long): String?
+    /** `{"rows":[..]}`: the phones' list, status and order worked out now. */
+    fun clientThreadsPhoneJson(handle: Long): String? = null
+
+    // Notes (issue 1402). Phones only read them.
+    /** The core's switch: false in every release until notes are finished on every system. */
+    fun notesEnabled(): Boolean = false
+    /** `[NoteSummary]`, newest edit first. */
+    fun noteListJson(handle: Long): String? = null
+    /** `{"status":"ok","note":..}` or `{"status":"missing"}`; null when the read failed. */
+    fun noteGetJson(handle: Long, id: String): String? = null
 
     // Approving another device.
     /**

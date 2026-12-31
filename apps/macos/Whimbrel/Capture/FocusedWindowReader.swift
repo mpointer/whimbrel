@@ -17,7 +17,8 @@ enum WindowReadResult: Equatable {
 protocol FocusedElementProvider: Sendable {
     func frontmostApp() -> (bundleId: String, name: String, pid: pid_t)?
     func selectedText(pid: pid_t) -> String?
-    func windowText(pid: pid_t) -> (title: String, text: String, url: String?)?
+    /// `mayBeExcludedSite`: a browser page whose address could not be read.
+    func windowText(pid: pid_t) -> (title: String, text: String, url: String?, mayBeExcludedSite: Bool)?
     func ocrText(pid: pid_t) async -> String?
     var accessibilityTrusted: Bool { get }
     /// Screen Recording permission; OCR is skipped without it.
@@ -47,6 +48,8 @@ final class FocusedWindowReader {
         // A listed site excludes both its page text and any selection inside it; the
         // selection is not even read once the URL is excluded.
         if let url = window?.url, exclusions.isExcluded(url: url) { return .excluded(appName: frontmost.name) }
+        // A browser whose window did not answer gave no address to check either.
+        if window?.mayBeExcludedSite ?? BrowserMeetingCheck.knownBrowserBundleIDs.contains(frontmost.bundleId) { return .unreadable(appName: frontmost.name) }
 
         let title = CoreMemoryStore.redactSecrets(window?.title ?? frontmost.name)
 
@@ -106,22 +109,25 @@ struct AXFocusedElementProvider: FocusedElementProvider {
               let focusedRef, CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else { return nil }
         let element = focusedRef as! AXUIElement
         AXUIElementSetMessagingTimeout(element, Self.messagingTimeout)
-        // Password fields are never read.
-        if AXTextWalker.stringAttribute(element, kAXSubroleAttribute) == kAXSecureTextFieldSubrole { return nil }
+        // Password fields are never read, hidden or shown.
+        if AXTextWalker.isPasswordField(element) { return nil }
         return AXTextWalker.stringAttribute(element, kAXSelectedTextAttribute)
     }
 
-    func windowText(pid: pid_t) -> (title: String, text: String, url: String?)? {
+    func windowText(pid: pid_t) -> (title: String, text: String, url: String?, mayBeExcludedSite: Bool)? {
         guard let window = focusedWindow(pid: pid) else { return nil }
         let bundleId = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
         let extraction = AXTextWalker.extract(from: window, skipWebAreas: ChromiumAccessibility.bundleIDs.contains(bundleId))
         return (AXTextWalker.stringAttribute(window, kAXTitleAttribute) ?? "",
                 extraction.text,
-                extraction.url ?? extraction.exclusionURL)
+                extraction.url ?? extraction.exclusionURL,
+                extraction.mayBeExcludedSite(in: bundleId))
     }
 
     func ocrText(pid: pid_t) async -> String? {
         guard let window = focusedWindow(pid: pid) else { return nil }
+        // A shown password would be plain text in the window's picture.
+        guard AXTextWalker.allowsOCR(of: window) else { return nil }
         let bounds = AXTextWalker.frame(of: window)
         guard let bounds, let id = OCRFallback.windowID(forPID: pid, matchingBounds: bounds) else { return nil }
         return OCRFallback.recognizeText(windowID: id, bounds: bounds)

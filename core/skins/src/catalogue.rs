@@ -95,7 +95,7 @@ fn base_catalogue() -> Value {
         "motion": names(&Motion::ALL),
         "palette": {
             "shape": r##"{"id","name","light":{token:"#rrggbb"},"dark":{token:"#rrggbb"}}; light, dark or both"##,
-            "tokens": Token::ALL.iter().map(|t| t.name()).collect::<Vec<_>>(),
+            "tokens": Token::ALL.iter().chain(&Token::OPTIONAL).map(|t| t.name()).collect::<Vec<_>>(),
             "colour": "#rrggbb only",
             "contrast": { "minimum": MIN_RATIO, "pairs": pairs },
         },

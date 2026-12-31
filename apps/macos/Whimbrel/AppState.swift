@@ -88,9 +88,9 @@ final class AppState: ObservableObject {
     /// every meeting by `startMeetingSnapshots`, running only while `snapshotSettings.enabled`
     /// (the setting pauses and resumes it); released in `endMeeting`.
     private var meetingSnapshotService: MeetingSnapshotService?
-    /// FR-MTG-5: in-meeting notes, bindable from the notes pad shown while a meeting is
-    /// actively recording. In-memory only for this pass — not persisted across an app
-    /// crash mid-meeting. Captured and cleared in `stopCapture()`.
+    /// FR-MTG-5: the notes a continued or rejoined meeting carries over, handed to transcription when the
+    /// recording ends. In memory only; what is typed during a meeting goes to the autosaved draft
+    /// (`ActiveNoteAutosaveController`) and is combined with this by `LiveNotesMerge`.
     @Published var meetingNotes: String = ""
     /// Timeline's Recent list hides screen-text capture items by default (meetings only)
     /// since raw screen scrapes read as noisy/sensitive next to meeting records — this
@@ -188,6 +188,48 @@ final class AppState: ObservableObject {
     /// The topic the Topics tab shows; nil picks the first one.
     @Published var selectedTopicId: Int64?
 
+    // MARK: Notes (issue 1402)
+
+    /// A request for a new note. `topicKey`: file it under that topic with its first save.
+    struct NewNoteRequest: Equatable {
+        let serial: Int
+        let topicKey: String?
+    }
+
+    /// The latest "New note" (the Notes page, the menu, a topic page); nil until one is asked for.
+    @Published var newNoteRequest: NewNoteRequest?
+    /// A note the Notes page should open (from a topic page or a citation); the page clears it.
+    @Published var noteToOpen: String?
+
+    /// Text the Notes page could not store when it went away (a failed save, a full note). It outlives the page, which
+    /// shows it again on return.
+    let unsavedNote = UnsavedNoteHolder()
+
+    /// Shows the Notes page with a new, empty note.
+    func newNote(topicKey: String? = nil) {
+        guard NotesSwitch.enabled else { return }
+        newNoteRequest = NewNoteRequest(serial: (newNoteRequest?.serial ?? 0) + 1, topicKey: topicKey)
+        selectedTab = .notes
+    }
+
+    /// Shows the Notes page with that note open.
+    func openNote(id: String) {
+        guard NotesSwitch.enabled else { return }
+        noteToOpen = id
+        selectedTab = .notes
+    }
+
+    /// Opens the note a citation holds (its `items` row).
+    func openNote(forItem itemId: Int64) {
+        guard NotesSwitch.enabled, let store = coreStore else { return }
+        CoreMemoryStore.accessQueue.async {
+            let id = store.noteId(forItem: itemId)
+            DispatchQueue.main.async { [weak self] in
+                if let id { self?.openNote(id: id) }
+            }
+        }
+    }
+
     /// Shows topic `id` on the Topics tab (a topic chip, a link).
     func openTopic(_ id: Int64) {
         selectedTopicId = id
@@ -275,13 +317,23 @@ final class AppState: ObservableObject {
         toggleHotkeyPanel(frontmost: frontmost)
     }
 
+    /// Home's "Ask about this window" button: the app the person was in before Whimbrel, since the button is in Whimbrel's
+    /// own window.
+    func openHotkeyPanelFromHome() {
+        let frontmost = frontmostTracker.appBeforeOwn(ownBundleId: Bundle.main.bundleIdentifier)
+        if hotkeyPanel.isVisible { hotkeyPanel.close() }
+        toggleHotkeyPanel(frontmost: frontmost)
+    }
+
     /// The panel's route, decided without the question (the destination line is shown
     /// before one is typed): the default provider, never the Ask tab's per-question
     /// Ollama substitution; Ollama (or the bundled model) in local-only mode.
     func windowAskRouting() -> WindowAskRouting {
         let selection = routing.defaultSelection()
         let localOnly = routing.localOnlyMode
-        let provider: RoutingSettings.Provider = localOnly ? .ollama : selection.provider
+        // The user's own server that counts as local: Local-only mode keeps it.
+        let keepsCustom = selection.provider == .custom && routing.customIsLocal
+        let provider: RoutingSettings.Provider = localOnly && !keepsCustom ? .ollama : selection.provider
         let model = provider == .ollama ? selection.ollamaModel : selection.hostedModel
         let config = routing.routingConfig(
             preferredProvider: provider, preferredModel: model,
@@ -290,11 +342,14 @@ final class AppState: ObservableObject {
             provider: provider, modelLabel: model, localOnlyMode: localOnly,
             replacesOllama: LocalModel.replacesOllama(routing),
             whimbrelCredentials: syncState.whimbrelCredentials,
+            customServer: provider == .custom && routing.customSetUp
+                ? (address: routing.customBaseUrl.trimmingCharacters(in: .whitespaces), isLocal: routing.customIsLocal) : nil,
             loadKey: { KeychainService.load(for: $0) })
         // An Ollama cloud model runs on Ollama's servers: it never counts as a model on this Mac.
         let onThisMac = routing.ollamaModels.filter { !isOllamaCloudModel($0) }
         var result = WindowAskRouting(config: config, stream: stream,
                                       localModelAvailable: !onThisMac.isEmpty || LocalModel.isInstalled)
+        result.serverOnNetwork = provider == .custom && routing.customOnOwnNetwork
         result.local = localOnlyRoute(onThisMac: onThisMac, localOnly: localOnly)
         return result
     }
@@ -304,6 +359,19 @@ final class AppState: ObservableObject {
     /// (the settings route is local already) and when there is no model on this Mac.
     private func localOnlyRoute(onThisMac: [String], localOnly: Bool) -> WindowAskRouting.Local? {
         guard !localOnly else { return nil }
+        // The person's own server, when it is the choice and counts as local, keeps the request.
+        if routing.defaultSelection().provider == .custom, routing.customIsLocal {
+            let config = routing.routingConfig(
+                preferredProvider: .custom, preferredModel: routing.defaultSelection().hostedModel,
+                customInstructions: promptLibrary.instructions[.ask] ?? "").localOnly()
+            if let stream = askStreamRoute(
+                provider: .custom, modelLabel: routing.customModel, localOnlyMode: true, replacesOllama: false,
+                whimbrelCredentials: nil,
+                customServer: (address: routing.customBaseUrl.trimmingCharacters(in: .whitespaces), isLocal: true),
+                loadKey: { KeychainService.load(for: $0) }) {
+                return WindowAskRouting.Local(config: config, stream: stream, onNetwork: routing.customOnOwnNetwork)
+            }
+        }
         let preferred = routing.ollamaDefaultModel
         let ollamaModel = onThisMac.contains(preferred) ? preferred : onThisMac.first
         let model: String
@@ -710,12 +778,28 @@ final class AppState: ObservableObject {
                 return await withCheckedContinuation { c in CoreMemoryStore.accessQueue.async { c.resume(returning: store.restoreIndexingProgress()) } }
             })
     }()
+    /// True from "Keep this library" until core has listed the id this Mac had before the restore: sync stays paused
+    /// meanwhile, so the first round already sends for that id (#1409).
+    private let keptIdListing = KeptIdListing()
+
+    /// Keep was confirmed on the banner. Sync rounds start on the main actor, so none starts before the flag is set.
+    private func listKeptFormerDeviceAtKeep() {
+        guard let store = coreStore else { return }
+        let listing = keptIdListing
+        listing.running = true
+        CoreMemoryStore.accessQueue.async {
+            _ = store.listKeptFormerDevice(root: SpikePaths.root)
+            DispatchQueue.main.async { listing.running = false }
+        }
+    }
+
     /// The banner after a restore on a computer that had a library: Keep this library, Go back to what I had.
     lazy var restoredLibraryBanner: RestoredLibraryBannerModel = {
         let banner = RestoredLibraryBannerModel(
             engine: LiveRestoreSwapEngine(), root: SpikePaths.root,
             canRestart: { [weak self] in self?.activeMeetingId == nil },
             forgetOldIdentity: { [weak self] in self?.syncState.forgetPreviousDeviceIdentity() },
+            listOldId: { [weak self] in self?.listKeptFormerDeviceAtKeep() },
             restart: { [weak self] in AppRestart.relaunchAfterExit(waitingAlsoFor: self?.mcpServerProcess.processIdentifier) })
         // "Start fresh with this library" (backups phase 3, c6): the server makes a new sync database, this library is queued
         // to go up to it, and the banner closes like Keep.
@@ -747,7 +831,7 @@ final class AppState: ObservableObject {
                 adopt: { [weak self] database in
                     await MainActor.run { self?.syncState.adoptFreshDatabase(tursoToken: database.tursoToken, tursoDatabaseUrl: database.tursoDatabaseUrl) }
                 },
-                keep: { [weak banner] in banner?.keep() })
+                keep: { [weak banner] in banner?.keep(startedFresh: true) })
         }
         return banner
     }()
@@ -1095,6 +1179,33 @@ final class AppState: ObservableObject {
                 gmailEmails: gmailForGrants?.accounts.map(\.email) ?? [], calendarEmails: calendarForGrants?.accounts.map(\.email) ?? [],
                 syncEmail: GoogleDisconnect.syncSignInEmail())
         }
+        // Before anything is stamped with a device id (#1510): a library begun again under this computer's key gets a
+        // new one. What names this computer in settings moves with it.
+        // The flag object, not self: not every property is set yet at this point of init.
+        let listingKeptId = keptIdListing
+        syncState.restorePause = {
+            listingKeptId.running || (LiveRestoreSwapEngine().status(root: SpikePaths.root)?.syncPaused ?? false)
+        }
+        RestoreSwapAfterLaunch.releaseHoldOfSwitchedRestore(state: LiveRestoreSwapEngine().status(root: SpikePaths.root), syncState: syncState)
+        if let coreStore {
+            let host = routineHost, away = awaySync
+            syncState.onIdentityReplaced = { old, new in
+                if host.primaryDeviceId == old { host.choose(new, by: new) }
+                if away.deviceId == old { away.claim(by: new) }
+            }
+            nonisolated(unsafe) let store = coreStore
+            syncState.recordReplacedDevice = { old in
+                await withCheckedContinuation { c in
+                    CoreMemoryStore.accessQueue.async {
+                        guard let next = FormerDeviceIds.adding(old, to: store.backupKVGet(ReplacedDeviceIds.key)) else { return c.resume(returning: true) }
+                        c.resume(returning: store.backupKVSet(ReplacedDeviceIds.key, next))
+                    }
+                }
+            }
+            syncState.adoptLibrary { recorded, id, unsettled in
+                CoreMemoryStore.accessQueue.sync { store.libraryIdentity(recorded: recorded, deviceId: id, restoreUnsettled: unsettled) }
+            }
+        }
         deviceId = syncState.ensureLocalDeviceIdentity() ?? "spike-device"
         // Queued first, so it runs before any store work enqueued below (serial queue);
         // async, so a long job already on the queue can't block launch. Locals rather
@@ -1310,7 +1421,7 @@ final class AppState: ObservableObject {
                     hasRow: false, isStarting: self.isStartingMeeting, audioStartedAhead: self.audioStartedAhead,
                     stopRequested: self.startStopRequested, audioLive: true), reason: reason)
             }
-            self.postRecordingNotice(StatusMenuCopy.forcedStop(durationCap: stop == .durationCap, saved: hasMeeting))
+            self.recordingGate.notify(StatusMenuCopy.forcedStop(durationCap: stop == .durationCap, saved: hasMeeting))
         }
         calendar.start()
         googleCalendarPolling.start(calendarConnectorState: calendarConnectorState, coreStore: coreStore)
@@ -1374,7 +1485,6 @@ final class AppState: ObservableObject {
         // A restore that was switched to at this launch: the restored library is open, so sync may start (its first round
         // sends the old computer's unpushed rows before anything else), and a new computer keeps the library.
         LibraryRestoreModel.restartHook = { [weak self] in AppRestart.relaunchAfterExit(waitingAlsoFor: self?.mcpServerProcess.processIdentifier) }
-        syncState.restorePause = { LiveRestoreSwapEngine().status(root: SpikePaths.root)?.syncPaused ?? false }
         restoreIndexing.start()
         Task {
             let store = coreStore
@@ -1385,6 +1495,13 @@ final class AppState: ObservableObject {
                         guard let next = FormerDeviceIds.adding(former, to: store.backupKVGet(FormerDeviceIds.key)) else { c.resume(returning: true); return }
                         c.resume(returning: store.backupKVSet(FormerDeviceIds.key, next))
                     }
+                }
+            }
+            // A library kept over this Mac's own (by the person, or at day 30): its old id is listed before sync starts.
+            await RestoreSwapAfterLaunch.listKeptFormerDevice(root: SpikePaths.root, engine: LiveRestoreSwapEngine()) {
+                guard let store else { return nil }
+                return await withCheckedContinuation { c in
+                    CoreMemoryStore.accessQueue.async { c.resume(returning: store.listKeptFormerDevice(root: SpikePaths.root)) }
                 }
             }
             await RestoreSwapAfterLaunch.finishNewComputer(root: SpikePaths.root, engine: LiveRestoreSwapEngine(), keys: DbKeyStore(), syncState: syncState)
@@ -1778,6 +1895,8 @@ final class AppState: ObservableObject {
 
     private func finishKeepTogether(_ rejoined: MeetingSplit.Rejoined, splitId: Int64, store: CoreMemoryStore) {
         let earlier = rejoined.meeting
+        // Before the split-off row's draft is read below.
+        NotificationCenter.default.post(name: ActiveNoteAutosaveController.flushRequest, object: nil)
         // Stop the split-off meeting's snapshots before its slides move.
         meetingSnapshotService?.stop()
         meetingSnapshotService = nil
@@ -2249,13 +2368,14 @@ final class AppState: ObservableObject {
 
     private func hasRoomToRecord() -> Bool {
         guard RecordingLimits.canStart(freeBytes: RecordingLimits.freeBytes()) else {
-            postRecordingNotice(StatusMenuCopy.lowDiskStart)
+            recordingGate.notify(StatusMenuCopy.lowDiskStart)
             return false
         }
         return true
     }
 
-    /// A plain notification (no actions: the app has no notification delegate).
+    /// A plain notification, with no actions. It does not show while Whimbrel is in front; what must
+    /// be seen there goes through `recordingGate.notify`.
     private func postRecordingNotice(_ body: String) {
         let content = UNMutableNotificationContent()
         content.title = "Whimbrel"
@@ -2700,6 +2820,7 @@ final class AppState: ObservableObject {
         activePartIndex = nil
         activeMeetingIsContinued = false
         if let id = activeMeetingId {
+            NotificationCenter.default.post(name: ActiveNoteAutosaveController.flushRequest, object: nil)
             let endMs = Int64(Date().timeIntervalSince1970 * 1000)
             let recordedAudio = [audio.systemAudioFileURL, audio.micAudioFileURL].compactMap { $0 }
             let audioPath = discardAudio ? nil : (audio.systemAudioFileURL?.path ?? audio.micAudioFileURL?.path)
@@ -2771,6 +2892,7 @@ final class AppState: ObservableObject {
         let partIndex = activePartIndex
         let continued = activeMeetingIsContinued
         let notes = meetingNotes
+        NotificationCenter.default.post(name: ActiveNoteAutosaveController.flushRequest, object: nil)
         activeMeetingId = nil
         activeMeetingStartedAt = nil
         guard let store = coreStore else { return }
@@ -2778,8 +2900,10 @@ final class AppState: ObservableObject {
         // row stays `.recording` and the launch re-link recovers it.
         let done = DispatchSemaphore(value: 0)
         CoreMemoryStore.accessQueue.async {
-            // Notes live only in memory while recording; the launch transcription reads them back.
-            if !notes.isEmpty { store.setMeetingNotes(meetingId: id, notes: notes) }
+            // Typed notes are in the draft (flushed above, so queued ahead of this) and `notes` holds what a
+            // continued meeting carried: both are stored, for the launch transcription and a meeting with no audio.
+            let all = MeetingTranscriptionQueue.notesWithLiveDraft(store: store, meetingId: id, notes: notes)
+            if !all.isEmpty { store.setMeetingNotes(meetingId: id, notes: all) }
             MeetingContinuation.completeRecording(store: store, meetingId: id, partIndex: partIndex, continued: continued,
                                                   endUnixMs: Int64(Date().timeIntervalSince1970 * 1000), audioPath: audioPath)
             done.signal()

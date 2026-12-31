@@ -61,6 +61,20 @@ fn wav_seconds(path: &Path) -> Result<f64, String> {
     Ok(f64::from(reader.duration()) / f64::from(reader.spec().sample_rate))
 }
 
+/// Refuses a WAV whose header names another length than the file has: a recording that didn't stop cleanly says zero, its
+/// encode would come out as empty as the header, and the original with the audio in it would be deleted (issue 1564).
+fn header_matches_file(wav: &Path) -> Result<(), String> {
+    let reader = hound::WavReader::open(wav).map_err(|e| format!("{}: {e}", wav.display()))?;
+    let spec = reader.spec();
+    let bytes_per_second = f64::from(spec.sample_rate) * f64::from(spec.channels) * f64::from(spec.bits_per_sample) / 8.0;
+    let length = std::fs::metadata(wav).map_err(|e| format!("{}: {e}", wav.display()))?.len();
+    let (says, holds) = (f64::from(reader.duration()) / f64::from(spec.sample_rate), length.saturating_sub(44) as f64 / bytes_per_second);
+    if (says - holds).abs() > DURATION_TOLERANCE_S {
+        return Err(format!("{} says it holds {says:.1} s but has {holds:.1} s", wav.display()));
+    }
+    Ok(())
+}
+
 /// Encodes `wav` to its temp and checks the result decodes to the same length.
 fn encode_verified(codec: &dyn Codec, wav: &Path, temp: &Path, scratch: &Path) -> Result<(), String> {
     codec.encode(wav, temp)?;
@@ -110,6 +124,7 @@ pub fn compress_meeting(
         if dst.exists() {
             return Err(format!("{} is already there", dst.display()));
         }
+        header_matches_file(wav)?;
     }
 
     let scratch = TempDir::new()?;
@@ -500,6 +515,23 @@ mod tests {
             assert!(!dir.join(name).exists(), "{name} was deleted");
         }
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(TEMP_PREFIX)));
+    }
+
+    #[test]
+    fn a_wav_whose_header_says_it_is_empty_is_not_compressed() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = scratch("empty-header");
+        let stored = pair(&dir, "S");
+        let mut file = std::fs::OpenOptions::new().write(true).open(&stored).unwrap();
+        for at in [4, 40] {
+            file.seek(SeekFrom::Start(at)).unwrap();
+            file.write_all(&[0; 4]).unwrap();
+        }
+        drop(file);
+        let length = std::fs::metadata(&stored).unwrap().len();
+        assert!(compress_meeting(&Copy::default(), &[stored.clone()], |_| panic!("nothing to rewrite")).is_err());
+        assert_eq!(std::fs::metadata(&stored).unwrap().len(), length, "the audio is still there");
+        assert!(!dir.join("system-audio-S.m4a").exists());
     }
 
     #[test]

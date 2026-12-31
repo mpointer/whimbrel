@@ -87,6 +87,9 @@ pub struct Pipeline {
     work: Mutex<()>,
     /// Meetings stopped by "Still in a meeting?": trimmed to their last words once transcribed.
     trim_after: Mutex<std::collections::HashSet<i64>>,
+    /// Meetings recorded again by someone who chose the new summary over their edits (#1438).
+    /// In memory only: after a quit the edits are kept.
+    replace_edits: Mutex<std::collections::HashSet<i64>>,
 }
 
 /// The most summaries one import starts, newest first, so a long history can't run up a
@@ -231,7 +234,9 @@ fn store_lines(s: &memory::Store, meeting_id: i64, part: Part, lines: &[Line]) -
     // The real transcript replaces the provisional live one (`live_rows`), unless a later
     // part is recording and the live rows are its own.
     let recording = matches!(s.get_meeting(meeting_id), Ok(Some(m)) if m.status == MeetingStatus::Recording);
-    if !recording {
+    // Nor when an earlier part lands after a later one stopped: the rows are the later one's.
+    let latest = s.meeting_parts(meeting_id).map_or(true, |parts| parts.iter().all(|p| p.part_index <= part.index || p.transcribed));
+    if !recording && latest {
         if let Err(e) = s.clear_live_segments(meeting_id) {
             tracing::warn!(error = %e, "could not clear the live transcript");
         }
@@ -248,7 +253,7 @@ fn shifted_label(label: &str, offset: i64) -> String {
 
 /// Later parts of this device's finished meetings that have audio and no transcript yet. A
 /// part 1 is [`needs_pipeline`]'s, which goes by the meeting row.
-fn later_parts_needing_pipeline(s: &memory::Store, meetings: &[Meeting], own_device_id: &str) -> Vec<(i64, String)> {
+pub(super) fn later_parts_needing_pipeline(s: &memory::Store, meetings: &[Meeting], own_device_id: &str) -> Vec<(i64, String)> {
     let mut due = Vec::new();
     for m in meetings.iter().filter(|m| m.device_id == own_device_id && m.status == MeetingStatus::Completed) {
         let Ok(parts) = s.meeting_parts(m.id) else { continue };
@@ -447,6 +452,15 @@ fn apply_generated_action_items(s: &memory::Store, meeting_id: i64, now_unix_ms:
     s.mark_meeting_regeneration_seen(meeting_id, now_unix_ms).map_err(|e| e.to_string())
 }
 
+/// "Replace with the new summary", chosen when the meeting was recorded again: what Regenerate
+/// does without keeping edits, ticked and edited items included.
+fn replace_note_with_summary(s: &memory::Store, meeting_id: i64, now_unix_ms: i64) -> Result<(), String> {
+    s.reset_meeting_note_draft(meeting_id, now_unix_ms).map_err(|e| e.to_string())?;
+    let generated = s.get_meeting(meeting_id).map_err(|e| e.to_string())?.map(|m| m.summary_action_items).unwrap_or_default();
+    s.replace_meeting_action_items_from_generated(meeting_id, &generated, now_unix_ms).map_err(|e| e.to_string())?;
+    s.mark_meeting_regeneration_seen(meeting_id, now_unix_ms).map_err(|e| e.to_string())
+}
+
 /// For a meeting of several recordings, which isn't named automatically: transcribing one
 /// again can hand its speaker numbers to other voices, so core drops a name whose voice no
 /// longer matches. Only speakers the meeting already holds are touched.
@@ -577,6 +591,39 @@ impl Pipeline {
             state: Mutex::new((None, None)),
             work: Mutex::new(()),
             trim_after: Mutex::new(Default::default()),
+            replace_edits: Mutex::new(Default::default()),
+        }
+    }
+
+    /// The next summary of `meeting_id` replaces the user's edits: they chose that when they
+    /// recorded it again.
+    pub fn replace_edits_after_summary(&self, meeting_id: i64) {
+        self.replace_edits.lock().unwrap().insert(meeting_id);
+    }
+
+    /// The recording that was to replace the edits came to nothing: they stay.
+    pub fn drop_edit_replacement(&self, meeting_id: i64) {
+        self.replace_edits.lock().unwrap().remove(&meeting_id);
+    }
+
+    /// Summarizes a finished meeting that has all its transcripts and no summary: what is left
+    /// when a resume that recorded nothing was holding the meeting open as they landed.
+    pub fn summarize_if_missing(self: &Arc<Self>, meeting_id: i64) {
+        let me = self.clone();
+        let spawned = std::thread::Builder::new().name("whimbrel-meeting-summary".into()).spawn(move || {
+            let _work = me.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let due = me.store.call_blocking(move |s| {
+                let unsummarized = matches!(s.get_meeting(meeting_id), Ok(Some(m)) if m.status == MeetingStatus::Completed && m.summary_tldr.is_none());
+                unsummarized && s.meeting_parts(meeting_id).is_ok_and(|parts| !parts.is_empty() && parts.iter().all(|p| p.transcribed))
+            });
+            if !matches!(due, Ok(true)) {
+                return;
+            }
+            let outcome = me.summarize_whole(meeting_id);
+            me.finished(meeting_id, outcome.map_or_else(Some, Result::err));
+        });
+        if let Err(e) = spawned {
+            tracing::error!(meeting_id, error = %e, "could not start the meeting summary");
         }
     }
 
@@ -745,6 +792,8 @@ impl Pipeline {
         let meeting = meeting.ok_or_else(|| tr("That meeting is gone.", &[]))?;
         // While a later part records, its own run summarizes the lot.
         let recording = meeting.status == MeetingStatus::Recording;
+        // Taken whether or not the summary succeeds: a later run must not replace anything.
+        let replace = !recording && self.replace_edits.lock().unwrap().remove(&meeting_id);
         let summary = if recording || (whole.trim().is_empty() && notes.trim().is_empty()) {
             Ok(())
         } else {
@@ -753,7 +802,13 @@ impl Pipeline {
             // The note may already hold the earlier summary's items.
             if summary.is_ok() {
                 let now = now_ms();
-                let applied = self.store.call_blocking(move |s| apply_generated_action_items(s, meeting_id, now));
+                let applied = self.store.call_blocking(move |s| {
+                    if replace {
+                        replace_note_with_summary(s, meeting_id, now)
+                    } else {
+                        apply_generated_action_items(s, meeting_id, now)
+                    }
+                });
                 if let Err(e) | Ok(Err(e)) = applied.map_err(|e| e.to_string()) {
                     tracing::warn!(meeting_id, error = %e, "could not apply the summary's action items");
                 }
@@ -1477,6 +1532,10 @@ fn finish_channel(
     threads: i32,
     plan: &mut Plan,
 ) -> Result<Vec<transcribe::TranscriptSegment>, String> {
+    // Before either way of transcribing: speaker labels and compression read the header too (issue 1564).
+    if let Some(Err(e)) = path.map(repair_wav_header) {
+        tracing::warn!(path = ?path, error = %e, "could not check the WAV header");
+    }
     match remaining(path, cursor) {
         Remaining::Nothing => Ok(Vec::new()),
         Remaining::Whole(path) => transcribe_channel(speech, path, threads, plan),
@@ -1493,9 +1552,6 @@ fn transcribe_channel(
     threads: i32,
     plan: &mut Plan,
 ) -> Result<Vec<transcribe::TranscriptSegment>, String> {
-    if let Err(e) = repair_wav_header(path) {
-        tracing::warn!(path = %path.display(), error = %e, "could not check the WAV header");
-    }
     let transcribed = speech.run(path, threads, plan).map_err(|e| format!("{} didn't transcribe: {e}", path.display()))?;
     plan.observe(&transcribed);
     Ok(transcribed.segments)
@@ -1590,6 +1646,20 @@ mod tests {
 
     fn line(speaker: &str, text: &str) -> Line {
         Line { speaker_label: speaker.into(), start_cs: 100, end_cs: 200, text: text.into() }
+    }
+
+    #[test]
+    fn an_earlier_part_landing_late_keeps_the_later_parts_live_lines() {
+        let s = memory::Store::open_in_memory().unwrap();
+        let id = continued_meeting(&s, ["system-audio-A.wav", "system-audio-B.wav"]);
+        let row = memory::live::NewLiveSegment { meeting_id: id, channel: "mic".into(), chunk_index: 0, speaker_label: ME.into(), start_cs: 100, end_cs: 190, text: "now".into() };
+        s.insert_live_segments(&[row]).unwrap();
+
+        store_lines(&s, id, Part { index: 1, continued: true }, &[line(ME, "first")]).unwrap();
+        assert_eq!(s.list_live_segments(id).unwrap().len(), 1, "part 2 has no transcript yet");
+
+        store_lines(&s, id, Part { index: 2, continued: true }, &[line(ME, "second")]).unwrap();
+        assert!(s.list_live_segments(id).unwrap().is_empty());
     }
 
     #[test]
@@ -1781,6 +1851,10 @@ mod tests {
         summarized("later");
         apply_generated_action_items(&s, id, 40).unwrap();
         assert_eq!(items(), ["from both"]);
+
+        // Unless the user chose the new summary over their edits.
+        replace_note_with_summary(&s, id, 50).unwrap();
+        assert_eq!(items(), ["later"]);
     }
 
     #[test]
@@ -2094,6 +2168,27 @@ mod tests {
             assert_eq!(spoken::language_to_store(false, stored, plan.language.as_deref()), None, "nothing is written");
         }
         assert!(speech.asked().iter().all(|p| *p == Plan::english()), "the English model, forced to English, every time");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Most of the meeting was transcribed while it was recorded, then the recording didn't stop cleanly (issue 1564).
+    #[test]
+    fn a_header_is_repaired_when_only_the_tail_is_left_to_transcribe() {
+        use crate::meetings::spoken::tests::FakeSpeech;
+        let dir = std::env::temp_dir().join(format!("whimbrel-tail-header-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("system-audio-S.wav");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&path, spec).unwrap();
+        (0..32_000).for_each(|_| w.write_sample(5i16).unwrap());
+        w.finalize().unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[4..8].fill(0);
+        bytes[40..44].fill(0);
+        std::fs::write(&path, &bytes).unwrap();
+
+        finish_channel(&FakeSpeech::new(Vec::new()), Some(&path), Vec::new(), 44 + 32_000, &dir, 1, &mut Plan::english()).unwrap();
+        assert_eq!(hound::WavReader::open(&path).unwrap().duration(), 32_000);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -77,12 +77,58 @@ const topicRef = (id: number, name: string) => ({ key: `seed-${id}`, name, topic
 const NORTHWIND = topicRef(1, "Northwind");
 const ACME = topicRef(2, "Acme");
 
+/** Client threads on: a topic page with counted steps, a date to check, and two steps to review. */
+export const threadsPatch = (now: number) => ({
+  client_threads_enabled: true,
+  topic_page: {
+    ...topicPage(now, 1),
+    owedToYou: [
+      step(now, "s3", "Dana to send the signed data agreement", "owed", "open", { dueDate: localDay(now + 4 * DAY), dueState: "later" }),
+      step(now, "s12", "Sam to share the network diagram", "owed", "open", { confirmed: false, counted: false, fromScreen: true, open: null, sourceKind: "episode", sourceTitle: "Teams" }),
+    ],
+    youOwe: [
+      step(now, "s1", "Send Northwind the revised renewal quote", "mine", "open", { dueDate: localDay(now - DAY), dueState: "overdue" }),
+      step(now, "s10", "Book the room for the security review", "mine", "open", { confirmed: false, dueDate: localDay(now - 2 * DAY), dueState: "check", fromScreen: true, open: null, sourceKind: "episode", sourceTitle: "Teams" }),
+      step(now, "s11", "Maybe call Dana about the pilot", "mine", "open", { confirmed: false, counted: false, fromScreen: true, open: null, sourceKind: "episode", sourceTitle: "Teams" }),
+    ],
+  },
+});
+
+const LANDLORD = "Call with the landlord\nRent goes up in March. Ask for the repairs in writing before signing.";
+const noteRow = (now: number, id: string, title: string, preview: string, hours: number, topicKeys: string[] = [], conflictOf: string | null = null) => ({
+  conflictOf,
+  createdMs: now - (hours + 1) * HOUR,
+  editedMs: now - hours * HOUR,
+  id,
+  preview,
+  title,
+  topicKeys,
+});
+/** Notes on, with notes under topics, two unfiled, a conflict copy and a device that holds sync back. */
+export const notesPatch = (now: number) => {
+  const filed = [
+    noteRow(now, "n3", "Pricing questions for Alex Rivera", "Volume discount, and whether support is included", 5, [NORTHWIND.key]),
+    noteRow(now, "n4", "Renewal: what changed since last year", "", 30, [NORTHWIND.key, ACME.key]),
+  ];
+  return {
+    note_get: { status: "ok", note: { authorDeviceId: "pc", body: LANDLORD, conflictOf: null, createdMs: now - 2 * HOUR, editedMs: now - HOUR, id: "n1" } },
+    note_list: [noteRow(now, "n1", "Call with the landlord", "Rent goes up in March. Ask for the repairs in writing before signing.", 1), noteRow(now, "n2", "Call with the landlord", "Rent goes up in April.", 3, [], "n1"), ...filed],
+    note_suggest_topic: null,
+    note_topics: [],
+    notes_enabled: true,
+    notes_waiting_devices: [{ id: "mac", name: "Studio Mac" }],
+    topic_notes: { notes: filed, total: 2 },
+  };
+};
+
 const step = (now: number, key: string, text: string, direction: string, status: string, extra: Record<string, unknown> = {}) => ({
   askedAtUnixMs: now - 2 * DAY,
   closedBy: null,
   confirmed: true,
+  counted: status === "open",
   direction,
   dueDate: null,
+  dueState: "none",
   fromScreen: false,
   key,
   note: null,
@@ -133,6 +179,7 @@ function aiSettings() {
   return {
     budgets: [{ cents: 500, provider: "anthropic" }],
     imageSearchKey: null,
+    customServerKey: null,
     keys: [{ masked: "sk-ant-…a1b2", provider: "anthropic", syncEnabled: true }],
     modelWarnings: [],
     ollamaWarning: null,
@@ -146,6 +193,8 @@ function aiSettings() {
     routing: {
       anthropicModel: "claude-sonnet",
       cheapFirst: true,
+      customBaseUrl: "",
+      customModel: "",
       globalDailyCapCents: null,
       googleAiBillingConfirmed: false,
       googleModel: "",
@@ -155,6 +204,7 @@ function aiSettings() {
       openrouterModel: "",
       preferredProvider: "anthropic",
       remoteOllamaGoogleData: false,
+      lanServerIsLocal: true,
       useLocalModel: false,
       userDailyCapCents: 200,
       whimbrelModel: "",
@@ -406,6 +456,10 @@ export const answers = (now: number): Record<string, unknown> => {
       { kind: "product", nextMeetingUnixMs: null, openMine: 0, topic: topicRef(4, "Mobile app launch") },
       { kind: "subject", nextMeetingUnixMs: null, openMine: 0, topic: topicRef(5, "Hiring") },
     ],
+    // Notes are off in every release until they are finished; `notesPatch` turns them on for their own pictures.
+    notes_enabled: false,
+    // Client threads too: `threadsPatch`.
+    client_threads_enabled: false,
     client_review_flag: { ok: true, data: null },
     client_control_get: { ok: true, data: { exclude_hosted: false, keep_months: 24 } },
     client_pending_devices: { pending_devices: 0, topic_rows_held_devices: 0 },
@@ -797,6 +851,7 @@ export const notePatch = (now: number, kind: NoteKind = "withSources"): Record<s
     processingStage: kind === "processing" ? "Writing the summary" : null,
     readOnly: kind === "readOnly",
     canResummarize: kind !== "readOnly",
+    canResume: kind === "noSources",
     row,
     spokenLanguage: null,
     summary: written

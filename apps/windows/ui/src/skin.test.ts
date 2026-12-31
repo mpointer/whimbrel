@@ -368,7 +368,7 @@ describe("palettes that ship one variant", () => {
   });
 
   it("draw all 15 colours from the variant that exists", () => {
-    expect(Object.keys(paletteColors(dark, "light"))).toHaveLength(15);
+    expect(Object.keys(paletteColors(dark, "light")).filter((name) => name.startsWith("--color-"))).toHaveLength(15);
     expect(paletteColors(dark, "light")["--color-text-primary"]).toBe(slate.dark.textPrimary);
     expect(paletteColors(light, "dark")["--color-text-primary"]).toBe(slate.light.textPrimary);
   });

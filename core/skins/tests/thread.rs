@@ -46,7 +46,7 @@ fn the_thread_palette_file_loads_with_both_variants() {
     // Written in the file's own words: every color is stated, so no fallback color was used.
     let file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     for variant in ["light", "dark"] {
-        assert_eq!(file[variant].as_object().unwrap().len(), 15, "{variant}");
+        assert_eq!(file[variant].as_object().unwrap().len(), 17, "{variant}");
     }
     assert_eq!(palette.to_json(), file, "serialises back to the file");
 }

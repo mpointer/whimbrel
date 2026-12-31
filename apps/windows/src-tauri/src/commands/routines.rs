@@ -203,6 +203,7 @@ pub fn calls_model(template: &RoutineTemplate) -> bool {
 /// default model, and each hosted provider that has a key, at that provider's default model
 /// (OpenRouter only once a model is picked). The Mac's `RoutinesSettingsPane.modelPrefOptions`.
 pub fn model_options(routing: &RoutingSettings, keys: &ApiKeys) -> Vec<ModelOptionView> {
+    let custom_server = tr("Custom server", &[]);
     let label = |p: Provider| match p {
         Provider::Ollama => "Ollama",
         Provider::Anthropic => "Anthropic",
@@ -210,6 +211,7 @@ pub fn model_options(routing: &RoutingSettings, keys: &ApiKeys) -> Vec<ModelOpti
         Provider::Google => "Google",
         Provider::Openrouter => "OpenRouter",
         Provider::Whimbrel => "Whimbrel AI",
+        Provider::Custom => custom_server.as_str(),
     };
     let mut options = vec![
         ModelOptionView { value: "default".into(), label: tr("Default ({provider})", &[("provider", label(routing.preferred_provider))]) },

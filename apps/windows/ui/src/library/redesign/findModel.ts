@@ -1,6 +1,7 @@
 // What the Find page shows, decided from what the shell gives it. Pure: nothing here touches the DOM, the store of the page
 // or the shell. (docs/ui-redesign/screens/ask.md)
 
+import { placeOf } from "../../onNetwork";
 import type { KeptFindFilter } from "../../api";
 import { answeredLocallyLine } from "../../chat/chatModel";
 import type { FindFilterInput, FoundCard, FoundPage, LibraryRow, RoutePreviewView } from "../../generated/types";
@@ -30,6 +31,8 @@ export function kindLabel(kind: string): string {
       return t("Automation run");
     case "meeting":
       return t("Meeting");
+    case "note":
+      return t("Note");
     default:
       return t("Result");
   }
@@ -51,6 +54,8 @@ export function kindIcon(card: Pick<FoundCard, "kind" | "app">): WIconName {
       return "automations";
     case "meeting":
       return "meetings";
+    case "note":
+      return "notes";
     default:
       return "document";
   }
@@ -71,6 +76,8 @@ export function cardApp(card: Pick<FoundCard, "kind" | "app">): string {
       return t("Email");
     case "routine_run":
       return t("Automation");
+    case "note":
+      return t("Note");
     default:
       return t("Memory");
   }
@@ -110,7 +117,7 @@ export function sourceMarkName(n: number, card: FoundCard | undefined, locale: s
 }
 
 /** What Open does for a card, or null where the spec gives none (an email thread, an automation run, a row that is gone). */
-export type FindOpen = { kind: "capture" | "meeting" | "episode"; id: number; line?: number };
+export type FindOpen = { kind: "capture" | "meeting" | "episode"; id: number; line?: number } | { kind: "note"; noteId: string };
 
 export function openTarget(card: FoundCard): FindOpen | null {
   if (!card.found) return null;
@@ -125,14 +132,18 @@ export function openTarget(card: FoundCard): FindOpen | null {
       return { kind: "meeting", id: card.id };
     case "episode":
       return { kind: "episode", id: card.id };
+    case "note":
+      return card.noteId ? { kind: "note", noteId: card.noteId } : null;
     default:
       return null;
   }
 }
 
-/** What Open will open, written beside the button. */
+/** What Open will open, written beside the button. Empty for a note: the card says it is one. */
 export function openHint(card: FoundCard): string {
   switch (card.kind) {
+    case "note":
+      return "";
     case "capture":
       return t("Opens the saved capture");
     case "transcript":
@@ -283,20 +294,25 @@ const PROVIDERS: Record<string, string> = { anthropic: "Anthropic", openai: "Ope
 
 export function providerName(id: string | null | undefined): string | null {
   if (!id) return null;
+  if (id === "custom" || id === "custom_local") return t("Custom server");
   return PROVIDERS[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 }
 
-/** The Ask button's words. They come from the route preview and nothing else: "on this PC" only when the preview said the answer
- *  is made here, a provider's name only when the preview named one and no other can take over. With no preview, plain "Ask". */
+/** The Ask button's words. They come from the route preview and nothing else: "on this PC" or "on your server" only when the preview said the
+ *  answer is made by a local model, a provider's name only when the preview named one and no other can take over. With no preview, plain "Ask". */
 /** Core refuses these only because the answer must stay on this PC and no model here can give it: the question is still one for this
  *  PC (it is sent with `requireLocal` and fails as such), never one a hosted model may take. */
 const LOCAL_REFUSALS = new Set(["local_only_no_local_model", "excluded_client_no_local_model", "local_only_cloud_or_unknown_model"]);
 const onThisPc = (preview: RoutePreviewView): boolean =>
   (preview.destination === "local" && preview.local) || (preview.destination === "refused" && LOCAL_REFUSALS.has(preview.reason));
 
-export function askLabel(preview: RoutePreviewView | null): string {
+export function askLabel(preview: RoutePreviewView | null, onNetwork: boolean | null = false): string {
   if (!preview) return t("Ask");
-  if (onThisPc(preview)) return t("Ask, on this PC");
+  if (onThisPc(preview)) {
+    // A refusal sends nothing and names no provider: today's words.
+    const place = preview.destination === "refused" ? "pc" : placeOf(preview.provider, onNetwork);
+    return place === "network" ? t("Ask, on your server") : place === "unknown" ? t("Ask locally") : t("Ask, on this PC");
+  }
   const provider = providerName(preview.provider);
   if (preview.destination === "hosted" && provider && !preview.mayFallBack) return t("Ask {provider}", { provider });
   return t("Ask");
@@ -403,7 +419,7 @@ export function askReadiness(state: { available: boolean; model?: string } | nul
 }
 
 /** What a button's label promised about where the answer comes from, as one word, or null when it promised nothing (plain "Ask").
- *  "local" is "Ask, on this PC"; "hosted:<id>" is "Ask <provider>" with no other provider able to take over. */
+ *  "local" is "Ask, on this PC" or "Ask, on your server"; "hosted:<id>" is "Ask <provider>" with no other provider able to take over. */
 export function promiseOf(preview: RoutePreviewView | null): string | null {
   if (!preview) return null;
   if (onThisPc(preview)) return "local";
@@ -431,6 +447,8 @@ export async function resolveSend(
   readFresh: () => Promise<RoutePreviewView | null>,
   pressed?: SendPress,
   current?: () => SendPress,
+  /** What the button knew of the person's server when it was drawn, and how to read it again. */
+  server?: { shownOnNetwork: boolean | null; readNow: () => Promise<boolean> },
 ): Promise<SendDecision> {
   let fresh: RoutePreviewView | null = null;
   try {
@@ -440,6 +458,12 @@ export async function resolveSend(
   }
   if (pressed && current && !samePress(pressed, current())) return { go: false, why: "changed" };
   const promised = promiseOf(shown);
+  // "Ask, on this PC" does not go to the server on the network, which a change of settings could have made the answer since.
+  // A refused preview names this PC too (`askLabel`). A fresh refusal sends nothing, so it needs no look.
+  if (server && promised === "local" && shown && fresh?.destination !== "refused" && (shown.destination === "refused" || placeOf(shown.provider, server.shownOnNetwork) === "pc")) {
+    const now = await server.readNow().catch(() => null);
+    if (fresh ? placeOf(fresh.provider, now) !== "pc" : now !== false) return { go: false, why: "route" };
+  }
   if (promised !== null) {
     if (!fresh) {
       // Unreadable: a promise of this PC is kept by the call itself (it fails rather than leave), a named provider is not.
@@ -451,8 +475,14 @@ export async function resolveSend(
 
 /** The small line under a finished answer, or null. A live answer knows why it was made here (a client excluded from hosted models) and
  *  where. A reopened one has only the saved flag that a local model answered: not which PC, and not why. */
-export function answeredLine(turn: Pick<SourcedTurn, "answeredLocally" | "routedLocally" | "excludedClient" | "saved">): string | null {
+export function answeredLine(
+  turn: Pick<SourcedTurn, "answeredLocally" | "routedLocally" | "excludedClient" | "saved" | "provider">,
+  onNetwork: boolean | null = false,
+): string | null {
   if (!turn.answeredLocally) return null;
   if (turn.saved) return t("Answered by a local model.");
-  return turn.routedLocally || turn.excludedClient ? answeredLocallyLine() : t("Answered on this PC.");
+  if (turn.routedLocally || turn.excludedClient) return answeredLocallyLine();
+  const place = placeOf(turn.provider, onNetwork);
+  if (place === "network") return t("Answered by your server on your network.");
+  return place === "unknown" ? t("Answered by a local model.") : t("Answered on this PC.");
 }

@@ -127,7 +127,7 @@ enum How {
 fn insert_client_row(e: &Env, kind: &str, how: How) -> Option<i64> {
     let marker = format!("{}marker", kind.replace('_', ""));
     let name = if how == How::Name { CLIENT } else { "Plain" };
-    let has_people = matches!(kind, "email" | "calendar_event" | "mcp_item");
+    let has_people = matches!(kind, "email" | "calendar_event" | "mcp_item" | "note");
     if how == How::Contact && !has_people {
         return None;
     }
@@ -207,6 +207,11 @@ fn insert_client_row(e: &Env, kind: &str, how: How) -> Option<i64> {
             items_id(e, "SELECT max(id) FROM items WHERE kind = 'snapshot'")
         }
         "mcp_item" => crate::test_store::add_mcp_item(&e.store, "a", &format!("{name} renewal"), &format!("Notes {marker}"), Some(contact)),
+        // A note's people are the addresses typed into it.
+        "note" => {
+            e.store.create_note(&format!("{name} renewal\nAsk {contact} about {marker}"), "dev-a", 1_500_000).unwrap();
+            items_id(e, "SELECT max(id) FROM items WHERE kind = 'note'")
+        }
         other => panic!("no fixture for items kind {other:?}: add one, and cover the kind in every table"),
     })
 }
@@ -221,6 +226,7 @@ fn inventory_kind(kind: &str) -> ItemKind {
         "email" => ItemKind::Email,
         "calendar_event" => ItemKind::CalendarEvent,
         "mcp_item" => ItemKind::McpItem,
+        "note" => ItemKind::Note,
         other => panic!("no inventory kind for {other:?}"),
     }
 }
@@ -240,6 +246,7 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn every_covered_kind_is_really_covered() {
+    crate::your_data::NOTES_ON.with(|c| c.set(Some(true)));
     for kind in ITEM_KINDS {
         let covered = |table: &[(&str, Coverage)]| matches!(table.iter().find(|(k, _)| *k == kind), Some((_, Coverage::Covered(_))));
         let marker = format!("{}marker", kind.replace('_', ""));
@@ -577,7 +584,7 @@ fn registered_kind_scan(extra: Option<(&str, &str)>) -> (BTreeMap<String, Vec<St
 #[test]
 fn every_items_kind_literal_in_the_code_is_registered() {
     let (found, skipped) = registered_kind_scan(None);
-    for k in ["capture", "email", "calendar_event", "transcript", "snapshot", "mcp_item"] {
+    for k in ["capture", "email", "calendar_event", "transcript", "snapshot", "mcp_item", "note"] {
         assert!(found.contains_key(k), "the scan sees {k} in the code: {:?}", found.keys().collect::<Vec<_>>());
     }
     let unregistered: Vec<(&String, &Vec<String>)> = found.iter().filter(|(k, _)| !ITEM_KINDS.contains(&k.as_str())).collect();
@@ -591,9 +598,9 @@ fn every_items_kind_literal_in_the_code_is_registered() {
 /// The scan bites: one unregistered kind in a SQL literal fails it.
 #[test]
 fn the_kind_scan_catches_an_unregistered_kind() {
-    let scratch = "\nconst SCRATCH: &str = \"SELECT id FROM items WHERE kind IN ('mcp_item', 'note')\";\n";
+    let scratch = "\nconst SCRATCH: &str = \"SELECT id FROM items WHERE kind IN ('mcp_item', 'scratch_kind')\";\n";
     let (found, _) = registered_kind_scan(Some(("memory/src/mcp_items.rs", scratch)));
-    assert!(found.contains_key("note"));
+    assert!(found.contains_key("scratch_kind"), "a kind no build will ever register");
     let sc = Scanner::new(&BTreeSet::from(["topic_source".to_string()]));
     let mut skipped = Vec::new();
     assert_eq!(sc.kinds_in_literal("INSERT INTO items (device_id, kind, body_text) VALUES (?1, 'note', ?2)", &mut skipped), vec!["note"]);
@@ -623,19 +630,24 @@ const ALL_KINDS_READS: &[(&str, &str, &str)] = &[
         "a count of every row, for the embedding rebuild progress after a restore; reads no row's content",
     ),
     (
+        "core/memory/src/topics/threads.rs",
+        "SELECT EXISTS (SELECT 1 FROM meeting WHERE device_id != ?1) OR EXISTS (SELECT 1 FROM items WHERE local_seq IS NOT NULL",
+        "whether any row came from another device, of whatever kind; reads no row's content",
+    ),
+    (
         "core/memory/src/held_rows.rs",
         "SELECT f.value FROM kv_meta k, json_each(",
-        "whose rows this computer sends: reads device ids only; an added item has no sync number, so the send itself never takes it",
+        "whose rows this computer sends: reads device ids only; an added item or a note has no sync number, so the send itself never takes it",
     ),
     (
         "core/memory/src/held_rows.rs",
         "SELECT EXISTS (SELECT 1 FROM items WHERE device_id = ?1 AND local_seq = ?2)",
-        "whether a row with this sync number is here; an added item has none, and no content is read",
+        "whether a row with this sync number is here; an added item or a note has none, and no content is read",
     ),
     (
         "core/memory/src/start_fresh.rs",
         "SELECT MAX(COALESCE((SELECT MAX(local_seq) FROM items), 0)",
-        "the highest sync number in the library; an added item has none, and no content is read",
+        "the highest sync number in the library; an added item or a note has none, and no content is read",
     ),
     (
         "core/memory/src/lib.rs",
@@ -645,7 +657,7 @@ const ALL_KINDS_READS: &[(&str, &str, &str)] = &[
     (
         "core/memory/src/lib.rs",
         "SELECT id, title, body_text, url FROM items WHERE id > ?1",
-        "the stored-secrets sweep: redacts credentials in every kind; an added item's url is already a fixed point",
+        "the stored-secrets sweep: redacts credentials in every kind; an added item's url and a note's copy are already fixed points, and the note itself is never touched",
     ),
     (
         "core/memory/src/lib.rs",
@@ -656,6 +668,11 @@ const ALL_KINDS_READS: &[(&str, &str, &str)] = &[
         "core/memory/src/lib.rs",
         "DELETE FROM sync_row_map WHERE device_id = ?1",
         "forgets sync map rows whose local row is gone; reads only items ids",
+    ),
+    (
+        "core/memory/src/client_forget.rs",
+        "SELECT EXISTS (SELECT 1 FROM meeting WHERE device_id = ?1) OR EXISTS (SELECT 1 FROM items",
+        "whether this library has written any row under a device id, of any kind; reads no content",
     ),
 ];
 

@@ -228,7 +228,8 @@ fn load(
 ) -> rusqlite::Result<Vec<SeedTopic>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT s.topic_id, s.key, t.name, s.aliases, s.kind, s.updated_at_unix_ms, \
-           (SELECT COUNT(*) FROM topic_member m WHERE m.topic_id = s.topic_id AND m.origin != 'removed') \
+           (SELECT COUNT(*) FROM topic_member m WHERE m.topic_id = s.topic_id AND m.origin != 'removed' \
+              AND m.source_id NOT IN (SELECT id FROM topic_source WHERE kind = 'note' AND ref_id IS NOT NULL)) \
          FROM topic_seed s JOIN topic t ON t.id = s.topic_id WHERE {where_sql} ORDER BY t.name COLLATE NOCASE, s.topic_id"
     ))?;
     let rows = stmt.query_map(p, |r| {
@@ -424,12 +425,27 @@ impl Store {
         aliases: &[String],
         kind: Option<SeedKind>,
     ) -> rusqlite::Result<SeedTopic> {
+        let tx = self.conn.unchecked_transaction()?;
+        let id = self.insert_seed_topic(&tx, name, aliases, kind)?;
+        tx.commit()?;
+        self.refresh_seed_vec(id);
+        Ok(load(&self.conn, "s.topic_id = ?1", [id])?.remove(0))
+    }
+
+    /// [`Store::create_seed_topic`] inside the caller's transaction; returns the topic id. The
+    /// caller calls `refresh_seed_vec` after it commits.
+    pub(crate) fn insert_seed_topic(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        name: &str,
+        aliases: &[String],
+        kind: Option<SeedKind>,
+    ) -> rusqlite::Result<i64> {
         let name = name.trim();
         if name.is_empty() {
             return Err(invalid("seed topic needs a name"));
         }
         let aliases = normalize_aliases(name, aliases);
-        let tx = self.conn.unchecked_transaction()?;
         let now = now_unix_ms();
         tx.execute(
             "INSERT INTO topic (name, name_is_user, name_dirty, created_at_unix_ms, updated_at_unix_ms) \
@@ -441,12 +457,10 @@ impl Store {
             "INSERT INTO topic_seed (topic_id, key, kind, aliases, updated_at_unix_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![id, new_key(), kind.map(|k| k.as_str()), aliases_json(&aliases)?, now],
         )?;
-        mark_seeds_rematch(&tx, id)?;
-        queue_rejudge(&tx, id)?;
-        enqueue_seed(self, &tx, id)?;
-        tx.commit()?;
-        self.refresh_seed_vec(id);
-        Ok(load(&self.conn, "s.topic_id = ?1", [id])?.remove(0))
+        mark_seeds_rematch(tx, id)?;
+        queue_rejudge(tx, id)?;
+        enqueue_seed(self, tx, id)?;
+        Ok(id)
     }
 
     pub fn update_seed_topic(

@@ -644,3 +644,79 @@ fn former_self_captures_are_marked_applied_in_the_old_format_without_the_legacy_
         .unwrap();
     assert_eq!(mapped, 37, "captures 4..=40, past the push cursor of 3");
 }
+
+#[test]
+fn notes_their_links_and_a_deleted_note_come_back() {
+    let lib = library();
+    let store = lib.store.as_ref().unwrap();
+    let topic = store.create_seed_topic("Harbour", &[], None).unwrap();
+    let kept = store.create_note("tide times", OLD, 1_000).unwrap().id;
+    store.file_note(&kept, &topic.key, 1_001).unwrap();
+    let deleted = store.create_note("to be deleted", OLD, 1_002).unwrap().id;
+    store.delete_note(&deleted, OLD, 1_003).unwrap();
+    // A search copy gone astray is made again by the restore.
+    lib.raw().execute("DELETE FROM items WHERE kind = 'note'", []).unwrap();
+
+    let mut sink = MemoryStore::default();
+    let out = snapshot(&lib, &mut sink);
+    let dest = lib.dir.path().join("restored.sqlite");
+    restore_into(&lib, &mut sink, &dest, &out.manifest).unwrap();
+
+    let restored = memory::Store::open(&dest, &lib.dir.path().join("models")).unwrap();
+    assert_eq!(restored.get_note(&kept).unwrap(), store.get_note(&kept).unwrap());
+    assert!(restored.get_note(&deleted).unwrap().is_none());
+    assert_eq!(restored.note_topics(&kept).unwrap().len(), 1);
+    let copies: i64 = rusqlite::Connection::open(&dest)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM items WHERE kind = 'note' AND external_id = ?1", [&kept], |r| r.get(0))
+        .unwrap();
+    assert_eq!(copies, 1);
+    assert!(restored.restore_note(&deleted, "to be deleted", "new-device", 1_004).is_ok(), "its row came too");
+}
+
+/// Going back on a computer in use: its recordings are still there, so the restored library must keep
+/// naming them, or the recording clean-up takes them for orphans (#1557).
+#[test]
+fn restore_keeps_the_paths_of_files_still_on_this_computer() {
+    let lib = library();
+    let files = lib.dir.path().join("recordings");
+    std::fs::create_dir(&files).unwrap();
+    let at = |n: &str| files.join(n).to_string_lossy().into_owned();
+    for n in ["mic-audio-A.wav", "system-audio-B.m4a", "transcript-A.txt", "10.00.00.png"] {
+        std::fs::write(files.join(n), "x").unwrap();
+    }
+    let src = lib.raw();
+    let meeting: i64 = src.query_row("SELECT MIN(id) FROM meeting WHERE audio_path IS NOT NULL", [], |r| r.get(0)).unwrap();
+    let put = |sql: &str, p: String| assert!(src.execute(sql, rusqlite::params![p, meeting]).unwrap() > 0, "{sql}");
+    // Only the microphone track of A is left; B was compressed after the backup.
+    put("UPDATE meeting SET audio_path = ?1 WHERE id = ?2", at("system-audio-A.wav"));
+    src.execute("DELETE FROM meeting_part", []).unwrap();
+    for (part, audio, transcript) in [(0, "system-audio-B.wav", "transcript-A.txt"), (1, "system-audio-GONE.wav", "transcript-GONE.txt")] {
+        src.execute(
+            "INSERT INTO meeting_part (meeting_id, part_index, start_unix_ms, audio_path, transcript_path) VALUES (?1, ?2, 1, ?3, ?4)",
+            rusqlite::params![meeting, part, at(audio), at(transcript)],
+        )
+        .unwrap();
+    }
+    src.execute("DELETE FROM meeting_snapshot", []).unwrap();
+    for n in ["10.00.00.png", "10.00.01.png"] {
+        src.execute(
+            "INSERT INTO meeting_snapshot (meeting_id, captured_unix_ms, file_path, width, height, ocr_text) VALUES (?1, 1, ?2, 1, 1, '')",
+            rusqlite::params![meeting, at(n)],
+        )
+        .unwrap();
+    }
+    drop(src);
+    let mut sink = MemoryStore::default();
+    let out = snapshot(&lib, &mut sink);
+    let dest = lib.dir.path().join("restored.sqlite");
+    restore_into(&lib, &mut sink, &dest, &out.manifest).unwrap();
+    let dst = rusqlite::Connection::open(&dest).unwrap();
+    let col = |sql: &str| -> Vec<Option<String>> {
+        dst.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    };
+    assert_eq!(col("SELECT audio_path FROM meeting WHERE audio_path IS NOT NULL"), vec![Some(at("system-audio-A.wav"))]);
+    assert_eq!(col("SELECT audio_path FROM meeting_part ORDER BY part_index"), vec![Some(at("system-audio-B.m4a")), None]);
+    assert_eq!(col("SELECT transcript_path FROM meeting_part ORDER BY part_index"), vec![Some(at("transcript-A.txt")), None]);
+    assert_eq!(col("SELECT file_path FROM meeting_snapshot ORDER BY file_path"), vec![Some(String::new()), Some(at("10.00.00.png"))]);
+}

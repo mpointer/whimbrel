@@ -244,7 +244,9 @@ struct MeetingsSettingsRedesignView: View {
 }
 
 private struct MeetingsSettingsRedesignBody: View {
-    let appState: AppState
+    /// Observed: with a plain `let`, SwiftUI skips this body when a setting changes, so a switch or a text box keeps its
+    /// old value, and a text box then writes that old value back.
+    @ObservedObject var appState: AppState
     let highlighted: String?
     let reveal: String?
     @StateObject private var runtime: MeetingsRuntime

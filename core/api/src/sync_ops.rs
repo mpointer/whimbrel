@@ -11,6 +11,8 @@
 pub mod coordinators;
 
 pub mod enrollment;
+/// Whether the open library needs a new device identity (#1510).
+pub mod library_identity;
 
 pub mod runner;
 

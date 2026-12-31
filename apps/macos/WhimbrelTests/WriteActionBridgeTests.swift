@@ -20,7 +20,7 @@ final class WriteActionBridgeTests: XCTestCase {
         )
         let settled = store.settleWriteAction(runId: 999, plan: plan, outcome: .noToken)
         XCTAssertEqual(settled?.finalized, false)
-        XCTAssertEqual(settled?.userMessage, "Gmail isn't connected.")
+        XCTAssertEqual(settled?.userMessage, "Gmail isn't connected, or needs to be reconnected. Check Settings → Connectors, then try Approve again.")
         let retry = store.settleWriteAction(runId: 999, plan: plan, outcome: .retryableFailure(reason: "Node.js isn't installed on this Mac."))
         XCTAssertEqual(retry?.userMessage, "Couldn't complete this action just now (Node.js isn't installed on this Mac.). It's still pending -- try Approve again in a bit.")
         let done = store.settleWriteAction(runId: 999, plan: plan, outcome: .success(resultJson: #"{"id":"m1"}"#))

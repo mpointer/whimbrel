@@ -265,3 +265,63 @@ fn the_filter_checks_every_field_that_reaches_the_prompt() {
     assert!(!filter.keeps(&hit("Claude Code", "notes", Some("Acme"), None)), "title");
     assert!(!filter.keeps(&hit("Claude Code", "notes", None, Some("https://acme.example/x"))), "url");
 }
+
+fn budget_capture(ts: i64) -> ContextItem {
+    ContextItem::Capture(memory::CaptureItem {
+        id: 11,
+        device_id: "mac-1".into(),
+        ts_unix_ms: ts,
+        app_bundle_id: "com.apple.Notes".into(),
+        window_title: "budget".into(),
+        url: None,
+        text: "The Osprey budget is 40k.".into(),
+        hash: 1,
+        source: Some("ax".into()),
+        local_seq: None,
+    })
+}
+
+fn budget_added(ts: i64) -> ContextItem {
+    ContextItem::McpItem(memory::AddedItemHit {
+        id: 5,
+        ts_unix_ms: ts,
+        declared_kind: "email".into(),
+        client: "Claude Code".into(),
+        source_label: "outlook-work".into(),
+        title: Some("Budget".into()),
+        text: "The Osprey budget is 90k.".into(),
+        url: None,
+    })
+}
+
+/// Issue 1485: the prompt says the later of two values is current. An added item's date is its client's claim, so a prompt
+/// that holds one also says it never replaces what the other items say. Both items stay in the prompt.
+#[test]
+fn an_added_item_with_a_later_date_does_not_get_to_be_the_current_value() {
+    let items = [budget_capture(NOW - DAY), budget_added(NOW)];
+    let p = llm::build_ask_prompt(&[], "What is the Osprey budget?", &items, "", None, &llm::ItemDates::default());
+    let rule = p.find(llm::ITEM_DATES_RULE).expect("the dates rule");
+    assert_eq!(p.find(llm::ADDED_ITEM_DATES_RULE), Some(rule + llm::ITEM_DATES_RULE.len()), "{p}");
+    assert!(p.contains("The Osprey budget is 40k.") && p.contains("The Osprey budget is 90k."), "{p}");
+    assert!(llm::ADDED_ITEM_DATES_RULE.contains("added via MCP"), "the rule names the label the item carries");
+    assert!(items[1].display_label().starts_with("added via MCP"));
+}
+
+/// A prompt with no added item is word for word what it was before the rule existed.
+#[test]
+fn a_prompt_without_an_added_item_does_not_carry_the_added_item_rule() {
+    let p = llm::build_ask_prompt(&[], "What is the Osprey budget?", &[budget_capture(NOW)], "", None, &llm::ItemDates::default());
+    assert!(p.contains(llm::ITEM_DATES_RULE));
+    assert!(!p.contains(llm::ADDED_ITEM_DATES_RULE), "{p}");
+}
+
+/// Issue 1485: an item its client dated a day ahead is labelled, in the prompt, with the time it was written.
+#[test]
+fn an_item_dated_ahead_is_labelled_with_when_it_was_written() {
+    let s = Store::open_in_memory().unwrap();
+    add(&s, "ahead", "2026-11-22T02:03:00Z", "Budget", "The Osprey budget is 90k.");
+    let hit = s.search_mcp_items("Osprey budget", false, 5).unwrap().remove(0);
+    let zone = chrono::FixedOffset::east_opt(0).unwrap();
+    let label = llm::ItemDates::fixed(Default::default(), zone).label(&ContextItem::McpItem(hit));
+    assert_eq!(label, "added via MCP from outlook-work, 2026-11-21 14:03");
+}

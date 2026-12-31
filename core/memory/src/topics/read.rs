@@ -3,7 +3,7 @@
 //! Every query skips merged topics (`merged_into IS NULL`; a merged id resolves to its
 //! target in `topic_detail`) and counts only `origin != 'removed'` members.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,7 @@ use super::aliases::{alias_hits, live_seeds};
 use super::entities::parse_addresses;
 use super::index::calendar_series_key;
 use super::steps::primary_topic_for_source;
+use super::threads::Filed;
 use crate::calendar_flags::calendar_not_removed;
 use crate::{now_unix_ms, Store};
 
@@ -148,7 +149,7 @@ fn summaries_sql(one: bool) -> String {
         "SELECT t.id, t.name, t.status_line, COUNT(s.id), COALESCE(MAX(s.ts_unix_ms), 0) AS last \
          FROM topic t \
            LEFT JOIN topic_member m ON m.topic_id = t.id AND m.origin != 'removed' \
-           LEFT JOIN topic_source s ON s.id = m.source_id AND {} \
+           LEFT JOIN topic_source s ON s.id = m.source_id AND s.kind != 'note' AND {} \
          WHERE t.merged_into IS NULL AND {filter} AND t.id NOT IN (SELECT topic_id FROM topic_seed WHERE deleted = 1) \
          GROUP BY t.id HAVING COUNT(s.id) >= ?2 AND last >= ?3 \
          ORDER BY last DESC, t.id DESC LIMIT ?4",
@@ -200,7 +201,7 @@ pub(crate) fn members(conn: &Connection, topic_id: i64) -> rusqlite::Result<Vec<
     let mut stmt = conn.prepare(&format!(
         "SELECT s.id, s.kind, s.ref_id, s.ts_unix_ms, s.title, m.origin, s.stub \
          FROM topic_member m JOIN topic_source s ON s.id = m.source_id \
-         WHERE m.topic_id = ?1 AND m.origin != 'removed' AND {} \
+         WHERE m.topic_id = ?1 AND m.origin != 'removed' AND s.kind != 'note' AND {} \
          ORDER BY s.ts_unix_ms DESC, s.id DESC",
         source_not_removed("s")
     ))?;
@@ -229,9 +230,11 @@ pub(crate) fn members(conn: &Connection, topic_id: i64) -> rusqlite::Result<Vec<
 /// A future calendar event with what topic matching needs, read once and shared by every
 /// topic (the Topics list checks all topics against the same events).
 pub(crate) struct UpcomingEvent {
-    item: i64,
-    ts: i64,
-    title: String,
+    pub(super) item: i64,
+    pub(super) ts: i64,
+    pub(super) title: String,
+    /// `items.external_id`.
+    pub(super) external_id: Option<String>,
     sid: Option<i64>,
     /// Topics the event is named for: its series' primary topic, else seed topics in its title.
     named: Vec<i64>,
@@ -247,25 +250,33 @@ const NEXT_MEETING_LOOKAHEAD_MS: i64 = 48 * 60 * 60 * 1000;
 
 /// The calendar events of the 48 hours after `now` (at most 200), prepared for `next_event_in`.
 pub(crate) fn upcoming_events(conn: &Connection, now: i64) -> rusqlite::Result<Vec<UpcomingEvent>> {
-    let seeds = live_seeds(conn)?;
     // ponytail: at most 200 events; raise if 48 hours ever holds more
+    upcoming_events_until(conn, now, now + NEXT_MEETING_LOOKAHEAD_MS, 200)
+}
+
+/// The first `limit` calendar events after `now` and before `end`.
+pub(super) fn upcoming_events_until(
+    conn: &Connection,
+    now: i64,
+    end: i64,
+    limit: i64,
+) -> rusqlite::Result<Vec<UpcomingEvent>> {
+    let seeds = live_seeds(conn)?;
     let mut stmt = conn.prepare(&format!(
         "SELECT i.id, i.ts_unix_ms, COALESCE(i.title, ''), i.actors, s.id, i.source, i.external_id \
          FROM items i LEFT JOIN topic_source s ON s.kind = 'calendar_event' AND s.ref_id = i.id \
          WHERE i.kind = 'calendar_event' AND i.ts_unix_ms > ?1 AND i.ts_unix_ms < ?2 AND {} \
-         ORDER BY i.ts_unix_ms, i.id LIMIT 200",
+         ORDER BY i.ts_unix_ms, i.id LIMIT ?3",
         calendar_not_removed("i")
     ))?;
-    let mut rows = stmt.query([now, now + NEXT_MEETING_LOOKAHEAD_MS])?;
+    let mut rows = stmt.query([now, end, limit])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
         let (item, ts, title, actors, sid): (i64, i64, String, Option<String>, Option<i64>) =
             (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
-        let series = match (
-            r.get::<_, Option<String>>(5)?,
-            r.get::<_, Option<String>>(6)?,
-        ) {
-            (Some(src), Some(ext)) => series_topic(conn, &calendar_series_key(&src, &ext))?,
+        let external_id: Option<String> = r.get(6)?;
+        let series = match (r.get::<_, Option<String>>(5)?, &external_id) {
+            (Some(src), Some(ext)) => series_topic(conn, &calendar_series_key(&src, ext))?,
             _ => None,
         };
         let named = match series {
@@ -290,6 +301,7 @@ pub(crate) fn upcoming_events(conn: &Connection, now: i64) -> rusqlite::Result<V
             item,
             ts,
             title,
+            external_id,
             sid,
             named,
             emails,
@@ -347,6 +359,46 @@ pub(crate) fn next_event_in(
         stub: false,
         open: None,
     }))
+}
+
+/// The topics of each of `events`, in order: what [`next_event_in`] would match, asked the
+/// other way round, so the work depends on the events' people and not on every topic's.
+/// Only topics in `filed` are given.
+pub(super) fn topics_of_events(
+    conn: &Connection,
+    events: &[UpcomingEvent],
+    filed: &Filed,
+) -> rusqlite::Result<Vec<HashSet<i64>>> {
+    let mut by_email =
+        conn.prepare("SELECT id FROM entity WHERE kind = 'person' AND key = 'email:' || ?1")?;
+    let mut of_person = conn.prepare(
+        "SELECT em.source_id FROM entity e JOIN entity_mention em ON em.entity_id = e.id \
+         WHERE e.id = ?1 AND e.kind = 'person'",
+    )?;
+    let mut known: HashMap<i64, HashSet<i64>> = HashMap::new();
+    let mut out = Vec::with_capacity(events.len());
+    for e in events {
+        if !e.named.is_empty() {
+            out.push(e.named.iter().copied().collect());
+            continue;
+        }
+        let mut people = e.mentions.clone();
+        for a in &e.emails {
+            people.extend(by_email.query_row([a], |r| r.get::<_, i64>(0)).optional()?);
+        }
+        let mut topics = HashSet::new();
+        for p in people {
+            if let std::collections::hash_map::Entry::Vacant(v) = known.entry(p) {
+                let of = v.insert(HashSet::new());
+                for source in of_person.query_map([p], |r| r.get(0))? {
+                    of.extend(filed.topics_of(source?));
+                }
+            }
+            topics.extend(&known[&p]);
+        }
+        out.push(topics);
+    }
+    Ok(out)
 }
 
 /// The seed topic a calendar series belongs to: its source's primary topic.

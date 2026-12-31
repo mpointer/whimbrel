@@ -1,0 +1,126 @@
+{
+  "run": {
+    "seed": 20261104,
+    "profile": "full",
+    "embedder": "paraphrase-multilingual-minilm-l12-v2",
+    "now_unix_ms": 1798488000000,
+    "git_sha": "6abf3dde6",
+    "counts": {
+      "meetings": 40,
+      "transcript_lines": 1015,
+      "emails": 351,
+      "captures": 2049,
+      "events": 60,
+      "facts": 125,
+      "unresolved_sources": 0
+    }
+  },
+  "natural": {
+    "phrasing": "natural",
+    "sets": {
+      "absent": {
+        "questions": 25,
+        "hit_rate": 0.0,
+        "partial_hit_rate": 0.0,
+        "mrr": 0.0,
+        "mean_items": 115.96
+      },
+      "changed": {
+        "questions": 16,
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.3403261349396218,
+        "mean_items": 109.1875
+      },
+      "changed_earlier": {
+        "questions": 16,
+        "hit_rate": 0.6875,
+        "partial_hit_rate": 0.6875,
+        "mrr": 0.017886836796978136,
+        "mean_items": 105.0
+      },
+      "dated": {
+        "questions": 18,
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.6898148148148149,
+        "mean_items": 92.5
+      },
+      "email": {
+        "questions": 35,
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.6910317460317458,
+        "mean_items": 106.05714285714286
+      },
+      "multi": {
+        "questions": 18,
+        "hit_rate": 0.8888888888888888,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.7546296296296297,
+        "mean_items": 114.94444444444444
+      },
+      "single": {
+        "questions": 13,
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.31402824228911186,
+        "mean_items": 106.53846153846153
+      }
+    }
+  },
+  "terse": {
+    "phrasing": "terse",
+    "sets": {
+      "absent": {
+        "questions": 25,
+        "hit_rate": 0.0,
+        "partial_hit_rate": 0.0,
+        "mrr": 0.0,
+        "mean_items": 118.12
+      },
+      "changed": {
+        "questions": 16,
+        "hit_rate": 0.9375,
+        "partial_hit_rate": 0.9375,
+        "mrr": 0.036625671166375655,
+        "mean_items": 100.3125
+      },
+      "changed_earlier": {
+        "questions": 16,
+        "hit_rate": 0.75,
+        "partial_hit_rate": 0.75,
+        "mrr": 0.02885328730528917,
+        "mean_items": 100.3125
+      },
+      "dated": {
+        "questions": 18,
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.470477207977208,
+        "mean_items": 92.61111111111111
+      },
+      "email": {
+        "questions": 35,
+        "hit_rate": 1.0,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.3185322613894042,
+        "mean_items": 99.74285714285715
+      },
+      "multi": {
+        "questions": 18,
+        "hit_rate": 0.7777777777777778,
+        "partial_hit_rate": 1.0,
+        "mrr": 0.07239304937212342,
+        "mean_items": 102.0
+      },
+      "single": {
+        "questions": 13,
+        "hit_rate": 0.8461538461538461,
+        "partial_hit_rate": 0.8461538461538461,
+        "mrr": 0.02857627628498082,
+        "mean_items": 99.6923076923077
+      }
+    }
+  }
+}

@@ -217,6 +217,17 @@ final class NoStoreModeTests: XCTestCase {
         XCTAssertEqual(window.components(separatedBy: "openAISettings: openAIProviders").count - 1, 3)
     }
 
+    /// These pages draw settings that only `AppState` forwards changes for. Held as a plain `let`, the page is not drawn
+    /// again, and the Custom server's address box wrote its old, empty value back over what was typed (#1480).
+    func test_settings_pages_observe_the_app_state_they_draw_from() throws {
+        for page in ["AI", "Meetings", "Topics", "MemoryPrivacy"] {
+            let text = try source("UI/Redesign/Settings/\(page)SettingsRedesign.swift")
+            let start = try XCTUnwrap(text.range(of: "private struct \(page)SettingsRedesignBody: View {"), page)
+            let head = text[start.upperBound...].prefix(400)
+            XCTAssertTrue(head.contains("@ObservedObject var appState: AppState"), page)
+        }
+    }
+
     /// #1339: the Sync & Devices pane reads the removed flag and the last ask's failure, and its button asks again. Both
     /// have defaults that would compile without them.
     func test_sync_pane_wires_ask_to_join_again() throws {
@@ -273,6 +284,13 @@ final class NoStoreModeTests: XCTestCase {
         let rest = text[start.upperBound...]
         let ends = ["\n    func ", "\n    private func ", "\n    fileprivate func "].compactMap { rest.range(of: $0)?.lowerBound }
         return String(rest[..<(ends.min() ?? rest.endIndex)])
+    }
+
+    /// #1568: a notification alone does not show while Whimbrel is in front.
+    func testLowDiskAndForcedStopAlsoShowInTheWindow() throws {
+        let text = try appState()
+        XCTAssertTrue(try tightBody(text, "private func hasRoomToRecord() -> Bool {").contains("recordingGate.notify(StatusMenuCopy.lowDiskStart)"))
+        XCTAssertTrue(text.contains("self.recordingGate.notify(StatusMenuCopy.forcedStop("))
     }
 
     func testAStartWhoseInsertFailedRefusesWithTheNotSavedMessage() {

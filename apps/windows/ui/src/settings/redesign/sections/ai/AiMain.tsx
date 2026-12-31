@@ -45,6 +45,8 @@ import {
   whimbrelPrepaidLine,
   whimbrelSnap,
 } from "../../../aiModel";
+import { customOnThisPc } from "../../../customServer";
+import { customServerOnNetwork } from "../../../../api";
 import { useJump } from "../../jump";
 import { budgetForAmount, budgetInvalidMessage, budgetOffTitle, budgetOffWords, monthBudget, onRampWords } from "./aiRedesignModel";
 import { aiMessage, type Ai } from "./useAi";
@@ -62,6 +64,17 @@ export function AiRoutingCard({ ai, settings, part }: { ai: Ai; settings: Settin
   const provider = routing.preferredProvider;
   const whimbrelSignedIn = !!whimbrel?.signedIn;
   const jumpLocalOnly = useJump("ai.localOnly");
+  // Whether the chosen custom server is local but another computer; only core can tell that for a name.
+  const [onNetwork, setOnNetwork] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setOnNetwork(false);
+    if (routing.preferredProvider !== "custom") return;
+    customServerOnNetwork().then((v) => current && setOnNetwork(v === true), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [routing.preferredProvider, routing.customBaseUrl, routing.customModel, routing.lanServerIsLocal]);
   const jumpProvider = useJump("ai.provider");
   const [models, setModels] = useState<Partial<Record<Provider, string[]>>>({});
   const [loading, setLoading] = useState(false);
@@ -96,7 +109,7 @@ export function AiRoutingCard({ ai, settings, part }: { ai: Ai; settings: Settin
     if (v && v !== routing[modelField(provider)]) saveRouting({ ...routing, [modelField(provider)]: v });
   };
 
-  const notice = hostedNotice(routing, settings.keys, whimbrelSignedIn);
+  const notice = hostedNotice(routing, settings.keys, whimbrelSignedIn, onNetwork);
   const onRamp = onRampOnceKnown(routing, settings.keys, ollamaUp, local ? local.installed : null, whimbrelSignedIn);
   const words = onRampWords(provider);
   const google = info("google");
@@ -108,7 +121,13 @@ export function AiRoutingCard({ ai, settings, part }: { ai: Ai; settings: Settin
         id="ai.localOnly"
         highlighted={jumpLocalOnly}
         label={t("Local-only mode")}
-        description={t("AI requests go only to Ollama on this computer. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.")}
+        description={
+          provider === "custom" && customOnThisPc(routing)
+            ? t("AI requests go only to your custom server and Ollama on this computer. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.")
+            : provider === "custom" && onNetwork
+              ? t("AI requests go only to your custom server on your network and Ollama on this computer. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.")
+              : t("AI requests go only to Ollama on this computer. Sync, updates, model lists and downloads, and connected accounts still use the network, including emails you approve.")
+        }
         checked={routing.localOnly}
         onToggle={(v) => saveRouting({ ...routing, localOnly: v })}
       />
@@ -149,7 +168,7 @@ export function AiRoutingCard({ ai, settings, part }: { ai: Ai; settings: Settin
       )}
       <WSettingsToggleRow
         label={t("Allow Gmail and Calendar text with a cloud or remote Ollama model")}
-        description={t("Off keeps Gmail and Calendar text on this computer when Ollama runs elsewhere.")}
+        description={t("Off leaves Gmail and Calendar text out of requests to an Ollama cloud model.")}
         checked={routing.remoteOllamaGoogleData}
         onToggle={(v) => saveRouting({ ...routing, remoteOllamaGoogleData: v })}
       />

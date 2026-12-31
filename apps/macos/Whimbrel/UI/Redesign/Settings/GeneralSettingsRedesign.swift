@@ -114,7 +114,7 @@ private struct GeneralSettingsRedesignBody: View {
     private var model: WGeneralSettingsModel {
         let outputTag = AppLanguage.outputTag(uiTag: AppLanguage.uiTag(), writeIn: writeIn, multilingual: AppLanguage.multilingual())
         let note = GeneralSettingsAdapter.localModelNote(
-            outputTag: outputTag, usesOllama: appState.routing.preferredProvider == .ollama, languageName: GeneralSettingsAdapter.languageName)
+            outputTag: outputTag, usesOllama: appState.routing.effectiveProvider == .ollama, languageName: GeneralSettingsAdapter.languageName)
         return GeneralSettingsAdapter.model(GeneralSettingsAdapter.Input(
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
             coreVersion: CoreMemoryStore.coreVersion, update: updateChecker.status,

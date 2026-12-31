@@ -29,6 +29,8 @@ struct ProviderModelPicker: View {
         case .openrouter: return appState.routing.openrouterModels
         // Only the models Whimbrel's server prices: its list, or the built-in one.
         case .whimbrel: return appState.routing.whimbrelModelOptions
+        // The model set in Settings: the server has no list here.
+        case .custom: return [appState.routing.preferredModel]
         }
     }
 
@@ -40,6 +42,7 @@ struct ProviderModelPicker: View {
         case .google: return appState.routing.isLoadingGoogleModels
         case .openrouter: return appState.routing.isLoadingOpenRouterModels
         case .whimbrel: return appState.routing.isLoadingWhimbrelModels
+        case .custom: return false
         }
     }
 
@@ -51,6 +54,7 @@ struct ProviderModelPicker: View {
         case .google: return appState.routing.googleModelsError
         case .openrouter: return appState.routing.openrouterModelsError
         case .whimbrel: return appState.routing.whimbrelModelsError
+        case .custom: return nil
         }
     }
 
@@ -59,7 +63,7 @@ struct ProviderModelPicker: View {
         switch selectedProvider {
         case .ollama:
             if !hostedModelOptions.contains(ollamaModel) { ollamaModel = hostedModelOptions[0] }
-        case .anthropic, .openai, .google, .openrouter:
+        case .anthropic, .openai, .google, .openrouter, .custom:
             if !hostedModelOptions.contains(selectedHostedModel) { selectedHostedModel = hostedModelOptions[0] }
         case .whimbrel:
             if !hostedModelOptions.contains(selectedHostedModel) {
@@ -100,7 +104,8 @@ struct ProviderModelPicker: View {
 
     private var providerPicker: some View {
         Picker("", selection: $selectedProvider) {
-            ForEach(RoutingSettings.Provider.allCases) { Text($0.displayName).tag($0) }
+            // The custom server is chosen in Settings; here it shows only while it is the choice.
+            ForEach(RoutingSettings.Provider.pickable + (selectedProvider == .custom ? [.custom] : [])) { Text($0.displayName).tag($0) }
         }
         .labelsHidden()
     }

@@ -53,6 +53,17 @@ final class ThemeLoaderTests: XCTestCase {
         }
     }
 
+    func testDangerIsTheThemesOwnRedUnlessSet() throws {
+        func light(_ body: String) throws -> ThemePalette {
+            try XCTUnwrap(ThemeLoader.parse(Data(("{\"id\":\"mine\",\"name\":\"Mine\",\"light\":{" + body + "}}").utf8))).light
+        }
+        XCTAssertEqual(try light(##""error":"#8A0F5C""##)[.danger], 0x8A0F5C)
+        XCTAssertEqual(try light(##""error":"#8A0F5C","danger":"red""##)[.danger], 0x8A0F5C)
+        let set = try light(##""danger":"#8C0E08","waiting":"#123456""##)
+        XCTAssertEqual(set[.danger], 0x8C0E08)
+        XCTAssertEqual(set[.waiting], 0x123456)
+    }
+
     func testIdsMustBeLowercaseLettersDigitsAndHyphens() {
         let ok = ##"{"id":"my-theme-2","name":"Ok","author":"x","light":{"backgroundPage":"#FFFFFF"}}"##
         let bad = ##"{"id":"My Theme","name":"Bad","author":"x","light":{"backgroundPage":"#FFFFFF"}}"##
@@ -62,7 +73,7 @@ final class ThemeLoaderTests: XCTestCase {
 
     // MARK: bundled themes
 
-    func testEveryBundledThemeLoadsAndPassesTheContrastGuardWithAllFifteenTokens() throws {
+    func testEveryBundledThemeLoadsAndPassesTheContrastGuardWithEveryToken() throws {
         for id in ["default", "slate", "sepia", "high-contrast"] {
             let theme = try XCTUnwrap(ThemeLoader.parse(try load("\(id).json")), id)
             XCTAssertEqual(theme.id, id)

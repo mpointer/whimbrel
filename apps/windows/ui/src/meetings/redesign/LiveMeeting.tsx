@@ -134,11 +134,11 @@ export function LiveMeeting({ meetingId, readOnly: readOnlyGiven }: LiveMeetingP
   }, [meetingId]);
   const markable = useRef(false);
   const mark = useCallback(() => {
-    const begun = rec.view?.startedUnixMs ?? workspace?.row.tsUnixMs ?? null;
+    const begun = rec.view?.startedUnixMs ?? null;
     if (meetingId == null || begun == null) return;
     const label = markLabel(latestNotes.current ?? "", notesBox.current?.selectionStart ?? null);
     meetingMarkerAdd(meetingId, clockOffsetCs(begun, Date.now()), label).then((made) => setMarks((all) => [...all, made]), (e: unknown) => setError(String(e)));
-  }, [meetingId, rec.view?.startedUnixMs, workspace?.row.tsUnixMs]);
+  }, [meetingId, rec.view?.startedUnixMs]);
   const markRef = useRef(mark);
   markRef.current = mark;
   useEffect(() => {
@@ -151,16 +151,16 @@ export function LiveMeeting({ meetingId, readOnly: readOnlyGiven }: LiveMeetingP
     return () => window.removeEventListener(MARK_EVENT, onMark);
   }, []);
 
-  // The notes: the existing autosave (1.5 s after typing stops), and a save on the way out so a Stop right after typing
-  // loses nothing.
+  // The notes: the existing autosave (1.5 s after typing stops, or every few seconds while it does not), and a save on
+  // the way out so a Stop right after typing loses nothing.
   const saveNotes = useCallback((value: string) => (meetingId == null ? Promise.resolve() : meetingSaveNotes(meetingId, value)), [meetingId]);
-  useAutosave(notes, saveNotes, setError, loadedNotes);
+  const saveNotesInTurn = useAutosave(notes, saveNotes, setError, loadedNotes);
   const latestNotes = useRef<string | null>(null);
   latestNotes.current = notes;
   useEffect(
     () => () => {
       const value = latestNotes.current;
-      if (meetingId != null && value != null && value !== loadedNotes.current) void meetingSaveNotes(meetingId, value).catch(() => {});
+      if (meetingId != null && value != null && value !== loadedNotes.current) void saveNotesInTurn(() => meetingSaveNotes(meetingId, value)).catch(() => {});
     },
     [meetingId],
   );
@@ -187,6 +187,7 @@ export function LiveMeeting({ meetingId, readOnly: readOnlyGiven }: LiveMeetingP
     void navigator.clipboard?.writeText(noticeText(noticeState.settings?.text ?? "")).then(() => setCopied(true), () => {});
   };
 
+  const later = { startedUnixMs: rec.view?.startedUnixMs ?? null, offsetCs: workspace?.partOffsetCs ?? 0 };
   const when = started != null ? startLine(started, rec.now, locale, workspace?.attendees ?? [], t) : "";
   const degraded = degradedShown(rec.view);
 
@@ -263,7 +264,7 @@ export function LiveMeeting({ meetingId, readOnly: readOnlyGiven }: LiveMeetingP
                   <ul>
                     {sortedMarks(marks).map((m) => (
                       <li key={m.id}>
-                        <span className="th-marks-time">{started != null ? timeLabel(markClockMs(started, m.atCs), locale) : liveClock(m.atCs)}</span>
+                        <span className="th-marks-time">{started != null ? timeLabel(markClockMs(started, m.atCs, later), locale) : liveClock(m.atCs)}</span>
                         <span className="th-marks-label">{m.label ?? t("Marked moment")}</span>
                         {!readOnly ? (
                           <button
@@ -313,7 +314,7 @@ export function LiveMeeting({ meetingId, readOnly: readOnlyGiven }: LiveMeetingP
                 <div ref={transcriptBox} className="th-transcript-scroll">
                   <WTranscriptView label={t("Live transcript")}>
                     {lines.map((line, i) => (
-                      <WTranscriptLine key={line.id} time={started != null ? timeLabel(started + line.startCs * 10, locale) : liveClock(line.startCs)} speaker={speakerLabel(line.speaker)} text={line.text} state={i === lines.length - 1 && state === "recording" ? "cited" : "normal"} />
+                      <WTranscriptLine key={line.id} time={started != null ? timeLabel(markClockMs(started, line.startCs, later), locale) : liveClock(line.startCs)} speaker={speakerLabel(line.speaker)} text={line.text} state={i === lines.length - 1 && state === "recording" ? "cited" : "normal"} />
                     ))}
                   </WTranscriptView>
                 </div>

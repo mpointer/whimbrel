@@ -41,6 +41,15 @@ class ScriptedStore : MeetingSyncStore {
 
     var topics: List<PhoneTopicSnapshot> = emptyList()
     override fun topicSnapshots() = topics
+    var clients: List<PhoneClientRow>? = null
+    override fun clientThreads() = clients
+
+    var notesOn = false
+    var noteList: List<PhoneNoteSummary> = emptyList()
+    val noteReads = mutableMapOf<String, PhoneNoteRead>()
+    override fun notesEnabled() = notesOn
+    override fun notes() = noteList
+    override fun note(id: String) = noteReads[id] ?: PhoneNoteRead.Missing
 
     override fun pullOnly(c: SyncCredentials, captureWindowDays: Int) = true
     override fun groupedMeetingCount(): Int? = meetings.size

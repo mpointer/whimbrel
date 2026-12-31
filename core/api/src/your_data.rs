@@ -43,11 +43,14 @@ pub struct ExportAllReport {
     /// Items local MCP clients added (`mcp_items.jsonl`).
     #[serde(default)]
     pub mcp_items: usize,
+    /// Notes the person wrote (`notes.jsonl`).
+    #[serde(default)]
+    pub notes: usize,
 }
 
 /// Every `items` kind and the file Your data export writes it to (held to `memory::ITEM_KINDS` by
 /// `mcp_item_coverage.rs`).
-pub(crate) const YOUR_DATA_ITEM_KINDS: [(&str, memory::mcp_items::Coverage); 6] = {
+pub(crate) const YOUR_DATA_ITEM_KINDS: [(&str, memory::mcp_items::Coverage); 7] = {
     use memory::mcp_items::Coverage::{Covered, NotApplicable};
     [
         ("capture", Covered("captures.jsonl")),
@@ -56,8 +59,25 @@ pub(crate) const YOUR_DATA_ITEM_KINDS: [(&str, memory::mcp_items::Coverage); 6] 
         ("calendar_event", Covered("calendar.jsonl")),
         ("snapshot", Covered("snapshots.jsonl")),
         ("mcp_item", Covered("mcp_items.jsonl")),
+        ("note", Covered("notes.jsonl")),
     ]
 };
+
+/// Whether exports carry notes (`memory::notes::notes_enabled()`): while the switch is off an export
+/// writes no note file and says nothing of notes.
+pub(crate) fn notes_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = NOTES_ON.with(|c| c.get()) {
+        return on;
+    }
+    memory::notes::notes_enabled()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Sets [`notes_on`] for one test.
+    pub(crate) static NOTES_ON: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
 
 fn db(_: rusqlite::Error) -> ApiError {
     ApiError::ProviderFailure
@@ -365,6 +385,26 @@ fn write_mcp_items(store: &Store, w: &mut Writer, dir: &Path, file: &str) -> Api
     Ok(rows)
 }
 
+/// Notes as typed (`memory::notes::NoteExportRow`), one JSON object per line.
+fn write_notes(store: &Store, w: &mut Writer, dir: &Path, file: &str) -> ApiResult<usize> {
+    let mut out = BufWriter::new(private_file(&inside(dir, file)?).map_err(ioe)?);
+    let (mut after, mut rows) = (0i64, 0usize);
+    loop {
+        let page = store.export_notes_page(after, PAGE).map_err(db)?;
+        let Some(last) = page.last() else { break };
+        after = last.row_id;
+        for row in &page {
+            let line = serde_json::to_string(row).map_err(|_| ApiError::ProviderFailure)?;
+            writeln!(out, "{line}").map_err(ioe)?;
+            w.bytes += line.len() as u64 + 1;
+            rows += 1;
+        }
+    }
+    out.flush().map_err(ioe)?;
+    w.files += 1;
+    Ok(rows)
+}
+
 fn write_items(store: &Store, w: &mut Writer, dir: &Path, kind: &str, file: &str) -> ApiResult<usize> {
     let path = inside(dir, file)?;
     let f = private_file(&path).map_err(ioe)?;
@@ -428,6 +468,12 @@ pub fn export_all(store: &Store, root: &Path, now_unix_ms: i64) -> ApiResult<Exp
             report.mcp_items = write_mcp_items(store, &mut w, &folder, file)?;
             continue;
         }
+        if kind == memory::notes::NOTE_KIND {
+            if notes_on() {
+                report.notes = write_notes(store, &mut w, &folder, file)?;
+            }
+            continue;
+        }
         let n = write_items(store, &mut w, &folder, kind, file)?;
         match kind {
             "capture" => report.captures = n,
@@ -478,11 +524,17 @@ pub fn export_all(store: &Store, root: &Path, now_unix_ms: i64) -> ApiResult<Exp
          - `captures.jsonl`: screen text, one JSON object per line (time, app, window title, URL, text).\n\
          - `emails.jsonl`, `calendar.jsonl`, `snapshots.jsonl`: the same shape for email, calendar events and slide text.\n\
          - `mcp_items.jsonl`: items a client such as Claude added through MCP, one JSON object per line (what it was, its source, the client that added it, time, title, text, link and people).\n\
+         {notes}\
          - `conversations.jsonl`: your Ask conversations with their answers, their citations and, for an answer with numbered sources, the sources it cited (number, kind and id), which provider answered, whether it was answered on this computer and how many items were left out.\n\
          - `routines.json`: your routines and their recent runs.\n\
          - `topics/`: Connected Topics as Obsidian notes, when you have any.\n\n\
          Audio recordings are not copied; they stay in the recordings folder Whimbrel names in Settings.\n",
-        rfc3339(now_unix_ms)
+        rfc3339(now_unix_ms),
+        notes = if notes_on() {
+            "- `notes.jsonl`: notes you wrote, one JSON object per line (when it was written and last edited, and the text).\n"
+        } else {
+            ""
+        },
     );
     w.write(&inside(&folder, "README.md")?, &readme)?;
     report.files = w.files;
@@ -853,5 +905,27 @@ mod tests {
         let mut names: Vec<_> = fs::read_dir(Path::new(&report.folder).join("meetings")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         assert_eq!(names, vec!["2023-11-14 Falcon sync planning (2).md", "2023-11-14 Falcon sync planning.md"]);
+    }
+
+    /// Notes are exported as typed only while the switch is on; off, the export is as it was before notes.
+    #[test]
+    fn the_export_holds_notes_only_while_the_switch_is_on() {
+        let store = Store::open_in_memory().unwrap();
+        store.create_note("Walrus list\nwalrus pricing ideas", "dev-a", 1_700_000_000_000).unwrap();
+        let export = |on: bool| {
+            NOTES_ON.with(|c| c.set(Some(on)));
+            let dir = tempfile::tempdir().unwrap();
+            let report = export_all(&store, dir.path(), 1_700_000_000_000).unwrap();
+            let folder = Path::new(&report.folder).to_path_buf();
+            let readme = fs::read_to_string(folder.join("README.md")).unwrap();
+            (report.notes, fs::read_to_string(folder.join("notes.jsonl")).ok(), readme)
+        };
+        let (count, file, readme) = export(true);
+        assert_eq!(count, 1);
+        assert!(file.unwrap().contains("walrus pricing ideas"));
+        assert!(readme.contains("notes.jsonl"));
+        let (count, file, readme) = export(false);
+        assert_eq!((count, file), (0, None));
+        assert!(!readme.contains("notes.jsonl") && !readme.contains("notes you wrote"), "{readme}");
     }
 }

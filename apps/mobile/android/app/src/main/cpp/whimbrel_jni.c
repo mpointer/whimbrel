@@ -322,6 +322,29 @@ JNIEXPORT jbyteArray JNICALL JNI(nTopicSnapshotsJson)(JNIEnv *env, jobject self,
     return take(env, whimbrel_topic_snapshots_json(H(handle)));
 }
 
+JNIEXPORT jbyteArray JNICALL JNI(nClientThreadsPhoneJson)(JNIEnv *env, jobject self, jlong handle) {
+    (void)self;
+    return take(env, whimbrel_client_threads_phone_json(H(handle)));
+}
+
+JNIEXPORT jboolean JNICALL JNI(nNotesEnabled)(JNIEnv *env, jobject self) {
+    (void)env; (void)self;
+    return whimbrel_notes_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL JNI(nNoteListJson)(JNIEnv *env, jobject self, jlong handle) {
+    (void)self;
+    return take(env, whimbrel_note_list_json(H(handle), NULL));
+}
+
+JNIEXPORT jbyteArray JNICALL JNI(nNoteGetJson)(JNIEnv *env, jobject self, jlong handle, jbyteArray id) {
+    (void)self;
+    char *a = cstr(env, id);
+    char *r = a ? whimbrel_note_get_json(H(handle), a) : NULL;
+    free(a);
+    return take(env, r);
+}
+
 // ---- Topic links and Ask. The inference calls take no store handle: never run them on the store's thread. ----
 
 JNIEXPORT jlong JNICALL JNI(nMeetingIdForSource)(JNIEnv *env, jobject self, jlong handle, jbyteArray deviceId, jlong sourceMeetingId) {

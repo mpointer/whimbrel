@@ -34,11 +34,14 @@ const TEXT_PAIRS = [
   ["textPrimary", "selection"], ["textPrimary", "highlight"], ["textOnAccent", "accentPrimary"],
   ["accentPrimary", "backgroundPage"], ["accentPrimary", "backgroundCard"], ["link", "backgroundCard"], ["link", "backgroundPage"],
   ["error", "backgroundCard"], ["warning", "backgroundCard"], ["success", "backgroundCard"],
+  // The four status colors, as words, on the page and on cards.
+  ["error", "backgroundPage"], ["warning", "backgroundPage"], ["success", "backgroundPage"],
+  ["danger", "backgroundCard"], ["danger", "backgroundPage"], ["waiting", "backgroundCard"], ["waiting", "backgroundPage"],
   ["fixed.onRecording", "fixed.recording"], ["fixed.recording", "backgroundCard"], ["fixed.recording", "backgroundPage"], ["fixed.recording", "fixed.recordingTint"],
   ["fixed.aiInk", "backgroundCard"], ["fixed.aiInk", "backgroundPage"], ["fixed.aiInk", "fixed.aiTint"], ["textPrimary", "fixed.aiTint"],
   ["fixed.paused", "backgroundCard"], ["fixed.paused", "backgroundPage"],
 ];
-// Thread-only colors (not one of the 15 skinnable tokens) are read the same way: `threadOnly.x`.
+// Thread-only colors (not one of the 17 skinnable tokens) are read the same way: `threadOnly.x`.
 const NON_TEXT_PAIRS = [
   ["threadOnly.controlBorder", "backgroundCard"], ["threadOnly.controlBorder", "backgroundPage"],
   ["fixed.focus", "backgroundCard"], ["fixed.focus", "backgroundPage"],
@@ -154,7 +157,7 @@ ${cssVars(fixedVars("highContrastLight"))}
 ${cssVars(fixedVars("highContrastDark"))}
 }
 
-/* The Thread palette on the 15 skinnable tokens. Opt in with class="w-thread" until Thread is the default. */
+/* The Thread palette on the 17 skinnable tokens. Opt in with class="w-thread" until Thread is the default. */
 .w-thread, .w-thread.w-mode-light {
 ${cssVars(paletteVars("light"))}
   color-scheme: light;
@@ -267,12 +270,12 @@ public enum WFixed {
 ${Object.entries(fixed).map(([k, t]) => `    public static let ${k} = WFixedColor(light: ${hex(t.$value[0])}, dark: ${hex(t.$value[1])}, highContrastLight: ${hex(t.$value[2])}, highContrastDark: ${hex(t.$value[3])})`).join("\n")}
 }
 
-/// The Thread palette on the 15 skinnable tokens, keyed by the names themes/*.json uses.
+/// The Thread palette on the 17 skinnable tokens, keyed by the names themes/*.json uses.
 public enum WThreadPalette {
 ${MODES.map((m) => `    public static let ${m}: [String: UInt32] = ${swiftPalette(m)}`).join("\n")}
 }
 
-/// Thread colors that are not one of the 15 skinnable tokens (\`threadOnly\` in tokens.json).
+/// Thread colors that are not one of the 17 skinnable tokens (\`threadOnly\` in tokens.json).
 public enum WThreadOnly {
 ${Object.entries(threadOnly).map(([k, t]) => `    public static let ${k} = WFixedColor(light: ${hex(t.$value[0])}, dark: ${hex(t.$value[1])}, highContrastLight: ${hex(t.$value[2])}, highContrastDark: ${hex(t.$value[3])})`).join("\n")}
 }

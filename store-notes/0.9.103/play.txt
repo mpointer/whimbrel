@@ -1,0 +1,25 @@
+<en-US>
+• The Topics list now shows what you owe, what is owed to you and what is overdue for each client or topic.
+• Meeting reminders now always show the right number of minutes until the meeting.
+• Sync: meetings, transcript lines and captures that your phone missed after a failed upload now arrive.
+</en-US>
+<es-ES>
+• La lista de Temas ahora muestra lo que debes, lo que te deben y lo que está vencido de cada cliente o tema.
+• Los recordatorios de reuniones ahora siempre muestran los minutos correctos que faltan para la reunión.
+• Sincronización: las reuniones, las líneas de transcripción y las capturas que el teléfono no recibió tras una subida fallida ahora llegan.
+</es-ES>
+<es-419>
+• La lista de Temas ahora muestra lo que debes, lo que te deben y lo que está vencido de cada cliente o tema.
+• Los recordatorios de reuniones ahora siempre muestran los minutos correctos que faltan para la reunión.
+• Sincronización: las reuniones, las líneas de transcripción y las capturas que el teléfono no recibió después de una subida fallida ahora llegan.
+</es-419>
+<fr-FR>
+• La liste Sujets affiche désormais vos engagements, les engagements envers vous et ce qui est en retard pour chaque client ou sujet.
+• Les rappels de réunion affichent désormais toujours le bon nombre de minutes avant la réunion.
+• Synchronisation : les réunions, les lignes de transcription et les captures que votre téléphone n’avait pas reçues après un envoi échoué arrivent désormais.
+</fr-FR>
+<fr-CA>
+• La liste Sujets affiche maintenant vos engagements, les engagements envers vous et ce qui est en retard pour chaque client ou sujet.
+• Les rappels de réunion affichent maintenant toujours le bon nombre de minutes avant la réunion.
+• Synchronisation : les réunions, les lignes de transcription et les captures que votre téléphone n’avait pas reçues après un téléversement échoué arrivent maintenant.
+</fr-CA>

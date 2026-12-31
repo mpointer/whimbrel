@@ -253,6 +253,198 @@ mod cases {
         assert!(items[0].text().contains("412"), "first: {:?}", items[0]);
     }
 
+    /// Screen text that holds none of the questions' words, about `chars` long. Its numbers differ with `seed`, so two screens are not
+    /// near-identical copies of one another.
+    fn screen_text(seed: i64, chars: usize) -> String {
+        let cities = ["Lisbon", "Porto", "Madrid", "Seville", "Valencia", "Bilbao", "Malaga", "Granada"];
+        let mut out = String::new();
+        for k in 0.. {
+            if out.len() >= chars {
+                break;
+            }
+            let n = seed * 97 + k * 13;
+            out.push_str(&format!(
+                "Row {seed}-{k}: {} from {} EUR, {} reviews, rated {}.{}, free cancellation until {} May, ref {n}. ",
+                cities[(n % 8) as usize],
+                40 + n % 160,
+                n % 900,
+                6 + n % 4,
+                n % 10,
+                1 + n % 28
+            ));
+        }
+        out.chars().take(chars).collect()
+    }
+
+    /// A busy recent day around an old answer, all in the last few hours: long screen captures, transcript lines, slides and other
+    /// meetings' summaries that hold most of the question's words but not the answer; routine runs and episodes that hold none of
+    /// them; two waiting threads.
+    fn a_busy_recent_day(f: &Fx, now: i64, screens: &[&str], lines: &[&str], slides: &[&str], summaries: &[&str]) {
+        for (i, lead) in screens.iter().enumerate() {
+            let i = i as i64;
+            capture(&f.s, 200 + i, now - (i + 1) * 1_800_000, &format!("Tab {i}"), &format!("{lead} {}", screen_text(i, 1_850)));
+        }
+        let id = f
+            .s
+            .insert_meeting(&memory::NewMeeting {
+                device_id: "d".into(),
+                start_unix_ms: now - 6 * 3_600_000,
+                end_unix_ms: Some(now - 5 * 3_600_000),
+                title: "Standup".into(),
+                attendees: vec![],
+                trigger: memory::MeetingTrigger::Manual,
+                audio_path: None,
+                status: memory::MeetingStatus::Completed,
+            })
+            .unwrap();
+        let segs: Vec<_> = lines
+            .iter()
+            .enumerate()
+            .map(|(i, text)| memory::NewTranscriptSegment { meeting_id: id, start_cs: i as i64 * 1_000, speaker_label: "Me".into(), text: (*text).into() })
+            .collect();
+        f.s.insert_transcript_segments(&segs).unwrap();
+        for (i, text) in slides.iter().enumerate() {
+            f.s.insert_meeting_snapshot(&memory::NewMeetingSnapshot {
+                meeting_id: id,
+                captured_unix_ms: now - 6 * 3_600_000 + i as i64 * 60_000,
+                file_path: format!("slide-{i}.png"),
+                width: 1280,
+                height: 720,
+                ocr_text: (*text).into(),
+            })
+            .unwrap();
+        }
+        for (i, tldr) in summaries.iter().enumerate() {
+            meeting(&f.s, now - (8 + i as i64) * 3_600_000, &format!("Sync {i}"), tldr, 4);
+        }
+        let routine = f
+            .s
+            .insert_routine(&memory::NewRoutine { name: "Daily Brief".into(), template: memory::RoutineTemplate::DailyBrief, schedule_hhmm: "08:00".into(), enabled: true })
+            .unwrap();
+        for i in 0..5 {
+            f.s.insert_routine_run(&memory::NewRoutineRun {
+                routine_id: routine,
+                ran_at_unix_ms: now - i * 3_600_000,
+                status: memory::RunStatus::Success,
+                output_summary: format!("Morning brief {i}: three meetings today, standup at ten, design review after lunch. {}", screen_text(50 + i, 300)),
+                output_json: "{}".into(),
+            })
+            .unwrap();
+        }
+        for i in 0..10 {
+            episode(&f.c, now - i * 2_400_000, "Work", &format!("Episode {i}: reviewed pull requests and answered messages. {}", screen_text(80 + i, 250)));
+        }
+        for (i, subject) in ["Contract renewal", "Invoice question"].into_iter().enumerate() {
+            let i = i as i64;
+            f.c.execute(
+                "INSERT INTO threads (source, external_thread_id, account_email, subject, message_count, last_activity_ts_unix_ms, last_message_from, status, summarize_status, summary, created_at_unix_ms, updated_at_unix_ms) \
+                 VALUES ('gmail', ?1, 'me@example.com', ?2, 2, ?3, 'ana@example.com', 'waiting_on_me', 'summarized', ?4, ?3, ?3)",
+                rusqlite::params![format!("t{i}"), subject, now - i * 3_600_000, format!("Ana asks for a reply about the {subject}.")],
+            )
+            .unwrap();
+        }
+    }
+
+    /// The pre-1.0 miss the eval cannot score: an answer only a month-old episode's summary holds, on a day whose fresher items each
+    /// hold two of the question's three words and fill the context.
+    #[test]
+    fn an_answer_only_an_episode_summary_holds_reaches_the_context() {
+        let f = fx();
+        let now = T0 + 100 * DAY;
+        episode(
+            &f.c,
+            now - 30 * DAY,
+            "Travel",
+            "Planned the team trip with Sam and Ana: agreed to book the Alfama Lodge hotel for the offsite, twelve rooms from the 3rd to \
+             the 6th with breakfast included. The deposit of 1,800 EUR is due at the end of the month, the rooming list goes to the front \
+             desk a week before, and Ana checks the train times from Porto. A second option, Casa do Rio, was kept as a fallback.",
+        );
+        a_busy_recent_day(
+            &f,
+            now,
+            &[
+                "Hotel search for my sister's visit: book by Friday.",
+                "Offsite agenda draft: book the speakers.",
+                "Is the hotel near the offsite? Ask Sam.",
+                "Hotel loyalty page: book with points.",
+                "Offsite budget sheet, with the hotel line empty.",
+            ],
+            &[
+                "I still have to book a hotel for the conference in May.",
+                "The offsite schedule changed again, so book the room later.",
+                "Is the hotel near the offsite venue, or across the river?",
+                "Book the hotel shuttle before Friday.",
+                "Book the offsite caterer once Sam confirms numbers.",
+            ],
+            &[
+                "Offsite: goals, agenda and who will book the speakers.",
+                "Hotel options for the sales kickoff: book before March.",
+                "Offsite logistics: is a hotel even needed?",
+                "Book the photographer and the hotel for the launch.",
+                "Offsite survey results and next steps.",
+            ],
+            &[
+                "Discussed the offsite agenda; Ana will book the speakers.",
+                "Sales kickoff: the hotel shortlist is out, nobody has booked yet.",
+                "Offsite budget review: the hotel line is still open.",
+            ],
+        );
+        let items = llm::gather_and_assemble_context(&f.s, "Which hotel did we book for the offsite?", now, 5, true, true, &ContextFilter::none());
+        assert!(items.iter().any(|i| matches!(i, ContextItem::Episode(_)) && i.text().contains("Alfama")), "packed {}", describe(&items));
+    }
+
+    /// The same, for a three-week-old meeting's summary (the meeting-632 miss, RESUME.md): the fresher items each hold four of the
+    /// question's five words.
+    #[test]
+    fn an_answer_only_a_meeting_summary_holds_reaches_the_context() {
+        let f = fx();
+        let now = T0 + 100 * DAY;
+        meeting(
+            &f.s,
+            now - 21 * DAY,
+            "Events",
+            "Agreed to pick Harbor Hall as the venue for the spring gala dinner on 14 March. It seats 220, the deposit of 4,000 EUR is \
+             paid, and the contract allows a final headcount two weeks before. Ana handles catering and the menu tasting, Sam books the \
+             band, and the old shortlist (Riverside Rooms, the Glasshouse) is dropped. Invitations go out on 1 February.",
+            40,
+        );
+        a_busy_recent_day(
+            &f,
+            now,
+            &[
+                "Spring gala dinner: pick the menu.",
+                "Venue floor plan for the gala dinner, pick a table layout.",
+                "Spring venue tour: pick a dinner date.",
+                "Pick the spring gala venue photos.",
+                "Spring gala venue parking for the dinner crew.",
+            ],
+            &[
+                "We should pick the menu for the spring gala dinner soon.",
+                "The venue wants a headcount for the gala dinner, pick a date.",
+                "Pick a dinner spot near the venue for the spring offsite.",
+                "That venue had no parking for the spring gala.",
+                "Spring gala dinner tickets went on sale at the venue.",
+            ],
+            &[
+                "Spring gala: pick the dinner speakers.",
+                "Venue options for the gala dinner.",
+                "Spring dinner: who will pick the venue?",
+                "Gala venue: pick the spring theme.",
+                "Spring gala dinner budget by venue.",
+            ],
+            &[
+                "Spring gala dinner: we still have to pick the speakers.",
+                "Venue walk-through: the gala dinner needs a stage, pick one by Friday.",
+            ],
+        );
+        let items = llm::gather_and_assemble_context(&f.s, "What venue did we pick for the spring gala dinner?", now, 5, true, true, &ContextFilter::none());
+        assert!(
+            items.iter().any(|i| matches!(i, ContextItem::Transcript(t) if t.id < 0) && i.text().contains("Harbor Hall")),
+            "packed {}",
+            describe(&items)
+        );
+    }
+
     /// An excluded client named only in the part of a long capture that its excerpt would cut off: the capture stays out of a hosted
     /// prompt, and a prompt on this computer that holds its excerpt is still known to carry the client.
     #[test]
@@ -268,5 +460,65 @@ mod cases {
         let local = ask(&ContextFilter::none());
         assert!(local[0].text().contains("00-0000000") && !local[0].text().contains("Zephyrine"));
         assert!(!filter.keeps(&local[0]));
+    }
+
+    /// Texts holding "kite" embed to one unit vector and every other text to an orthogonal one (as in `memory`'s lib tests and
+    /// `core/llm/tests/ask_floor.rs`), so "kitesurf" is near the question "kite" and shares no word with it.
+    struct TwoAxisEmbedder;
+    impl memory::Embedder for TwoAxisEmbedder {
+        fn embed(&self, text: &str) -> Result<Vec<f32>, memory::EmbeddingError> {
+            let mut v = vec![0.0; memory::EMBEDDING_OUTPUT_DIM];
+            v[usize::from(!text.to_lowercase().contains("kite"))] = 1.0;
+            Ok(v)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    /// Keeps every prompt it is sent, then fails, so the chain walk reaches every link.
+    struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<(llm::Provider, String)>>>, llm::Provider);
+    impl llm::LlmClient for Recorder {
+        fn complete(&self, prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+            self.0.lock().unwrap().push((self.1, prompt.to_string()));
+            Err(llm::LlmError::Network("next".into()))
+        }
+    }
+
+    /// Limited Use holds for the meaning search too: a Gmail message found only by its meaning reaches a link that may receive
+    /// Google data and never one that may not (Gemini without confirmed billing, the default), as the keyword search's does
+    /// (`ask::tests::each_link_gets_gmail_text_only_when_it_may_receive_it`).
+    #[test]
+    fn a_link_not_allowed_google_data_gets_no_gmail_thread_found_by_meaning() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = memory::Store::open_with_embedder(&dir.path().join("q.db"), std::sync::Arc::new(TwoAxisEmbedder)).unwrap();
+        let now = crate::util::now_unix_ms();
+        capture(&s, 1, now - 2_000, "Notes", "kitesurf gear list on screen");
+        s.upsert_email_items(&[memory::NewEmailItem {
+            device_id: "d".into(),
+            external_id: "m-1".into(),
+            ts_unix_ms: now - 1_000,
+            from: "Priya <priya@x.com>".into(),
+            to: "me@x.com".into(),
+            subject: "Saturday".into(),
+            body_text: "GMAILSECRET kitesurf lessons start at nine".into(),
+            gmail_thread_id: "t-1".into(),
+            account_email: "me@x.com".into(),
+            ..Default::default()
+        }])
+        .unwrap();
+        while s.run_thread_state_sync_job(now).unwrap() {}
+        while s.reindex_batch(100).unwrap() > 0 {}
+        assert!(s.search_email_thread_keyword("kite", 5).unwrap().is_empty(), "no word in common");
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let link = |provider: llm::Provider, model: &str| llm::ChainLink { provider, model: model.into(), client: Box::new(Recorder(seen.clone(), provider)) };
+        let chain = vec![link(llm::Provider::Google, "gemini-2.5-flash"), link(llm::Provider::Anthropic, "claude")];
+        let _ = crate::ask::answer_with(&s, "kite", &crate::exclusion::RequestOrigin::AskBar, 10, &[], &crate::routing::RoutingConfig::default(), || chain, Vec::new);
+        let prompts = seen.lock().unwrap().clone();
+        let prompt = |p: llm::Provider| prompts.iter().find(|(q, _)| *q == p).map(|(_, text)| text.clone()).unwrap_or_else(|| panic!("{p:?} got no prompt: {prompts:?}"));
+        let google = prompt(llm::Provider::Google);
+        assert!(!google.contains("GMAILSECRET") && google.contains("kitesurf gear list"), "{google}");
+        // Control: the link that may receive it gets the message, so the meaning search did find it.
+        assert!(prompt(llm::Provider::Anthropic).contains("GMAILSECRET"));
     }
 }

@@ -988,6 +988,11 @@ describe("review rows (PR 875)", () => {
   });
 });
 
+it("a_note_says_what_it_is", () => {
+  expect(kindName("note")).toBe("Notes");
+  expect(kindSingular("note")).toBe("Note");
+});
+
 it("an_added_item_says_what_it_is", () => {
   expect(kindName("mcp_item")).toBe("Added items");
   expect(kindSingular("mcp_item")).toBe("Added item");

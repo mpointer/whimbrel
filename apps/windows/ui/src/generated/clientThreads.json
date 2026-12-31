@@ -1,0 +1,320 @@
+{
+  "namedTopics": 5,
+  "rows": [
+    {
+      "topic": {
+        "topicId": 1,
+        "key": "acme",
+        "name": "Acme Co"
+      },
+      "kind": "customer",
+      "status": "overdue",
+      "overdue": 1,
+      "dueDate": "2027-01-15",
+      "quietDays": null,
+      "quietHereOnly": false,
+      "youOwe": 2,
+      "owedToYou": 1,
+      "toReview": 4,
+      "excluded": false,
+      "nextMeeting": {
+        "title": "Weekly call",
+        "startUnixMs": 1799866800000,
+        "eventId": "made-up-event-1"
+      },
+      "lastContactUnixMs": 1799769600000,
+      "lastActivityUnixMs": 1799787600000,
+      "marks": [
+        {
+          "day": "2027-01-06",
+          "kind": "meeting",
+          "count": 1,
+          "atUnixMs": 1799262000000,
+          "title": "Weekly call",
+          "open": {
+            "kind": "meeting",
+            "id": 12
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-08",
+          "kind": "screen_work",
+          "count": 1,
+          "atUnixMs": 1799420400000,
+          "title": "Pricing sheet",
+          "open": {
+            "kind": "episode",
+            "id": 31
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-11",
+          "kind": "due",
+          "count": 1,
+          "atUnixMs": 1799643600000,
+          "title": "Send the revised scope",
+          "open": null,
+          "noteId": null,
+          "tone": "overdue"
+        },
+        {
+          "day": "2027-01-12",
+          "kind": "email",
+          "count": 1,
+          "atUnixMs": 1799769600000,
+          "title": "Security questions",
+          "open": null,
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-12",
+          "kind": "screen_work",
+          "count": 1,
+          "atUnixMs": 1799787600000,
+          "title": "Scope document",
+          "open": {
+            "kind": "episode",
+            "id": 32
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-13",
+          "kind": "next_meeting",
+          "count": 1,
+          "atUnixMs": 1799866800000,
+          "title": "Weekly call",
+          "open": null,
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-15",
+          "kind": "due",
+          "count": 1,
+          "atUnixMs": 1799989200000,
+          "title": "Answer the security questions",
+          "open": null,
+          "noteId": null,
+          "tone": "due_soon"
+        }
+      ]
+    },
+    {
+      "topic": {
+        "topicId": 2,
+        "key": "northside",
+        "name": "Northside Clinic"
+      },
+      "kind": "customer",
+      "status": "due_soon",
+      "overdue": 0,
+      "dueDate": "2027-01-14",
+      "quietDays": null,
+      "quietHereOnly": false,
+      "youOwe": 1,
+      "owedToYou": 0,
+      "toReview": 2,
+      "excluded": false,
+      "nextMeeting": {
+        "title": "Planning call",
+        "startUnixMs": 1800284400000,
+        "eventId": "made-up-event-2"
+      },
+      "lastContactUnixMs": 1799676000000,
+      "lastActivityUnixMs": 1799676000000,
+      "marks": [
+        {
+          "day": "2027-01-07",
+          "kind": "screen_work",
+          "count": 1,
+          "atUnixMs": 1799352000000,
+          "title": "Intake form draft",
+          "open": {
+            "kind": "episode",
+            "id": 33
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-11",
+          "kind": "meeting",
+          "count": 1,
+          "atUnixMs": 1799676000000,
+          "title": "Kickoff",
+          "open": {
+            "kind": "meeting",
+            "id": 13
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-14",
+          "kind": "due",
+          "count": 1,
+          "atUnixMs": 1799902800000,
+          "title": "Send the rollout dates",
+          "open": null,
+          "noteId": null,
+          "tone": "due_soon"
+        },
+        {
+          "day": "2027-01-18",
+          "kind": "next_meeting",
+          "count": 1,
+          "atUnixMs": 1800284400000,
+          "title": "Planning call",
+          "open": null,
+          "noteId": null,
+          "tone": null
+        }
+      ]
+    },
+    {
+      "topic": {
+        "topicId": 3,
+        "key": "birch",
+        "name": "Birch Legal"
+      },
+      "kind": "customer",
+      "status": "waiting",
+      "overdue": 0,
+      "dueDate": "2027-01-18",
+      "quietDays": null,
+      "quietHereOnly": false,
+      "youOwe": 0,
+      "owedToYou": 1,
+      "toReview": 0,
+      "excluded": true,
+      "nextMeeting": {
+        "title": "Follow-up call",
+        "startUnixMs": 1800390600000,
+        "eventId": "made-up-event-3"
+      },
+      "lastContactUnixMs": 1799258400000,
+      "lastActivityUnixMs": 1799334000000,
+      "marks": [
+        {
+          "day": "2027-01-06",
+          "kind": "meeting",
+          "count": 1,
+          "atUnixMs": 1799258400000,
+          "title": "Contract review",
+          "open": {
+            "kind": "meeting",
+            "id": 14
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-07",
+          "kind": "screen_work",
+          "count": 1,
+          "atUnixMs": 1799334000000,
+          "title": "Contract notes",
+          "open": {
+            "kind": "episode",
+            "id": 34
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-19",
+          "kind": "next_meeting",
+          "count": 1,
+          "atUnixMs": 1800390600000,
+          "title": "Follow-up call",
+          "open": null,
+          "noteId": null,
+          "tone": null
+        }
+      ]
+    },
+    {
+      "topic": {
+        "topicId": 4,
+        "key": "offsite",
+        "name": "Offsite 2027"
+      },
+      "kind": "project",
+      "status": "on_track",
+      "overdue": 0,
+      "dueDate": null,
+      "quietDays": null,
+      "quietHereOnly": false,
+      "youOwe": 0,
+      "owedToYou": 0,
+      "toReview": 1,
+      "excluded": false,
+      "nextMeeting": null,
+      "lastContactUnixMs": null,
+      "lastActivityUnixMs": 1799851200000,
+      "marks": [
+        {
+          "day": "2027-01-08",
+          "kind": "screen_work",
+          "count": 1,
+          "atUnixMs": 1799434800000,
+          "title": "Venue search",
+          "open": {
+            "kind": "episode",
+            "id": 35
+          },
+          "noteId": null,
+          "tone": null
+        },
+        {
+          "day": "2027-01-12",
+          "kind": "note",
+          "count": 1,
+          "atUnixMs": 1799791200000,
+          "title": "Venue ideas",
+          "open": null,
+          "noteId": "made-up-note-1",
+          "tone": null
+        },
+        {
+          "day": "2027-01-13",
+          "kind": "note",
+          "count": 1,
+          "atUnixMs": 1799851200000,
+          "title": "Planning the offsite",
+          "open": null,
+          "noteId": "made-up-note-2",
+          "tone": null
+        }
+      ]
+    },
+    {
+      "topic": {
+        "topicId": 5,
+        "key": "delta",
+        "name": "Delta Group"
+      },
+      "kind": "customer",
+      "status": "quiet",
+      "overdue": 0,
+      "dueDate": null,
+      "quietDays": 14,
+      "quietHereOnly": false,
+      "youOwe": 0,
+      "owedToYou": 0,
+      "toReview": 0,
+      "excluded": false,
+      "nextMeeting": null,
+      "lastContactUnixMs": 1798646400000,
+      "lastActivityUnixMs": 1798646400000,
+      "marks": []
+    }
+  ]
+}

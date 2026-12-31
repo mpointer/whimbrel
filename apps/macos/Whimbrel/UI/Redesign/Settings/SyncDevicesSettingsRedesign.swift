@@ -508,6 +508,12 @@ private struct SyncDevicesSettingsRedesignBody: View {
                         restoreFromBackup = LibraryRestoreModel.live(
                             syncState: syncState, onClose: { restoreFromBackup = nil }, scheduler: backups,
                             canRestart: { appState.activeMeetingId == nil })
+                    },
+                    proveRecoveryKey: { replace in
+                        let model = RecoveryKeyModel(
+                            actions: .live(scheduler: backups, openLibraryKey: openLibraryKey), onClose: { recoveryKey = nil })
+                        model.startProving(replace: replace)
+                        recoveryKey = model
                     }
                 ).handle(id)
             })

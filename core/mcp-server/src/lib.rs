@@ -82,6 +82,7 @@ pub mod admin;
 pub mod auth;
 pub mod checked;
 pub mod limits;
+mod note_tools;
 pub mod origin;
 pub mod remote;
 mod write_tools;
@@ -166,6 +167,9 @@ pub struct WhimbrelMcpServer {
     filter_store: Arc<Mutex<memory::Store>>,
     llm_client: Arc<dyn llm::LlmClient + Send + Sync>,
     tool_router: ToolRouter<Self>,
+    /// Whether this server serves notes: `memory::notes::notes_enabled()`, read once, so the tools
+    /// listed and what they return always agree.
+    notes: bool,
     /// The write tools' clock (Unix ms). Tests fix it so every call falls in one minute.
     now: fn() -> i64,
     /// Where the remote front door records each successful tool call; `None` on the local one.
@@ -177,14 +181,45 @@ impl WhimbrelMcpServer {
         store: Arc<Mutex<memory::Store>>,
         llm_client: Arc<dyn llm::LlmClient + Send + Sync>,
     ) -> Self {
+        let notes = memory::notes::notes_enabled();
         Self {
             filter_store: Arc::clone(&store),
             store,
             llm_client,
-            tool_router: Self::tool_router() + Self::write_tool_router(),
+            tool_router: Self::router(notes),
+            notes,
             now: || chrono::Utc::now().timestamp_millis(),
             call_log: None,
         }
+    }
+
+    /// Every tool served. With `notes`, the note tools too, and the tools that then return notes say so;
+    /// without, nothing a client can see mentions them.
+    fn router(notes: bool) -> ToolRouter<Self> {
+        let mut router = Self::tool_router() + Self::write_tool_router();
+        if notes {
+            router += Self::note_tool_router();
+            for (tool, says) in NOTE_DESCRIPTIONS {
+                if let Some(description) = router.map.get_mut(tool).and_then(|route| route.attr.description.as_mut()) {
+                    description.to_mut().push_str(says);
+                }
+            }
+        }
+        router
+    }
+
+    /// Serves notes, or does not (tests: the switch is off in a test build).
+    #[cfg(test)]
+    pub(crate) fn with_notes(mut self, notes: bool) -> Self {
+        self.tool_router = Self::router(notes);
+        self.notes = notes;
+        self
+    }
+
+    /// [`Self::load_filter`], for a tool that returns notes when this server serves them.
+    fn load_note_filter(&self) -> Result<llm::ContextFilter, ErrorData> {
+        let filter = self.load_filter()?;
+        Ok(if self.notes { filter.with_notes() } else { filter })
     }
 
     /// Records each successful tool call in `call_log` (the remote front door's recent calls).
@@ -254,6 +289,13 @@ pub struct SearchMemoryParams {
     #[serde(default = "default_limit")]
     pub limit: usize,
 }
+
+/// What the tools that return notes add to their descriptions while notes are on.
+const NOTE_DESCRIPTIONS: [(&str, &str); 3] = [
+    ("search_memory", " Notes the user wrote in Whimbrel are searched too: domain \"note\", whose `id` get_note takes."),
+    ("assemble_context", " Notes the user wrote in Whimbrel are included too."),
+    ("get_timeline", " Notes the user wrote in Whimbrel that were last edited in the range are in `notes`."),
+];
 
 fn default_limit() -> usize {
     20
@@ -376,6 +418,18 @@ pub struct GetMeetingOutput {
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct GetTimelineOutput {
     pub items: Vec<memory::CaptureItem>,
+    // Left out of the schema, so the schema is the same whether notes are on or off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub notes: Vec<TimelineNote>,
+}
+
+/// A note in a timeline, by its last edit.
+#[derive(Debug, Serialize)]
+pub struct TimelineNote {
+    pub id: i64,
+    pub edited_unix_ms: i64,
+    pub text: String,
 }
 
 // serde_json::Value has no fixed shape, so schemars emits an unconstrained/empty
@@ -498,7 +552,7 @@ impl WhimbrelMcpServer {
         self.check_scope(&parts, "memory")?;
         let params = params.read("search_memory takes {\"query\": \"...\", \"limit\": N}: query a string, limit a whole number.")?;
         let include_transcripts = self.has_scope(&parts, "transcripts");
-        let filter = self.load_filter()?;
+        let filter = self.load_note_filter()?;
         let allow_google = self.has_scope(&parts, GOOGLE_DATA_SCOPE);
         let store = self
             .store
@@ -595,7 +649,23 @@ impl WhimbrelMcpServer {
                 });
             }
         }
-        results.truncate(search_memory_cap(params.limit));
+        let mut cap = search_memory_cap(params.limit);
+        if self.notes {
+            // Two more legs: notes by keyword and by meaning.
+            for semantic in [false, true] {
+                let hits = store.search_notes(&params.query, semantic, params.limit).unwrap_or_default();
+                results.extend(note_tools::kept(&filter, hits).map(|n| SearchMemoryHit {
+                    domain: "note".to_string(),
+                    id: n.id,
+                    meeting_id: None,
+                    meeting_title: None,
+                    label: None,
+                    text: n.text,
+                }));
+            }
+            cap = cap.saturating_add(params.limit.max(1).saturating_mul(2));
+        }
+        results.truncate(cap);
         // Limited Use: a speech hit keeps its words, but not the title of a meeting that
         // may have come from Google Calendar.
         let mut google_data_withheld = 0;
@@ -726,7 +796,7 @@ impl WhimbrelMcpServer {
     ) -> Result<Json<GetTimelineOutput>, ErrorData> {
         self.check_scope(&parts, "memory")?;
         let params = params.read("get_timeline takes {\"start_unix_ms\": N, \"end_unix_ms\": N}, whole numbers.")?;
-        let filter = self.load_filter()?;
+        let filter = self.load_note_filter()?;
         let store = self
             .store
             .lock()
@@ -737,7 +807,16 @@ impl WhimbrelMcpServer {
             .into_iter()
             .filter(|c| filter.keeps(&llm::ContextItem::Capture(c.clone())))
             .collect();
-        Ok(Json(GetTimelineOutput { items }))
+        let mut notes = Vec::new();
+        if self.notes {
+            let hits = store
+                .notes_in_window(params.start_unix_ms, params.end_unix_ms, usize::MAX)
+                .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+            // In time order, as the items are.
+            notes.extend(note_tools::kept(&filter, hits).map(|n| TimelineNote { id: n.id, edited_unix_ms: n.ts_unix_ms, text: n.text }));
+            notes.reverse();
+        }
+        Ok(Json(GetTimelineOutput { items, notes }))
     }
 
     #[tool(
@@ -813,7 +892,7 @@ impl WhimbrelMcpServer {
         self.check_scope(&parts, "memory")?;
         let params = params.read("assemble_context takes {\"query\": \"...\", \"context_limit\": N}: query a string, context_limit a whole number.")?;
         let include_transcripts = self.has_scope(&parts, "transcripts");
-        let filter = self.load_filter()?;
+        let filter = self.load_note_filter()?;
         let store = self
             .store
             .lock()
@@ -1308,10 +1387,20 @@ mod tests {
         };
         added("x1", "Acme renewal", &format!("{CANARY} pricing terms"));
         added("x2", "Kept", "hippo pricing terms");
+        // Notes (issue 1402): one filed under the client that never names it, two unfiled that do (in
+        // the text, and in the first line alone), and one that does not.
+        let note = |text: &str| store.create_note(text, "d", now - 500).unwrap().id;
+        let filed = note(&format!("Plans\n{CANARY} pricing floor"));
+        store.file_note(&filed, &acme.key, now).unwrap();
+        note(&format!("Call\nAcme asked about {CANARY} pricing"));
+        note(&format!("Acme renewal\n{CANARY} pricing terms"));
+        note("Walrus list\nwalrus pricing ideas");
+        let note_ids: Vec<i64> = store.notes_in_window(0, i64::MAX, 10).unwrap().iter().map(|n| n.id).collect();
+        assert_eq!(note_ids.len(), 4);
         // A digest cached with the client in it is built again.
         store.cache_daily_digest("2026-11-12", r#"{"summary":"The Acme call.","open_loops":[]}"#, 1).unwrap();
         let prompts = Arc::new(Mutex::new(Vec::new()));
-        let server = WhimbrelMcpServer::new(Arc::new(Mutex::new(store)), Arc::new(RecordingLlm(prompts.clone())));
+        let server = WhimbrelMcpServer::new(Arc::new(Mutex::new(store)), Arc::new(RecordingLlm(prompts.clone()))).with_notes(true);
         let all = || Extension(parts_with_scopes(&["memory", "meetings", "transcripts"]));
         let clean = |what: &str, text: String| {
             let lower = text.to_lowercase();
@@ -1322,6 +1411,7 @@ mod tests {
         let texts: Vec<String> = out.results.iter().map(|h| format!("{} {:?}", h.text, h.meeting_title)).collect();
         assert!(texts.iter().any(|t| t.contains("giraffe")), "{texts:?}");
         assert!(texts.iter().any(|t| t.contains("hippo")), "the added item that names no client is returned: {texts:?}");
+        assert!(out.results.iter().any(|h| h.domain == "note" && h.text.contains("walrus")), "{texts:?}");
         clean("search_memory", texts.join("\n"));
 
         // Fix round 4, S1: named only in its workspace notes. Control: the undrafted call.
@@ -1356,6 +1446,17 @@ mod tests {
         let Json(out) = server.get_timeline(all(), Parameters(GetTimelineParams { start_unix_ms: 0, end_unix_ms: now + 1 }.into())).await.unwrap();
         assert_eq!(out.items.len(), 1);
         clean("get_timeline", out.items.iter().map(|i| format!("{} {:?}", i.text, i.url)).collect::<Vec<_>>().join("\n"));
+        assert_eq!(out.notes.len(), 1);
+        clean("get_timeline notes", out.notes[0].text.clone());
+
+        let Json(out) = server.list_notes(all(), Parameters(note_tools::ListNotesParams { limit: 20 }.into())).await.unwrap();
+        assert_eq!(out.notes.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["Walrus list"]);
+        let mut read = Vec::new();
+        for id in note_ids {
+            let Json(out) = server.get_note(all(), Parameters(note_tools::GetNoteParams { note_id: id }.into())).await.unwrap();
+            read.extend(out.note.map(|n| n.text));
+        }
+        assert_eq!(read, ["Walrus list\nwalrus pricing ideas"]);
 
         let Json(out) = server
             .get_daily_digest(all(), Parameters(GetDailyDigestParams { day: "2026-11-12".into(), start_unix_ms: 0, end_unix_ms: now + 1 }.into()))
@@ -1370,7 +1471,53 @@ mod tests {
             .await
             .unwrap();
         assert!(!out.items.is_empty());
+        assert!(out.items.iter().any(|i| matches!(i.reference, llm::ContextItemRef::Note { .. }) && i.text.contains("walrus")));
         clean("assemble_context", out.items.iter().map(|i| format!("{} {}", i.label, i.text)).collect::<Vec<_>>().join("\n"));
+    }
+
+    /// With the notes switch off (every release until notes are finished), neither note tool is
+    /// served, no description or schema mentions notes as served, and no tool returns one. With it on,
+    /// both are there and need `memory`.
+    #[tokio::test]
+    async fn notes_are_served_only_while_the_switch_is_on() {
+        let store = memory::Store::open_in_memory().unwrap();
+        let now = chrono::Utc::now().timestamp_millis();
+        store.create_note("Walrus list\nwalrus pricing ideas", "d", now - 500).unwrap();
+        let item = store.notes_in_window(0, i64::MAX, 1).unwrap()[0].id;
+        let store = Arc::new(Mutex::new(store));
+        let server = |on| WhimbrelMcpServer::new(Arc::clone(&store), Arc::new(NoopLlmClient)).with_notes(on);
+        let memory = || Extension(parts_with_scopes(&["memory"]));
+        let listed = |s: &WhimbrelMcpServer| s.tool_router.list_all();
+
+        let off = server(false);
+        assert!(!off.tool_router.has_route("list_notes") && !off.tool_router.has_route("get_note"));
+        for tool in listed(&off) {
+            assert!(!tool.description.unwrap_or_default().contains("Notes the user wrote"), "{}", tool.name);
+        }
+        let built = WhimbrelMcpServer::new(Arc::clone(&store), Arc::new(NoopLlmClient));
+        assert_eq!(listed(&built).len(), listed(&server(memory::notes::notes_enabled())).len(), "a server follows the switch");
+        let Json(out) = off.search_memory(memory(), Parameters(SearchMemoryParams { query: "walrus".into(), limit: 20 }.into())).await.unwrap();
+        assert!(out.results.is_empty());
+        let Json(out) = off
+            .assemble_context(memory(), Parameters(AssembleContextParams { query: "walrus".into(), context_limit: 20 }.into()))
+            .await
+            .unwrap();
+        assert!(out.items.is_empty());
+        let range = || Parameters(GetTimelineParams { start_unix_ms: 0, end_unix_ms: now + 1 }.into());
+        let Json(out) = off.get_timeline(memory(), range()).await.unwrap();
+        assert_eq!(serde_json::to_value(&out).unwrap(), serde_json::json!({"items": []}));
+        // Called past the router (only a test can): still nothing.
+        let Json(out) = off.get_note(memory(), Parameters(note_tools::GetNoteParams { note_id: item }.into())).await.unwrap();
+        assert!(out.note.is_none());
+
+        let on = server(true);
+        assert!(on.tool_router.has_route("list_notes") && on.tool_router.has_route("get_note"));
+        assert_eq!(listed(&on).len(), listed(&off).len() + 2);
+        assert!(listed(&on).iter().any(|t| t.name == "search_memory" && t.description.as_deref().is_some_and(|d| d.contains("Notes the user wrote"))));
+        let Json(out) = on.get_note(memory(), Parameters(note_tools::GetNoteParams { note_id: item }.into())).await.unwrap();
+        assert_eq!(out.note.unwrap().text, "Walrus list\nwalrus pricing ideas");
+        let other = Extension(parts_with_scopes(&["meetings", "transcripts"]));
+        assert!(on.list_notes(other, Parameters(note_tools::ListNotesParams { limit: 20 }.into())).await.is_err());
     }
 
     fn router_with_token(scopes: &[&str]) -> (axum::Router, String) {
@@ -1754,6 +1901,26 @@ mod tests {
             .upsert_mcp_items(&w, &[it], &Default::default(), memory::mcp_items::local_write_clock(now))
             .unwrap();
         assert_eq!(r.accepted, 1);
+    }
+
+    /// While notes are off Claude gets none. (The `memory` permission's text must name notes before the
+    /// switch is turned on: decision 3.)
+    #[tokio::test]
+    async fn no_read_tool_returns_a_note_while_notes_are_off() {
+        let (server, store) = test_server_with_store();
+        let server = server.with_notes(false);
+        capture(&store.lock().unwrap(), 1, "pricing on screen");
+        store.lock().unwrap().create_note("Plan\npricing quokkanote", "dev-a", chrono::Utc::now().timestamp_millis()).unwrap();
+        let all = || Extension(parts_with_scopes(&["memory", "meetings", "transcripts"]));
+        let Json(found) =
+            server.search_memory(all(), Parameters(SearchMemoryParams { query: "pricing".into(), limit: 20 }.into())).await.unwrap();
+        let Json(context) = server
+            .assemble_context(all(), Parameters(AssembleContextParams { query: "pricing".into(), context_limit: 20 }.into()))
+            .await
+            .unwrap();
+        for out in [serde_json::to_string(&found).unwrap(), serde_json::to_string(&context).unwrap()] {
+            assert!(out.contains("pricing on screen") && !out.contains("quokkanote"), "{out}");
+        }
     }
 
     #[tokio::test]

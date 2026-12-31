@@ -54,8 +54,8 @@ export const SECTION_PAGES: Partial<Record<SettingsSectionId, readonly SettingsP
     {
       id: "ai.page.providers",
       title: () => t("Providers"),
-      summary: () => t("Whimbrel AI, your own API keys and Ollama"),
-      anchors: ["ai.whimbrelAI", "ai.keys", "ai.ollama"],
+      summary: () => t("Whimbrel AI, your own API keys, Ollama and a custom server"),
+      anchors: ["ai.whimbrelAI", "ai.keys", "ai.ollama", "ai.customServer"],
     },
     {
       id: "ai.page.tasks",

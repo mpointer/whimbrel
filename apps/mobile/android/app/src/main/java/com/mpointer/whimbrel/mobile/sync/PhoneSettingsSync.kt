@@ -38,7 +38,7 @@ class PhoneKeyStore(private val vault: SecretVault) {
 }
 
 /**
- * Pull-only settings sync: takes the account's API keys and routing fields. Never pushes.
+ * Pull-only settings sync: takes the account's API keys, routing fields and chosen word. Never pushes.
  * A key is applied only while this phone's toggle for it is on, and the toggle arrives in the same
  * round as the key, so the key lands one round later (the core's `apply_plan`).
  */
@@ -92,6 +92,7 @@ class PhoneSettingsSync(
     companion object {
         const val PREFIX = "com.mpointer.kestrel.phone."
         private const val EMPTY_LOCAL = """{"fields":{},"api_keys":[]}"""
+        private val WORD_KEYS = setOf("profile.workWord", "profile.workWordOne", "profile.workWordMany")
         private val lock = Any()
         private var wipeEpoch = 0 // guarded by lock
 
@@ -106,7 +107,7 @@ class PhoneSettingsSync(
         }
 
         private fun handles(key: String) =
-            key.startsWith("routing.") || key == "summary.customPromptInstructions" ||
+            key.startsWith("routing.") || key == "summary.customPromptInstructions" || key in WORD_KEYS ||
                 AskProvider.entries.any { key == "apiKey.${it.raw}" || key == "apiKey.${it.raw}.syncEnabled" }
     }
 }

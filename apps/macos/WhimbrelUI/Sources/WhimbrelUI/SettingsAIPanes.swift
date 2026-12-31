@@ -36,7 +36,7 @@ public struct WAISettingsView: View {
     public static func pages(labels l: WAILabels, anchors a: WAIAnchors) -> [WSettingsSubpage] {
         [
             WSettingsSubpage(id: providersPage, title: l.providersPage, summary: l.providersPageSummary,
-                             anchors: [a.whimbrelAI, a.anthropicKey, a.openaiKey, a.googleKey, a.openrouterKey, a.ollama]),
+                             anchors: [a.whimbrelAI, a.anthropicKey, a.openaiKey, a.googleKey, a.openrouterKey, a.ollama, a.customServer]),
             WSettingsSubpage(id: "ai.page.tasks", title: l.tasksPage, summary: l.tasksPageSummary, anchors: [a.typesafe, a.provider, a.model, a.dailyCap, a.spend, a.imageSearch]),
             WSettingsSubpage(id: "ai.page.usage", title: l.usagePage, summary: l.usagePageSummary, anchors: [a.usage, a.prompts]),
         ]
@@ -69,6 +69,8 @@ public struct WAISettingsView: View {
                             .padding(.horizontal, theme.space(14))
                     }
                     ollamaCard
+                    WCustomServerCard(model: model.customServer, labels: model.labels, actions: actions, highlighted: highlighted, onRemoveKey: { removing = WCustomServerCard.keyID })
+                        .wSettingsAnchored(model.anchors.customServer, highlighted: highlighted)
                 case "ai.page.tasks": smallTasksCard; imageSearchCard; typeSafeCard; routingCard
                 default: usageCard; promptsCard
                 }
@@ -82,7 +84,8 @@ public struct WAISettingsView: View {
         .sheet(isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             if let id = removing {
                 WConfirm(
-                    title: model.labels.removeKeyTitle(keyTitle(id)), message: model.labels.removeKeyMessage,
+                    title: id == WCustomServerCard.keyID ? model.labels.removeServerKeyTitle : model.labels.removeKeyTitle(keyTitle(id)),
+                    message: model.labels.removeKeyMessage,
                     confirmTitle: model.labels.remove,
                     onConfirm: { removing = nil; actions.removeKey(id) }, onCancel: { removing = nil })
                     .padding(theme.space(12))
@@ -280,6 +283,7 @@ public struct WAISettingsView: View {
             ForEach(r.unavailableNotes, id: \.self) { note in
                 WSettingsRowFrame(label: "", detail: nil, controlSpeaksLabel: false, errorText: note) { EmptyView() }
             }
+            if let note = r.providerNote { wNote(note) }
             WSettingsNumberFieldRow(
                 label: l.userCap, value: WCapRule.value(cents: r.userCapCents), rule: WCapRule.rule, placeholder: l.defaultWord,
                 highlighted: on(a.dailyCap), onCommit: { actions.setUserCap($0) })
@@ -336,6 +340,71 @@ extension String {
 
 /// What every call cost, grouped by day. Each day is a heading; each call is one VoiceOver element that reads its
 /// columns in order ("9:41 AM, Ask, Anthropic Sonnet, 120 in, 40 out, $0.02"). On a narrow window a row folds onto two lines.
+/// The user's own OpenAI-compatible server (issue 1480): address, optional key, Check, model, context window, the
+/// Gmail and Calendar switch, and "Use this server".
+struct WCustomServerCard: View {
+    static let keyID = "customServer"
+    let model: WCustomServerModel
+    let labels: WAILabels
+    let actions: WAIActions
+    let highlighted: String?
+    let onRemoveKey: () -> Void
+    @State private var contextText = ""
+    @State private var contextError: String?
+
+    var body: some View {
+        let l = labels
+        let s = model
+        WSettingsCard(heading: l.customServer, description: l.customServerNote) {
+            wNote(l.customServerSends)
+            WSettingsTextFieldRow(
+                label: l.serverAddress, text: Binding(get: { s.address }, set: actions.setCustomAddress), placeholder: l.serverAddressPlaceholder,
+                monospaced: true)
+            if s.sendsUnencrypted { wNote(l.serverUnencrypted) }
+            WSettingsSecretRow(
+                label: l.serverKey, isSaved: s.key.isSaved, placeholder: l.pasteKey, status: s.key.status,
+                onSave: { actions.saveKey(Self.keyID, $0) }, onRemove: onRemoveKey)
+            WSettingsRow(
+                label: l.checkServer, description: s.checkLine, buttonTitle: s.isChecking ? l.checking : l.check,
+                isEnabled: !s.isChecking && !s.address.trimmingCharacters(in: .whitespaces).isEmpty, action: actions.checkCustomServer)
+            if let problem = s.checkProblem {
+                WSettingsRowFrame(label: "", detail: nil, controlSpeaksLabel: false, errorText: problem) { EmptyView() }
+            }
+            modelRow(s.model)
+            WSettingsTextFieldRow(
+                label: l.contextWindow, description: l.contextWindowNote, text: Binding(get: { contextText }, set: { contextText = $0; contextError = actions.setCustomContext($0) }),
+                placeholder: l.contextWindowPlaceholder, monospaced: true, error: contextError)
+            WSettingsRow(label: l.customLanLocal, description: l.customLanLocalNote, isOn: s.lanIsLocal, onChange: actions.setLanServerIsLocal)
+            WSettingsRow(label: l.customGoogleData, description: l.customGoogleDataNote, isOn: s.remoteGoogleData, onChange: actions.setRemoteGoogleData)
+            if s.isSetUp {
+                if s.inUse {
+                    wNote(l.usesServerFirst)
+                } else {
+                    WSettingsRow(label: l.preferredProvider, description: l.serverNotUsedYet, buttonTitle: l.useThisServer, action: actions.useCustomServer)
+                }
+            }
+        }
+        .onAppear { contextText = s.contextTokens }
+        .onChange(of: s.contextTokens) { _, stored in
+            // Another screen or a reset changed it; what is being typed here already matches otherwise.
+            if contextError == nil, stored != contextText.trimmingCharacters(in: .whitespaces) { contextText = stored }
+        }
+    }
+
+    @ViewBuilder
+    private func modelRow(_ control: WDefaultModelControl) -> some View {
+        switch control {
+        case .picker(let options, let selection):
+            let all = (selection.isEmpty ? [WSettingsOption(id: "", title: labels.notPicked)] : []) + options.map { WSettingsOption(id: $0, title: $0) }
+            WSettingsPickerRow<String>(label: labels.serverModel, options: all, selection: selection, style: .menu, onSelect: actions.setCustomModel)
+        case .text(let value):
+            WSettingsTextFieldRow(label: labels.serverModel, text: Binding(get: { value }, set: actions.setCustomModel), monospaced: true)
+        case .none:
+            WSettingsTextFieldRow(label: labels.serverModel, text: Binding(get: { "" }, set: actions.setCustomModel), monospaced: true)
+        }
+    }
+}
+
 struct WUsageTable: View {
     @Environment(\.wTheme) private var theme
     @Environment(\.wTextScale) private var k

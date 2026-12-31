@@ -21,11 +21,19 @@ pub mod accounts {
     pub const OPENAI_API_KEY: &str = "openai-api-key";
     pub const GOOGLE_API_KEY: &str = "google-api-key";
     pub const OPENROUTER_API_KEY: &str = "openrouter-api-key";
+    /// The key of the user's own OpenAI-compatible server, if it wants one. Stays on this PC, like
+    /// the server's address.
+    pub const CUSTOM_SERVER_API_KEY: &str = "custom-server-api-key";
     /// The Brave Search key the skin maker searches for images with (Mac: `KeychainService.imageSearch`).
     pub const IMAGE_SEARCH_API_KEY: &str = "image-search-api-key";
     /// The TypeSafe key topic sorting uses (Mac: `KeychainService.typesafe`). Stays on this PC.
     pub const TYPESAFE_API_KEY: &str = "typesafe-api-key";
     pub const DEVICE_SECRET_KEY: &str = "device-secret-key";
+    /// The identity a library begun again replaced (#1510), until the sync server has removed its entry. Not the
+    /// slot a restore uses: that one's id becomes a former id of the library, and this one's must not.
+    pub const DEVICE_SECRET_KEY_REPLACED: &str = "device-secret-key-replaced";
+    /// The library last opened under the device key (core `library_identity`).
+    pub const LIBRARY_RECORD: &str = "library-record";
     /// The identity this PC had before a restore over its library (backups phase 3, c4c; Mac: `device-secret-key-previous`).
     /// Kept until the restored library is kept or its 30 days are over, so rows written under the old id still go out.
     pub const DEVICE_SECRET_KEY_PREVIOUS: &str = "device-secret-key-previous";

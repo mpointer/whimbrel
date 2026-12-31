@@ -112,6 +112,87 @@ pub(crate) fn rebuild_chrome_if_stale(conn: &Connection, now_ms: i64) -> rusqlit
     Ok(())
 }
 
+/// Which of `body`'s whitespace-split words are kept: a word inside a 3-gram that is chrome everywhere or in `app` is not.
+fn kept_words(chrome: &Chrome, app: &str, body: &str) -> Vec<bool> {
+    let sets: Vec<&HashSet<i64>> = [GLOBAL, app].iter().filter_map(|a| chrome.get(*a)).collect();
+    let lower = lower_words(body);
+    let mut keep = vec![true; lower.len()];
+    if sets.is_empty() {
+        return keep;
+    }
+    for (i, w) in lower.windows(SHINGLE).enumerate() {
+        let h = hash(w);
+        if sets.iter().any(|s| s.contains(&h)) {
+            keep[i..i + SHINGLE].fill(false);
+        }
+    }
+    keep
+}
+
+/// The screen chrome this library has learned ([`rebuild_chrome_if_stale`]), for cutting it from capture text that is read
+/// rather than indexed. Empty until topics have been built, and then [`ScreenChrome::strip`] changes nothing.
+#[derive(Debug, Clone, Default)]
+pub struct ScreenChrome(Chrome);
+
+impl ScreenChrome {
+    /// `body` (a capture from `app`) without its chrome: the runs of words left, in order and spaced as they were, joined
+    /// by `" ... "` where something was cut between two of them (a line break, where the cut ran over one). Text with no
+    /// chrome in it comes back as it was.
+    pub fn strip(&self, app: &str, body: &str) -> String {
+        let keep = kept_words(&self.0, app, body);
+        if keep.iter().all(|k| *k) {
+            return body.to_string();
+        }
+        let start_of = |word: &str| word.as_ptr() as usize - body.as_ptr() as usize;
+        let mut out = String::new();
+        // Where the last kept word ended, and whether a word has been cut since.
+        let mut end = 0;
+        let mut cut = false;
+        for (word, keep) in body.split_whitespace().zip(&keep) {
+            let start = start_of(word);
+            if !*keep {
+                cut = true;
+                continue;
+            }
+            if !out.is_empty() {
+                let gap = &body[end..start];
+                out.push_str(match (cut, gap.contains('\n')) {
+                    (false, _) => gap,
+                    (true, true) => "\n",
+                    (true, false) => " ... ",
+                });
+            }
+            out.push_str(word);
+            end = start + word.len();
+            cut = false;
+        }
+        out
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Chrome made of the given `(app, phrase)` pairs: every three words in a row of a phrase are chrome in that app. For
+    /// tests of what reads through chrome, which have no month of screens to learn it from.
+    #[doc(hidden)]
+    pub fn of<'a>(phrases: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let mut chrome = Chrome::new();
+        for (app, phrase) in phrases {
+            let set = chrome.entry(app.to_string()).or_default();
+            set.extend(lower_words(phrase).windows(SHINGLE).map(hash));
+        }
+        ScreenChrome(chrome)
+    }
+}
+
+impl crate::Store {
+    /// The learned screen chrome, read once for an Ask. A table that cannot be read is no chrome.
+    pub fn screen_chrome(&self) -> ScreenChrome {
+        ScreenChrome(load_chrome(&self.conn).unwrap_or_default())
+    }
+}
+
 /// Distinct runs of non-chrome words from an episode's captures, read lazily until `TEXT_CAP`
 /// chars. A word inside a 3-gram that is chrome everywhere or in `app` is cut.
 pub(crate) fn capture_lines(
@@ -122,10 +203,6 @@ pub(crate) fn capture_lines(
     hi: i64,
     chrome: &Chrome,
 ) -> rusqlite::Result<Vec<String>> {
-    let sets: Vec<&HashSet<i64>> = [GLOBAL, app]
-        .iter()
-        .filter_map(|a| chrome.get(*a))
-        .collect();
     let mut stmt = conn.prepare_cached(
         "SELECT body_text FROM items WHERE kind = 'capture' AND device_id = ?1 \
          AND id BETWEEN ?2 AND ?3 ORDER BY id LIMIT ?4",
@@ -135,13 +212,7 @@ pub(crate) fn capture_lines(
     while let Some(row) = rows.next()? {
         let body: String = row.get(0)?;
         let words: Vec<&str> = body.split_whitespace().collect();
-        let mut keep = vec![true; words.len()];
-        for (i, w) in lower_words(&body).windows(SHINGLE).enumerate() {
-            let h = hash(w);
-            if sets.iter().any(|s| s.contains(&h)) {
-                keep[i..i + SHINGLE].fill(false);
-            }
-        }
+        let keep = kept_words(chrome, app, &body);
         let runs = words
             .iter()
             .zip(&keep)
@@ -202,6 +273,35 @@ pub(crate) fn episode_topic_text(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn strip_cuts_learned_chrome_and_leaves_other_text_as_it_was() {
+        let chrome = ScreenChrome::of([("browser", "Back Forward Reload View site information"), ("browser", "Bookmark this tab")]);
+        let body = "Back Forward Reload View site information example.test/plan  Falcon launch plan Bookmark this tab budget is 40k";
+        assert_eq!(chrome.strip("browser", body), "example.test/plan  Falcon launch plan ... budget is 40k");
+        // A cut that runs over a line break leaves the break, so a list on the screen is still a list.
+        let lines = "Falcon plan\nBookmark this tab\nbudget is 40k\nowner is Ada";
+        assert_eq!(chrome.strip("browser", lines), "Falcon plan\nbudget is 40k\nowner is Ada");
+        // Another app's chrome is not this app's.
+        assert_eq!(chrome.strip("editor", body), body);
+        // Nothing to cut: the text comes back byte for byte, spacing and all.
+        let plain = "Falcon  launch\nplan";
+        assert_eq!(chrome.strip("browser", plain), plain);
+        // All chrome.
+        assert_eq!(chrome.strip("browser", "Back Forward Reload View site information"), "");
+        // Fewer than three words can hold no chrome.
+        assert_eq!(chrome.strip("browser", "Back Forward"), "Back Forward");
+    }
+
+    #[test]
+    fn a_library_that_has_learned_no_chrome_strips_nothing() {
+        let store = crate::Store::open_in_memory().unwrap();
+        let chrome = store.screen_chrome();
+        assert!(chrome.is_empty());
+        let body = "Back Forward Reload View site information Falcon launch plan";
+        assert_eq!(chrome.strip("com.google.Chrome", body), body);
+        assert_eq!(ScreenChrome::default().strip("any", body), body);
+    }
+
     use super::*;
     use crate::tests::FakeEmbedder;
     use crate::Store;

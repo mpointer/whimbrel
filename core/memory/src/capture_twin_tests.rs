@@ -827,7 +827,7 @@ fn the_secrets_pass_carries_on_from_the_capture_item_stage_into_items() {
         .conn
         .execute("INSERT INTO kv_meta (key, value) VALUES ('secrets_redact_cursor', 'capture_item:5') ON CONFLICT(key) DO UPDATE SET value = excluded.value", [])
         .unwrap();
-    store.conn.execute("DELETE FROM kv_meta WHERE key = 'secrets_redacted_v2'", []).unwrap();
+    store.conn.execute("DELETE FROM kv_meta WHERE key = 'secrets_redacted_v3'", []).unwrap();
     while store.redact_stored_secrets_batch(10).unwrap() {}
     let text: String = store
         .conn

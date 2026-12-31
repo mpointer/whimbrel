@@ -127,6 +127,12 @@ struct CoreSkinTurnBackend: SkinTurnBackend {
     }
 
     func turn(_ input: Data, provider: RoutingSettings.Provider, model: String) async throws -> SkinTurnReplyDTO {
+        // The skin maker can't use the user's own server on the Mac yet (Windows only, #1493): Ollama makes the skin.
+        var provider = provider, model = model
+        if provider == .custom {
+            provider = .ollama
+            model = await MainActor.run { routing.ollamaDefaultModel }
+        }
         let config = await config(provider, model: model)
         let key: String?
         switch provider {
@@ -136,11 +142,11 @@ struct CoreSkinTurnBackend: SkinTurnBackend {
         case .google: key = config.googleKey
         case .openrouter: key = config.openrouterKey
         // Core reads Whimbrel AI's ID token and device key from the routing config.
-        case .whimbrel: key = nil
+        case .whimbrel, .custom: key = nil
         }
-        let dbPath = dbPath, deviceId = deviceId
+        let dbPath = dbPath, deviceId = deviceId, providerName = provider.rawValue, modelName = model
         return try await Self.offPool {
-            CoreSkinMaker.turn(dbPath: dbPath, deviceId: deviceId, provider: provider.rawValue, model: model, apiKey: key, input: input, routing: config)
+            CoreSkinMaker.turn(dbPath: dbPath, deviceId: deviceId, provider: providerName, model: modelName, apiKey: key, input: input, routing: config)
         }
     }
 
@@ -546,8 +552,13 @@ final class SkinChatSession: ObservableObject {
     nonisolated static func archetypeRepair(_ theme: Theme, id: String, archetype: SkinArchetype) -> (data: Data, name: String, changed: [ThemeToken])? {
         let pairs = ArchetypeContrast.pairs(for: archetype)
         guard !ArchetypeContrast.passes(theme.light, pairs) || !ArchetypeContrast.passes(theme.dark, pairs) else { return nil }
-        func hex(_ p: ThemePalette) -> [String: String] { Dictionary(uniqueKeysWithValues: p.map { ($0.key.rawValue, String(format: "#%06x", $0.value)) }) }
-        let raw: [String: Any] = ["id": theme.id, "name": theme.name, "light": hex(theme.light), "dark": hex(theme.dark)]
+        // Status colors the theme did not set itself are left out: a `danger` that is only its red (so it follows `error`
+        // if the repair moves it) and a `waiting` that is only Default's.
+        func hex(_ p: ThemePalette, _ base: ThemePalette) -> [String: String] {
+            let own = p.filter { !($0.key == .danger && $0.value == p[.error]) && !($0.key == .waiting && $0.value == base[.waiting]) }
+            return Dictionary(uniqueKeysWithValues: own.map { ($0.key.rawValue, String(format: "#%06x", $0.value)) })
+        }
+        let raw: [String: Any] = ["id": theme.id, "name": theme.name, "light": hex(theme.light, ThemeDefaults.light), "dark": hex(theme.dark, ThemeDefaults.dark)]
         guard let data = try? JSONSerialization.data(withJSONObject: raw), let fixed = repairedPalette(data, id: id) else { return nil }
         return (fixed.data, fixed.name, fixed.changed)
     }

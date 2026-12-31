@@ -983,6 +983,8 @@ export function kindName(k: ClientItemKind): string {
       return t("Export folders");
     case "mcp_item":
       return t("Added items");
+    case "note":
+      return t("Notes");
   }
 }
 
@@ -1010,6 +1012,8 @@ export function kindSingular(k: ClientItemKind): string {
       return t("Export folder");
     case "mcp_item":
       return t("Added item");
+    case "note":
+      return t("Note");
   }
 }
 

@@ -27,6 +27,27 @@ final class CaptureExclusions: ObservableObject {
         "com.mpointer.kestrel",
     ]
 
+    /// Password managers, always excluded as on Windows (`capture/exclusions.rs`). Each id is taken from
+    /// the vendor's source, a Homebrew cask, the App Store listing or, for Apple's, the app's Info.plist.
+    /// Held and compared in lowercase: bundle ids are not case-sensitive, and Windows ignores case too.
+    private static let passwordManagerBundleIds = Set([
+        "com.1password.1password", "com.agilebits.onepassword7",
+        "com.apple.Passwords", "com.apple.Passwords.MenuBarExtra", "com.apple.keychainaccess",
+        "com.bitwarden.desktop",
+        "com.dashlane.dashlanephonefinal", "com.dashlane.Dashlane", "com.dashlane.mac.Dashlane",
+        "in.sinew.Enpass-Desktop",
+        "org.keepassxc.keepassxc", "org.keepassx.keepassx", "com.hicknhacksoftware.MacPass", "net.antelle.keeweb",
+        "com.keepassium.ios", "com.keepassium.ios.pro",
+        "com.markmcguill.strongbox", "com.markmcguill.strongbox.pro", "com.markmcguill.strongbox.mac", "com.markmcguill.strongbox.mac.pro",
+        "com.lastpass.LastPass", "com.lastpass.lastpassmacdesktop",
+        "me.proton.pass.electron", "me.proton.pass.catalyst",
+        "com.nordsec.nordpass", "com.nordpass.safari.app.password.manager",
+        "com.keepersecurity.passwordmanager", "com.callpod.keepermac.lite",
+        "com.sibersystems.RoboFormMac", "com.SiberSystems.RoboForm",
+        "com.outercorner.Secrets", "com.mseven.msecuremac", "pw.buttercup.desktop",
+        "com.1password.safari", "com.lastpass.lastpassforsafari", "com.keepersecurity.safari.keeperfill",
+    ].map { $0.lowercased() })
+
     @Published private(set) var excludedBundleIds: Set<String> {
         didSet {
             UserDefaults.standard.set(Array(excludedBundleIds), forKey: Self.defaultsKey)
@@ -57,7 +78,12 @@ final class CaptureExclusions: ObservableObject {
     }
 
     func isExcluded(_ bundleId: String) -> Bool {
-        Self.alwaysExcludedBundleIds.contains(bundleId) || excludedBundleIds.contains(bundleId)
+        isAlwaysExcluded(bundleId) || excludedBundleIds.contains(bundleId)
+    }
+
+    /// Excluded whatever the user's list says.
+    func isAlwaysExcluded(_ bundleId: String) -> Bool {
+        Self.alwaysExcludedBundleIds.contains(bundleId) || Self.passwordManagerBundleIds.contains(bundleId.lowercased())
     }
 
     func setExcluded(_ excluded: Bool, for bundleId: String) {

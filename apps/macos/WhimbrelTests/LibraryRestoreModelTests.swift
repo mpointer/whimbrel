@@ -22,6 +22,13 @@ final class FakeRestoreEngine: RestoreEngine, @unchecked Sendable {
         lock.lock(); _enrols += 1; lock.unlock()
         return enrolResult
     }
+    var confirmResult: Result<Void, BackupFailure> = .success(())
+    private var _confirms = 0
+    var confirms: Int { lock.lock(); defer { lock.unlock() }; return _confirms }
+    func confirmEnrolled(_ c: BackupCredentials, key: RecoveryKeyInput, enrollment: RecoveredEnrollment) -> Result<Void, BackupFailure> {
+        lock.lock(); _confirms += 1; lock.unlock()
+        return confirmResult
+    }
     func list(_ c: BackupCredentials, groupKey: Data, appVersion: String) -> Result<[RestorePickerRow], BackupFailure> { listResult }
     func check(_ c: BackupCredentials, groupKey: Data, job: RestoreJob, cancel: BackupCancel, progress: @escaping @Sendable (Int64) -> Void) -> Result<Void, BackupFailure> {
         lock.lock(); _checks += 1; lock.unlock()
@@ -86,6 +93,23 @@ final class LibraryRestoreModelTests: XCTestCase {
             snapshotCurrent: { [unowned self] in events.append("snapshot"); return snapshotWorks }),
             mode: mode,
             onClose: { [unowned self] in closed += 1 })
+    }
+
+    func testAnEnrolmentConfirmsTheKeyAndAFailedConfirmationDoesNotStopTheRestore() async {
+        engine.confirmResult = .failure(BackupFailure(code: "offline", message: ""))
+        let model = makeModel()
+        await enrolWith(model)
+        await model.confirmation?.value
+        XCTAssertEqual(engine.confirms, 1)
+        XCTAssertEqual(model.step, .noBackups)
+    }
+
+    func testARefusedEnrolmentConfirmsNothing() async {
+        engine.enrolResult = .failure(BackupFailure(code: "wrong_key", message: ""))
+        let model = makeModel()
+        await enrolWith(model)
+        XCTAssertNil(model.confirmation)
+        XCTAssertEqual(engine.confirms, 0)
     }
 
     private func enrolWith(_ model: LibraryRestoreModel) async {

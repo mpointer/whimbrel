@@ -8,7 +8,7 @@ const at = (h: number, m = 0, day = 18) => new Date(2026, 10, day, h, m, 0, 0).g
 const NOW = at(10, 22);
 
 const event = (id: string, title: string, start: number, mins = 30, extra: Partial<ScheduleEvent> = {}): ScheduleEvent => ({
-  actionItemCount: 0,
+  actionItemCount: 0, resumable: false,
   attendees: ["Sam Okafor"],
   endUnixMs: start + mins * MIN,
   eventId: id,
@@ -31,6 +31,18 @@ describe("soonLabel", () => {
     expect(soonLabel(NOW + 128 * MIN, NOW)).toBe("in 2 hr 8 min");
     expect(soonLabel(NOW + 120 * MIN, NOW)).toBe("in 2 hr");
     expect(soonLabel(NOW - MIN, NOW)).toBe("now");
+  });
+});
+
+describe("resume on a meeting's stop", () => {
+  const stops = (s: ScheduleView) => buildTimeline({ now: NOW, locale: "en-US", schedule: s, heroEventId: null, heroMeetingId: null, blocks: [] });
+  const resumable = (s: ScheduleView) => stops(s).flatMap((x) => (x.kind === "meeting" && x.resumable ? [x.title] : []));
+  const on = event("e1", "On", at(10, 0), 60, { recordedMeetingId: 7, resumable: true });
+  const over = event("e0", "Over", at(8, 0), 30, { recordedMeetingId: 6, resumable: true });
+
+  it("is offered while the event is on and nothing records", () => {
+    expect(resumable(schedule([over, on]))).toEqual(["On"]);
+    expect(resumable(schedule([over, on], [], true))).toEqual([]);
   });
 });
 

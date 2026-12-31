@@ -11,6 +11,9 @@ struct RecoveredEnrollment: Equatable, CustomStringConvertible, CustomDebugStrin
     let tursoToken: String
     let tursoDatabaseUrl: String
     let groupKey: Data
+    /// The locked blob exactly as the server holds it, to confirm the key with (issue 1383).
+    var recoveryBlob = ""
+    var recoveryVersion = 0
     var description: String { "RecoveredEnrollment(<redacted>)" }
     var debugDescription: String { description }
 }
@@ -63,6 +66,8 @@ protocol RestoreEngine: Sendable {
     /// Success: this account has a recovery key. Failure `no_recovery_key`: it has none.
     func probe(_ credentials: BackupCredentials) -> Result<Void, BackupFailure>
     func enrol(_ credentials: BackupCredentials, key: RecoveryKeyInput) -> Result<RecoveredEnrollment, BackupFailure>
+    /// Tells the server this computer holds the key that just enrolled it, so it stops asking. Best effort.
+    func confirmEnrolled(_ credentials: BackupCredentials, key: RecoveryKeyInput, enrollment: RecoveredEnrollment) -> Result<Void, BackupFailure>
     func list(_ credentials: BackupCredentials, groupKey: Data, appVersion: String) -> Result<[RestorePickerRow], BackupFailure>
     func check(
         _ credentials: BackupCredentials, groupKey: Data, job: RestoreJob, cancel: BackupCancel,
@@ -138,7 +143,22 @@ struct LiveRestoreEngine: RestoreEngine {
               let key = Data(base64Encoded: b64), key.count == 32 else {
             return .failure(BackupFailure(code: "damaged", message: "the enrolment answer could not be read"))
         }
-        return .success(RecoveredEnrollment(accountId: account, tursoToken: token, tursoDatabaseUrl: url, groupKey: key))
+        return .success(RecoveredEnrollment(
+            accountId: account, tursoToken: token, tursoDatabaseUrl: url, groupKey: key,
+            recoveryBlob: o["recovery_blob"] as? String ?? "", recoveryVersion: (o["recovery_version"] as? NSNumber)?.intValue ?? 0))
+    }
+
+    func confirmEnrolled(_ credentials: BackupCredentials, key: RecoveryKeyInput, enrollment: RecoveredEnrollment) -> Result<Void, BackupFailure> {
+        let request = Self.auth(credentials, ["recovery_blob": enrollment.recoveryBlob, "recovery_version": enrollment.recoveryVersion])
+        let out: UnsafeMutablePointer<CChar>?
+        switch key {
+        case let .words(words):
+            let json = (try? JSONSerialization.data(withJSONObject: words)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+            out = request.withCString { r in json.withCString { w in whimbrel_backup_recovery_confirm_enrolled(r, w, nil, nil) } }
+        case let .file(text, passphrase):
+            out = request.withCString { r in text.withCString { f in passphrase.withCString { p in whimbrel_backup_recovery_confirm_enrolled(r, nil, f, p) } } }
+        }
+        return Self.failure(Self.takeSecret(out)).map { .failure($0) } ?? .success(())
     }
 
     func list(_ credentials: BackupCredentials, groupKey: Data, appVersion: String) -> Result<[RestorePickerRow], BackupFailure> {

@@ -83,6 +83,49 @@ pub fn log_link_usage(store: &memory::Store, link: &llm::ChainLink, route: &str,
     crate::model_defaults::note_answer(store, link.provider, &link.model, answered.as_deref(), now_unix_ms());
 }
 
+/// Remembers what an answer cost, for a caller that reads the answer and may fail to.
+struct Metered<'a> {
+    client: &'a dyn llm::LlmClient,
+    answered: std::cell::Cell<Option<llm::TokenUsage>>,
+}
+
+impl llm::LlmClient for Metered<'_> {
+    fn complete(&self, prompt: &str) -> Result<llm::Completion, llm::LlmError> {
+        let completion = self.client.complete(prompt)?;
+        self.answered.set(Some(completion.token_usage));
+        Ok(completion)
+    }
+
+    fn substituted_model(&self) -> Option<String> {
+        self.client.substituted_model()
+    }
+
+    fn base_url(&self) -> Option<&str> {
+        self.client.base_url()
+    }
+}
+
+/// Runs `attempt` with `link`'s client. When the link answered and `attempt` still failed (the answer
+/// could not be read), the call is logged here, since the caller only logs what succeeded, and the
+/// second value is `true`.
+pub(crate) fn logging_unread<T>(
+    store: &memory::Store,
+    link: &llm::ChainLink,
+    route: &str,
+    attempt: impl FnOnce(&dyn llm::LlmClient) -> Result<T, llm::LlmError>,
+) -> (Result<T, llm::LlmError>, bool) {
+    let metered = Metered { client: link.client.as_ref(), answered: Default::default() };
+    let result = attempt(&metered);
+    let unread = match (&result, metered.answered.get()) {
+        (Err(_), Some(usage)) => {
+            log_link_usage(store, link, route, usage);
+            true
+        }
+        _ => false,
+    };
+    (result, unread)
+}
+
 /// [`log_link_usage`] under a span parent ([`log_usage_in`]).
 pub fn log_link_usage_in(store: &memory::Store, parent_trace_id: &str, link: &llm::ChainLink, route: &str, usage: llm::TokenUsage) {
     let answered = link.client.substituted_model();

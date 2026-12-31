@@ -17,10 +17,14 @@ struct WindowAskRouting {
     /// models) while the settings route is hosted: a model on this Mac (never an Ollama cloud model). Nil when
     /// there is none; such a request is then refused before Return.
     var local: Local? = nil
+    /// The settings route is the person's own server on their network: it counts as local, but it is another computer.
+    var serverOnNetwork = false
 
     struct Local {
         let config: CoreRoutingConfig
         let stream: AskStreamRoute
+        /// The route is the person's own server on their network.
+        var onNetwork = false
     }
 }
 
@@ -256,12 +260,21 @@ final class HotkeyPanelModel: ObservableObject {
     /// goes to the local route, or is refused when there is none.
     static func plan(_ route: WindowAskRouting, core: WindowAskDestination?) -> Plan {
         if core == .localOnly && !route.config.sensitive {
-            return route.local == nil ? .refuse(line: keptLocalRefusedText) : .send(line: keptLocalText, viaLocal: true)
+            guard let local = route.local else { return .refuse(line: keptLocalRefusedText) }
+            return .send(line: local.onNetwork ? keptNetworkText : keptLocalText, viaLocal: true)
         }
-        return .send(line: destinationText(core ?? destination(route.config)), viaLocal: false)
+        let destination = core ?? destination(route.config)
+        if route.serverOnNetwork {
+            if destination == .local { return .send(line: networkText, viaLocal: false) }
+            // Local-only mode, or an excluded client with the server already the choice.
+            if destination == .localOnly && route.config.sensitive { return .send(line: keptNetworkText, viaLocal: false) }
+        }
+        return .send(line: destinationText(destination), viaLocal: false)
     }
 
     static let keptLocalText = String(localized: "This will be answered on this computer only: it involves a client excluded from hosted models")
+    static let networkText = String(localized: "This will be answered by your server on your network")
+    static let keptNetworkText = String(localized: "This will be answered by your server on your network only")
     static let keptLocalRefusedText = String(localized: "Not sent: it involves a client excluded from hosted models, and no local model is set up")
 
     private func show(_ plan: Plan, window: WindowContext, route: WindowAskRouting) {
@@ -373,7 +386,8 @@ final class HotkeyPanelModel: ObservableObject {
         }
         // Core's own word on where this goes. If it isn't the line the user saw, send
         // nothing: show core's line and wait for Return again.
-        let coreLine = Self.destinationText(data.destination)
+        // Worded as `plan` words it, or a server on the network would never match its own line.
+        let coreLine = Self.plan(route, core: data.destination).line
         guard coreLine == shown.destination else {
             bridge.discard(prepareId: data.prepareId)
             let corrected = ContextLine(reading: line.reading, destination: coreLine, truncated: line.truncated)
@@ -466,7 +480,9 @@ final class HotkeyPanelModel: ObservableObject {
         switch config.preferredProvider {
         case "ollama" where isOllamaCloudModel(config.ollamaModel) || isOllamaCloudModel(config.preferredModel):
             return .hosted(provider: "ollama")
-        case "ollama", "local": return .local
+        case "ollama", "local", "custom_local": return .local
+        // The user's own server: core says whether its address is this computer.
+        case "custom" where CoreCustomServerPlace.of(address: config.customBaseUrl, model: config.preferredModel).local: return .local
         case let provider: return .hosted(provider: provider)
         }
     }
@@ -487,6 +503,7 @@ final class HotkeyPanelModel: ObservableObject {
             case "openrouter": return String(localized: "The text above will be sent to OpenRouter")
             case "whimbrel": return String(localized: "The text above will be sent to Anthropic, through Whimbrel's server")
             case "ollama": return String(localized: "The text above will be sent to Ollama's cloud")
+            case "custom": return String(localized: "The text above will be sent to your custom server")
             default: return String(localized: "The text above will be sent to \(provider)")
             }
         }

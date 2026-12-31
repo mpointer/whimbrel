@@ -91,12 +91,13 @@ pub const EXACT_SEMANTIC_MAX_ROWS: usize = 4_000;
 
 /// The least cosine similarity a meaning-search hit needs to be a Find result when the query has two or more words that are not
 /// common words. Below it the row is only the nearest of nothing in particular: without a floor any words at all
-/// (`zebra quantum harmonica`) listed the whole library. Keyword hits are not affected, and only Find applies it; Ask's retrieval is
-/// unchanged. Tuned on the labelled set in `find_eval` (`find_eval_floor_at_library_size` prints the numbers): odd two- and
-/// three-word queries reach 0.33 against 3,000 chunks of this repository's docs ("xyzzy plover" 0.329, "zebra quantum harmonica"
-/// 0.321, "asdf qwerty" 0.328), while real questions come to 0.38 and up against the row they are about. It used to be 0.28 when a
-/// word of the query matched something by keyword, 0.4 when none did; with common words no longer keywords that split let one shared
-/// word ("for") pull in every row a little like the question, and the one floor finds more (see the PR's table).
+/// (`zebra quantum harmonica`) listed the whole library. Keyword hits are not affected. Ask's meaning searches apply the same floor
+/// (`search_semantic`, the transcript and slide searches, added items, the scoped legs), so a question nothing answers gets no filler.
+/// Tuned on the labelled set in `find_eval` (`find_eval_floor_at_library_size` prints the numbers): odd two- and three-word queries
+/// reach 0.33 against 3,000 chunks of this repository's docs ("xyzzy plover" 0.329, "zebra quantum harmonica" 0.321, "asdf qwerty"
+/// 0.328), while real questions come to 0.38 and up against the row they are about. It used to be 0.28 when a word of the query
+/// matched something by keyword, 0.4 when none did; with common words no longer keywords that split let one shared word ("for") pull
+/// in every row a little like the question, and the one floor finds more (see the PR's table).
 pub const MEANING_MIN_SIMILARITY: f32 = 0.36;
 /// The floor when the query is a single word that is not a common word. One abstract word sits further from any whole sentence than
 /// a question does: on the labelled set "transportation" comes to 0.399 against a shuttle line, "money" to 0.339, "weather" to
@@ -367,6 +368,7 @@ pub struct FindFilter {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AddedItemHit {
     pub id: i64,
+    /// The item's own time as its client gave it, or when it was written if that is earlier.
     pub ts_unix_ms: i64,
     /// What the item said it was (`email`, `calendar_event`, `chat_message`, `document`, `note`).
     pub declared_kind: String,
@@ -384,9 +386,13 @@ const ADDED_HIT_SELECT: &str = "SELECT id, ts_unix_ms, coalesce(source, ''), tit
 fn added_hit_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AddedItemHit> {
     let source: String = r.get(2)?;
     let refs: serde_json::Value = serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default();
+    // The item's time is its client's claim, and may be up to a day ahead (`mcp_items::MAX_FUTURE_MS`). Read back, it is
+    // never later than when the item was written (issue 1485). The stored time is left as sent.
+    let ts: i64 = r.get(1)?;
+    let ts = refs["written_at"].as_i64().filter(|written| *written > 0).map_or(ts, |written| ts.min(written));
     Ok(AddedItemHit {
         id: r.get(0)?,
-        ts_unix_ms: r.get(1)?,
+        ts_unix_ms: ts,
         declared_kind: refs["as"].as_str().unwrap_or_default().to_string(),
         client: refs["client"].as_str().unwrap_or_default().to_string(),
         source_label: crate::mcp_items::label_of_source(&source).unwrap_or_default().to_string(),
@@ -408,6 +414,8 @@ pub enum FindKind {
     RoutineRun,
     /// An item a local MCP client added (`items` kind `mcp_item`).
     McpItem,
+    /// A note the person wrote (`items` kind `note`). Last: the order breaks ties.
+    Note,
 }
 
 impl FindKind {
@@ -422,6 +430,7 @@ impl FindKind {
             FindKind::Episode => "episode",
             FindKind::RoutineRun => "routine_run",
             FindKind::McpItem => "mcp_item",
+            FindKind::Note => "note",
         }
     }
 }
@@ -490,6 +499,8 @@ impl FindFilter {
             FindKind::RoutineRun => !app && !person,
             // No app, and no person in v1: an added item's people are not matched to a person yet.
             FindKind::McpItem => !app && !person,
+            // Written in Whimbrel, by the person: no app and nobody else.
+            FindKind::Note => !app && !person,
         }
     }
 
@@ -873,6 +884,7 @@ impl Store {
         let (select, from_extra, item_kind, conds) = match kind {
             FindKind::Capture => ("i.id, i.ts_unix_ms, 0, 0", "", "capture", Self::capture_conds(&mut b, f, None)),
             FindKind::McpItem => ("i.id, i.ts_unix_ms, 0, 0", "", "mcp_item", Self::dates(&mut b, f, "i.ts_unix_ms")),
+            FindKind::Note => ("i.id, i.ts_unix_ms, 0, 0", "", "note", Self::dates(&mut b, f, "i.ts_unix_ms")),
             FindKind::Transcript => {
                 let mut c = Self::dates(&mut b, f, "i.ts_unix_ms");
                 let mut via = "0".to_string();
@@ -1094,6 +1106,26 @@ impl Store {
         Ok(keys.into_iter().filter(|k| cos.get(&k.id).is_some_and(|c| *c >= floor)).collect())
     }
 
+    /// The rows of one of Ask's meaning searches at least [`meaning_floor_for`] `query_text` like `query`, in their order. Without it a
+    /// question nothing answers still filled Ask's context with the nearest unrelated rows.
+    /// With no query text there is no question to be near, so the rows pass as they are.
+    pub(crate) fn keep_near<T>(&self, rows: Vec<T>, id: impl Fn(&T) -> i64, query: &[f32], query_text: &str) -> rusqlite::Result<Vec<T>> {
+        if query_text.trim().is_empty() {
+            return Ok(rows);
+        }
+        let floor = meaning_floor_for(query_text);
+        let cos = self.cosines(&rows.iter().map(&id).collect::<Vec<_>>(), query)?;
+        Ok(rows.into_iter().filter(|r| cos.get(&id(r)).is_some_and(|c| *c >= floor)).collect())
+    }
+
+    /// A scoped meaning leg's keys through [`Store::keep_near`]; a keyword leg (`query_vec` `None`) is left as it is.
+    fn floor_keys(&self, keys: Vec<Key>, query_vec: Option<&[f32]>, query: &str) -> rusqlite::Result<Vec<Key>> {
+        match query_vec {
+            Some(q) => self.keep_near(keys, |k| k.id, q, query),
+            None => Ok(keys),
+        }
+    }
+
     /// How much of the query's words each of `ids` holds: the sum of the inverse document frequency of each word it holds, over
     /// that sum for every word, so a rare word counts for more than one in most rows ("festival" against "kite" in sixty kite
     /// logs). One count and one read per word, of at most 16 words.
@@ -1184,7 +1216,7 @@ impl Store {
         // The item that stands for a candidate: a thread's best message, nothing for an episode, a run or a meeting.
         let item = |k: &Key| match k.kind {
             FindKind::Thread => Some(k.aux),
-            FindKind::Capture | FindKind::Transcript | FindKind::Snapshot | FindKind::McpItem => Some(k.id),
+            FindKind::Capture | FindKind::Transcript | FindKind::Snapshot | FindKind::McpItem | FindKind::Note => Some(k.id),
             _ => None,
         };
         let items: Vec<i64> = all.iter().filter_map(|(k, _)| item(k)).collect();
@@ -1317,11 +1349,13 @@ impl Store {
                 main.extend(self.list_captures(&filter, want)?);
                 page.counts.insert("capture".into(), self.count_captures(&filter)?);
             }
-            if filter.allows(FindKind::McpItem) {
-                let (keys, total) = self.list_mcp_items(&filter, want)?;
-                main.extend(keys);
-                if total > 0 {
-                    page.counts.insert("mcp_item".into(), total);
+            for kind in [FindKind::McpItem, FindKind::Note] {
+                if filter.allows(kind) {
+                    let (keys, total) = self.list_own_items(kind, &filter, want)?;
+                    main.extend(keys);
+                    if total > 0 {
+                        page.counts.insert(kind.as_str().into(), total);
+                    }
                 }
             }
             if person.is_some() && filter.allows(FindKind::Meeting) {
@@ -1343,7 +1377,7 @@ impl Store {
             let kw = words.join(" ");
             // The share of the words held by a candidate with no search index row (an episode, a run, a meeting).
             let mut shares: HashMap<(FindKind, i64), f64> = HashMap::new();
-            for kind in [FindKind::Capture, FindKind::Transcript, FindKind::Snapshot, FindKind::Thread, FindKind::McpItem] {
+            for kind in [FindKind::Capture, FindKind::Transcript, FindKind::Snapshot, FindKind::Thread, FindKind::McpItem, FindKind::Note] {
                 if !filter.allows(kind) || (kind == FindKind::Capture && hidden_captures) {
                     continue;
                 }
@@ -1481,15 +1515,17 @@ impl Store {
         }
         let mut b = Binds::new(4);
         let conds = Self::capture_conds(&mut b, f, mention.as_deref());
-        let embedding = if semantic {
+        let query_vec = if semantic {
             match self.embed_query(query) {
-                Ok(e) => Some(embedding_to_blob(&e)),
+                Ok(e) => Some(e),
                 Err(_) => return Ok(Vec::new()),
             }
         } else {
             None
         };
+        let embedding = query_vec.as_deref().map(embedding_to_blob);
         let (keys, _) = self.run_leg(FindKind::Capture, query, embedding.as_deref(), limit, &b, &conds, "i.id, i.ts_unix_ms, 0, 0", "", "capture")?;
+        let keys = self.floor_keys(keys, query_vec.as_deref(), query)?;
         keys.iter().filter_map(|k| self.get_capture_item(k.id).transpose()).collect()
     }
 
@@ -1499,15 +1535,17 @@ impl Store {
         if !f.allows(FindKind::Transcript) {
             return Ok(Vec::new());
         }
-        let embedding = if semantic {
+        let query_vec = if semantic {
             match self.embed_query(query) {
-                Ok(e) => Some(embedding_to_blob(&e)),
+                Ok(e) => Some(e),
                 Err(_) => return Ok(Vec::new()),
             }
         } else {
             None
         };
+        let embedding = query_vec.as_deref().map(embedding_to_blob);
         let (keys, _) = self.leg(FindKind::Transcript, query, embedding.as_deref(), f, scope.person.as_deref(), limit)?;
+        let keys = self.floor_keys(keys, query_vec.as_deref(), query)?;
         keys.iter().filter_map(|k| self.get_transcript_segment(k.id).transpose().map(|r| r.map(|s| (s, k.ts)))).collect()
     }
 
@@ -1517,15 +1555,17 @@ impl Store {
         if !f.allows(FindKind::Snapshot) {
             return Ok(Vec::new());
         }
-        let embedding = if semantic {
+        let query_vec = if semantic {
             match self.embed_query(query) {
-                Ok(e) => Some(embedding_to_blob(&e)),
+                Ok(e) => Some(e),
                 Err(_) => return Ok(Vec::new()),
             }
         } else {
             None
         };
+        let embedding = query_vec.as_deref().map(embedding_to_blob);
         let (keys, _) = self.leg(FindKind::Snapshot, query, embedding.as_deref(), f, scope.person.as_deref(), limit)?;
+        let keys = self.floor_keys(keys, query_vec.as_deref(), query)?;
         let mut out = Vec::new();
         for k in keys {
             let hit = self
@@ -1551,10 +1591,41 @@ impl Store {
         self.scoped_mcp_item_hits(query, semantic, &scope, limit)
     }
 
-    /// Added items for a retrieval bounded by the scope's filter: by its dates; none under an app or a person.
+    /// Added items for a retrieval bounded by the scope's filter: by its dates; none under an app or a person. Meaning hits below
+    /// [`meaning_floor_for`] are dropped, as in Ask's other meaning searches (and the scoped capture, transcript and slide legs).
     pub fn scoped_mcp_item_hits(&self, query: &str, semantic: bool, scope: &ScopeCtx<'_>, limit: usize) -> rusqlite::Result<Vec<AddedItemHit>> {
         let f = &scope.filter;
         if !f.allows(FindKind::McpItem) || query.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let query_vec = if semantic {
+            match self.embed_query(query) {
+                Ok(e) => Some(e),
+                Err(_) => return Ok(Vec::new()),
+            }
+        } else {
+            None
+        };
+        let embedding = query_vec.as_deref().map(embedding_to_blob);
+        let (keys, _) = self.leg(FindKind::McpItem, query, embedding.as_deref(), f, None, limit)?;
+        let keys = self.floor_keys(keys, query_vec.as_deref(), query)?;
+        let mut out = Vec::new();
+        for k in keys {
+            out.extend(self.added_item_hit(k.id)?);
+        }
+        Ok(out)
+    }
+
+    /// Notes by keyword (`semantic` false) or by meaning, with no bound. Ask's unscoped retrieval.
+    pub fn search_notes(&self, query: &str, semantic: bool, limit: usize) -> rusqlite::Result<Vec<crate::notes::NoteHit>> {
+        let scope = self.scope_ctx(&FindFilter::default())?;
+        self.scoped_note_hits(query, semantic, &scope, limit)
+    }
+
+    /// Notes for a retrieval bounded by the scope's dates (by last edit); none under an app or a person.
+    pub fn scoped_note_hits(&self, query: &str, semantic: bool, scope: &ScopeCtx<'_>, limit: usize) -> rusqlite::Result<Vec<crate::notes::NoteHit>> {
+        let f = &scope.filter;
+        if !f.allows(FindKind::Note) || query.trim().is_empty() {
             return Ok(Vec::new());
         }
         let embedding = if semantic {
@@ -1565,10 +1636,10 @@ impl Store {
         } else {
             None
         };
-        let (keys, _) = self.leg(FindKind::McpItem, query, embedding.as_deref(), f, None, limit)?;
+        let (keys, _) = self.leg(FindKind::Note, query, embedding.as_deref(), f, None, limit)?;
         let mut out = Vec::new();
         for k in keys {
-            out.extend(self.added_item_hit(k.id)?);
+            out.extend(self.note_hit(k.id)?);
         }
         Ok(out)
     }
@@ -1587,31 +1658,51 @@ impl Store {
         self.conn.query_row(&format!("{ADDED_HIT_SELECT} AND id = ?1"), [id], added_hit_row).optional()
     }
 
-    /// Added items under `f`'s dates, newest first, and how many there are (Find's listing).
-    fn list_mcp_items(&self, f: &FindFilter, limit: usize) -> rusqlite::Result<(Vec<Key>, usize)> {
+    /// Added items or notes (`kind`) under `f`'s dates, newest first, and how many there are (Find's listing).
+    fn list_own_items(&self, kind: FindKind, f: &FindFilter, limit: usize) -> rusqlite::Result<(Vec<Key>, usize)> {
         let mut b = Binds::new(2);
         let conds = Self::dates(&mut b, f, "i.ts_unix_ms");
         let total: i64 = self.conn.query_row(
-            &format!("SELECT COUNT(*) FROM items i WHERE i.kind = 'mcp_item'{conds}"),
+            &format!("SELECT COUNT(*) FROM items i WHERE i.kind = '{}'{conds}", kind.as_str()),
             params_from_iter(std::iter::once(Value::Null).chain(b.vals.iter().cloned())),
             |r| r.get(0),
         )?;
         let mut vals = vec![Value::Integer(sql_limit(limit))];
         vals.extend(b.vals);
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT i.id, i.ts_unix_ms FROM items i WHERE i.kind = 'mcp_item'{conds} ORDER BY i.ts_unix_ms DESC, i.id DESC LIMIT ?1"
+            "SELECT i.id, i.ts_unix_ms FROM items i WHERE i.kind = '{}'{conds} ORDER BY i.ts_unix_ms DESC, i.id DESC LIMIT ?1",
+            kind.as_str()
         ))?;
-        let rows = stmt.query_map(params_from_iter(vals), |r| Ok(Key { kind: FindKind::McpItem, id: r.get(0)?, ts: r.get(1)?, speaker: false, aux: 0 }))?;
+        let rows = stmt.query_map(params_from_iter(vals), |r| Ok(Key { kind, id: r.get(0)?, ts: r.get(1)?, speaker: false, aux: 0 }))?;
         Ok((rows.collect::<rusqlite::Result<_>>()?, total as usize))
     }
 
-    /// Email threads (with the matching message) for a retrieval bounded by `f`.
-    pub fn scoped_email_hits(&self, query: &str, scope: &ScopeCtx<'_>, limit: usize) -> rusqlite::Result<Vec<crate::EmailThreadHit>> {
+    /// Email threads (with the matching message) for a retrieval bounded by `f`, by keyword or meaning. A thread found by meaning
+    /// stands for its nearest message, which must be at least [`meaning_floor_for`] like the query.
+    pub fn scoped_email_hits(&self, query: &str, semantic: bool, scope: &ScopeCtx<'_>, limit: usize) -> rusqlite::Result<Vec<crate::EmailThreadHit>> {
         let f = &scope.filter;
         if !f.allows(FindKind::Thread) {
             return Ok(Vec::new());
         }
-        let (keys, _) = self.leg(FindKind::Thread, query, None, f, scope.person.as_deref(), limit)?;
+        let query_vec = if semantic {
+            // No question is near nothing; the keyword search finds nothing for one either.
+            if query.trim().is_empty() {
+                return Ok(Vec::new());
+            }
+            match self.embed_query(query) {
+                Ok(e) => Some(e),
+                Err(_) => return Ok(Vec::new()),
+            }
+        } else {
+            None
+        };
+        let embedding = query_vec.as_deref().map(embedding_to_blob);
+        let (keys, _) = self.leg(FindKind::Thread, query, embedding.as_deref(), f, scope.person.as_deref(), limit)?;
+        // A thread's key is the thread; its message, whose vector is the one compared, is `aux`.
+        let keys = match query_vec.as_deref() {
+            Some(q) => self.keep_near(keys, |k| k.aux, q, query)?,
+            None => keys,
+        };
         let mut out = Vec::new();
         for k in keys {
             let Some(thread) = self.get_thread(k.id)? else { continue };
@@ -2292,6 +2383,28 @@ mod tests {
     }
 
     #[test]
+    fn email_is_found_by_meaning_under_the_same_bounds_as_by_keyword() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = crate::test_store::open_with_embedder(&dir.path().join("m.db"), std::sync::Arc::new(TopicEmbedder));
+        // "forecast" is near "budget" in meaning and shares no word with it.
+        email(&s, "e1", "t1", "Pat Quill <pat@elsewhere.example>", "me@x.com", R0 + 10, "the Q3 forecast is 40k");
+        email(&s, "e2", "t1", "Pat Quill <pat@elsewhere.example>", "me@x.com", R0 + 20, "forecast attached again");
+        email(&s, "e3", "t2", "other@x.com", "me@x.com", R0 + 30, "lunch on friday");
+        while s.reindex_batch(100).unwrap() > 0 {}
+        let hits = |f: FindFilter| s.scoped_email_hits("budget", true, &s.scope_ctx(&f).unwrap(), 10).unwrap();
+        assert!(s.scoped_email_hits("budget", false, &s.scope_ctx(&range()).unwrap(), 10).unwrap().is_empty(), "no word in common");
+        let dated = hits(range());
+        assert_eq!(dated.iter().map(|h| h.thread.external_thread_id.as_str()).collect::<Vec<_>>(), ["t1"], "one hit per thread; the far thread is floored");
+        assert!(dated[0].body.contains("forecast"));
+        assert!(hits(FindFilter { start_unix_ms: Some(R1), end_unix_ms: Some(R1 + 1_000), ..Default::default() }).is_empty(), "outside the dates");
+        let person = |name: &str| FindFilter { person: Some(PersonFilter { name: name.into(), person_key: None }), ..Default::default() };
+        assert_eq!(hits(person("Pat Quill")).len(), 1);
+        assert!(hits(person("Nobody Here")).is_empty());
+        assert!(hits(FindFilter { app_bundle_id: Some("com.slack".into()), ..Default::default() }).is_empty(), "an app bound hides email");
+        assert!(s.scoped_email_hits(" ", true, &s.scope_ctx(&range()).unwrap(), 10).unwrap().is_empty(), "a blank query finds no email");
+    }
+
+    #[test]
     fn an_episode_holding_every_word_is_not_sunk_for_having_no_meaning() {
         let dir = tempfile::tempdir().unwrap();
         let s = crate::test_store::open_with_embedder(&dir.path().join("m.db"), std::sync::Arc::new(TopicEmbedder));
@@ -2426,7 +2539,7 @@ mod tests {
                 ("capture hits", FindKind::Capture, s.scoped_capture_hits("pricing", false, &s.scope_ctx(&f).unwrap(), 20).unwrap().len()),
                 ("transcript hits", FindKind::Transcript, s.scoped_transcript_hits("pricing", false, &s.scope_ctx(&f).unwrap(), 20).unwrap().len()),
                 ("snapshot hits", FindKind::Snapshot, s.scoped_snapshot_hits("pricing", false, &s.scope_ctx(&f).unwrap(), 20).unwrap().len()),
-                ("email hits", FindKind::Thread, s.scoped_email_hits("pricing", &s.scope_ctx(&f).unwrap(), 20).unwrap().len()),
+                ("email hits", FindKind::Thread, s.scoped_email_hits("pricing", false, &s.scope_ctx(&f).unwrap(), 20).unwrap().len()),
                 ("episodes", FindKind::Episode, s.scoped_episodes(&s.scope_ctx(&f).unwrap(), 10).unwrap().len()),
                 ("runs", FindKind::RoutineRun, s.scoped_routine_runs(&s.scope_ctx(&f).unwrap(), 10).unwrap().len()),
                 ("waiting threads", FindKind::Thread, s.scoped_waiting_threads(&s.scope_ctx(&f).unwrap(), 10).unwrap().len()),
@@ -2535,7 +2648,7 @@ mod tests {
         assert_eq!(got, vec!["Subject cc", "Subject sender", "Subject third"]);
         let waiting = s.scoped_waiting_threads(&s.scope_ctx(&f).unwrap(), 10).unwrap();
         assert_eq!(waiting.len(), 3, "{waiting:?}");
-        assert_eq!(s.scoped_email_hits("pricing", &s.scope_ctx(&f).unwrap(), 10).unwrap().len(), 3);
+        assert_eq!(s.scoped_email_hits("pricing", false, &s.scope_ctx(&f).unwrap(), 10).unwrap().len(), 3);
     }
 
     /// A long meeting that began before the range holds lines inside it.
@@ -2711,13 +2824,13 @@ mod tests {
         assert!(!w.s.scoped_transcript_hits("pricing", false, &w.s.scope_ctx(&f).unwrap(), 20).unwrap().is_empty());
         let slides = w.s.scoped_snapshot_hits("pricing", false, &w.s.scope_ctx(&f).unwrap(), 20).unwrap();
         assert_eq!(slides.len(), 1);
-        let mail = w.s.scoped_email_hits("pricing", &w.s.scope_ctx(&f).unwrap(), 20).unwrap();
+        let mail = w.s.scoped_email_hits("pricing", false, &w.s.scope_ctx(&f).unwrap(), 20).unwrap();
         assert!(mail.iter().all(|h| (R0..R1).contains(&h.thread.last_activity_ts_unix_ms)) && mail.len() == 2);
         assert!(w.s.scoped_episodes(&w.s.scope_ctx(&f).unwrap(), 10).unwrap().iter().all(|e| (R0..R1).contains(&e.end_ts_unix_ms)));
         assert_eq!(w.s.scoped_routine_runs(&w.s.scope_ctx(&f).unwrap(), 10).unwrap().len(), 1);
         // An app hides runs, slides, mail; a person hides episodes and runs.
         let app = FindFilter { app_bundle_id: Some("com.slack".into()), ..f.clone() };
-        assert!(w.s.scoped_routine_runs(&w.s.scope_ctx(&app).unwrap(), 10).unwrap().is_empty() && w.s.scoped_email_hits("pricing", &w.s.scope_ctx(&app).unwrap(), 10).unwrap().is_empty());
+        assert!(w.s.scoped_routine_runs(&w.s.scope_ctx(&app).unwrap(), 10).unwrap().is_empty() && w.s.scoped_email_hits("pricing", false, &w.s.scope_ctx(&app).unwrap(), 10).unwrap().is_empty());
         assert!(w.s.scoped_transcript_hits("pricing", false, &w.s.scope_ctx(&app).unwrap(), 10).unwrap().is_empty() && w.s.scoped_snapshot_hits("pricing", false, &w.s.scope_ctx(&app).unwrap(), 10).unwrap().is_empty());
         assert!(w.s.scoped_episodes(&w.s.scope_ctx(&app).unwrap(), 10).unwrap().is_empty());
         let person = FindFilter { person: Some(PersonFilter { name: "Sam Okafor".into(), person_key: None }), ..f.clone() };
@@ -2763,7 +2876,7 @@ mod tests {
             s.scoped_transcript_hits("pricing", semantic, &ctx, 20).unwrap();
             s.scoped_snapshot_hits("pricing", semantic, &ctx, 20).unwrap();
         }
-        s.scoped_email_hits("pricing", &ctx, 20).unwrap();
+        s.scoped_email_hits("pricing", false, &ctx, 20).unwrap();
         s.scoped_waiting_threads(&ctx, 10).unwrap();
         s.scoped_episodes(&ctx, 10).unwrap();
         s.scoped_routine_runs(&ctx, 10).unwrap();
@@ -2785,7 +2898,7 @@ mod tests {
         {
             let a = s.scope_ctx(&sam).unwrap();
             let b = s.scope_ctx(&zed).unwrap();
-            let mail = |c: &ScopeCtx<'_>| s.scoped_email_hits("pricing", c, 20).unwrap().len();
+            let mail = |c: &ScopeCtx<'_>| s.scoped_email_hits("pricing", false, c, 20).unwrap().len();
             // Sam: the address on record finds two threads; Zed: one. Interleaved, so a shared table would mix them.
             assert_eq!((mail(&a), mail(&b), mail(&a), mail(&b)), (2, 1, 2, 1));
             assert!(staged() > 0);
@@ -2872,7 +2985,7 @@ mod tests {
             let ctx = s.scope_ctx(&f).unwrap();
             let built = t.elapsed();
             let t = std::time::Instant::now();
-            let mail = s.scoped_email_hits("pricing", &ctx, 20).unwrap();
+            let mail = s.scoped_email_hits("pricing", false, &ctx, 20).unwrap();
             let waiting = s.scoped_waiting_threads(&ctx, 10).unwrap();
             let reads = t.elapsed();
             eprintln!("{label}: find {one_page:?}, context {built:?}, mail reads {reads:?}, threads {}", page.results.iter().filter(|c| c.kind == "thread").count());

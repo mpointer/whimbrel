@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ClientInventory, ClientItem, ClientLeftForYou, ClientReviewFlag } from "../clientControls";
 import { useL10n } from "../l10n";
+import { useWorkWord } from "../useWorkWord";
+import { oneTitle } from "../workWord";
 import { removalCopy, removalReceiptLine } from "./backupRemoval";
 import {
   ClientRetentionReviewModel,
@@ -63,6 +65,7 @@ export function ClientSection({
   const { t } = useL10n();
   const [model] = useState(() => new ClientSettingsModel(topicKey, bridge));
   useModel(model);
+  const word = useWorkWord();
   useEffect(() => {
     void model.load();
   }, [model]);
@@ -71,7 +74,7 @@ export function ClientSection({
 
   return (
     <section className="field card client-controls">
-      <h3 className="section-label">{t("Client")}</h3>
+      <h3 className="section-label">{oneTitle(word)}</h3>
       {model.errorText && <p role="alert">{model.errorText}</p>}
       <div className="toolbar">
         <button
@@ -123,7 +126,7 @@ export function ClientSection({
       </label>
       <p className="muted small">
         {t(
-          "Material that names or involves this client is left out of what Whimbrel sends to hosted AI models. A request that names the client is answered by a local model on this PC, or refused when there is none.",
+          "Material that names or involves this client is left out of what Whimbrel sends to hosted AI models. A request that names the client is answered by a local model, or refused when there is none.",
         )}
       </p>
       <p className="muted small">
@@ -150,9 +153,9 @@ export function ClientSection({
                 )}
               </p>
               {notice.resummaryStarted && notice.resummaryNotMade == null ? (
-                <p className="muted small">{t("Summarising them again on this PC. Without a local model they are not made again.")}</p>
+                <p className="muted small">{t("Summarising them again with a local model. Without one they are not made again.")}</p>
               ) : notice.resummaryNotMade === 0 ? (
-                <p className="muted small">{t("Summarised them again on this PC.")}</p>
+                <p className="muted small">{t("Summarised them again with a local model.")}</p>
               ) : notice.resummaryNotMade != null ? (
                 <p role="alert">
                   {t("{n} of them were not summarised again. Open each meeting and use Regenerate summary when a local model is set up.", {

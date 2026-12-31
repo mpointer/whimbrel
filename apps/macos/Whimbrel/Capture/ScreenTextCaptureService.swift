@@ -224,10 +224,12 @@ final class ScreenTextReader: @unchecked Sendable {
         // written; the main actor checks again against the current list when it commits.
         let exclusionURL = extraction.url ?? extraction.exclusionURL
         if let exclusionURL, CaptureExclusions.isExcluded(url: exclusionURL, domains: target.excludedDomains) { return nil }
+        if extraction.mayBeExcludedSite(in: target.bundleId) { return nil }
         var text = extraction.text
         var source = "ax"
 
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).count < OCRFallback.minimumAccessibilityTextLength {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).count < OCRFallback.minimumAccessibilityTextLength,
+           AXTextWalker.allowsOCR(of: windowElement) {
             let bounds = AXTextWalker.frame(of: windowElement)
             if let windowID = OCRFallback.windowID(forPID: target.pid, matchingBounds: bounds),
                let usableBounds = bounds,

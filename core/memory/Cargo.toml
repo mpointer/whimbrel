@@ -11,6 +11,9 @@ publish.workspace = true
 sqlcipher = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 # Benchmark-only pragma hooks (can turn HMAC / secure_delete off). Never enable in a product build.
 bench-hooks = []
+# The environment switches for unfinished screens, in an optimized build: the Mac builds the core
+# with --release even for a Debug app. Never enable in a product build.
+dev-switches = []
 
 [dependencies]
 regex = "1"

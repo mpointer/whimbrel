@@ -16,6 +16,13 @@ protocol RecoveryKeyEngine: Sendable {
     func sealedFile(words: [String], passphrase: String) -> String?
     /// Stores the FIRST key on the server: the group key locked under the words. Blocks: call off the main thread.
     func putFirst(_ credentials: BackupCredentials, accountId: String, words: [String], groupKey: Data) -> Result<Void, BackupFailure>
+    /// The local word check, so a typing mistake never counts toward the server's five tries.
+    func diagnose(words: [String]) -> WordsCheck
+    /// Proves `current` is the key on file and stores `newWords` in its place; nil keeps the same key, which confirms
+    /// it (issue 1383). The proof is sent once. Blocks: call off the main thread.
+    func replace(
+        _ credentials: BackupCredentials, accountId: String, current: RecoveryKeyInput, newWords: [String]?, groupKey: Data
+    ) -> Result<Void, BackupFailure>
 }
 
 struct LiveRecoveryKeyEngine: RecoveryKeyEngine {
@@ -72,9 +79,51 @@ struct LiveRecoveryKeyEngine: RecoveryKeyEngine {
             }
         }
         // The answer never holds the words, but the request did: wipe it the same way to keep one rule.
-        guard let o = Self.takeSecret(out) else { return .failure(BackupFailure(code: "invalid", message: "the library gave no answer")) }
+        return Self.result(out)
+    }
+
+    func diagnose(words: [String]) -> WordsCheck { LiveRestoreEngine().diagnose(words: words) }
+
+    func replace(
+        _ credentials: BackupCredentials, accountId: String, current: RecoveryKeyInput, newWords: [String]?, groupKey: Data
+    ) -> Result<Void, BackupFailure> {
+        guard groupKey.count == 32 else { return .failure(BackupFailure(code: "invalid", message: "the sync key is not 32 bytes")) }
+        let request = Self.json([
+            "base_url": credentials.baseURL, "id_token": credentials.idToken,
+            "device_public_key": credentials.devicePublicKey, "account_id": accountId,
+        ])
+        var words: String?, file: String?, passphrase: String?
+        switch current {
+        case let .words(w): words = Self.json(w)
+        case let .file(text, p): file = text; passphrase = p
+        }
+        let out: UnsafeMutablePointer<CChar>? = request.withCString { r in
+            Self.withOptionalCString(words) { w in
+                Self.withOptionalCString(file) { f in
+                    Self.withOptionalCString(passphrase) { p in
+                        Self.withOptionalCString(newWords.map { Self.json($0) }) { n in
+                            groupKey.withUnsafeBytes { gk in
+                                whimbrel_backup_recovery_replace(r, w, f, p, n, gk.bindMemory(to: UInt8.self).baseAddress, gk.count)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Self.result(out)
+    }
+
+    private static func withOptionalCString<T>(_ s: String?, _ body: (UnsafePointer<CChar>?) -> T) -> T {
+        guard let s else { return body(nil) }
+        return s.withCString { body($0) }
+    }
+
+    private static func result(_ out: UnsafeMutablePointer<CChar>?) -> Result<Void, BackupFailure> {
+        guard let o = takeSecret(out) else { return .failure(BackupFailure(code: "invalid", message: "the library gave no answer")) }
         if o["ok"] as? Bool == true { return .success(()) }
-        return .failure(BackupFailure(code: o["code"] as? String ?? "invalid", message: o["message"] as? String ?? ""))
+        return .failure(BackupFailure(
+            code: o["code"] as? String ?? "invalid", message: o["message"] as? String ?? "",
+            retryAfterSeconds: (o["retry_after_s"] as? NSNumber)?.intValue))
     }
 }
 

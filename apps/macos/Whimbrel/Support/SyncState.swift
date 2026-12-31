@@ -309,7 +309,7 @@ final class SyncState: ObservableObject {
         signInInFlight = true
         defer { signInInFlight = false }
         do {
-            let devicePublicKeyBase64 = try ensureDeviceKeypair()
+            _ = try ensureDeviceKeypair()
             try await signIn.authorize(presentationContextProvider: presentationContextProvider)
             // A delete whose reply was lost is settled with the fresh sign-in before any auth.
             if deletePending {
@@ -318,6 +318,16 @@ final class SyncState: ObservableObject {
                 case .unknown, .needsSignIn: return
                 }
             }
+            // A library begun again: its old identity is handed over before the new one signs in (#1510).
+            guard await finishIdentityHandover(asked: requestAgain) else {
+                if requestAgain { requestAgainFailure = handoverFailure.map { userMessage(for: $0) } }
+                if case .signingIn = status {
+                    setStatus(handoverFailure.map { .error(userMessage(for: $0)) } ?? .notSignedIn)
+                }
+                return
+            }
+            // The key may be another than the one this began with.
+            let devicePublicKeyBase64 = try ensureDeviceKeypair()
             let idToken = try await signIn.validIdToken()
             let result = requestAgain
                 ? try await syncClient.authenticateGoogleRequestAgain(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
@@ -372,6 +382,7 @@ final class SyncState: ObservableObject {
         if deletePending {
             guard await settlePendingDelete() == .exists else { return }
         }
+        guard await finishIdentityHandover() else { return }
         let devicePublicKeyBase64: String
         do {
             guard let loaded = try loadExistingDevicePublicKey() else {
@@ -539,6 +550,178 @@ final class SyncState: ObservableObject {
         // `.waitingForGroupKey` and the polling loop will retry.
     }
 
+    // MARK: - A library begun again gets a new identity (#1510)
+
+    /// The open library's epoch, as core read it at launch. It does not change while the app runs.
+    private var openLibrary: String?
+    private var handoverInFlight = false
+    private var handoverFailure: Error?
+    /// The old id and the new one, when the identity is replaced: the app moves what names this computer.
+    var onIdentityReplaced: ((_ old: String, _ new: String) -> Void)?
+    /// Puts a replaced id on record in the library, to be marked as removed on the relay. False: try again later.
+    var recordReplacedDevice: ((_ old: String) async -> Bool)?
+
+    /// Once per launch, after the database opens and before anything is stamped with a device id. A library begun again
+    /// under this key (Delete everything, the data folder removed by hand) gets a new key; the old one is kept aside for
+    /// `finishIdentityHandover`. `read` is core `library_identity`. No network.
+    func adoptLibrary(read: (_ recorded: String?, _ deviceId: String, _ restoreUnsettled: Bool) -> LibraryCheck?) {
+        do {
+            let deviceId = try ensureDeviceKeypair()
+            // A record that cannot be read is not the same as none: nothing is decided.
+            let recorded = try keys.loadLibraryRecord()
+            let unsettled = syncPausedForRestore || recoveryRestoreHold || recoveryEnrolPending
+            guard let check = read(recorded, deviceId, unsettled) else { return }
+            openLibrary = check.library
+            switch check.decision {
+            case .unchanged: return
+            case .record: try keys.saveLibraryRecord(check.record(deviceId: deviceId))
+            case .replace: try replaceIdentity(deviceId, library: check.library)
+            }
+        } catch {
+            log.error("checking the library's identity failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// A restore's hold is over with the open library staying: it is the key's library from here.
+    private func recordOpenLibrary() {
+        guard let openLibrary, let deviceId = (try? loadExistingDevicePublicKey()) ?? nil else { return }
+        try? keys.saveLibraryRecord(LibraryCheck(decision: .record, library: openLibrary).record(deviceId: deviceId))
+    }
+
+    /// Each step leaves a state the next launch reads right: the old key is aside before the new one is current, and a
+    /// record that was not written names a key that is no longer current, so nothing is replaced twice.
+    private func replaceIdentity(_ old: String, library: String) throws {
+        guard let current = try keys.loadDeviceSecretKey(), let generated = CoreMemoryStore.generateSyncDeviceKeypair() else {
+            throw SyncStateError.cryptoFailed
+        }
+        // A removed computer keeps the old key even with no group key: it is what says the new one may not ask (#1339).
+        if try keys.loadGroupKey() == nil, !removedFromSync {
+            // Sync was never set up here, or the account is gone: there is nothing to hand over.
+            try keys.deleteReplacedDeviceSecretKey()
+        } else if try keys.loadReplacedDeviceSecretKey() == nil {
+            // One already aside is the identity the account last approved: it stays.
+            try keys.saveReplacedDeviceSecretKey(current)
+        }
+        try keys.saveDeviceSecretKey(generated.secretKeyBase64)
+        log.notice("sync: the library was begun again; this computer has a new sync identity")
+        onIdentityReplaced?(old, generated.publicKeyBase64)
+        try keys.saveLibraryRecord(LibraryCheck(decision: .record, library: library).record(deviceId: generated.publicKeyBase64))
+    }
+
+    private func replacedDevicePublicKey() throws -> String? {
+        try keys.loadReplacedDeviceSecretKey().flatMap { CoreMemoryStore.syncDevicePublicKey(secretKeyBase64: $0) }
+    }
+
+    /// Hands a replaced identity over: the new key asks to replace the old entry, the old key approves it (which removes
+    /// the old entry), and the old key is dropped. Every step can be done again after a stop at any point. True when
+    /// nothing stands in the way of signing in with the current key; while false, nothing syncs.
+    ///
+    /// The old key signs in first. A new key has no account to the server when the account was deleted from another
+    /// computer, and would be given a new one.
+    ///
+    /// A computer that was removed from sync does not ask to join by itself (#1339): while its old key answers
+    /// "revoked", it stays removed and the new key is not sent. `asked` is the "Ask to Join Again" button.
+    func finishIdentityHandover(asked: Bool = false) async -> Bool {
+        handoverFailure = nil
+        let oldSecret: String
+        do {
+            guard let kept = try keys.loadReplacedDeviceSecretKey() else { return true }
+            oldSecret = kept
+        } catch {
+            handoverFailure = error
+            return false
+        }
+        // A restore's enrolment decides for itself: it signs out every earlier identity.
+        if recoveryRestoreHold || recoveryEnrolPending { return true }
+        guard !handoverInFlight, let signIn, let syncClient else { return false }
+        handoverInFlight = true
+        defer { handoverInFlight = false }
+        do {
+            guard let oldKey = CoreMemoryStore.syncDevicePublicKey(secretKeyBase64: oldSecret) else { throw SyncStateError.cryptoFailed }
+            let newKey = try loadOrThrowDevicePublicKey()
+            // The new key was never saved: nothing was replaced, and this entry is the one in use. Revoke nothing.
+            if newKey == oldKey {
+                try keys.deleteReplacedDeviceSecretKey()
+                return true
+            }
+            let heldGroupKey = try keys.loadGroupKey()
+            if heldGroupKey == nil, !removedFromSync { return await retireReplacedIdentity(oldKey) }
+            let idToken = try await signIn.validIdToken()
+            // The old entry is not approved (removed elsewhere, or never approved): the new key asks to join as any
+            // new computer does, and waits for approval.
+            do {
+                guard case .approved = try await syncClient.authenticateGoogle(idToken: idToken, devicePublicKey: oldKey) else {
+                    return await retireReplacedIdentity(oldKey)
+                }
+            } catch where Self.isAccountDeleted(error) {
+                await signOutOfDeletedAccount(error)
+                return false
+            } catch where Self.isRevoked(error) {
+                // Revoked by this handover's own approval, stopped before the old key was dropped? Listing answers
+                // only to an approved key and enrols nothing.
+                if try await isApproved(newKey, idToken: idToken) { return await retireReplacedIdentity(oldKey) }
+                if asked { return await retireReplacedIdentity(oldKey) }
+                removedFromSync = true
+                return false
+            }
+            guard let groupKey = heldGroupKey else { return await retireReplacedIdentity(oldKey) }
+            var devices = try await syncClient.listDevices(idToken: idToken, devicePublicKey: oldKey)
+            guard let old = devices.first(where: { $0.publicKey == oldKey }) else { throw SyncAPIError.malformedResponse }
+            if devices.first(where: { $0.publicKey == newKey })?.status != "approved" {
+                try await syncClient.swapDevice(idToken: idToken, devicePublicKey: newKey, replaceDeviceId: old.id)
+                if let name = old.name, !name.isEmpty {
+                    try? await syncClient.setDeviceName(idToken: idToken, devicePublicKey: newKey, name: name)
+                }
+                devices = try await syncClient.listDevices(idToken: idToken, devicePublicKey: oldKey)
+                guard let new = devices.first(where: { $0.publicKey == newKey }),
+                      let wrapped = CoreMemoryStore.wrapSyncGroupKey(
+                          senderSecretKeyBase64: oldSecret, recipientPublicKeyBase64: newKey, groupKeyBase64: groupKey)
+                else { throw SyncStateError.cryptoFailed }
+                try await syncClient.approveDevice(idToken: idToken, devicePublicKey: oldKey, targetDeviceId: new.id, wrappedGroupKey: wrapped)
+            }
+            guard case .approved = try await syncClient.authenticateGoogle(idToken: idToken, devicePublicKey: newKey) else {
+                throw SyncAPIError.malformedResponse
+            }
+            // The approval removes the old entry. If that part failed, remove it now.
+            devices = try await syncClient.listDevices(idToken: idToken, devicePublicKey: newKey)
+            if let left = devices.first(where: { $0.publicKey == oldKey }), left.status != "revoked" {
+                try await syncClient.revoke(idToken: idToken, devicePublicKey: newKey, targetDeviceId: left.id)
+            }
+            return await retireReplacedIdentity(oldKey)
+        } catch {
+            handoverFailure = error
+            log.log("sync: handing over to the new identity will be tried again: \(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// False when the server refuses the key; any other failure is thrown.
+    private func isApproved(_ key: String, idToken: String) async throws -> Bool {
+        guard let syncClient else { return false }
+        do {
+            _ = try await syncClient.listDevices(idToken: idToken, devicePublicKey: key)
+            return true
+        } catch SyncAPIError.httpError(403, _) {
+            return false
+        }
+    }
+
+    private func retireReplacedIdentity(_ oldKey: String) async -> Bool {
+        if let recordReplacedDevice, !(await recordReplacedDevice(oldKey)) { return false }
+        do {
+            try keys.deleteReplacedDeviceSecretKey()
+            return true
+        } catch {
+            handoverFailure = error
+            return false
+        }
+    }
+
+    private static func isRevoked(_ error: Error) -> Bool {
+        guard let apiError = error as? SyncAPIError else { return false }
+        return CoreMemoryStore.syncWorkerErrorCode(apiError) == "device_revoked"
+    }
+
     // MARK: - Restore on a new computer (recovery enrolment, backups task c3)
 
     /// A fresh ID token and this computer's device key for the restore calls. Works while this computer is not
@@ -551,6 +734,8 @@ final class SyncState: ObservableObject {
 
     /// Call just before the enrolment is sent: the waiting poll stops and the unsaved-key marker is set.
     func beginRecoveryEnrol() {
+        // The restored library is another one by design, not one begun again.
+        try? keys.deleteLibraryRecord()
         stopWaitingPoll()
         recoveryEnrolInFlight = true
         recoveryEnrolPending = true
@@ -560,7 +745,11 @@ final class SyncState: ObservableObject {
     /// answer is unknown (true: the marker stays, so no key is made until the person restores again).
     func endRecoveryEnrolWithoutKey(mayHaveEnrolled: Bool) {
         recoveryEnrolInFlight = false
-        if !mayHaveEnrolled { recoveryEnrolPending = false }
+        if !mayHaveEnrolled {
+            recoveryEnrolPending = false
+            // Nothing was restored: the open library is still the key's.
+            if !recoveryRestoreHold { recordOpenLibrary() }
+        }
     }
 
     /// Saves the sync key the enrolment returned, before anything else can run, and holds sync until the person has
@@ -572,6 +761,9 @@ final class SyncState: ObservableObject {
         if defaults.string(forKey: Self.lastSyncDatabaseUrlKey) == nil {
             defaults.set(enrollment.tursoDatabaseUrl, forKey: Self.lastSyncDatabaseUrlKey)
         }
+        // The enrolment signed out every earlier device, a replaced identity included.
+        try keys.deleteLibraryRecord()
+        try keys.deleteReplacedDeviceSecretKey()
         recoveryRestoreHold = true
         recoveryEnrolPending = false
         recoveryEnrolInFlight = false
@@ -581,8 +773,14 @@ final class SyncState: ObservableObject {
     /// signed-in computer, with the token the enrolment returned.
     func releaseRecoveryHold(_ enrollment: RecoveredEnrollment) async {
         recoveryRestoreHold = false
+        recordOpenLibrary()
         guard let key = (try? loadExistingDevicePublicKey()) ?? nil else { return }
         try? await handle(result: .approved(tursoToken: enrollment.tursoToken, tursoDatabaseUrl: enrollment.tursoDatabaseUrl, wrappedGroupKey: nil), devicePublicKeyBase64: key)
+    }
+
+    /// See `RestoreSwapAfterLaunch.releaseHoldOfSwitchedRestore`.
+    func endHoldOfSwitchedRestore() {
+        recoveryRestoreHold = false
     }
 
     // MARK: - A restore over a library this computer already has (backups c4, spec 9.3)
@@ -634,6 +832,7 @@ final class SyncState: ObservableObject {
     func releaseRecoveryHoldAfterSwap() async {
         guard recoveryRestoreHold else { return }
         recoveryRestoreHold = false
+        recordOpenLibrary()
         await silentResumeIfPossible()
     }
 
@@ -802,6 +1001,7 @@ final class SyncState: ObservableObject {
         actionError = nil
         swapInFlight = true
         defer { swapInFlight = false }
+        guard await finishIdentityHandover() else { return }
         do {
             let devicePublicKeyBase64 = try loadOrThrowDevicePublicKey()
             let idToken = try await signIn.validIdToken()
@@ -841,6 +1041,7 @@ final class SyncState: ObservableObject {
         freshStartInFlight = true
         defer { freshStartInFlight = false }
         stopWaitingPoll()
+        guard await finishIdentityHandover() else { return }
         // A new library has a new key: a half-finished recovery restore no longer applies.
         recoveryEnrolPending = false
         recoveryRestoreHold = false
@@ -894,6 +1095,11 @@ final class SyncState: ObservableObject {
     func deleteSyncAccount() async {
         guard let signIn, let syncClient else { return }
         actionError = nil
+        // The account knows the replaced key until it is handed over (#1510).
+        guard await finishIdentityHandover() else {
+            actionError = handoverFailure.map { userMessage(for: $0) }
+            return
+        }
         // Set before the call, like `freshStartPending`: if the app dies with the call in
         // flight, the next launch still probes before any auth.
         deletePending = true
@@ -930,7 +1136,8 @@ final class SyncState: ObservableObject {
     private func settlePendingDelete(keepSignIn: Bool = false) async -> PendingDeleteOutcome {
         guard let signIn, let syncClient else { return .unknown }
         do {
-            let devicePublicKeyBase64 = try loadOrThrowDevicePublicKey()
+            // With a handover owed, the account knows the replaced key, not this one (#1510).
+            let devicePublicKeyBase64 = try replacedDevicePublicKey() ?? loadOrThrowDevicePublicKey()
             let idToken = try await signIn.validIdToken()
             _ = try await syncClient.listDevices(idToken: idToken, devicePublicKey: devicePublicKeyBase64)
             deletePending = false
@@ -970,6 +1177,8 @@ final class SyncState: ObservableObject {
     private func clearAfterDeletion(keepSignIn: Bool = false) async {
         stopWaitingPoll()
         try? keys.deleteGroupKey()
+        // No account, so no old entry to remove.
+        try? keys.deleteReplacedDeviceSecretKey()
         // No account left to be removed from.
         removedFromSync = false
         if !keepSignIn { signIn?.deleteStoredTokens() }
@@ -1528,12 +1737,25 @@ protocol SyncKeyStore {
     func loadPreviousDeviceSecretKey() throws -> String?
     func savePreviousDeviceSecretKey(_ base64: String) throws
     func deletePreviousDeviceSecretKey() throws
+    /// A library begun again (#1510): the identity it replaced, and the record of the library under the device key.
+    func loadReplacedDeviceSecretKey() throws -> String?
+    func saveReplacedDeviceSecretKey(_ base64: String) throws
+    func deleteReplacedDeviceSecretKey() throws
+    func loadLibraryRecord() throws -> String?
+    func saveLibraryRecord(_ record: String) throws
+    func deleteLibraryRecord() throws
 }
 
 extension SyncKeyStore {
     func loadPreviousDeviceSecretKey() throws -> String? { nil }
     func savePreviousDeviceSecretKey(_ base64: String) throws { throw SyncStateError.cryptoFailed }
     func deletePreviousDeviceSecretKey() throws {}
+    func loadReplacedDeviceSecretKey() throws -> String? { nil }
+    func saveReplacedDeviceSecretKey(_ base64: String) throws { throw SyncStateError.cryptoFailed }
+    func deleteReplacedDeviceSecretKey() throws {}
+    func loadLibraryRecord() throws -> String? { nil }
+    func saveLibraryRecord(_ record: String) throws {}
+    func deleteLibraryRecord() throws {}
 }
 
 struct SyncKeychainStore: SyncKeyStore {
@@ -1545,6 +1767,12 @@ struct SyncKeychainStore: SyncKeyStore {
     func loadPreviousDeviceSecretKey() throws -> String? { try SyncKeychain.loadPreviousDeviceSecretKey() }
     func savePreviousDeviceSecretKey(_ base64: String) throws { try SyncKeychain.savePreviousDeviceSecretKey(base64) }
     func deletePreviousDeviceSecretKey() throws { try SyncKeychain.deletePreviousDeviceSecretKey() }
+    func loadReplacedDeviceSecretKey() throws -> String? { try SyncKeychain.loadReplacedDeviceSecretKey() }
+    func saveReplacedDeviceSecretKey(_ base64: String) throws { try SyncKeychain.saveReplacedDeviceSecretKey(base64) }
+    func deleteReplacedDeviceSecretKey() throws { try SyncKeychain.deleteReplacedDeviceSecretKey() }
+    func loadLibraryRecord() throws -> String? { try SyncKeychain.loadLibraryRecord() }
+    func saveLibraryRecord(_ record: String) throws { try SyncKeychain.saveLibraryRecord(record) }
+    func deleteLibraryRecord() throws { try SyncKeychain.deleteLibraryRecord() }
 }
 
 enum SyncStateError: Error {

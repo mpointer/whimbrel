@@ -43,7 +43,7 @@ pub fn api_key_field(provider: Provider) -> Option<&'static str> {
         Provider::Openai => Some(API_KEYS[1].0),
         Provider::Google => Some(API_KEYS[2].0),
         Provider::Openrouter => Some(API_KEYS[3].0),
-        Provider::Ollama | Provider::Whimbrel => None,
+        Provider::Ollama | Provider::Whimbrel | Provider::Custom => None,
     }
 }
 
@@ -115,12 +115,16 @@ pub const PROFILE_KEYS: &[&str] = &[
     keys::PROFILE_ENABLED,
     keys::PROFILE_SUGGEST_ENABLED,
     keys::PROFILE_OTHER_NAMES,
+    keys::PROFILE_WORK_WORD,
+    keys::PROFILE_WORK_WORD_ONE,
+    keys::PROFILE_WORK_WORD_MANY,
 ];
 
 /// How a flat (non-Profile) key is encoded and checked, as the Mac's stores do (plan Decision 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// `ollama`, `anthropic`, `openai`, `google` or `openrouter`.
+    /// `ollama`, `anthropic`, `openai`, `google`, `openrouter` or `whimbrel`. Never `custom`: the
+    /// user's own server is this device's ([`SettingsFile::shared_provider`]).
     Provider,
     /// A default model: blank goes back to this PC's default.
     Model,
@@ -196,7 +200,7 @@ fn provider_name(p: Provider) -> String {
 
 fn encode_flat(file: &SettingsFile, routing: &RoutingSettings, key: &str, kind: Kind) -> String {
     match kind {
-        Kind::Provider => provider_name(routing.preferred_provider),
+        Kind::Provider => provider_name(file.shared_provider()),
         // The stored Ollama model, never this PC's in-memory stand-in for a missing default
         // (`ollama_default`): another computer has its own models.
         Kind::Model if key == keys::OLLAMA_MODEL => file.ollama_model_choice().0,
@@ -214,8 +218,8 @@ fn apply_flat(file: &mut SettingsFile, key: &str, kind: Kind, value: &str) -> bo
     let text = value.trim();
     match kind {
         Kind::Provider => match serde_json::from_value::<Provider>(serde_json::Value::String(text.to_string())) {
-            Ok(p) => file.set(key, Some(p)),
-            Err(_) => return false,
+            Ok(p) if p != Provider::Custom => file.set(key, Some(p)),
+            _ => return false,
         },
         Kind::Model | Kind::Text => file.set(key, (!text.is_empty()).then_some(text)),
         Kind::Cap if text.is_empty() => file.set::<i64>(key, None),
@@ -264,6 +268,10 @@ pub fn encoded(file: &SettingsFile) -> BTreeMap<String, String> {
     out.insert(keys::PROFILE_ENABLED.to_string(), flag(profile.enabled));
     out.insert(keys::PROFILE_SUGGEST_ENABLED.to_string(), flag(profile.suggest_enabled));
     out.insert(keys::PROFILE_OTHER_NAMES.to_string(), file.other_names());
+    let word = file.work_word();
+    out.insert(keys::PROFILE_WORK_WORD.to_string(), word.word);
+    out.insert(keys::PROFILE_WORK_WORD_ONE.to_string(), word.one);
+    out.insert(keys::PROFILE_WORK_WORD_MANY.to_string(), word.many);
     let routing = file.routing();
     for (key, kind) in flat_keys() {
         let value = encode_flat(file, &routing, &key, kind);
@@ -343,6 +351,18 @@ pub fn apply_field(file: &mut SettingsFile, field: &PulledField) -> bool {
     }
     if field.field_key == keys::PROFILE_OTHER_NAMES {
         file.set_other_names(&field.value);
+        return true;
+    }
+    let mut word = file.work_word();
+    let slot = match field.field_key.as_str() {
+        keys::PROFILE_WORK_WORD => Some(&mut word.word),
+        keys::PROFILE_WORK_WORD_ONE => Some(&mut word.one),
+        keys::PROFILE_WORK_WORD_MANY => Some(&mut word.many),
+        _ => None,
+    };
+    if let Some(slot) = slot {
+        *slot = field.value.clone();
+        file.set_work_word(&word);
         return true;
     }
     let mut profile = file.profile();
@@ -940,6 +960,24 @@ mod tests {
         v
     }
 
+    /// The names and values the Mac and the phones use (issue 1403).
+    #[test]
+    fn the_chosen_word_syncs_under_its_shared_names_and_an_unknown_one_is_kept() {
+        let (_d, mut f) = file();
+        assert_eq!(encoded(&f)["profile.workWord"], "", "unset");
+        edit(&mut f, |f| f.set_work_word(&crate::settings::WorkWord { word: "matter".into(), ..Default::default() }));
+        assert_eq!(encoded(&f)["profile.workWord"], "matter");
+        assert!(f.stamp_of("profile.workWord") > 0);
+        assert_eq!(f.stamp_of("profile.workWordMany"), 0, "not changed, so not stamped");
+        for (key, value) in [("profile.workWord", "voyage"), ("profile.workWordOne", "Voyage"), ("profile.workWordMany", "Voyages")] {
+            assert!(apply_field(&mut f, &pulled(key, value, 5)), "{key}");
+        }
+        let w = f.work_word();
+        assert_eq!((w.word.as_str(), w.one.as_str(), w.many.as_str()), ("voyage", "Voyage", "Voyages"));
+        assert!(apply_field(&mut f, &pulled("profile.workWord", "", 6)), "cleared on another device");
+        assert_eq!(f.work_word().word, "");
+    }
+
     #[test]
     fn every_key_round_trips_through_its_string() {
         let (_d, mut a) = file();
@@ -953,6 +991,7 @@ mod tests {
         p.suggest_enabled = false;
         a.set_profile(&p);
         a.set_other_names("Mikey, MP");
+        a.set_work_word(&crate::settings::WorkWord { word: "custom".into(), one: "Patient".into(), many: "Patients".into() });
         let mut r = a.routing();
         r.preferred_provider = Provider::Openrouter;
         r.anthropic_model = "claude-sonnet-5".into();
@@ -972,6 +1011,7 @@ mod tests {
         }
         assert_eq!(b.profile(), a.profile());
         assert_eq!(b.other_names(), "Mikey, MP");
+        assert_eq!(b.work_word(), a.work_word());
         assert_eq!(b.routing().preferred_provider, Provider::Openrouter);
         assert_eq!((b.routing().user_daily_cap_cents, b.routing().global_daily_cap_cents), (Some(0), Some(250)));
         assert_eq!(b.retention().meeting_days, Some(14));
@@ -979,6 +1019,39 @@ mod tests {
         assert_eq!(b.prompt(PromptSurface::Ask), "Answer in bullets");
         assert_eq!(b.primary_device_id(), "MACKEY");
         assert_eq!(encoded(&b), encoded(&a));
+    }
+
+    /// The user's own server is this PC's: nothing about it is pushed, picking it doesn't stamp the
+    /// shared provider, and another device's pick doesn't replace it here.
+    #[test]
+    fn the_users_own_server_never_syncs() {
+        let (_d, mut a) = file();
+        a.set_routing(&RoutingSettings { preferred_provider: Provider::Google, ..a.routing() });
+        let custom = RoutingSettings {
+            preferred_provider: Provider::Custom,
+            custom_base_url: " http://localhost:8080 ".into(),
+            custom_model: "my-model".into(),
+            custom_context_tokens: Some(131_072),
+            ..a.routing()
+        };
+        edit(&mut a, |f| f.set_routing(&custom));
+        let r = a.routing();
+        assert_eq!((r.preferred_provider, r.custom_base_url.as_str(), r.custom_model.as_str()), (Provider::Custom, "http://localhost:8080", "my-model"));
+        assert_eq!(r.custom_context_tokens, Some(131_072));
+        let sent = encoded(&a);
+        assert_eq!(sent[keys::PREFERRED_PROVIDER], "google");
+        assert_eq!(a.stamp_of(keys::PREFERRED_PROVIDER), 0);
+        assert!(!sent.iter().any(|(k, v)| k.contains("custom") && !k.contains("customPrompt") || v.contains("localhost") || v.contains("my-model")), "{sent:?}");
+
+        assert!(apply_field(&mut a, &pulled(keys::PREFERRED_PROVIDER, "anthropic", 5)));
+        assert_eq!(a.routing().preferred_provider, Provider::Custom);
+        assert!(!apply_field(&mut a, &pulled(keys::PREFERRED_PROVIDER, "custom", 6)), "another device's own server means nothing here");
+
+        a.set_routing(&RoutingSettings { preferred_provider: Provider::Ollama, ..a.routing() });
+        assert_eq!(a.routing().preferred_provider, Provider::Ollama);
+        assert_eq!(a.routing().custom_model, "my-model", "kept for next time");
+        a.set_routing(&RoutingSettings { custom_context_tokens: Some(0), ..a.routing() });
+        assert_eq!(a.routing().custom_context_tokens, None, "zero is no setting");
     }
 
     #[test]

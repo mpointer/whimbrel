@@ -1,12 +1,14 @@
 import { t } from "../l10n";
-import type { SummaryLeadView, TopicListItemView, TopicNextMeetingView, TopicPageView } from "../generated/types";
+import { currentWorkWord } from "../useWorkWord";
+import { customerKindLabel } from "../workWord";
+import type { SummaryLeadView, TopicListItemView, TopicNextMeetingView, TopicPageView, TopicStepView } from "../generated/types";
 
 /** The list's groups, in the Mac's order. A topic with no kind (or an unknown one) is Other. */
 export const TOPIC_GROUPS = ["customer", "product", "project", "subject", "other"] as const;
 export type TopicGroup = (typeof TOPIC_GROUPS)[number];
 
 export function groupLabel(group: TopicGroup): string {
-  return { customer: t("Customer"), product: t("Product"), project: t("Project"), subject: t("Subject"), other: t("Other") }[group];
+  return { customer: customerKindLabel(currentWorkWord()), product: t("Product"), project: t("Project"), subject: t("Subject"), other: t("Other") }[group];
 }
 
 export function groupOf(kind: string | null | undefined): TopicGroup {
@@ -79,6 +81,21 @@ export function listHint(entry: TopicListItemView, locale: string, now: number =
   if (entry.openMine > 0) parts.push(entry.openMine === 1 ? t("1 step") : t("{n} steps", { n: String(entry.openMine) }));
   return parts.length ? parts.join(" · ") : null;
 }
+
+/** The open steps as the page lists them. With client threads on, only the steps that count on Home stay under "You owe" and "Owed to you";
+ *  the rest are "To review", yours first. Core decides what counts, so a confirmed step moves up on the next read. */
+export function openSteps(page: Pick<TopicPageView, "youOwe" | "owedToYou">, clientThreads: boolean): { youOwe: TopicStepView[]; owedToYou: TopicStepView[]; toReview: TopicStepView[] } {
+  if (!clientThreads) return { youOwe: page.youOwe, owedToYou: page.owedToYou, toReview: [] };
+  return {
+    youOwe: page.youOwe.filter((s) => s.counted),
+    owedToYou: page.owedToYou.filter((s) => s.counted),
+    toReview: [...page.youOwe, ...page.owedToYou].filter((s) => !s.counted),
+  };
+}
+
+/** A date read from the screen that nobody confirmed: shown to be checked, never as overdue. */
+export const isCheckDate = (step: Pick<TopicStepView, "dueState" | "dueDate">, clientThreads: boolean): boolean =>
+  clientThreads && step.dueState === "check" && !!step.dueDate;
 
 /** Recent items shown before "More" (core sends up to 20). */
 export const RECENT_FIRST = 10;

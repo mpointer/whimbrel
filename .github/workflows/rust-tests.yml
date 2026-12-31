@@ -391,11 +391,11 @@ jobs:
         working-directory: core
         run: cargo test -p memory -- --ignored
       # The same retrieval eval on the real embedding model, so an embedding change shows
-      # here. No real-model baseline is committed yet; the table lands in the step summary
-      # and the first few runs decide the baseline.
+      # here. It is compared with the committed real-model baseline; the table lands in the
+      # step summary.
       - name: Retrieval eval (real embedding model)
         working-directory: core
-        run: cargo run -q -p eval -- retrieval --profile full --real-model memory/models | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cargo run -q -p eval -- retrieval --profile full --real-model memory/models --baseline eval/baselines/retrieval-real.json | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Runs on PRs that touch core/ as well as on main: MSVC link failures (LNK2005,
   # see below) only show up here. It runs on the author's Windows PC (a self-hosted

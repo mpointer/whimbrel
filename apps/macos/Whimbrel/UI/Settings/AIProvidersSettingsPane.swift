@@ -457,7 +457,8 @@ struct AIProvidersSettingsPane: View {
                     get: { appState.routing.preferredProvider },
                     set: { appState.routing.preferredProvider = $0 }
                 )) {
-                    ForEach(RoutingSettings.Provider.allCases) { Text($0.displayName).tag($0) }
+                    // The custom server is set up in the redesigned Settings; here it shows only while it is the choice.
+                    ForEach(RoutingSettings.Provider.pickable + (appState.routing.preferredProvider == .custom ? [.custom] : [])) { Text($0.displayName).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -641,12 +642,21 @@ struct AIProvidersSettingsPane: View {
         case .google: return appState.routing.googleModels
         case .openrouter: return appState.routing.openrouterModels
         case .whimbrel: return appState.routing.whimbrelModelOptions
+        case .custom: return []
         }
     }
 
     @ViewBuilder
     private var defaultModelControl: some View {
-        if appState.routing.preferredProvider == .ollama && defaultModelOptions.isEmpty {
+        if appState.routing.preferredProvider == .custom {
+            // The custom server's model is typed: it has no list here.
+            TextField("", text: Binding(
+                get: { appState.routing.customModel },
+                set: { appState.routing.customModel = $0 }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 220)
+        } else if appState.routing.preferredProvider == .ollama && defaultModelOptions.isEmpty {
             // Ollama has no fixed catalog to fall back to — if its local server can't be
             // reached, free-text entry is the only way to specify a model at all.
             TextField("e.g. gemma4:12b", text: Binding(
@@ -670,6 +680,7 @@ struct AIProvidersSettingsPane: View {
                     case .google: appState.routing.googleDefaultModel = newValue
                     case .openrouter: appState.routing.openrouterDefaultModel = newValue
                     case .whimbrel: appState.routing.whimbrelDefaultModel = newValue
+                    case .custom: appState.routing.customModel = newValue
                     }
                 }
             )) {
@@ -697,7 +708,7 @@ struct AIProvidersSettingsPane: View {
         // model keeps it out of the chain on purpose. Ollama keeps the user's pick too:
         // an installed model stands in, in memory (`RoutingSettings.ollamaDefaultModel`),
         // and the Ollama section says so.
-        case .ollama, .openrouter: break
+        case .ollama, .openrouter, .custom: break
         }
     }
 

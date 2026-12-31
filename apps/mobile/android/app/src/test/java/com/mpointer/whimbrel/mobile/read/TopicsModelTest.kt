@@ -55,6 +55,50 @@ class TopicsModelTest {
         assertNull(page.snapshot.value)
     }
 
+    @Test
+    fun notesAreSplitByTopicAndHiddenWithTheSwitch() = runTest {
+        val store = ScriptedStore().apply {
+            topics = listOf(topic("acme", "Acme"))
+            noteList = listOf(PhoneNoteSummary("filed", "Made up", editedMs = 1, topicKeys = listOf("acme")), PhoneNoteSummary("loose", "Made up", editedMs = 1))
+        }
+        val sync = syncWith(store, backgroundScope)
+        assertTrue(TopicsModel().also { it.reload(sync) }.unfiled.value.isEmpty())
+        assertTrue(TopicPageModel("acme").also { it.reload(sync) }.notes.value.isEmpty())
+
+        store.notesOn = true
+        assertEquals(listOf("loose"), TopicsModel().also { it.reload(sync) }.unfiled.value.map { it.id })
+        assertEquals(listOf("filed"), TopicPageModel("acme").also { it.reload(sync) }.notes.value.map { it.id })
+    }
+
+    @Test
+    fun anOpenNoteClosesWhenDeletedButNotOnAFailedRead() = runTest {
+        val store = ScriptedStore().apply { notesOn = true }
+        store.noteReads["n"] = PhoneNoteRead.Found(PhoneNote("n", "Made up", 1))
+        val sync = syncWith(store, backgroundScope)
+        val model = NoteModel("n").also { it.reload(sync) }
+        assertEquals("Made up", model.note.value?.body)
+
+        store.noteReads["n"] = PhoneNoteRead.Failed
+        model.reload(sync)
+        assertEquals("Made up", model.note.value?.body)
+        assertFalse(model.gone.value)
+
+        store.noteReads.remove("n")
+        model.reload(sync)
+        assertNull(model.note.value)
+        assertTrue(model.gone.value)
+    }
+
+    /** The core's replies, as `notes_ffi` writes them. */
+    @Test
+    fun readsTheCoresNoteReplies() {
+        val ok = """{"status":"ok","note":{"id":"n","body":"Made up","created_ms":1,"edited_ms":2,"author_device_id":"mac-a","conflict_of":"m"}}"""
+        assertEquals(PhoneNoteRead.Found(PhoneNote("n", "Made up", 2, "m")), PhoneNoteRead.decode(ok))
+        assertEquals(PhoneNoteRead.Missing, PhoneNoteRead.decode("""{"status":"missing"}"""))
+        assertEquals(PhoneNoteRead.Failed, PhoneNoteRead.decode(null))
+        assertFalse(PhoneNote("n", "Made up", 2).toString().contains("Made up"))
+    }
+
     /** A replica that has one of the meetings a page names. */
     private class LinkStore(private val inner: ScriptedStore) : MeetingSyncStore by inner {
         val asked = mutableListOf<PhoneMeetingRef>()

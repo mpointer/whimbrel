@@ -87,6 +87,11 @@ pub fn exit_with(app: &AppHandle, code: i32) {
     app.exit(code);
 }
 
+/// The exit asked for did not happen (a note could not be saved): a later Quit is a plain one.
+pub fn exit_was_stopped() {
+    REQUESTED_EXIT.store(0, Ordering::SeqCst);
+}
+
 /// Relaunches Whimbrel. Under the supervisor that means exiting with `RESTART_REQUESTED`: Tauri's own restart would
 /// start a new process the supervisor doesn't know about.
 pub fn relaunch(app: &AppHandle) {

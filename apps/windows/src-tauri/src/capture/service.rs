@@ -317,8 +317,8 @@ impl Service {
             return;
         }
 
-        let pattern = self.uia.extract(w.hwnd, uia::Strategy::TextPattern);
-        let walk = self.uia.extract(w.hwnd, uia::Strategy::CachedWalk);
+        // Never the readers that keep password fields (#1546).
+        let uia::PasswordSafeRead { pattern, walk, picture_allowed, .. } = self.uia.read_skipping_passwords(w.hwnd);
         // Again from what was just read: the tab may have changed since the first look. When the reads saw no page
         // address, the first look's answer stands.
         let read_addresses: Vec<String> = [&pattern, &walk].iter().filter_map(|r| r.as_ref().ok()).flat_map(|e| e.page_urls.iter().cloned()).collect();
@@ -344,7 +344,7 @@ impl Service {
             uia_chars: uia::count_chars(&text),
             document_found,
         });
-        if wants_ocr && !self.ocr_unavailable && self.ocr_limiter.allow(&key, now, reason, uia_hash) {
+        if wants_ocr && picture_allowed && !self.ocr_unavailable && self.ocr_limiter.allow(&key, now, reason, uia_hash) {
             if self.ocr.is_none() {
                 match ocr::Ocr::new() {
                     Ok(o) => self.ocr = Some(o),

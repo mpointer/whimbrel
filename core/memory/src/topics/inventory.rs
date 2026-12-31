@@ -182,6 +182,10 @@ impl Store {
                 )?,
                 None => None,
             },
+            "note" => match num() {
+                Some(n) => one("SELECT title FROM items WHERE id = ?1 AND kind = 'note'", n.into())?,
+                None => None,
+            },
             _ => None,
         };
         Ok(text.filter(|t| !t.trim().is_empty()))
@@ -226,6 +230,7 @@ impl Store {
             }
             "email" | "calendar_event" => num.map_or(Ok(None), |n| row2("SELECT body_text, title FROM items WHERE id = ?1", n)),
             "mcp_item" => num.map_or(Ok(None), |n| row2("SELECT body_text, title FROM items WHERE id = ?1 AND kind = 'mcp_item'", n)),
+            "note" => num.map_or(Ok(None), |n| row2("SELECT body_text, title FROM items WHERE id = ?1 AND kind = 'note'", n)),
             "capture" => match id.strip_prefix("i:").and_then(|i| i.parse::<i64>().ok()) {
                 Some(n) => row2("SELECT body_text, title FROM items WHERE id = ?1", n),
                 None => num.map_or(Ok(None), |n| row2("SELECT body_text, title FROM items WHERE kind = 'capture' AND source_table = 'capture_item' AND source_id = ?1", n)),
@@ -282,7 +287,7 @@ impl Store {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT s.id, s.kind, s.ref_id, m.origin, s.ts_unix_ms \
              FROM topic_member m JOIN topic_source s ON s.id = m.source_id \
-             WHERE m.topic_id = ?1 AND m.origin != 'removed' AND {} \
+             WHERE m.topic_id = ?1 AND m.origin != 'removed' AND s.kind != 'note' AND {} \
              ORDER BY s.ts_unix_ms DESC, s.id DESC",
             source_not_removed("s")
         ))?;
@@ -564,6 +569,20 @@ impl Store {
                 let text = format!("{}\n{}", r.get::<_, String>(2)?, r.get::<_, String>(3)?);
                 if confirm(&text) {
                     push("mcp_item", id, ts);
+                }
+            }
+            truncated |= n >= limit;
+            // Notes in their own page too: the first line is in the text, so the text alone is matched.
+            let mut stmt = self.conn.prepare(
+                "SELECT i.id, i.ts_unix_ms, i.body_text FROM items_fts f CROSS JOIN items i ON i.id = f.rowid \
+                 WHERE items_fts MATCH ?1 AND i.kind = 'note' ORDER BY f.rowid DESC LIMIT ?2",
+            )?;
+            let mut rows = stmt.query(params![q, limit])?;
+            let mut n = 0i64;
+            while let Some(r) = rows.next()? {
+                n += 1;
+                if confirm(&r.get::<_, String>(2)?) {
+                    push("note", r.get(0)?, r.get(1)?);
                 }
             }
             truncated |= n >= limit;

@@ -15,6 +15,7 @@ import { setScreenTitle } from "../../shell/redesign/screenTitle";
 import { WActionItemRow, WButton, WNoteBlock, WSourceCard } from "../../system";
 import { TopicChip, useTopicLookup } from "../../topics/TopicChip";
 import { ActionItems } from "../ActionItems";
+import { ConferenceLink } from "../ConferenceLink";
 import { LiveAlertsSection } from "../LiveAlertsSection";
 import { MeetingAskBar } from "../MeetingAskBar";
 import { disabledReason, hasWrittenNotes } from "../meetingAskModel";
@@ -34,6 +35,7 @@ import { SummaryMarkdown } from "./SummaryMarkdown";
 import { buildNote, hasWhimbrelLines, holdMargin, marginShown, noteState, offsetClock, sourceName, sourceSpeaker, summaryIsStructured, type LineTarget, type NoteMode } from "./noteModel";
 import { NoteTranscript, type TranscriptOpen } from "./NoteTranscript";
 import { useNoteData } from "./useNoteData";
+import { ResumeQuestion, useResume } from "../useResume";
 import "./finishedNote.css";
 
 const message = (e: unknown): string => (isCommandError(e) ? describeError(e) : String(e));
@@ -86,6 +88,7 @@ export function FinishedNote(props: FinishedNoteProps) {
 function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSettings, onPhase }: FinishedNoteProps) {
   const { t, locale } = useL10n();
   const data = useNoteData(meetingId, onChanged);
+  const resume = useResume(onChanged);
   const { view } = data;
   const [mode, setMode] = useState<NoteMode>(initialLine != null ? "transcript" : "note");
   const [edit, setEdit] = useState(false);
@@ -329,6 +332,19 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
   // The notices that exist today, never hidden: they sit above both views, so a run in progress or a failure shows in the transcript too.
   const notices = (
     <div className="th-fin-notices">
+      {view.canResume ? (
+        <div className="th-fin-notice">
+          <WButton disabled={data.busy || resume.busy} onClick={() => resume.resume(meetingId)}>
+            {t("Resume recording")}
+          </WButton>
+        </div>
+      ) : null}
+      <ResumeQuestion resume={resume} />
+      {resume.error ? (
+        <p role="alert" className="th-fin-notice">
+          {resume.error}
+        </p>
+      ) : null}
       {processing ? (
         <p role="status" className="th-fin-notice">
           {view.processingStage}
@@ -392,7 +408,7 @@ function FinishedNoteBody({ meetingId, initialLine, onBack, onChanged, onOpenSet
           {topic ? <TopicChip topic={topic} /> : null}
           {view.conferenceLink ? (
             <p className="th-fin-attendees">
-              <a href={view.conferenceLink}>{view.conferenceLink}</a>
+              <ConferenceLink url={view.conferenceLink} />
             </p>
           ) : null}
         </header>

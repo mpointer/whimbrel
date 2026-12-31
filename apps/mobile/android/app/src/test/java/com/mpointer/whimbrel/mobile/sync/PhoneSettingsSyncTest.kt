@@ -2,6 +2,7 @@ package com.mpointer.whimbrel.mobile.sync
 
 import com.mpointer.whimbrel.mobile.core.PulledSettingsField
 import com.mpointer.whimbrel.mobile.core.SettingsPulling
+import com.mpointer.whimbrel.mobile.read.WorkWord
 import com.mpointer.whimbrel.mobile.secrets.FakeCipher
 import com.mpointer.whimbrel.mobile.secrets.SecretVault
 import java.nio.file.Files
@@ -178,5 +179,34 @@ class PhoneSettingsSyncTest {
         puller.failIterate = CancellationException("stray")
         sync.pullOnce(creds)
         assertEquals(2, logs.size)
+    }
+
+    @Test
+    fun theChosenWordArrivesAndADeletedOneReadsAsClients() {
+        puller.rounds = ArrayDeque(
+            listOf(
+                mapOf("profile.workWord" to field("custom"), "profile.workWordOne" to field("Patient"), "profile.workWordMany" to field("Patients")),
+                mapOf("profile.workWord" to field("", at = 200, deleted = true)),
+            ),
+        )
+        assertEquals(WorkWord("client"), WorkWord.read(prefs))
+        sync.pullOnce(creds)
+        assertEquals(WorkWord("custom", "Patients"), WorkWord.read(prefs))
+        assertEquals("Patient", prefs.getString(p + "profile.workWordOne"))
+        sync.pullOnce(creds)
+        assertEquals(WorkWord("client", "Patients"), WorkWord.read(prefs))
+        PhoneSettingsSync.wipeLocal(prefs, keys)
+        assertEquals(WorkWord("client"), WorkWord.read(prefs))
+    }
+
+    @Test
+    fun anUnknownWordOrAnEmptyOwnWordReadsAsClients() {
+        prefs.putString(p + "profile.workWord", "patient")
+        assertEquals("client", WorkWord.read(prefs).key)
+        prefs.putString(p + "profile.workWord", "custom")
+        prefs.putString(p + "profile.workWordMany", "  ")
+        assertEquals("client", WorkWord.read(prefs).key)
+        prefs.putString(p + "profile.workWord", "case")
+        assertEquals("case", WorkWord.read(prefs).key)
     }
 }

@@ -268,6 +268,7 @@ final class LiveAlertDelivery: AlertDelivering {
             case .snapshot: entry = Evidence(text: String(localized: "A meeting slide"), link: nil)
             case .routineRun: entry = Evidence(text: String(localized: "A routine result"), link: nil)
             case .mcpItem: entry = Evidence(text: String(localized: "An added item"), link: nil)
+            case .note: entry = Evidence(text: String(localized: "Note"), link: nil)
             }
             out.append(entry)
         }

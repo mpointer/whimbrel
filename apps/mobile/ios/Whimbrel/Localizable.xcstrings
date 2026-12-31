@@ -42,6 +42,41 @@
       },
       "shouldTranslate" : false
     },
+    "%@ and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list. The placeholder is the person's own word for the work they track, in the plural.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ e tópicos"
+          }
+        }
+      }
+    },
     "%@ in %lld minutes" : {
       "localizations" : {
         "de" : {
@@ -132,6 +167,47 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "%@. %@. You owe %lld, owed to you %lld." : {
+      "comment" : "Clients list on the Topics tab (issue 1403). Spoken by VoiceOver: one client as a sentence. The placeholders are the client's name, its status words, how many things you owe and how many are owed to you.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@. %2$@. Ihre Zusagen: %3$lld, Zusagen an Sie: %4$lld."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@. %2$@. Debes %3$lld, te deben %4$lld."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@. %2$@. Vos engagements : %3$lld, engagements envers vous : %4$lld."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@. %2$@. Vos engagements : %3$lld, engagements envers vous : %4$lld."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@. %2$@. Você deve %3$lld, devem a você %4$lld."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. %2$@. You owe %3$lld, owed to you %4$lld."
+          }
+        }
+      }
     },
     "%lld" : {
       "shouldTranslate" : false
@@ -318,6 +394,41 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld overdue" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). How many things are past their date. The placeholder is the number.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld überfällig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Con retraso: %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En retard : %lld"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En retard : %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Em atraso: %lld"
           }
         }
       }
@@ -612,6 +723,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Um novo dispositivo aguarda sua aprovação"
+          }
+        }
+      }
+    },
+    "Accounts and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track. An account is a customer.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accounts und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuentas y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comptes et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comptes et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Contas e tópicos"
           }
         }
       }
@@ -1209,6 +1355,41 @@
         }
       }
     },
+    "Cases and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fälle und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Casos y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Affaires et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Affaires et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Casos e tópicos"
+          }
+        }
+      }
+    },
     "Check this matches the code on the new device: %@" : {
       "localizations" : {
         "de" : {
@@ -1239,6 +1420,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Verifique se este código é igual ao do novo dispositivo: %@"
+          }
+        }
+      }
+    },
+    "Clients and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunden und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clientes y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clients et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clients et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clientes e tópicos"
           }
         }
       }
@@ -1821,6 +2037,41 @@
         }
       }
     },
+    "Customers and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Käufer und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Compradores y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Acheteurs et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Acheteurs et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Compradores e tópicos"
+          }
+        }
+      }
+    },
     "Daily brief" : {
       "shouldTranslate" : false
     },
@@ -2126,6 +2377,111 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Concluído: %@"
+          }
+        }
+      }
+    },
+    "Due" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). Something for this client is due soon.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fällig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vence"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Échéance"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Échéance"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vencimento"
+          }
+        }
+      }
+    },
+    "Due %@" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). Something for this client is due soon. The placeholder is a short weekday, such as Thu.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fällig am %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vence el %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Échéance : %@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Échéance : %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vence em %@"
+          }
+        }
+      }
+    },
+    "Engagements and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track. An engagement is a piece of paid work for a client.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aufträge und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Encargos y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Missions et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Missions et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trabalhos e tópicos"
           }
         }
       }
@@ -2780,6 +3136,41 @@
         }
       }
     },
+    "Matters and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track. A matter is a piece of legal work for a client.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mandate und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Asuntos y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dossiers et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dossiers et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Assuntos e tópicos"
+          }
+        }
+      }
+    },
     "Meeting reminders" : {
       "localizations" : {
         "de" : {
@@ -2922,9 +3313,79 @@
         }
       }
     },
+    "Next meeting %@." : {
+      "comment" : "Clients list on the Topics tab (issue 1403). Spoken by VoiceOver after a client's sentence. The placeholder is a date and a time.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nächstes Meeting: %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próxima reunión: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prochaine réunion : %@."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prochaine réunion : %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próxima reunião: %@."
+          }
+        }
+      }
+    },
     "Next week" : {
       "comment" : "English until translation is asked for",
       "shouldTranslate" : false
+    },
+    "Next: %@" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). A client's next meeting. The placeholder is the meeting's title.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Als Nächstes: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Siguiente: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À venir : %@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À venir : %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próximo: %@"
+          }
+        }
+      }
     },
     "No brief yet today" : {
       "localizations" : {
@@ -3484,6 +3945,41 @@
         }
       }
     },
+    "Older" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). Heading over the topics that are not in the list of clients above.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Älter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anteriores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plus anciens"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plus anciens"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mais antigos"
+          }
+        }
+      }
+    },
     "Older history is still loading." : {
       "localizations" : {
         "de" : {
@@ -3548,6 +4044,41 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "No plano gratuito do Google, prompts e respostas podem ser usados para melhorar os produtos do Google. O plano pago não os usa dessa forma. Consulte os termos do Google para ver o texto atual."
+          }
+        }
+      }
+    },
+    "On track" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). A client with nothing late and nothing due soon.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Im Plan"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Al día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En bonne voie"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En bonne voie"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Em dia"
           }
         }
       }
@@ -3790,6 +4321,41 @@
         }
       }
     },
+    "Owed to you %lld" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). How many things a client owes you. The placeholder is the number.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zusagen an Sie: %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Te deben %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Engagements envers vous : %lld"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Engagements envers vous : %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Devem a você %lld"
+          }
+        }
+      }
+    },
     "Pick at least one option to join the waitlist." : {
       "localizations" : {
         "de" : {
@@ -3892,6 +4458,76 @@
         }
       }
     },
+    "Products and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Produkte und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Productos y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Produits et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Produits et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Produtos e tópicos"
+          }
+        }
+      }
+    },
+    "Projects and topics" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The heading over the list, for people who chose this word for the work they track.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Projekte und Themen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Proyectos y temas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Projets et sujets"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Projets et sujets"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Projetos e tópicos"
+          }
+        }
+      }
+    },
     "Question" : {
       "localizations" : {
         "de" : {
@@ -3922,6 +4558,154 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Pergunta"
+          }
+        }
+      }
+    },
+    "Quiet %lld days" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). How many days nothing has happened with a client. The placeholder is the number of days.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld Tag ruhig"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld Tage ruhig"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld día sin actividad"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld días sin actividad"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Calme depuis %lld jour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Calme depuis %lld jours"
+                }
+              }
+            }
+          }
+        },
+        "fr-CA" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Calme depuis %lld jour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Calme depuis %lld jours"
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld dia sem atividade"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld dias sem atividade"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quiet %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quiet %lld days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Quiet on your computer" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). Nothing has happened with this client on the person's computer for a while, but another device may hold more.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ruhig auf Ihrem Computer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin actividad en tu computadora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Calme sur votre ordinateur"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Calme sur votre ordinateur"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sem atividade no seu computador"
           }
         }
       }
@@ -6358,6 +7142,41 @@
         }
       }
     },
+    "Waiting on them" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). The client owes you something and you owe them nothing.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Warten auf die anderen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esperando su respuesta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente de leur part"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En attente de leur part"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aguardando resposta deles"
+          }
+        }
+      }
+    },
     "Want more? Tell us what you'd use:" : {
       "localizations" : {
         "de" : {
@@ -6595,6 +7414,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O que você deve"
+          }
+        }
+      }
+    },
+    "You owe %lld" : {
+      "comment" : "Clients list on the Topics tab (issue 1403). How many things you owe a client. The placeholder is the number.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ihre Zusagen: %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Debes %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos engagements : %lld"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vos engagements : %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Você deve %lld"
           }
         }
       }
@@ -7241,6 +8095,176 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Isso exclui sua conta de sincronização e a cópia criptografada no servidor de sincronização, e remove seus dados sincronizados deste iPhone. Nada é excluído dos seus computadores. Um computador ainda conectado à sincronização pode criar uma nova conta de sincronização. O plano pago é cancelado e o crédito de IA não usado é perdido."
+          }
+        }
+      }
+    },
+    "Notes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas"
+          }
+        }
+      }
+    },
+    "Unfiled" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht abgelegt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin archivar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non classées"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non classées"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não arquivadas"
+          }
+        }
+      }
+    },
+    "Note" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notiz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nota"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nota"
+          }
+        }
+      }
+    },
+    "Conflict copy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konfliktkopie"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia en conflicto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie en conflit"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie en conflit"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cópia em conflito"
+          }
+        }
+      }
+    },
+    "Write and edit notes on your computer." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen schreiben und bearbeiten Sie auf Ihrem Computer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe y edita notas en tu ordenador."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rédigez et modifiez vos notes sur votre ordinateur."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rédigez et modifiez vos notes sur votre ordinateur."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escreva e edite notas no seu computador."
           }
         }
       }

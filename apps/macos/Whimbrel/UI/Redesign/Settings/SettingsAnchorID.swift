@@ -54,6 +54,7 @@ enum SettingsAnchorID: String, CaseIterable {
     case aiTypesafe = "ai.typesafe"
     case aiPrompts = "ai.prompts"
     case aiImageSearch = "ai.imageSearch"
+    case aiCustomServer = "ai.customServer"
     case topicsList = "topics.list"
     case topicsAdd = "topics.add"
     case topicsNames = "topics.names"
@@ -105,7 +106,7 @@ enum SettingsAnchorID: String, CaseIterable {
             localOnly: aiLocalOnly.rawValue, whimbrelAI: aiWhimbrelAI.rawValue, anthropicKey: aiAnthropicKey.rawValue, openaiKey: aiOpenaiKey.rawValue,
             googleKey: aiGoogleKey.rawValue, openrouterKey: aiOpenrouterKey.rawValue, ollama: aiOllama.rawValue, provider: aiProvider.rawValue,
             model: aiModel.rawValue, dailyCap: aiDailyCap.rawValue, spend: aiSpend.rawValue, usage: aiUsage.rawValue, typesafe: aiTypesafe.rawValue,
-            prompts: aiPrompts.rawValue, imageSearch: aiImageSearch.rawValue)
+            prompts: aiPrompts.rawValue, imageSearch: aiImageSearch.rawValue, customServer: aiCustomServer.rawValue)
     }
 
     static var topics: WTopicsAnchors {

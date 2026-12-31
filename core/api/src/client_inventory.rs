@@ -38,12 +38,15 @@ pub enum ItemKind {
     /// An item a local MCP client added (`items` kind `mcp_item`). Never linked: listed under Possible
     /// matches by name or by a client contact's address.
     McpItem,
+    /// A note the person wrote (`items` kind `note`; `id` is that row's). Linked when it is filed under this client alone;
+    /// offered under Possible matches, not ticked, when it is filed elsewhere too or only names the client.
+    Note,
 }
 
 /// Every `items` kind and whether the client review lists it (held to `memory::ITEM_KINDS` by
 /// `mcp_item_coverage.rs`).
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const INVENTORY_ITEM_KINDS: [(&str, memory::mcp_items::Coverage); 6] = {
+pub(crate) const INVENTORY_ITEM_KINDS: [(&str, memory::mcp_items::Coverage); 7] = {
     use memory::mcp_items::Coverage::{Covered, NotApplicable};
     [
         ("capture", Covered("possible matches by name")),
@@ -52,6 +55,7 @@ pub(crate) const INVENTORY_ITEM_KINDS: [(&str, memory::mcp_items::Coverage); 6] 
         ("calendar_event", Covered("possible matches by name")),
         ("snapshot", NotApplicable("listed as its meeting")),
         ("mcp_item", Covered("possible matches by name or contact")),
+        ("note", Covered("linked when filed under the client alone, else possible matches")),
     ]
 };
 
@@ -149,6 +153,7 @@ pub(crate) fn item_excerpt(store: &memory::Store, kind: ItemKind, id: &str, term
         ItemKind::Conversation => "conversation",
         ItemKind::Step => "step",
         ItemKind::McpItem => "mcp_item",
+        ItemKind::Note => "note",
         _ => return None,
     };
     store
@@ -181,6 +186,7 @@ pub(crate) fn item_label(store: &memory::Store, kind: ItemKind, id: &str) -> Opt
         ItemKind::Conversation => "conversation",
         ItemKind::Step => "step",
         ItemKind::McpItem => "mcp_item",
+        ItemKind::Note => "note",
         ItemKind::Thread | ItemKind::VaultNote | ItemKind::ExportFolder => return None,
     };
     store.client_item_label(k, id).ok().flatten().as_deref().and_then(short_label)
@@ -333,11 +339,27 @@ fn build(
     for (step, asked) in store.client_step_refs(key).map_err(db)? {
         add(&mut linked, ItemKind::Step, step, None, asked, false);
     }
+    let mut filed_elsewhere: Vec<ClientItem> = Vec::new();
+    for (item, ts, other) in store.notes_filed_under(key).map_err(db)? {
+        match other {
+            None => add(&mut linked, ItemKind::Note, item.to_string(), None, ts, false),
+            Some(_) => filed_elsewhere.push(ClientItem {
+                kind: ItemKind::Note,
+                id: item.to_string(),
+                also_client: other,
+                date_unix_ms: ts,
+                removed: false,
+                label: None,
+                excerpt: None,
+                app: None,
+            }),
+        }
+    }
     linked.sort_by(|a, b| b.date_unix_ms.cmp(&a.date_unix_ms).then(a.id.cmp(&b.id)));
 
     // The client's name and aliases, and those of every seed merged into it.
     let terms = store.seed_chain_terms(key).map_err(db)?;
-    let mut possible: Vec<ClientItem> = Vec::new();
+    let mut possible: Vec<ClientItem> = filed_elsewhere;
     let set = llm::guard::ExclusionSet::new(terms.clone());
     let found = if set.is_empty() {
         memory::topics::inventory::NameHits { hits: Vec::new(), truncated: false }
@@ -357,11 +379,12 @@ fn build(
             "capture" | "capture_i" => ItemKind::Capture,
             "conversation" => ItemKind::Conversation,
             "mcp_item" => ItemKind::McpItem,
+            "note" => ItemKind::Note,
             _ => continue,
         };
         // `capture_i`: a capture with no `capture_item` row, listed by its `items.id`.
         let id = if h.kind == "capture_i" { format!("i:{}", h.ref_id) } else { h.ref_id.to_string() };
-        if have.contains(&(kind, id.clone())) {
+        if have.contains(&(kind, id.clone())) || (kind == ItemKind::Note && possible.iter().any(|p| p.kind == kind && p.id == id)) {
             continue;
         }
         let other = match kind {
@@ -529,6 +552,34 @@ mod tests {
         assert_eq!(row.label.as_deref(), Some("Renewal notes"));
         assert_eq!(row.excerpt.as_deref(), Some("Acme wants the discount"));
         assert_eq!(serde_json::to_value(row.kind).unwrap(), "mcp_item");
+    }
+
+    /// Filed under the client alone: linked. Filed elsewhere too, or only naming it: offered, not ticked.
+    #[test]
+    fn notes_are_linked_when_filed_under_the_client_alone_and_offered_otherwise() {
+        let e = env();
+        let acme = e.store.create_seed_topic("Acme", &[], None).unwrap();
+        let globex = e.store.create_seed_topic("Globex", &[], None).unwrap();
+        let note = |text: &str, topics: &[&str]| {
+            let n = e.store.create_note(text, "dev-a", 5_000).unwrap();
+            for t in topics {
+                e.c.execute("INSERT INTO note_topic (note_id, topic_key, present, updated_ms) VALUES (?1, ?2, 1, 1)", params![n.id, t]).unwrap();
+            }
+            e.c.query_row("SELECT id FROM items WHERE kind = 'note' AND external_id = ?1", [&n.id], |r| r.get::<_, i64>(0)).unwrap().to_string()
+        };
+        let filed = note("Pricing thoughts\nAcme pays late", &[&acme.key]);
+        let both = note("Acme and Globex joint plan", &[&acme.key, &globex.key]);
+        let named = note("Call Acme back", &[]);
+        note("Lunch", &[&globex.key]);
+        let inv = inventory(&e.store, &acme.key).unwrap();
+        assert_eq!(ids(&inv.linked, ItemKind::Note), vec![filed]);
+        let mut offered = vec![both.clone(), named];
+        offered.sort();
+        assert_eq!(ids(&inv.possible, ItemKind::Note), offered, "each once");
+        let row = inv.possible.iter().find(|i| i.id == both && i.kind == ItemKind::Note).unwrap();
+        assert_eq!(row.also_client.as_deref(), Some("Globex"));
+        let row = inv.linked.iter().find(|i| i.kind == ItemKind::Note).unwrap();
+        assert_eq!((row.label.as_deref(), row.excerpt.as_deref()), (Some("Pricing thoughts"), Some("Acme pays late")));
     }
 
     #[test]
